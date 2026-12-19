@@ -481,3 +481,77 @@ for selector in (
 for selector in ('test_preparation_crops_uploaded_window_before_any_model',):
     EXPECTED_ERRORS[selector] = [{'code':'window_unavailable','phase':'media_preparation',
         'injection_point':selector,'min_count':1,'max_count':1,'expected_data':{'result_count':0}}]
+
+
+for selector, faults in {
+    'test_conflict_retains_original_result_and_manifest_without_overwriting_peer':[('media_workspace_conflict','workspace_publish',1)],
+    'test_missing_archival_cannot_publish_completed':[('video_analysis_result_missing','video_analysis',1)],
+    'test_cancel_and_stale_lease_cannot_affect_sibling_result':[('lease_lost','ownership',1)],
+    'test_third_same_kind_disabled_and_host_field_injection_are_rejected':[('invalid_input','input_validation',4)],
+    'test_projection_failure_rolls_back_job_queue_workspace_and_receipt':[('transaction_rollback','transaction',1)],
+    'test_archive_recovery_is_original_running_job_and_cannot_create_model_calls':[
+        ('video_analysis_recovery_request_missing','video_analysis',2)],
+    'test_concurrent_original_step_submits_once_and_recovery_reuses_response':[
+        ('discovery_model_unknown','reference_research',1),('video_analysis_step_changed','video_analysis',1)],
+    'test_removed_model_keeps_original_read_but_blocks_next_segment':[('video_analysis_model_removed','video_analysis',1)],
+    'test_unknown_blocks_changed_step_and_new_operation':[
+        ('discovery_model_unknown','reference_research',1),('video_analysis_original_unresolved','video_analysis',1)],
+    'test_slot_and_attempt_rollback_together_before_any_remote_request':[('transaction_rollback','transaction',1)],
+    'test_create_query_refine_freeze_source_and_keep_every_revision':[('video_analysis_window_unavailable','video_analysis',1)],
+    'test_missing_media_is_frozen_and_requires_input_without_model_or_artifact':[
+        ('transaction_rollback','transaction',2),('lease_lost','ownership',2),
+        ('video_analysis_preparation_missing','video_analysis',2),('video_analysis_original_unresolved','video_analysis',4)],
+}.items():
+    EXPECTED_ERRORS[selector] = [{'code':code,'phase':phase,'injection_point':selector,
+        'min_count':n,'max_count':n,'expected_data':{'result_count':0}} for code,phase,n in faults]
+
+
+for selector,code,phase,data in (
+    ('test_upload_analysis_stage_reaches_sql_and_old_lease_or_cancel_cannot_write','lease_lost','ownership',{'result_count':0}),
+    ('test_cancel_and_replaced_request_do_not_emit_late_progress','cancelled','cancellation',{'result_count':0}),
+    ('test_progress_write_failure_is_not_retried_or_a_model_retry_signal','child_progress_storage_failed','progress',{'retry_limit':0}),
+):
+    EXPECTED_ERRORS[selector] = [{'code':code,'phase':phase,'injection_point':selector,
+        'min_count':1,'max_count':1,'expected_data':data}]
+
+
+for selector,n in (
+    ('test_missing_workspace_path_digest_and_duplicate_proofs_fail_before_transfer',6),
+    ('test_index_and_reference_bounds_reject_without_download',3),
+):
+    EXPECTED_ERRORS[selector] = [{'code':'upload_rejected','phase':'input_validation','injection_point':selector,
+        'min_count':n,'max_count':n,'expected_data':{'result_count':0}}]
+
+for selector,code,phase,size in (
+    ('test_corrupt_object_preserves_original_local_file_and_index','stored_file_corrupt','plan_upload',21),
+    ('test_slow_transfer_uses_one_batch_deadline_without_retry','plan_upload_storage_timeout','plan_upload',100000),
+    ('test_cancelled_transfer_reaps_process_and_leaves_no_partial_input','plan_upload_storage_interrupted','storage',100000),
+):
+    EXPECTED_ERRORS[selector] = [{'code':code,'phase':phase,'injection_point':selector,
+        'min_count':2,'max_count':2,'expected_data_by_event':{
+            'plan_upload.storage_result':{'object_bytes':size},'tool.end':{'result_count':0}}}]
+
+
+for selector, faults in {
+    'test_stale_revision_foreign_owner_and_lost_lease_cannot_confirm':[('decision_rejected', 'input_validation', 2), ('lease_lost', 'ownership', 1)],
+    'test_simultaneous_different_choices_grant_only_winner':[('decision_rejected', 'input_validation', 1)],
+    'test_wrong_card_kind_or_mode_and_missing_binding_fail_closed':[('decision_rejected', 'input_validation', 3)],
+    'test_explicit_skip_is_distinct_from_decline_and_other_card_cannot_skip':[('decision_rejected', 'input_validation', 1)],
+    'test_new_input_or_output_rejects_old_card_and_unchanged_publish_keeps_consent':[('decision_rejected', 'input_validation', 1)],
+    'test_foreign_owner_old_revision_expired_card_and_lost_lease_rejected':[('decision_rejected', 'input_validation', 3), ('lease_lost', 'ownership', 1)],
+    'test_concurrent_partial_clicks_only_confirm_winning_selection':[('decision_rejected', 'input_validation', 1)],
+    'test_real_media_submit_checks_review_before_consuming_paid_approval':[('decision_rejected', 'input_validation', 1)],
+    'test_actual_click_restores_across_noninteraction_turn_and_accepts_only_selected_ref':[('decision_rejected', 'input_validation', 1)],
+    'test_url_card_confirmation_survives_across_turns_without_promoting_a_tool_boolean':[('decision_rejected', 'input_validation', 1)],
+    'test_supplied_url_needs_no_search_decision_but_original_direct_continuation_is_required':[('decision_rejected', 'input_validation', 1)],
+    'test_url_without_original_direct_authority_does_not_inherit_a_media_continuation':[('decision_rejected', 'input_validation', 1)],
+    'test_click_and_media_admission_roll_back_their_projection':[('transaction_rollback', 'transaction', 1)],
+    'test_actual_unknown_finish_and_rediscovery_do_not_restore_pending':[('owned_unknown', 'video_analysis', 1)],
+    'test_withdrawal_run_focus_owner_and_expiry_boundaries':[('decision_rejected', 'input_validation', 3), ('lease_lost', 'ownership', 1)],
+    'test_offline_backfill_preserves_cancelled_attempt_exact_clicks_and_all_original_columns':[('conversion_rejected', 'offline_conversion', 1)],
+    'test_offline_url_conversion_ignores_no_candidate_and_rejects_mismatched_provenance':[('conversion_rejected', 'offline_conversion', 1)],
+    'test_migration_interruption_stays_unready_and_resume_cannot_create_second_attempt':[('conversion_rejected', 'offline_conversion', 1)],
+    'test_malformed_exact_click_fails_closed_before_ready':[('conversion_rejected', 'offline_conversion', 1)],
+}.items():
+    EXPECTED_ERRORS[selector] = [{'code':code,'phase':phase,'injection_point':selector,
+        'min_count':n,'max_count':n,'expected_data':{'result_count':0}} for code,phase,n in faults]

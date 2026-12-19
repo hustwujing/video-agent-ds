@@ -6,6 +6,7 @@ import sys
 import tempfile
 import time
 import unittest
+from todos_media_evidence import media_case
 from unittest.mock import patch
 
 import check_director_model_lifecycle as fixtures
@@ -69,6 +70,7 @@ class VideoAnalysisWorker(OwnedRedis,unittest.TestCase):
             self.assertEqual(called.call_count,1)
         return executor,prepared
 
+    @media_case('reference_analyze')
     def test_actual_uploaded_video_preparation_publishes_original_analysis_progress_without_model(self):
         scope, accepted, job, root = self.running(real_clip=True)
         prepared = Execution(job,root,self.store,None).prepare()
@@ -82,6 +84,7 @@ class VideoAnalysisWorker(OwnedRedis,unittest.TestCase):
         self.assertEqual([row['stage'] for row in events],['reference_analyzing'])
         self.assertEqual(events[0]['job_id'],job['id'])
 
+    @media_case('reference_analyze')
     def test_restart_restores_frozen_bytes_without_reading_new_asset_or_external_source(self):
         scope,accepted,job,root = self.running()
         first,prepared = self.prepare(job,root)
@@ -101,6 +104,7 @@ class VideoAnalysisWorker(OwnedRedis,unittest.TestCase):
             video_analysis.record_prepared(recovered,{**second.scope['prepared'],'metadata':{'status':'prepared','title':'changed'}},
                                            second.scope['observed_source'])
 
+    @media_case('reference_analyze reference_analyze',claims=2,submissions=6,finishes=6,reserves=2)
     def test_missing_media_is_frozen_and_requires_input_without_model_or_artifact(self):
         for summary,missing in [('链接只返回文字，未能取得视频流。','请上传包含所需片段的本地视频。'),
                                 ('该笔记暂未提供可观看画面。','请补充完整分享链接或原始视频。')]:
@@ -160,6 +164,7 @@ class VideoAnalysisWorker(OwnedRedis,unittest.TestCase):
                         video_analysis.submit(*scope,{**operation,'task_id':accepted['task_id'],'expected_revision':1})
                     self.assertEqual(blocked.exception.failure.code,'video_analysis_original_unresolved')
 
+    @media_case('reference_analyze',finishes=1)
     def test_missing_media_cancel_and_late_preparation_do_not_publish_as_completed(self):
         scope,accepted,job,root = self.running()
         executor = Execution(job,root,self.store,None)
@@ -175,6 +180,7 @@ class VideoAnalysisWorker(OwnedRedis,unittest.TestCase):
         with self.assertRaises(db.LeaseLost):
             video_analysis.record_prepared(job,executor.scope['prepared'],None)
 
+    @media_case('reference_analyze',finishes=1)
     def test_actual_cli_metadata_only_source_returns_persisted_input_required(self):
         scope = self.scope()
         ref_id = 'ref_url_' + db.ident()
@@ -203,6 +209,7 @@ class VideoAnalysisWorker(OwnedRedis,unittest.TestCase):
             cur.execute('SELECT request_key FROM discovery_model_attempts WHERE job_id=%s LIMIT 1',(job['id'],))
             self.assertIsNone(cur.fetchone())
 
+    @media_case('reference_analyze',claims=2,finishes=1)
     def test_missing_media_archive_retry_reuses_frozen_clarification_with_no_model(self):
         scope,accepted,job,root = self.running()
         executor = Execution(job,root,self.store,None)
@@ -226,6 +233,7 @@ class VideoAnalysisWorker(OwnedRedis,unittest.TestCase):
         got = video_analysis.submit(*scope,{'action':'get','task_id':accepted['task_id']})
         self.assertEqual(got['a2a_state'],'input-required')
 
+    @media_case('reference_analyze reference_analyze',claims=2,finishes=2)
     def test_query_loads_only_original_artifact_and_archives_exact_reply(self):
         scope,accepted,job,root = self.running()
         executor,_ = self.prepare(job,root)

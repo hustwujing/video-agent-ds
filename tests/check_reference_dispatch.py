@@ -7,6 +7,7 @@ import os
 import tempfile
 from pathlib import Path
 import unittest
+from todos_decision_evidence import decisions
 from unittest.mock import patch
 
 import check_v4_interactions as fixtures
@@ -73,6 +74,7 @@ class ReferenceDispatch(OwnedRedis,unittest.TestCase):
                         'WHERE conversation_id=%s AND ref_id=%s',(actor[0],ref))
             return cur.fetchone()
 
+    @decisions(1,1,1,submits=3,jobs=1)
     def test_actual_click_restores_across_noninteraction_turn_and_accepts_only_selected_ref(self):
         actor,card,_=self.fixture()
         self.assertEqual(self.snapshot(actor)['pending_analysis'],[{'ref_id':'ref_bv_first'}])
@@ -89,6 +91,7 @@ class ReferenceDispatch(OwnedRedis,unittest.TestCase):
         self.assertEqual(self.state(actor)['first_job_id'],accepted['job_id'])
         self.assertEqual(self.snapshot(actor)['pending_analysis'],[])
 
+    @decisions(1,1,1,submits=2,jobs=1)
     def test_url_card_confirmation_survives_across_turns_without_promoting_a_tool_boolean(self):
         ref='ref_url_owned_direct'
         actor,card,_=self.fixture((ref,),select=False,url_mode=True)
@@ -111,6 +114,7 @@ class ReferenceDispatch(OwnedRedis,unittest.TestCase):
         with db.tx() as cur:media.cancel(cur,actor[0],accepted['job_id'])
         self.assertEqual(self.snapshot(actor)['pending_analysis'],[])
 
+    @decisions(0,0,0,submits=2,jobs=1)
     def test_supplied_url_needs_no_search_decision_but_original_direct_continuation_is_required(self):
         ref='ref_owned_direct_continuation'
         actor,_,group=self.fixture((ref,),select=False,url_mode=True,create_card=False,direct_analyze=True)
@@ -137,6 +141,7 @@ class ReferenceDispatch(OwnedRedis,unittest.TestCase):
             cur.execute('SELECT state,confirmation_gate_id FROM research_selection_groups WHERE group_id=%s',(group,))
             self.assertEqual(cur.fetchone(),{'state':'selected','confirmation_gate_id':None})
 
+    @decisions(0,0,0,submits=1)
     def test_url_without_original_direct_authority_does_not_inherit_a_media_continuation(self):
         ref='ref_owned_unconfirmed_url'
         actor,_,_=self.fixture((ref,),select=False,url_mode=True,create_card=False)
@@ -149,6 +154,7 @@ class ReferenceDispatch(OwnedRedis,unittest.TestCase):
         self.assertIsNone(self.state(resumed,ref))
         self.assertEqual(self.snapshot(resumed)['pending_analysis'],[])
 
+    @decisions(1,2,1,submits=2,jobs=1)
     def test_click_and_media_admission_roll_back_their_projection(self):
         actor,card,_=self.fixture(select=False)
         with self.assertRaisesRegex(RuntimeError,'injected'):
@@ -164,6 +170,7 @@ class ReferenceDispatch(OwnedRedis,unittest.TestCase):
         self.assertIsNone(self.state(actor)['first_job_id'])
         self.assertEqual(self.submit(actor)['status'],'queued')
 
+    @decisions(1,2,1,submits=2,jobs=1)
     def test_duplicate_concurrent_admission_keeps_one_original_and_two_selected_remain_usable(self):
         actor,card,_=self.fixture(select=False)
         request=db.ident()
@@ -183,6 +190,7 @@ class ReferenceDispatch(OwnedRedis,unittest.TestCase):
                         'WHERE conversation_id=%s ORDER BY ref_token LIMIT 3',(actor[0],))
             self.assertTrue(all(row['selected'] and row['usable'] for row in cur.fetchall()))
 
+    @decisions(1,1,1,submits=1,jobs=1)
     def test_reselection_never_resurrects_completed_or_unknown_or_cancelled_attempt(self):
         actor,card,group=self.fixture()
         accepted=self.submit(actor)
@@ -195,6 +203,7 @@ class ReferenceDispatch(OwnedRedis,unittest.TestCase):
                 self.assertFalse(reference_dispatch.allows(cur,actor[0],'ref_bv_first'))
         self.assertEqual(self.state(actor)['first_job_id'],accepted['job_id'])
 
+    @decisions(1,1,1,submits=2,jobs=2)
     def test_actual_unknown_finish_and_rediscovery_do_not_restore_pending(self):
         actor,_,_=self.fixture()
         accepted=self.submit(actor)
@@ -213,6 +222,7 @@ class ReferenceDispatch(OwnedRedis,unittest.TestCase):
             reference_dispatch.accepted(cur,actor[0],'ref_bv_first',db.ident())
         self.assertEqual(self.state(actor)['first_job_id'],accepted['job_id'])
 
+    @decisions(1,3,1,submits=2)
     def test_withdrawal_run_focus_owner_and_expiry_boundaries(self):
         actor,card,group=self.fixture(select=False)
         with self.assertRaises(ValueError):self.decide((actor[0],db.ident(),*actor[2:]),card,selected_ids=['0'])
@@ -230,6 +240,7 @@ class ReferenceDispatch(OwnedRedis,unittest.TestCase):
             cur.execute('UPDATE conversations SET lease_until=NOW(6)-INTERVAL 1 SECOND WHERE id=%s',(actor[0],))
         with self.assertRaises(db.LeaseLost):self.submit(actor)
 
+    @decisions(1,1,1)
     def test_pending_read_skips_history_and_returns_bounded_page(self):
         actor,card,group=self.fixture()
         with db.tx() as cur:
@@ -248,6 +259,7 @@ class ReferenceDispatch(OwnedRedis,unittest.TestCase):
             self.assertTrue(reads,plan)
             self.assertTrue(all(float(rows)*int(loops)<=3 for rows,loops in reads),plan)
 
+    @decisions(1,1,1,submits=1,jobs=1,conversions=3)
     def test_offline_backfill_preserves_cancelled_attempt_exact_clicks_and_all_original_columns(self):
         from scripts import convert_reference_dispatch as conversion
         from shared import maintenance
@@ -272,6 +284,7 @@ class ReferenceDispatch(OwnedRedis,unittest.TestCase):
         self.assertEqual(self.state(actor)['first_job_id'],accepted['job_id'])
         self.assertEqual(self.state(actor,'ref_bv_second')['state'],'pending')
 
+    @decisions(5,2,2,conversions=2)
     def test_offline_url_conversion_preserves_decisions_requests_and_exact_original_times(self):
         from scripts import convert_reference_dispatch as conversion
         from shared import maintenance
@@ -304,6 +317,7 @@ class ReferenceDispatch(OwnedRedis,unittest.TestCase):
             cur.execute('SELECT group_id,state FROM research_selection_groups ORDER BY id LIMIT 6')
             self.assertEqual({row['group_id']:row['state'] for row in cur.fetchall()},expected)
 
+    @decisions(1,0,0,groups=2)
     def test_offline_url_conversion_ignores_no_candidate_and_rejects_mismatched_provenance(self):
         from scripts import convert_reference_dispatch as conversion
         from shared import maintenance
@@ -321,6 +335,7 @@ class ReferenceDispatch(OwnedRedis,unittest.TestCase):
                 cur.execute('SELECT state FROM research_selection_groups WHERE group_id=%s',(group,))
                 self.assertEqual(cur.fetchone()['state'],'pending')
 
+    @decisions(1,1,1,conversions=2)
     def test_missing_original_receipt_or_deleted_parent_never_backfills_authority(self):
         from scripts import convert_reference_dispatch as conversion
         from shared import maintenance
@@ -336,6 +351,7 @@ class ReferenceDispatch(OwnedRedis,unittest.TestCase):
         with maintenance.offline(test_database=True):conversion.run()
         self.assertIsNone(self.state(actor))
 
+    @decisions(1,1,1,submits=1,jobs=1,conversions=2)
     def test_migration_interruption_stays_unready_and_resume_cannot_create_second_attempt(self):
         from scripts import convert_reference_dispatch as conversion
         from shared import maintenance, v4_schema
@@ -353,6 +369,7 @@ class ReferenceDispatch(OwnedRedis,unittest.TestCase):
         self.assertEqual(self.state(actor)['first_job_id'],accepted['job_id'])
         self.assertEqual(self.state(actor)['state'],'attempted')
 
+    @decisions(1,1,1,conversions=1)
     def test_malformed_exact_click_fails_closed_before_ready(self):
         from scripts import convert_reference_dispatch as conversion
         from shared import maintenance

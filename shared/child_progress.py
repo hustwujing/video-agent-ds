@@ -44,7 +44,9 @@ class ReferenceProgress:
         except Exception as error:
             self.enabled = False
             obs.event('reference.progress_failed', level=logging.ERROR, job_id=self.job['id'],
-                error_type=type(error).__name__, reason='progress_storage_failed', stage=public_stage)
+                error_type=type(error).__name__, reason='progress_storage_failed', stage=public_stage,
+                error_code='reference_progress_storage_failed', error_phase='progress',
+                side_effect_state='unknown', retry_limit=0)
             raise
 
 
@@ -95,4 +97,5 @@ class Progress:
             obs.event('child.progress_failed', level=logging.ERROR, role=self.role,
                 task_id=op['task_id'], revision=op['revision'], model_request_id=self.request_id,
                 error_type=type(error).__name__, reason='progress_storage_failed',
-                progress_count=self.count)
+                error_code='child_progress_storage_failed', error_phase='progress',
+                side_effect_state='unknown', retry_limit=0, progress_count=self.count)

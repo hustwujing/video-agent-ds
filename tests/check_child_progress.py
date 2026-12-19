@@ -1,6 +1,7 @@
 """Real owned SQL: progress budget, original fences, and observation failures."""
 import os
 import unittest
+from todos_progress_evidence import observe_progress
 from unittest.mock import patch
 
 import check_v6_storyboard_lifecycle as fixtures
@@ -16,11 +17,12 @@ class ChildProgress(unittest.TestCase):
     prepare = fixtures.StoryboardLifecycle.prepare
     reserve = fixtures.StoryboardLifecycle.reserve
 
-    def progress(self):
+    def progress(self, attempts, writes):
         scope = self.scope()
         operation = self.reserve(scope, {'action': 'create', 'brief': '原分镜'})
         request = db.ident()
         storyboards.started(operation, request)
+        observe_progress(self, operation, attempts, writes, child=True)
         return scope, operation, child_progress.Progress(operation, request, role='storyboard')
 
     def events(self, cid):
@@ -29,7 +31,7 @@ class ChildProgress(unittest.TestCase):
             return [data for row in cur.fetchall() if (data := db.decode(row['payload'])).get('child_task_id')]
 
     def test_flood_is_coalesced_and_step_event_cap_is_enforced(self):
-        scope, op, progress = self.progress()
+        scope, op, progress = self.progress(2, 2)
         progress.started = 100
         with patch.dict(os.environ, {'XIAOBAI_CHILD_PROGRESS_EVENT_LIMIT':'2'}):
             with patch.object(child_progress, 'monotonic', return_value=100):
@@ -47,7 +49,7 @@ class ChildProgress(unittest.TestCase):
         self.assertNotIn('content', events[0])
 
     def test_cancel_and_replaced_request_do_not_emit_late_progress(self):
-        scope, op, progress = self.progress()
+        scope, op, progress = self.progress(2, 0)
         with db.tx() as cur:
             cur.execute('UPDATE storyboard_operations SET model_request_id=%s WHERE task_id=%s', (db.ident(), op['task_id']))
         with self.assertRaises(db.LeaseLost):progress(1)
@@ -58,7 +60,7 @@ class ChildProgress(unittest.TestCase):
         self.assertEqual(self.events(scope[0]), [])
 
     def test_progress_write_failure_is_not_retried_or_a_model_retry_signal(self):
-        scope, _, progress = self.progress()
+        scope, _, progress = self.progress(1, 0)
         with patch.object(child_progress.db, 'event', side_effect=RuntimeError('injected progress failure')) as event:
             progress(1);progress(2)
             self.assertEqual(event.call_count, 1)

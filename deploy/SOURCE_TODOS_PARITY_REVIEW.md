@@ -90,6 +90,10 @@
 | R27 源整稿读取、长稿修订与历史查看 | DSH 编剧与确认、API 按原 gate 读取冻结页、会话删除及对象盘点 | 3 项通过。损坏页保留 503、原卡、版本与重试提示。改稿重放只落原回执，删除不再发布 | 原稿、归档和交接已验证，模型响应受控 |
 | R28 历史分镜和媒体状态适配 | 离线 convert_storyboard_settings 与 convert_media_workspace，写前预检和原请求核对 | 10 项核对每次实际转换数、旧请求身份，重复执行为零，未知请求、错误基线、上传中断受保护 | 隔离迁移已验证 |
 | R29 源 research/analyze._slice_local_window、http_utils.download_external_video_stream 与 bilibili.fetch_bilibili_dash_stream | Media 原任务 → reference-analyze 准备 → core.web_research、media_crawler.capture_video_window → 原不可变对象和任务结果 | 6 项分别验证实际画面和音轨、按原片时间记录、DASH 双流、失败无残留及澄清。HTTP、模型和语音结果受控 | 本地截取已验证，线上真实来源与模型待验 |
+| R30 源视频拆解、参考检索和任务独立续办 | 原 media.submit / claim / finish、discovery_models.reserve、video_analysis 与 media_workspace | 25 项核对实际队列、模型槽位、归档和版本。并行任务同路径冲突、租约替换、回滚及未决请求不重发 | 隔离 SQL 通过，真实远程双任务待验 |
+| R31 源进度与子进程退出 | shared.child_progress、dsh-worker/runtime_streams | 5 项高频事件和迟到拒绝，4 项原生管道回收，4 次原生退出 FD 均回到 5 | 实际管道与 SQL 通过 |
+| R32 源上传引用和模板槽位 | DSH plan_uploads.selected / hydrate、catalog_service.add_slots | 8 项上传校验、取消、超时、损坏与清理，6 项核对 SQL 精确版本、索引及读正文前的字节预算 | 隔离传输与 SQL 通过 |
+| R33 源角色、定妆和参考确认 | interactions.create / respond、design_reviews.user_input、generation_scope.sync、media.submit 和三类离线回填 | 13 项角色、19 项定妆、16 项参考。核对提交、实际回执、续办轮次和任务身份，含重复点击、旧确认、并发选择和失租 | 隔离 SQL 与 Redis 通过，未产生付费请求 |
 
 `strict-batch3-acceptance.json` 36 项通过，覆盖前轮 32 项及新增 4 项。最初遗漏了历史页的真实
 确认动作、损坏对象日志和 POST 校验请求，逐项修正路径及故障声明后完成复验。
@@ -138,6 +142,19 @@ R01 的 11 项 selector 位于 [check_working_memory_restore.py](../tests/check_
 R07 的 `catalog-milvus-final.log`：9/9，106.091 秒；
 `catalog-milvus-quality.json` 记录上述样本质量和差异。离线近似模型比较、真实
 Milvus 比较及十万用户到达是三个不同层次，不能用其中一个替代其他。
+
+### R30–R33 的复验记录
+
+首次统一验收中媒体业务断言通过，但故障声明和两条失败事件信息不完整。
+补齐发布冲突、归档缺失、原请求失败与进度写入的结构化诊断，冲突不会将未知请求改成已完成。
+确认卡首次对账将夹具预置的在途任务误计为新任务，改用原始 job_id 做差集，
+把再次检索也纳入核对。模板测试首次收集时导入缩进错误，修复后重新生成清单。
+分组原始记录为 media-strict-2、progress-strict-1、runtime-strict-1、upload-strict-1、
+slot-strict-2、decision-strict-2 的 acceptance 报告，合计 96 项。重复复验不累计。
+统一复验 todos-stage3-acceptance.json 共 276 项通过，失败、未运行、待复核均为零。
+原请求状态标签补充后 media-recheck-3 再验 41 项通过。unit-batch-r5 隔离运行
+145 个模块共 1144 项，无跳过。各组存在重叠，不将结果叠加为不同场景。
+此时逐函数复核仍发现适配差异，后续画风与外部角色定妆修改须另行验收。
 
 ## M01–M16 完整验收台账
 

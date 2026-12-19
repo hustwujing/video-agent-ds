@@ -96,3 +96,15 @@ plan_patch；真实编译后才受理这对任务时，发布围栏仍拒绝，�
 - 沿用原 Media 工作区和 CLI。发布前在隔离工作区核对手工字幕、生成脚本和修订入口的单镜 1024 句、全片 4096 句上限。拒绝超界输入时原版本不变。
 - 暂存相同拍摄文件后核对字幕时序与响度复用。用同名同大小的不同内容再测，含摘要的旧质检必须失效。语音时间不可用时继续使用剧本和节拍，不改写对白，不发起重拍。
 - 历史无摘要的语音记录仍按镜头及原路径匹配，无法单凭这类记录证明字节相同。无需批量更新历史质检，回退不改动任何原片或回执。
+
+## 并行提交、归档和进度核验
+
+在隔离库执行 check_media_workspace、check_video_analysis_lifecycle、check_video_analysis_worker、
+check_child_progress 和 check_reference_progress。核对提交与领取次数、原租约、模型请求键、
+任务版本、事务回滚、兄弟任务结果和实际进度行。核对原始事件时另查以下边界。
+
+- 同路径冲突时，job.result.prepared 的阶段为 workspace_publish。原请求为 unknown 时日志与 SQL 均须保留 unknown，不能覆盖另一任务文件或重发。
+- 缺失解析归档时，阶段为 video_analysis，错误为 video_analysis_result_missing。已执行的模型操作保持 completed，任务不能进入成功终态。
+- child.progress_failed 和 reference.progress_failed 的重试上限为 0。分别核对原子任务和媒体作业，拒绝旧租约或已取消任务的迟到进度。存储异常不触发模型重试。
+
+上述日志增强不增加配置、持久化字段或新的运行服务，可随同一协议版本的代码回退。

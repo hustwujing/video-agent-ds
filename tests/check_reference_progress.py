@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import unittest
+from todos_progress_evidence import observe_progress
 from unittest.mock import patch
 
 import check_v4_discovery_queue as fixtures
@@ -35,6 +36,7 @@ class ReferenceProgressSQL(OwnedRedis, unittest.TestCase):
 
     def test_real_pipe_flood_is_coalesced_before_sql_and_cannot_publish_completion(self):
         job = self.claimed()
+        observe_progress(self, job, 3, 3)
         progress = ReferenceProgress(job, 'reference-discover')
         script = '''import json,sys
 for stage in ['reference_search']*1000+['reference_images','reference_fallback','reference_decompose','completed']:
@@ -60,6 +62,7 @@ print('done')
 
     def test_upload_analysis_stage_reaches_sql_and_old_lease_or_cancel_cannot_write(self):
         job = self.claimed('reference_analyze')
+        observe_progress(self, job, 3, 1)
         ReferenceProgress(job, 'reference-analyze')({'stage':'reference_analyze'})
         self.assertEqual(self.events(job)[-1]['stage'], 'reference_analyzing')
         original = self.events(job)

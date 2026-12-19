@@ -1139,6 +1139,10 @@ def build():
                                      'tests/check_writer_pages.py', 'tests/check_agent_settings.py',
                                      'tests/check_agent_settings_api.py',
                                      'tests/check_storyboard_settings_conversion.py', 'tests/check_media_workspace_conversion.py',
+                                     'tests/check_media_workspace.py', 'tests/check_video_analysis_lifecycle.py', 'tests/check_video_analysis_worker.py',
+                                     'tests/check_reference_progress.py', 'tests/check_child_progress.py',
+                                     'tests/test_plan_uploads.py',
+                                     'tests/check_catalog_selection.py', 'tests/check_design_reviews.py', 'tests/check_reference_dispatch.py',
                                      'tests/test_video_analysis_preparation.py'}:
             case['acceptance_policy']['expected_errors']=V6_EXPECTED_ERRORS.get(case['selector'], [])
         if case['suite_command']=='tests/check_image_settings_tools.py':

@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 from threading import Barrier
 import unittest
+from todos_media_evidence import media_case
 from unittest.mock import patch
 
 import check_director_model_lifecycle as fixtures
@@ -50,6 +51,7 @@ class MediaWorkspace(OwnedRedis, unittest.TestCase):
         self.assertEqual(workspace, projection)
         return workspace
 
+    @media_case('reference_analyze image_search',claims=2,finishes=2)
     def test_two_worker_completions_merge_and_release_each_original_queue_slot(self):
         scope, jobs = self.pair()
         barrier = Barrier(2)
@@ -68,6 +70,7 @@ class MediaWorkspace(OwnedRedis, unittest.TestCase):
             cur.execute("SELECT active_count FROM queue_admission_usage WHERE owner_id=%s AND category IN ('editing','discovery') LIMIT 2", (jobs[0]['owner_id'],))
             self.assertTrue(all(row['active_count'] == 0 for row in cur.fetchall()))
 
+    @media_case('reference_analyze image_search',claims=2,finishes=2)
     def test_conflict_retains_original_result_and_manifest_without_overwriting_peer(self):
         scope, jobs = self.pair()
         path = 'runs/_research/shared.json'
@@ -82,7 +85,14 @@ class MediaWorkspace(OwnedRedis, unittest.TestCase):
         result = db.decode(row['result'])
         self.assertEqual(result['error'], original['error'])
         self.assertEqual(result['publication_error']['code'], 'media_workspace_conflict')
+        from shared.errors import Failure
+        conflict = Failure('media_workspace_conflict','','workspace_publish',side_effect_state='completed')
+        for state in ('none','accepted','completed','unknown'):
+            diagnostic = media._publication_diagnostic(conflict,{'code':'private text','side_effect_state':state})
+            self.assertEqual(diagnostic['side_effect_state'],state)
+            self.assertNotIn('original_error_code',diagnostic)
 
+    @media_case('reference_analyze image_search',claims=2,finishes=3)
     def test_cancel_and_stale_lease_cannot_affect_sibling_result(self):
         scope, jobs = self.pair()
         with db.tx() as cur:self.assertEqual(media.cancel(cur, scope[0], jobs[0]['id']), 'cancelling')
@@ -91,6 +101,7 @@ class MediaWorkspace(OwnedRedis, unittest.TestCase):
         with self.assertRaises(db.LeaseLost):media.finish(jobs[0], result={}, manifest={'runs/_research/late.json':ref('a')})
         self.assertEqual(self.snapshot(scope[0]), {'runs/_research/search.json':ref('b')})
 
+    @media_case('reference_analyze image_search image_search',claims=2,submissions=7)
     def test_third_same_kind_disabled_and_host_field_injection_are_rejected(self):
         scope, _ = self.pair()
         for kind, args in [('image_search', {'query':'第三个任务'}),
@@ -106,6 +117,7 @@ class MediaWorkspace(OwnedRedis, unittest.TestCase):
                 from shared.media_workspace import admit
                 with self.assertRaises(ValueError):admit(cur, other[0], 'reference_analyze')
 
+    @media_case('reference_analyze image_search',claims=0,submissions=4)
     def test_director_same_batch_pair_keeps_original_yield_and_blocks_third(self):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'dsh-worker'))
         from tools import Tools
@@ -126,6 +138,7 @@ class MediaWorkspace(OwnedRedis, unittest.TestCase):
         with self.assertRaises(ValueError):tool.submit('image_search', None, {'query':'不能加第三个'})
         self.assertEqual(tool.submit('image_search', None, {'query':'独立素材'}), second)
 
+    @media_case('reference_analyze image_search',claims=2,finishes=2)
     def test_projection_failure_rolls_back_job_queue_workspace_and_receipt(self):
         scope, jobs = self.pair()
         with patch.object(workspace_projection, 'apply_changes', side_effect=RuntimeError('injected rollback')):
@@ -139,6 +152,7 @@ class MediaWorkspace(OwnedRedis, unittest.TestCase):
             self.assertEqual(cur.fetchone()['running_count'], 2)
         self.assertEqual(media.finish(jobs[0], result={}, manifest={'runs/_research/a.json':ref('a')},analysis_result=publication(jobs[0])), 'completed')
 
+    @media_case('reference_analyze reference_discover',submissions=3,finishes=1)
     def test_duplicate_analysis_and_discovery_never_reset_active_candidate(self):
         cid, lease, turn = self.scope()
         discovery = db.ident()
@@ -159,6 +173,7 @@ class MediaWorkspace(OwnedRedis, unittest.TestCase):
             cur.execute("SELECT state,analysis_job_id,discovery_job_id FROM reference_candidates WHERE conversation_id=%s AND ref_id='original-ref'", (cid,))
             self.assertEqual(cur.fetchone(), {'state':'analyzing', 'analysis_job_id':original['job_id'], 'discovery_job_id':discovery})
 
+    @media_case('reference_analyze image_search',claims=2,finishes=2)
     def test_deleted_parent_retains_original_results_without_publishing_or_rewriting_candidate(self):
         scope, jobs = self.pair()
         candidate = 'deleted-parent-reference'
@@ -194,6 +209,7 @@ class MediaWorkspace(OwnedRedis, unittest.TestCase):
             cur.execute('SELECT running_count FROM media_owner_usage WHERE owner_id=%s',(jobs[0]['owner_id'],))
             self.assertEqual(cur.fetchone()['running_count'],0)
 
+    @media_case('reference_analyze image_search',claims=2,finishes=1)
     def test_deleted_parent_cannot_bypass_retained_manifest_budget(self):
         scope, jobs = self.pair()
         with db.tx() as cur:

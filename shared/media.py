@@ -458,7 +458,23 @@ def execution_summary(cur, job, outputs):
                                for name, _, ref in outputs]}
 
 
-def publish(cur, job, outcome, result, assets, *, script_diagnostic=None):
+def _error_label(value, fallback):
+    return value if isinstance(value, str) and re.fullmatch('[a-z][a-z0-9_]{0,63}', value) else fallback
+
+
+def _publication_diagnostic(failure, original):
+    diagnostic = dict(error_code=failure.code, error_phase=failure.phase, reason=failure.code,
+                      side_effect_state=failure.side_effect_state, result_count=0)
+    if isinstance(original, dict):
+        effect = original.get('side_effect_state')
+        diagnostic['side_effect_state'] = effect if effect in ('none','unknown','completed','accepted') else 'unknown'
+        code = _error_label(original.get('code'), None)
+        if code:
+            diagnostic['original_error_code'] = code
+    return diagnostic
+
+
+def publish(cur, job, outcome, result, assets, *, script_diagnostic=None, diagnostic=None):
     cid, jid = job["conversation_id"], job["id"]
     metrics=workflow.timing(cur,'media_jobs',jid);context=workflow.stored(cur,cid,job['turn_id'],job)
     finished=metrics['observed_at']
@@ -466,7 +482,15 @@ def publish(cur, job, outcome, result, assets, *, script_diagnostic=None):
     payload={"job_id":jid,"kind":job['kind'],"status":outcome,"run_id":job['run_id'],"result":result,"assets":assets,
              **metrics,**context,'processing_elapsed_ms':workflow.processing_elapsed(metrics,finished),
              'workflow_elapsed_ms':max(0,finished-context['root_queued_at']) if context.get('root_queued_at') is not None else None}
-    obs.event('job.result.prepared',conversation_id=cid,turn_id=job['turn_id'],job_id=jid,status=outcome,kind=job['kind'],
+    if outcome == 'failed' and diagnostic is None:
+        error = result.get('error') if isinstance(result, dict) else None
+        if not isinstance(error, dict):
+            error = {}
+        phase = 'video_analysis' if job['kind']=='reference_analyze' else 'media'
+        code = _error_label(error.get('code'), 'media_job_failed')
+        diagnostic = _publication_diagnostic(Failure(code, '', _error_label(error.get('phase'), phase)), error)
+        diagnostic.pop('original_error_code', None)
+    obs.event('job.result.prepared',conversation_id=cid,turn_id=job['turn_id'],job_id=jid,status=outcome,kind=job['kind'],**(diagnostic or {}),
               queue_wait_ms=metrics.get('queue_wait_ms'),processing_elapsed_ms=payload['processing_elapsed_ms'],workflow_elapsed_ms=payload['workflow_elapsed_ms'],**context)
     job.update(queue_wait_ms=metrics.get('queue_wait_ms'),processing_elapsed_ms=payload['processing_elapsed_ms'],workflow_elapsed_ms=payload['workflow_elapsed_ms'],root_turn_id=context.get('root_turn_id'))
     for asset in assets:
@@ -526,6 +550,7 @@ def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False,
             )}
         if current["kind"] in {"agent_edit", "edit_script"}:
             result = {**result, "execution": execution_summary(cur, job, outputs)}
+        diagnostic = None
         workspace_changes = None
         retained_manifest = None
         if current['kind']=='reference_analyze':
@@ -535,6 +560,7 @@ def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False,
             elif outcome=='completed':
                 error = video_analysis.failure('video_analysis_result_missing',
                     '解析归档尚未完成，原模型请求不会重发',effect='completed').failure
+                diagnostic = _publication_diagnostic(error, None)
                 result = {**result,'error':error.public(),'message':error.message}
                 outcome = 'failed'
         if current['kind'] in media_workspace.KINDS:
@@ -555,6 +581,7 @@ def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False,
                                       'workspace_publish', '请查看原任务结果；不会重新请求模型', False, 'completed')
                     # A local publishing error never erases an original unknown
                     # request fact or changes the billing status of that call.
+                    diagnostic = _publication_diagnostic(failure, result.get('error'))
                     result = {**result, 'publication_error': failure.public()}
                     if not result.get('error'):
                         result.update(message=failure.message, error=failure.public())
@@ -625,7 +652,7 @@ def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False,
         # A deleted discovery parent retains its original result and releases
         # the original slot, but cannot publish events or schedule a new turn.
         if parent_exists or current['kind'] not in media_workspace.KINDS:
-            publish(cur, job, outcome, result, assets, script_diagnostic=script_diagnostic)
+            publish(cur, job, outcome, result, assets, script_diagnostic=script_diagnostic, diagnostic=diagnostic)
         from .materials import release
         release(cur,'media',jid)
         return outcome

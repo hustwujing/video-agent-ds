@@ -4,6 +4,7 @@ from copy import deepcopy
 from threading import Barrier
 import os
 import unittest
+from todos_decision_evidence import decisions
 from unittest.mock import patch
 
 import check_v4_interactions as fixtures
@@ -53,6 +54,7 @@ class DesignReviews(OwnedRedis, unittest.TestCase):
             db.fence(cur,actor[0],actor[3])
             design_reviews.require_reviewed(cur,actor[0],'scope_run')
 
+    @decisions(2,2,2,syncs=1)
     def test_default_check_and_partial_click_are_not_whole_run_consent(self):
         actor=self.actor();self.plan(actor);card=self.card(actor)
         self.assertNotIn('design_versions',card)
@@ -65,6 +67,7 @@ class DesignReviews(OwnedRedis, unittest.TestCase):
             cur.execute('SELECT id FROM approvals WHERE conversation_id=%s LIMIT 1',(actor[0],))
             self.assertIsNone(cur.fetchone())
 
+    @decisions(3,4,2,syncs=1)
     def test_explicit_skip_is_distinct_from_decline_and_other_card_cannot_skip(self):
         actor=self.actor();self.plan(actor)
         self.decide(actor,self.card(actor),action='decline',selected_ids=[])
@@ -77,6 +80,7 @@ class DesignReviews(OwnedRedis, unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'只有设计图'):
             self.decide(actor,other,action='skip_review',selected_ids=[])
 
+    @decisions(2,2,1,syncs=4)
     def test_new_input_or_output_rejects_old_card_and_unchanged_publish_keeps_consent(self):
         actor=self.actor();state,manifest=self.plan(actor);card=self.card(actor)
         state['design_image_stage'][0]['prompt']='changed'
@@ -88,6 +92,7 @@ class DesignReviews(OwnedRedis, unittest.TestCase):
         self.publish(actor,state,manifest)
         with self.assertRaisesRegex(ValueError,'尚待'):self.ready(actor)
 
+    @decisions(1,1,1,syncs=3)
     def test_disable_and_restore_does_not_revive_old_consent(self):
         actor=self.actor();state,manifest=self.plan(actor)
         self.decide(actor,self.card(actor),selected_ids=['image_a','image_b'])
@@ -97,6 +102,7 @@ class DesignReviews(OwnedRedis, unittest.TestCase):
         self.publish(actor,state,manifest)
         with self.assertRaisesRegex(ValueError,'尚待'):self.ready(actor)
 
+    @decisions(1,2,1,syncs=2)
     def test_publication_and_click_rollback_preserve_original_pending_state(self):
         actor=self.actor();state,manifest=self.plan(actor);card=self.card(actor)
         with self.assertRaisesRegex(RuntimeError,'rollback'):
@@ -113,6 +119,7 @@ class DesignReviews(OwnedRedis, unittest.TestCase):
                 raise RuntimeError('rollback')
         self.decide(actor,card,selected_ids=['image_a','image_b']);self.ready(actor)
 
+    @decisions(2,3,0,syncs=1)
     def test_foreign_owner_old_revision_expired_card_and_lost_lease_rejected(self):
         actor=self.actor();self.plan(actor);card=self.card(actor)
         for changed in [(actor[0],db.ident(),*actor[2:])]:
@@ -122,6 +129,7 @@ class DesignReviews(OwnedRedis, unittest.TestCase):
         with db.tx() as cur:cur.execute('UPDATE interaction_gates SET expires_at=NOW(6)-INTERVAL 1 SECOND WHERE gate_id=%s',(card['id'],))
         with self.assertRaisesRegex(ValueError,'过期'):self.decide(actor,card,selected_ids=['image_a'])
 
+    @decisions(1,2,1,syncs=1)
     def test_concurrent_partial_clicks_only_confirm_winning_selection(self):
         actor=self.actor();self.plan(actor);card=self.card(actor);barrier=Barrier(2)
         def click(target):
@@ -134,6 +142,7 @@ class DesignReviews(OwnedRedis, unittest.TestCase):
             self.assertEqual([row['target_id'] for row in design_reviews.pending(cur,actor[0],'scope_run')],
                              ['image_b' if won[0]=='image_a' else 'image_a'])
 
+    @decisions(1,1,1,syncs=1)
     def test_inflight_image_blocks_even_when_previous_images_reviewed(self):
         actor=self.actor();self.plan(actor);self.decide(actor,self.card(actor),selected_ids=['image_a','image_b'])
         self.ready(actor)
@@ -142,11 +151,13 @@ class DesignReviews(OwnedRedis, unittest.TestCase):
                         'WHERE conversation_id=%s',(actor[0],))
         with self.assertRaisesRegex(ValueError,'仍在生成'):self.ready(actor)
 
+    @decisions(0,0,0,syncs=2)
     def test_unarchived_images_remain_pending_and_cannot_use_forged_preview(self):
         actor=self.actor();state,_=self.plan(actor);self.publish(actor,state,{})
         with self.assertRaisesRegex(ValueError,'归档'):self.card(actor)
         with self.assertRaisesRegex(ValueError,'尚待'):self.ready(actor)
 
+    @decisions(0,0,0,syncs=1,conversions=2)
     def test_offline_rebuild_preserves_original_objects_and_does_not_invent_consent(self):
         import tempfile
         from pathlib import Path
@@ -178,6 +189,7 @@ class DesignReviews(OwnedRedis, unittest.TestCase):
         self.assertEqual(reader.get(ref),state)
         with self.assertRaisesRegex(ValueError,'尚待'):self.ready(actor)
 
+    @decisions(2,2,2,syncs=4)
     def test_new_generation_identity_requires_review_even_with_identical_bytes(self):
         actor=self.actor();state,manifest=self.plan(actor)
         self.decide(actor,self.card(actor),selected_ids=['image_a','image_b']);self.ready(actor)
@@ -193,6 +205,7 @@ class DesignReviews(OwnedRedis, unittest.TestCase):
             generation_scope.sync(cur,actor[0],prepared,source_job_id=original_job,source_targets=['image_a'])
         self.publish(actor,state,manifest);self.ready(actor)
 
+    @decisions(1,1,1,syncs=1,submits=3,jobs=1)
     def test_real_media_submit_checks_review_before_consuming_paid_approval(self):
         from shared import media,media_queue,script_confirmation
         actor=self.actor();state,manifest=self.plan(actor)
@@ -227,6 +240,7 @@ class DesignReviews(OwnedRedis, unittest.TestCase):
         with db.tx() as cur:
             return db.enqueue(cur,actor[0],source+':'+(request or db.ident()),source,{'text':text})
 
+    @decisions(1,0,0,syncs=1,inputs=2)
     def test_real_user_citation_only_confirms_selected_images_and_closes_matching_card(self):
         actor=self.actor();self.plan(actor);card=self.card(actor)
         tid=self.input(actor,'[引用素材：主角（image_a）]确认图片')
@@ -240,6 +254,7 @@ class DesignReviews(OwnedRedis, unittest.TestCase):
             self.assertEqual(old['response']['selected_ids'],['image_a'])
         self.input(actor,'跳过验图，继续拍摄');self.ready(actor)
 
+    @decisions(0,0,0,syncs=3,inputs=2)
     def test_old_user_request_cannot_confirm_regenerated_or_later_completed_image(self):
         actor=self.actor();state,manifest=self.plan(actor);request=db.ident()
         original=self.input(actor,'确认图片',request);self.ready(actor)
@@ -253,6 +268,7 @@ class DesignReviews(OwnedRedis, unittest.TestCase):
         self.plan(second);self.input(second,'继续拍摄',request)
         with self.assertRaisesRegex(ValueError,'尚待'):self.ready(second)
 
+    @decisions(0,0,0,syncs=1,inputs=3)
     def test_tool_result_quoted_instruction_and_revision_feedback_do_not_confirm(self):
         actor=self.actor();self.plan(actor)
         self.input(actor,'确认图片',source='media')
@@ -260,6 +276,7 @@ class DesignReviews(OwnedRedis, unittest.TestCase):
             self.input(actor,text)
         with self.assertRaisesRegex(ValueError,'尚待'):self.ready(actor)
 
+    @decisions(0,0,0,syncs=1,inputs=1)
     def test_user_enqueue_rollback_and_admission_rejection_leave_reviews_pending(self):
         actor=self.actor();self.plan(actor)
         with self.assertRaisesRegex(RuntimeError,'rollback'):
@@ -271,6 +288,7 @@ class DesignReviews(OwnedRedis, unittest.TestCase):
                 self.input(actor,'确认图片')
         with self.assertRaisesRegex(ValueError,'尚待'):self.ready(actor)
 
+    @decisions(0,0,0,syncs=3,inputs=1)
     def test_user_confirmation_uses_current_run_and_does_not_touch_other_owner(self):
         actor=self.actor();state,manifest=self.plan(actor)
         other=self.actor();self.plan(other)
@@ -279,6 +297,7 @@ class DesignReviews(OwnedRedis, unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'尚待'):self.ready(other)
         with db.tx() as cur:self.assertEqual(len(design_reviews.pending(cur,actor[0],'other_run')),2)
 
+    @decisions(0,0,0,syncs=2,inputs=1)
     def test_new_publication_cannot_reuse_concurrent_earlier_input_consent(self):
         from threading import Event
         actor=self.actor();state,manifest=self.plan(actor)
@@ -294,6 +313,7 @@ class DesignReviews(OwnedRedis, unittest.TestCase):
             future.result(timeout=15)
         with self.assertRaisesRegex(ValueError,'尚待'):self.ready(actor)
 
+    @decisions(0,0,0,syncs=1,inputs=2)
     def test_non_confirmation_input_has_no_review_queries(self):
         actor=self.actor();self.plan(actor)
         with patch('shared.design_reviews.user_input',wraps=design_reviews.user_input) as observed:

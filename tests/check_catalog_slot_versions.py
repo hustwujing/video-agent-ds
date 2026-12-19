@@ -1,5 +1,6 @@
 """Real SQL: browse slots come from the returned immutable material version."""
 import os
+from todos_slot_evidence import slot_reads
 from unittest.mock import patch
 
 import check_real_machine_expansion as lab
@@ -21,6 +22,7 @@ class CatalogSlotVersions(lab.RealMySQL):
         doc.update(_material_item_id=item,_material_item_version=version)
         return doc
 
+    @slot_reads('sizes','body')
     def test_browse_restores_actor_and_environment_without_mixing_current_version(self):
         first=self.publish(self.descriptor())
         self.publish(self.descriptor('新版主演'),item=first['_material_item_id'],version=2)
@@ -33,6 +35,7 @@ class CatalogSlotVersions(lab.RealMySQL):
         self.assertNotIn('DO_NOT_COPY',str(result))
         self.assertEqual(materials.document_hash(first),original_hash)
 
+    @slot_reads('search')
     def test_empty_query_only_and_index_only_rows_do_not_hydrate_metadata(self):
         with patch.object(material_search,'candidates',return_value=[]), \
                 patch.object(catalog_service,'add_slots',side_effect=AssertionError('query hydrated slots')):
@@ -41,6 +44,7 @@ class CatalogSlotVersions(lab.RealMySQL):
         with patch.object(db,'tx',side_effect=AssertionError('index-only read SQL')):
             catalog_service.add_slots([row],[])
 
+    @slot_reads('sizes','body','sizes','body')
     def test_absent_and_null_slot_lists_are_empty(self):
         for metadata in ({},{'slots':None}):
             with self.subTest(metadata=metadata):
@@ -48,6 +52,7 @@ class CatalogSlotVersions(lab.RealMySQL):
                 with patch.object(material_search,'candidates',return_value=[doc]):
                     self.assertEqual(catalog_service.search('',['blueprint'])['results'][0]['slots'],[])
 
+    @slot_reads('sizes','sizes')
     def test_page_and_document_budgets_fail_before_body_query(self):
         descriptor=self.descriptor('大'*2000)
         doc=self.publish(descriptor)
@@ -64,6 +69,7 @@ class CatalogSlotVersions(lab.RealMySQL):
             with self.assertRaisesRegex(ValueError,'byte budget'):
                 catalog_service.add_slots(rows,docs)
 
+    @slot_reads('sizes')
     def test_missing_exact_version_never_falls_back_to_new_version(self):
         doc=self.publish(self.descriptor())
         self.publish(self.descriptor('新'),item=doc['_material_item_id'],version=2)
@@ -74,6 +80,7 @@ class CatalogSlotVersions(lab.RealMySQL):
             with self.assertRaisesRegex(ValueError,'version unavailable'):
                 catalog_service.search('',['blueprint'])
 
+    @slot_reads('explain')
     def test_slot_reads_use_exact_unique_version_keys(self):
         docs=[self.publish(self.descriptor()) for _ in range(4)]
         pairs=tuple((doc['_material_item_id'],doc['_material_item_version']) for doc in docs)

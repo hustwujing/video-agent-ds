@@ -6,6 +6,7 @@ import sys
 import tempfile
 from time import monotonic
 import unittest
+from todos_upload_evidence import uploads
 from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'dsh-worker'))
@@ -44,6 +45,7 @@ class UploadRestoration(unittest.TestCase):
         return plan_uploads.hydrate(self.args,self.root,self.manifest,self.store,
             check=check,deadline=deadline or monotonic()+10)
 
+    @uploads(1,1)
     def test_real_object_restores_original_and_replaces_incorrect_local_copy(self):
         (self.root/self.name).write_bytes(b'not-the-original')
         unused = dict(self.row,upload_id='upl_87654321',local_path=str(self.root/'runs/uploads/unused.mp4'))
@@ -55,6 +57,7 @@ class UploadRestoration(unittest.TestCase):
         self.assertEqual(self.index.read_bytes(),original_index)
         self.assertEqual(list(self.root.glob('.plan-upload-*')),[])
 
+    @uploads(2,0)
     def test_paths_and_multi_image_input_select_only_exact_index_objects(self):
         self.args={'slots':{'A':{'upload_ids':['upload:'+self.uid,self.uid]}},
                    'ref':str(self.root/self.name)}
@@ -62,6 +65,7 @@ class UploadRestoration(unittest.TestCase):
         self.assertEqual(plan_uploads.selected({'remove_refs':['upload:'+self.uid]},
                                               self.root,self.manifest),{})
 
+    @uploads(6,0,rejected=6)
     def test_missing_workspace_path_digest_and_duplicate_proofs_fail_before_transfer(self):
         scenarios=[dict(self.row,local_path='/outside/original.png'),
                    dict(self.row,local_path=str(self.root/'runs/uploads/../../outside.png')),
@@ -77,6 +81,7 @@ class UploadRestoration(unittest.TestCase):
             with self.assertRaises(ValueError):self.hydrate()
         self.assertFalse((self.root/self.name).exists())
 
+    @uploads(1,1)
     def test_authorized_workspace_copy_keeps_original_index_identity(self):
         self.row.update(conversation_id='original-conversation',conversation_ids=['original-conversation'])
         self.save([self.row])
@@ -85,6 +90,7 @@ class UploadRestoration(unittest.TestCase):
         self.assertEqual(self.index.read_bytes(),original_index)
         self.assertEqual((self.root/self.name).read_bytes(),self.source.read_bytes())
 
+    @uploads(3,0,rejected=3)
     def test_index_and_reference_bounds_reject_without_download(self):
         with patch.object(plan_uploads,'transfer',side_effect=AssertionError('must reject before I/O')):
             self.args={'slots':['upload:upl_'+f'{i:08x}' for i in range(65)]}
@@ -95,6 +101,7 @@ class UploadRestoration(unittest.TestCase):
             self.save([dict(self.row,upload_id=f'upl_{i:08x}') for i in range(2049)])
             with self.assertRaisesRegex(ValueError,'数量'):self.hydrate()
 
+    @uploads(1,1)
     def test_corrupt_object_preserves_original_local_file_and_index(self):
         target = self.root/self.name
         target.write_bytes(b'previous-local')
@@ -106,6 +113,7 @@ class UploadRestoration(unittest.TestCase):
         self.assertEqual(self.index.read_bytes(),original_index)
         self.assertEqual(list(self.root.glob('.plan-upload-*')),[])
 
+    @uploads(1,1)
     def test_slow_transfer_uses_one_batch_deadline_without_retry(self):
         requested,disconnected,calls = self.slow_server()
         self.ref.update(size=100000,sha256='a'*64)
@@ -121,6 +129,7 @@ class UploadRestoration(unittest.TestCase):
         self.assertFalse((self.root/self.name).exists())
         self.assertEqual(list(self.root.glob('.plan-upload-*')),[])
 
+    @uploads(1,1)
     def test_cancelled_transfer_reaps_process_and_leaves_no_partial_input(self):
         requested,disconnected,calls = self.slow_server()
         self.ref.update(size=100000,sha256='b'*64)

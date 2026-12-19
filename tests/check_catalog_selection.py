@@ -3,6 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 import os
 import unittest
+from todos_decision_evidence import decisions
 
 import check_v4_interactions as fixtures
 from shared import db, interactions, catalog_selection
@@ -44,6 +45,7 @@ class CatalogSelection(OwnedRedis, unittest.TestCase):
             db.fence(cur,actor[0],actor[3])
             catalog_selection.require_tokens(cur,actor[0],tokens)
 
+    @decisions(1,0,0)
     def test_get_search_and_default_selection_are_not_consent(self):
         actor=self.actor(); self.material(actor)
         with db.tx() as cur:
@@ -52,6 +54,7 @@ class CatalogSelection(OwnedRedis, unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'确认'):
             self.require(actor,'char:actor_a')
 
+    @decisions(1,1,1)
     def test_actual_click_only_grants_exact_variants_and_original_material_version(self):
         actor=self.actor(); item=self.material(actor)
         card=self.card(actor,('char:actor_a','char:actor_a#winter'))
@@ -68,6 +71,7 @@ class CatalogSelection(OwnedRedis, unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'版本'):
             self.require(actor,'char:actor_a')
 
+    @decisions(1,1,0)
     def test_click_rollback_does_not_grant_consent(self):
         actor=self.actor(); self.material(actor); card=self.card(actor)
         with self.assertRaisesRegex(RuntimeError,'rollback'):
@@ -78,6 +82,7 @@ class CatalogSelection(OwnedRedis, unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'确认'):
             self.require(actor,'char:actor_a')
 
+    @decisions(2,2,2)
     def test_decline_keeps_previous_confirmed_variant_but_not_new_one(self):
         actor=self.actor(); self.material(actor)
         self.decide(actor,self.card(actor),selected_ids=['0'])
@@ -86,6 +91,7 @@ class CatalogSelection(OwnedRedis, unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'确认'):
             self.require(actor,'char:actor_a#winter')
 
+    @decisions(2,2,0)
     def test_stale_revision_foreign_owner_and_lost_lease_cannot_confirm(self):
         actor=self.actor(); self.material(actor); card=self.card(actor)
         with self.assertRaises(ValueError):
@@ -97,6 +103,7 @@ class CatalogSelection(OwnedRedis, unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'确认'):
             self.require(actor,'char:actor_a')
 
+    @decisions(1,2,1)
     def test_simultaneous_different_choices_grant_only_winner(self):
         actor=self.actor(); self.material(actor); card=self.card(actor,('char:actor_a','char:actor_a#winter'))
         barrier=Barrier(2)
@@ -113,6 +120,7 @@ class CatalogSelection(OwnedRedis, unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'确认'):
             self.require(actor,'char:actor_a'+('#winter' if won[0]=='0' else ''))
 
+    @decisions(3,0,0)
     def test_wrong_card_kind_or_mode_and_missing_binding_fail_closed(self):
         actor=self.actor(); self.material(actor)
         for extra in ({'selection_mode':'single'},{'gate_type':'style_select'}):
@@ -121,6 +129,7 @@ class CatalogSelection(OwnedRedis, unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'绑定'):
             self.card(actor,('char:unseen',))
 
+    @decisions(1,1,1)
     def test_unused_pending_does_not_block_confirmed_cast(self):
         actor=self.actor(); self.material(actor)
         self.decide(actor,self.card(actor),selected_ids=['0'])
@@ -128,6 +137,7 @@ class CatalogSelection(OwnedRedis, unittest.TestCase):
             catalog_selection.remember_search(cur,actor[0],{'results':[{'entity_type':'character','id':'unrelated'}]})
         self.require(actor,'char:actor_a')
 
+    @decisions(1,1,1,conversions=2)
     def test_migration_uses_original_released_card_refs_and_is_repeatable(self):
         from scripts import convert_catalog_selection as convert
         from shared import maintenance
@@ -142,6 +152,7 @@ class CatalogSelection(OwnedRedis, unittest.TestCase):
             self.assertEqual(convert.run()['confirmed'],1)
         self.require(actor,'char:actor_a')
 
+    @decisions(1,1,1,conversions=1)
     def test_migration_missing_original_refs_requires_reconfirmation(self):
         from scripts import convert_catalog_selection as convert
         from shared import maintenance
@@ -153,6 +164,7 @@ class CatalogSelection(OwnedRedis, unittest.TestCase):
             self.assertEqual(convert.run()['reconfirm'],1)
         with self.assertRaisesRegex(ValueError,'确认'):self.require(actor,'char:actor_a')
 
+    @decisions(0,0,0,conversions=1)
     def test_interrupted_migration_keeps_startup_blocked(self):
         from scripts import convert_catalog_selection as convert
         from shared import maintenance,v4_schema
@@ -163,6 +175,7 @@ class CatalogSelection(OwnedRedis, unittest.TestCase):
             convert.mark('ready')
         v4_schema.require_ready()
 
+    @decisions(1,1,1)
     def test_pending_memory_and_exact_queries_ignore_large_unrelated_history(self):
         from shared import director_context
         from time import monotonic
@@ -184,6 +197,7 @@ class CatalogSelection(OwnedRedis, unittest.TestCase):
             self.assertTrue(counts,plan)
             self.assertTrue(all(float(rows)*int(loops)<=3 for rows,loops in counts),plan)
 
+    @decisions(1,1,1,conversions=2)
     def test_actual_click_migration_preserves_historical_plan_without_added_origin_fields(self):
         import tempfile
         from pathlib import Path

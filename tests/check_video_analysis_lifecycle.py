@@ -4,6 +4,7 @@ from threading import Barrier
 import os
 import time
 import unittest
+from todos_media_evidence import media_case
 from unittest.mock import patch
 
 import check_director_model_lifecycle as fixtures
@@ -31,6 +32,7 @@ class VideoAnalysisLifecycle(OwnedRedis,unittest.TestCase):
     fixture = fixtures.DirectorModelLifecycle.fixture
     scope = fixtures.DirectorModelLifecycle.scope
 
+    @media_case('reference_analyze',claims=2,requests_expected=1,reserves=4)
     def test_archive_recovery_is_original_running_job_and_cannot_create_model_calls(self):
         scope, accepted, job, payload = self.running()
         original, _ = discovery_models.reserve(job, 'reference_analysis', payload)
@@ -61,6 +63,7 @@ class VideoAnalysisLifecycle(OwnedRedis,unittest.TestCase):
         state = video_analysis.submit(*scope, {'action':'get', 'task_id': accepted['task_id']})
         self.assertEqual((state['revision'], state['status']), (1, 'running'))
 
+    @media_case('reference_analyze',requests_expected=1,reserves=1)
     def test_archive_recovery_does_not_requeue_unknown_cancelled_or_exhausted(self):
         _, _, job, payload = self.running()
         failure = Failure('video_analysis_storage_timeout', 'temporary', 'video_analysis', '', False, 'completed')
@@ -94,6 +97,7 @@ class VideoAnalysisLifecycle(OwnedRedis,unittest.TestCase):
         payload = {'model':frozen['effective_settings']['model'],'analysis_step':0,'max_tokens':200,'input':'original'}
         return scope, accepted, job, payload
 
+    @media_case('reference_analyze',requests_expected=1,reserves=4)
     def test_concurrent_original_step_submits_once_and_recovery_reuses_response(self):
         _, _, job, payload = self.running()
         barrier = Barrier(2)
@@ -116,6 +120,7 @@ class VideoAnalysisLifecycle(OwnedRedis,unittest.TestCase):
             cur.execute('SELECT request_key FROM discovery_model_attempts WHERE job_id=%s LIMIT 5',(job['id'],))
             self.assertEqual(cur.fetchall(),[{'request_key':original}])
 
+    @media_case('reference_analyze',requests_expected=1,reserves=3)
     def test_removed_model_keeps_original_read_but_blocks_next_segment(self):
         _, _, job, payload = self.running()
         key,_ = discovery_models.reserve(job,'reference_analysis',payload)
@@ -126,6 +131,7 @@ class VideoAnalysisLifecycle(OwnedRedis,unittest.TestCase):
                 discovery_models.reserve(job,'reference_analysis',{**payload,'analysis_step':1})
         self.assertEqual(raised.exception.failure.code,'video_analysis_model_removed')
 
+    @media_case('reference_analyze',requests_expected=1,reserves=2,submissions=2)
     def test_unknown_blocks_changed_step_and_new_operation(self):
         scope, accepted, job, payload = self.running()
         key,_ = discovery_models.reserve(job,'reference_analysis',payload)
@@ -136,6 +142,7 @@ class VideoAnalysisLifecycle(OwnedRedis,unittest.TestCase):
         with self.assertRaises(OperationError):
             video_analysis.submit(*scope,{'action':'query','task_id':accepted['task_id'],'expected_revision':1,'question':'原片细节？'})
 
+    @media_case('reference_analyze',requests_expected=1,reserves=2)
     def test_slot_and_attempt_rollback_together_before_any_remote_request(self):
         _, _, job, payload = self.running()
         from pymysql.cursors import DictCursor as Cursor
@@ -152,6 +159,7 @@ class VideoAnalysisLifecycle(OwnedRedis,unittest.TestCase):
             self.assertEqual(db.decode(cur.fetchone()['payload'])['_analysis']['slots'],{})
         self.assertIsNotNone(discovery_models.reserve(job,'reference_analysis',payload)[0])
 
+    @media_case('reference_analyze reference_analyze reference_analyze',submissions=5,claims=2,finishes=2)
     def test_create_query_refine_freeze_source_and_keep_every_revision(self):
         scope, accepted, job, _ = self.running()
         result = publication(job)
@@ -191,6 +199,7 @@ class VideoAnalysisLifecycle(OwnedRedis,unittest.TestCase):
         with self.assertRaises(OperationError):
             scriptwriters.prepare(other[0],other[2],other[1],{'action':'create','brief':brief})
 
+    @media_case('reference_analyze',finishes=1)
     def test_cancel_retains_original_artifact_without_advancing_task(self):
         scope, accepted, job, _ = self.running()
         video_analysis.submit(*scope,{'action':'cancel','task_id':accepted['task_id'],'expected_revision':1})
@@ -202,6 +211,7 @@ class VideoAnalysisLifecycle(OwnedRedis,unittest.TestCase):
         self.assertTrue(stored['artifact_available'])
         self.assertEqual(stored['status'],'cancelled')
 
+    @media_case('reference_analyze',finishes=1)
     def test_missing_archival_cannot_publish_completed(self):
         scope, accepted, job, _ = self.running()
         self.assertEqual(media.finish(job,result={'summary':'不能冒充归档成功'}),'failed')
