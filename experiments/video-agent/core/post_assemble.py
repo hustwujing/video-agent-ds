@@ -38,7 +38,7 @@ from .media_ops import probe_media, sha256_file
 from .post_audio import resolve_audio, resolve_sfx
 from .subtitle_timing import (
     MAX_SHOT_TURNS, MAX_SUBTITLES, _align_subtitle_turns, _same_take, _shot_asr_cues, _split_and_clean_subtitle_entries,
-    _strip_subtitle_speaker_prefix, _subtitle_origin, _whole_shot_subtitles,
+    _check_subtitle_entries, _strip_subtitle_speaker_prefix, _subtitle_origin, _whole_shot_subtitles,
 )
 from .orchestrator import audit_ref_sources, _recompute_summary, _run_state_lock, load_run_state, run_dir_of, save_run_state
 
@@ -207,7 +207,21 @@ def _audio_has_audible_signal(
     return max_db > floor_db
 
 
-def _extract_cached_audio_levels(shot, src_video, qc_reports=None, *, run_id=None):
+def _assembly_digest():
+    """Bound digest reuse to unchanged files within one assembly."""
+    @lru_cache(maxsize=4096)
+    def read(path, identity):
+        return sha256_file(path)
+
+    def digest(path):
+        stat = path.stat()
+        if stat.st_size > configured("MAX_UPLOAD_BYTES"):
+            return None
+        return read(path, (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns))
+    return digest
+
+
+def _extract_cached_audio_levels(shot, src_video, qc_reports=None, *, run_id=None, digest_for=sha256_file):
     """Reuse a whole-file L0 measurement only for the exact rendered bytes."""
     def candidates():
         for take in reversed(shot.get("takes") or []):
@@ -238,7 +252,7 @@ def _extract_cached_audio_levels(shot, src_video, qc_reports=None, *, run_id=Non
         mean, peak = audit.get("mean_volume_db"), audit.get("max_volume_db")
         if not all(type(x) in (int, float) and math.isfinite(x) for x in (mean, peak)):
             continue
-        digest = digest or sha256_file(src_video)
+        digest = digest or digest_for(src_video)
         if digest == audit["media_sha256"]:
             return mean, peak
     return None
@@ -460,8 +474,8 @@ def post_assemble(
     from shared.script_contract import require_current_takes
     require_current_takes(state)
     raw_subtitles = subtitles_override if subtitles_override is not None else state.get("subtitles") or []
-    if not isinstance(raw_subtitles, list) or len(raw_subtitles) > MAX_SUBTITLES:
-        raise ValueError("字幕格式错误或条数超出合片处理上限，请分段处理")
+    _check_subtitle_entries(raw_subtitles)
+    digest_for = _assembly_digest()
     post_audio_input_paths(state)
     shared = load_shared_assets()
     preset_id = editing_preset_id or state.get("editing_preset_id") or "edit_mv_beat_sync"
@@ -628,7 +642,7 @@ def post_assemble(
                 clip_loudnorm_lufs=clip_level_lufs,
                 is_silent_or_ambient_shot=shot_is_ambient_only,
                 cached_audio_levels=(
-                    _extract_cached_audio_levels(shot, src, state.get("qc_reports"), run_id=run_id)
+                    _extract_cached_audio_levels(shot, src, state.get("qc_reports"), run_id=run_id, digest_for=digest_for)
                     if clip_level_lufs is not None and trim_ms is None else None
                 ),
             )
@@ -694,7 +708,7 @@ def post_assemble(
             for sr in shot_reports:
                 sid = sr["shot_id"]
                 cues = _shot_asr_cues(state.get("qc_reports") or [], sr, shot_by_id[sid].get("dialogue_text") or "",
-                                      run_id=run_id)
+                                      run_id=run_id, digest=digest_for)
                 if len(cues) > remaining_asr:
                     raise ValueError("语音字幕条数超出合片处理上限，请分段处理")
                 asr_by_shot[sid] = cues

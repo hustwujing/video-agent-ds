@@ -11,7 +11,7 @@
 | 上次源适配基线 | `80c7105c79b6a9b68cd95278413183d276d0e36d` |
 | 本次固定源 | `a2c51887bbfd1aecf17d42100077a1f0f34c444e` |
 | 小白实施基线 | `da121b8c93c8a13d678ffaf10956a3518238a913` |
-| 目标 | `feat/source-todos-20261219` 工作树；尚未形成最终提交 |
+| 目标 | `feat/source-todos-20261219` 工作树；首阶段已推送 971bbe3，后续复核中 |
 | 部署验证 | 尚未执行本轮部署；不将工作树实现视作线上能力 |
 
 2026-12-19 以源仓库两固定提交的 `git diff --name-status --no-renames -z` 重新核对
@@ -77,10 +77,16 @@
 | R14：源 `execution/design_stage`／`recovery.archive_design_take` 和视频 Take 保存当次实际输入 | 原 provider receipt 引用不可变输入对象 → core 恢复／归档 → 原工作区视图与历史预览；详见[Take 输入](SOURCE_TODOS_TAKE_INPUTS.md) | 已补上传前后原身份复核、冻结参数文件、冷恢复原模型／正文、旧缺失不伪造、去重保留缺失、软删除盘点。九项隔离 SQL／对象／实际 executor、七项原存储专项和 Chromium 一项完成过程验收；原供应商十项、取消接管四项回归通过 | 已补累计正文入口、批次预留和原任务恢复。37 项本地与 49 项隔离回归通过。待核对存量规模与集群负载 |
 | R15 源 `drawers.js/renderSettings` 与 `protocol.js/buildSettingsPatch` 的视频设置 | Studio 原报价卡 → DSH 原确认范围 → 原编译器 budget 与 shot_refs → 新剧本确认或同范围重新报价 | 图片与视频设置 12 项 SQL／CLI、2 项 Chromium 通过，含混合值、缺失引用阻断、刷新、断网复用原请求和零生成提交 | 入口已接入，真实供应商能力和线上卡片待验 |
 | R16 源 execution 与 recovery 的旧 Take、产物下载和失败修复 | 原 Media → core.executor 收集和原子合并，shared.provider 与 external_reconciliation 匹配同一任务号，原队列和 SQL 权威不变 | 旧工作区中断后回收、404、下载截断、额度下调、任务号冲突、兄弟回收和重复操作详见[恢复矩阵](SOURCE_TODOS_TAKE_INPUTS.md) | 生成链路统一验收 80/80 和对账等 34 项回归通过。真实付费链路另验 |
-| R17 源 orchestration/timing、shot_compiler、post_assemble、video_read 的多句台词和语音时间窗 | 原编译和修订阶段通过 core/subtitle_timing 按镜头保存每句，Media 后期复用拍摄质检与 FFmpeg，审批及工作区发布事务不变 | 时序单测 9 项，真实合片 7 项，L0 技术质检 5 项，独立本地 ASR 17 项。真实合片使用受控语音时间输入，语音模型另测，仍需实际成片验收 |
+| R17 源 orchestration/timing、shot_compiler、post_assemble、video_read 的多句台词和语音时间窗 | 原编译和修订阶段通过 core/subtitle_timing 按镜头保存每句，Media 后期复用拍摄质检与 FFmpeg，审批及工作区发布事务不变 | 时序单测 10 项，真实合片 8 项，L0 技术质检 5 项，独立本地 ASR 17 项。真实合片使用受控语音时间输入，语音模型另测，仍需实际成片验收 |
 | R18 小白新增状态的迁移、原请求恢复与发布保护 | scripts/migrate_source_todos 与原 MySQL 维护锁、备份和恢复流程 | 隔离库迁移 12 项通过，含拒绝漂移、旧回执与完整备份回灌。未操作线上库 |
+| R19 源 `script_writer.send_script_writer_a2a_message`、`load_script_artifact` 的建稿、修订和读旧稿 | DSH `Tools.call` 调用 `scriptwriter.Runtime` 与原 CLI，`shared.scriptwriters` 在对话租约内锁定版本并关联模型请求与对象回执 | 9 项生命周期、7 项工具路径通过。重复调用、存储失败恢复、并发竞争与局部编辑均核对真实 SQL 记录和请求数。云模型响应受控 |
+| R20 源 `script_confirmation.confirm_script_session`、`script_handoff.inherit_confirmation` 的原稿确认与分镜继承 | `Tools.ask_user` 与 `interactions.respond` 绑定卡片，编辑由宿主续办，DSH 分镜读取 `handoff_snapshot`，计划发布事务执行 `script_confirmation.inherit` | 6 项确认与 4 项交接通过。重复回执唯一，过时卡、交接中改稿和新视觉内容无法继承旧授权。未创建付费审批。分镜与编剧上游响应受控 |
 
-R17 私有记录为 `post-leaf-tests.log`、`post-timing-r3-acceptance.json` 和
+R19、R20 私有记录为 `writer-combined-r1-acceptance.json`，共 26 项。初次采集遗漏
+非法输入触发的两次初始化，且无分镜时空查询返回元组造成采集错误。已修正对应
+次数与空集处理，验证成功、失败、迟到及重放，逐项匹配错误阶段与次数。
+
+R17 私有记录为 `post-bound-r1.log`、`post-timing-r4-acceptance.json` 和
 `post-timing-asr.log`。逐项检查字幕的原拍摄版本、变速、静音尾段、手工偏移、
 多说话人、独立标题、删镜头／重排以及跳过后恢复。真实合片每次校验原素材摘要、
 输出所在工作区、字幕文件、烧录路径与唯一新增发布记录。中文样本做了首中尾
@@ -142,8 +148,9 @@ Milvus 比较及十万用户到达是三个不同层次，不能用其中一个�
 
 ## 最终报告必须补齐的内容
 
-统一 manifest 已登记 37 个专项套件的 266 个依赖场景及五个浏览器场景，保留原
-Case ID；当前总数 1329（含既有套件另外增加的十项方法）。逐项按过程证据判定。
+统一 manifest 已登记 37 个专项套件的 267 个依赖场景及五个浏览器场景，保留原
+Case ID；当前总数 1330（含既有套件另外增加的十项方法）。逐项按过程证据判定。
+首轮 271 项记录在 `todos-stage1-acceptance.json`，50 项通过、48 项待复核、173 项未识别出完整执行结果。随后补入同路径替换字幕场景，各次复跑单列，未累加计数。
 尚缺逐例过程证据的 SQL／CLI 场景仍不能按普通 unittest 成功自动放行。两个新增
 浏览器场景已通过统一有界采集，2 passed、0 needs_review，私有报告
 `todos-browser-acceptance.json`；它们使用受控 HTTP，不充当 84 个专项中十项

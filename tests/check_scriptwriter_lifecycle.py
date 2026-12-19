@@ -8,6 +8,7 @@ from unittest.mock import patch
 import check_director_model_lifecycle as fixtures
 from shared import db, scriptwriters as writer
 from shared.errors import Cancelled, OperationError
+from todos_writer_evidence import writer_case
 
 
 REF = {'sha256': '1' * 64, 'size': 20}
@@ -50,6 +51,7 @@ class WriterLifecycle(unittest.TestCase):
             cur.execute('UPDATE conversations SET lease=%s WHERE id=%s', (lease, scope[0]))
         return scope[0], lease, scope[2]
 
+    @writer_case(tasks=1, actions=['create'], started=1, published=1, recovered=0)
     def test_two_connections_accept_identical_create_once(self):
         scope = self.scope()
         prepared = self.prepare(scope, CREATE)
@@ -69,6 +71,7 @@ class WriterLifecycle(unittest.TestCase):
             with self.assertRaises(OperationError):
                 self.reserve(scope, {**CREATE, 'brief': {'topic': '另一稿'}})
 
+    @writer_case(tasks=1, actions=['create', 'reply'], started=2, published=2, recovered=0)
     def test_concurrent_answers_cas_and_clarification_has_no_artifact_version(self):
         scope = self.scope()
         op = self.reserve(scope)
@@ -93,6 +96,7 @@ class WriterLifecycle(unittest.TestCase):
         self.assertEqual(first['original_operation']['revision'], 2)
         self.assertEqual(db.decode(first['original_operation']['result_ref']), SECOND)
 
+    @writer_case(tasks=1, actions=['create'], started=0, published=0, recovered=0)
     def test_cancel_expiry_and_cross_conversation_never_reserve(self):
         scope = self.scope()
         prepared = self.prepare(scope, CREATE)
@@ -110,6 +114,7 @@ class WriterLifecycle(unittest.TestCase):
         with self.assertRaises(OperationError):
             self.prepare(self.scope(), {'action': 'get', 'task_id': op['task_id']})
 
+    @writer_case(tasks=1, actions=['create', 'revise'], started=1, published=1, recovered=0)
     def test_frozen_settings_survive_configuration_change_and_new_prepare_race(self):
         scope = self.scope()
         prepared = self.prepare(scope, CREATE)
@@ -129,6 +134,7 @@ class WriterLifecycle(unittest.TestCase):
             newer = self.reserve(scope, args, prepared)
         self.assertEqual(newer['revision'], 2)
 
+    @writer_case(tasks=1, actions=['create', 'edit'], started=1, published=2, recovered=0)
     def test_local_edit_consumes_no_model_budget_and_invalid_publish_rolls_back(self):
         scope = self.scope()
         op = self.reserve(scope)
@@ -156,6 +162,7 @@ class WriterLifecycle(unittest.TestCase):
         historical = self.prepare(scope, {'action': 'get', 'task_id': op['task_id'], 'artifact_version': 1})
         self.assertEqual(db.decode(historical['original_operation']['result_ref']), REF)
 
+    @writer_case(tasks=1, actions=['create'], started=1, published=0, recovered=0)
     def test_unknown_blocks_new_revision_and_late_failure_cannot_weaken_fact(self):
         scope = self.scope()
         op = self.reserve(scope)
@@ -166,6 +173,7 @@ class WriterLifecycle(unittest.TestCase):
         with self.assertRaises(OperationError):
             self.reserve(scope, {'action': 'revise', 'task_id': op['task_id'], 'expected_revision': 1, 'feedback': '重发'})
 
+    @writer_case(tasks=2, actions=['create', 'create'], started=1, published=0, recovered=1)
     def test_late_result_requires_current_parent_and_exact_original_version(self):
         scope = self.scope()
         op = self.reserve(scope)
@@ -194,6 +202,7 @@ class WriterLifecycle(unittest.TestCase):
         with self.assertRaises(OperationError):
             writer.receipt(op, result_ref=SECOND)
 
+    @writer_case(tasks=1, actions=['create'], started=1, published=0, recovered=0)
     def test_takeover_keeps_checkpoint_and_global_model_completed_fact(self):
         from shared import director_model_requests as ledger
         scope = self.scope()
@@ -217,6 +226,7 @@ class WriterLifecycle(unittest.TestCase):
         got = self.prepare(resumed, {'action': 'get', 'task_id': op['task_id']})['original_operation']
         self.assertEqual(writer.original_failure(got).failure.side_effect_state, 'completed')
 
+    @writer_case(tasks=1, actions=['create'], started=1, published=1, recovered=0)
     def test_budget_and_event_failure_rollback_task_and_operation(self):
         scope = self.scope()
         with patch('shared.scriptwriters.db.event', side_effect=RuntimeError('injected rollback')):

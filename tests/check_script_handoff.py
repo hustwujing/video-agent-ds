@@ -6,6 +6,7 @@ from unittest.mock import patch
 import unittest
 
 import check_real_machine_expansion as lab
+from todos_writer_evidence import handoff
 import check_writer_confirmation as fixtures
 from shared import db, director_model_requests as ledger, library_paths, script_confirmation
 from shared.workspace import read_state
@@ -35,7 +36,9 @@ class ScriptHandoff(lab.RealMySQL):
             'source_scene_ids': ['s1'], 'present_slots': ['A'],
             'raw_prompt': '中景，{{action:s1}} {{l1}}' + extra, 'dialogue_refs': [{'line_id': 'l1'}]}]}}
         def complete(messages, *, request_id, check, observation, **kw):
-            check();ledger.finish(request_id, 'completed');observation['side_effect_state']='completed'
+            check()
+            self.sent_requests.append(request_id)
+            ledger.finish(request_id, 'completed');observation['side_effect_state']='completed'
             return json.dumps(body, ensure_ascii=False)
         with patch('storyboard.ObjectStore.attachments', return_value=self.store), \
              patch('storyboard.transport.complete', side_effect=complete):
@@ -47,6 +50,7 @@ class ScriptHandoff(lab.RealMySQL):
             return tool.call('plan_init', {'storyboard_task_id': storyboard['task_id'],
                                           'storyboard_revision': storyboard['revision']})
 
+    @handoff('create ask_user reply director_storyboard_a2a plan_init')
     def test_exact_handoff_inherits_only_creative_consent_and_edits_invalidate(self):
         with library_paths.bound(self.folder / 'templates'):
             tool = self.tool('handoff-exact')
@@ -68,6 +72,7 @@ class ScriptHandoff(lab.RealMySQL):
                 script_confirmation.sync(cur, self.cid, prepared)
                 self.assertFalse(script_confirmation.read(cur, self.cid, rid)['script_confirmed'])
 
+    @handoff('create director_storyboard_a2a plan_init ask_user reply plan_init')
     def test_unconfirmed_or_disabled_cannot_inherit(self):
         with library_paths.bound(self.folder / 'templates'):
             tool = self.tool('handoff-unconfirmed')
@@ -82,6 +87,7 @@ class ScriptHandoff(lab.RealMySQL):
                 result = self.plan(other, board)
                 self.assertFalse(result['script_confirmation_inherited'])
 
+    @handoff('create ask_user reply director_storyboard_a2a plan_init')
     def test_new_visual_content_requires_review(self):
         with library_paths.bound(self.folder / 'templates'):
             tool = self.tool('handoff-extra')
@@ -89,6 +95,7 @@ class ScriptHandoff(lab.RealMySQL):
             result = self.plan(tool, self.storyboard(tool, draft, extra='突然出现陌生人。'))
             self.assertFalse(result['script_confirmation_inherited'])
 
+    @handoff('create ask_user reply director_storyboard_a2a edit plan_init', edits=1)
     def test_source_revision_change_between_storyboard_and_plan_is_rejected(self):
         with library_paths.bound(self.folder / 'templates'):
             tool = self.tool('handoff-stale')

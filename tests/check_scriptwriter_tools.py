@@ -4,6 +4,7 @@ import os
 from unittest.mock import patch
 import unittest
 
+from todos_writer_evidence import writer_tools
 import check_real_machine_expansion as lab
 import check_source_plan_tools as fixtures
 from shared import db, director_model_requests as ledger, library_paths, scriptwriters
@@ -16,6 +17,7 @@ CREATE = {'action': 'create', 'brief': {'production_mode': 'script', 'topic': '�
 class WriterTools(lab.RealMySQL):
     def setUp(self):
         fixtures.SourcePlanTools.setUp(self)
+        self.sent_requests = []
         with db.tx() as cur:
             cur.execute('UPDATE conversations SET director_turn_id=%s WHERE id=%s', (self.tid, self.cid))
         owned = patch('scriptwriter.ObjectStore.attachments', return_value=self.store)
@@ -42,6 +44,7 @@ class WriterTools(lab.RealMySQL):
             if output_progress:
                 self.assertTrue(callable(progress))
                 progress(128)
+            self.sent_requests.append(request_id)
             ledger.finish(request_id, 'completed')
             observation.update(side_effect_state='completed')
             return json.dumps(response if response is not None else self.response(), ensure_ascii=False)
@@ -53,6 +56,7 @@ class WriterTools(lab.RealMySQL):
                         'WHERE input_id=%s ORDER BY id LIMIT 1', (self.tid,))
             return cur.fetchone()
 
+    @writer_tools('create get revise', 'create revise', 2)
     def test_builtin_profile_reaches_real_cli_and_cold_restore_keeps_original_input(self):
         from shared import agent_builtin_profiles as builtin, agent_settings
         entries = builtin.entries('script_writer')
@@ -92,6 +96,7 @@ class WriterTools(lab.RealMySQL):
             self.assertEqual(model.call_args.args[0][0]['content'], original_system)
             self.assertEqual(model.call_count, 2)
 
+    @writer_tools('create create', 'create', 1)
     def test_stream_progress_uses_original_operation_and_replay_emits_nothing(self):
         with library_paths.bound(self.folder / 'templates'), self.model(output_progress=True) as model:
             first = self.tool('writer-progress').call('script_writer_a2a', CREATE)
@@ -109,6 +114,7 @@ class WriterTools(lab.RealMySQL):
                          (operation['task_id'], operation['revision'], 128))
         self.assertNotIn('content', events[0])
 
+    @writer_tools('create create edit get get', 'create edit', 1)
     def test_create_replay_edit_and_read_original_with_single_model_request(self):
         with library_paths.bound(self.folder / 'templates'), self.model() as model:
             tool = self.tool('writer-work')
@@ -143,6 +149,7 @@ class WriterTools(lab.RealMySQL):
                 cur.execute('SELECT id FROM media_jobs WHERE conversation_id=%s LIMIT 1', (self.cid,))
                 self.assertIsNone(cur.fetchone())
 
+    @writer_tools('create get', 'create', 1)
     def test_storage_failure_recovers_original_response_in_same_tool_without_second_model(self):
         from scriptwriter import Runtime
         original_put = Runtime.put
@@ -164,6 +171,7 @@ class WriterTools(lab.RealMySQL):
             self.assertEqual(recovered['artifact_version'], 1)
             self.assertEqual(model.call_count, 1)
 
+    @writer_tools('create get create', 'create', 1)
     def test_invalid_completed_response_retains_original_error_without_replay(self):
         with library_paths.bound(self.folder / 'templates'), self.model({'a2a_state': 'broken'}) as model:
             tool = self.tool('invalid-response')
@@ -179,6 +187,7 @@ class WriterTools(lab.RealMySQL):
                 self.tool('repeat-invalid').call('script_writer_a2a', CREATE)
             self.assertEqual(model.call_count, 1)
 
+    @writer_tools('create create', 'create', 0)
     def test_model_capacity_rejection_records_no_send_and_no_automatic_retry(self):
         with library_paths.bound(self.folder / 'templates'), self.model() as model, \
                 patch('scriptwriter.ledger.reserve', side_effect=ledger.Rejected(503, 'director_model_capacity')):
@@ -193,6 +202,7 @@ class WriterTools(lab.RealMySQL):
                 self.tool('capacity-repeat').call('script_writer_a2a', CREATE)
             model.assert_not_called()
 
+    @writer_tools('create create create to_video', 'create to_video', 1, initializes=3)
     def test_user_cannot_supply_private_context_or_override_model_and_script_converts_locally(self):
         with library_paths.bound(self.folder / 'templates'), self.model() as model:
             for brief in ({'topic': '越权', '_reference_snapshot': {}},

@@ -29,6 +29,18 @@ class SubtitleTiming(unittest.TestCase):
         with self.assertRaises(ValueError):
             timing._build_shot_subtitle_entries('s', '你好', 0, 4000, [{}]*1025)
 
+    def test_manual_and_generated_expansion_limits_before_saving(self):
+        pair = cue('s',0,500,'甲：走！ / 乙：好！')
+        timing._check_subtitle_entries([pair] * 512)
+        for entries in ([pair] * 513, [dict(pair, shot_id=str(i)) for i in range(2049)],
+                        [{'text':'啊' * 16385}], [None], {'text':'甲'}):
+            with self.assertRaises(ValueError):
+                timing._check_subtitle_entries(entries)
+        accepted = [pair] * timing.MAX_SUBTITLES
+        with self.assertRaises(ValueError):
+            timing._extend_subtitles(accepted, [pair])
+        self.assertEqual(len(accepted), timing.MAX_SUBTITLES)
+
     def test_split_structured_turns_and_preserve_short_windows(self):
         lines = [{'role':'甲','content':'早上好。'}, {'speaker':'乙','text':'好。'}]
         beats = [{'t':'0-2s','dialogue':'甲：早上好。'}, {'t':'2-6s','dialogue':'乙：好。'}]

@@ -51,7 +51,7 @@ from .loader import (
     load_json,
     load_shared_assets,
 )
-from .subtitle_timing import MAX_SUBTITLES, _build_shot_subtitle_entries, _subtitle_origin
+from .subtitle_timing import _build_shot_subtitle_entries, _check_subtitle_entries, _extend_subtitles, _subtitle_origin
 from .shot_compiler import (
     _strip_multiline_speaker_prefixes,
     build_qc_rubric,
@@ -2159,22 +2159,20 @@ def _sync_shot_subtitles(state, updates, *, previous_windows=None):
     for shot in state['video_shots']:
         sid = shot['shot_id']
         if sid not in windows and sid not in (previous_windows or {}):
-            result.extend(grouped.get(sid, []))
+            _extend_subtitles(result, grouped.get(sid, []))
             continue
         start, end = windows[sid] if sid in windows else (0, round(1000 * float(shot["duration_sec"])))
         if sid in updates:
             beats = shot.get('beats') or (shot.get('shot_spec') or {}).get('beats')
             pad = min(250, (end - start) // 4)
-            result.extend(_build_shot_subtitle_entries(sid, updates[sid], start + pad, end - pad, beats))
+            _extend_subtitles(result, _build_shot_subtitle_entries(sid, updates[sid], start + pad, end - pad, beats))
             continue
         old = (previous_windows or {}).get(sid)
         group = grouped.get(sid, [])
         if previous_windows is not None and not old and group:
             old = (0, end - start)
-        result.extend(_move_subtitles(group, old, (start, end)) if old else group)
-    result.extend(grouped.get(None, []))
-    if len(result) > MAX_SUBTITLES:
-        raise ValueError("字幕条数超出合片处理上限，请分段处理")
+        _extend_subtitles(result, _move_subtitles(group, old, (start, end)) if old else group)
+    _extend_subtitles(result, grouped.get(None, []))
     state['subtitles'] = result
 
 
@@ -5199,7 +5197,7 @@ def _init_free_create_plan(
                     else dlg_text_sc
                 )
                 dur_ms = int(round(dur * 1000))
-                init_subtitles.extend(_build_shot_subtitle_entries(
+                _extend_subtitles(init_subtitles, _build_shot_subtitle_entries(
                     sid, dlg_text_sc, cursor_ms + 250, cursor_ms + dur_ms - 250, sc_shot.get('beats')))
             shot_entry["visual_summary"] = vis_act
             sc_slot_bindings = {
@@ -6054,7 +6052,7 @@ def _compile_storyboard_revision(state: dict[str, Any], artifact: dict[str, Any]
         sequence.append({'shot_id':sid,'target_duration_ms':round(duration*1000),
                          'transition_in':'硬切','transition_out':'硬切'})
         if dialogue:
-            result['subtitles'].extend(_build_shot_subtitle_entries(
+            _extend_subtitles(result['subtitles'], _build_shot_subtitle_entries(
                 sid, dialogue, cursor + 250, cursor + round(duration * 1000) - 250, shot.get('beats')))
         cursor += round(duration*1000)
     result['post_assembly']['video_sequence'] = sequence
@@ -7711,7 +7709,9 @@ def _apply_patch_stage_in_memory(
             state["hook_title"] = str(payload["hook_title"])
 
     elif stage == "subtitles":
-        state["subtitles"] = list(payload.get("subtitles", []))
+        entries = payload.get("subtitles", [])
+        _check_subtitle_entries(entries)
+        state["subtitles"] = list(entries)
         if payload.get("hook_title"):
             state["hook_title"] = str(payload["hook_title"])
 

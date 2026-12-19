@@ -275,3 +275,69 @@ for selector in (
     code = 'offline_required' if selector.startswith('test_all_tables_') else 'schema_drift'
     EXPECTED_ERRORS[selector] = [{'code':code,'phase':'schema_validation',
         'injection_point':selector,'min_count':1,'max_count':1,'expected_data':{'result_count':0}}]
+
+# Exact SQL branch failures. The invocation and committed operation counts are asserted independently.
+for selector, faults in {
+    'test_two_connections_accept_identical_create_once': [('scriptwriter_disabled', 'script_writer')],
+    'test_concurrent_answers_cas_and_clarification_has_no_artifact_version': [('scriptwriter_version_conflict', 'script_writer')],
+    'test_cancel_expiry_and_cross_conversation_never_reserve': [('lease_lost', 'ownership'), ('cancelled', 'cancellation'), ('scriptwriter_not_found', 'script_writer')],
+    'test_frozen_settings_survive_configuration_change_and_new_prepare_race': [('scriptwriter_settings_changed', 'script_writer')],
+    'test_local_edit_consumes_no_model_budget_and_invalid_publish_rolls_back': [('scriptwriter_settings_changed', 'script_writer')],
+    'test_unknown_blocks_new_revision_and_late_failure_cannot_weaken_fact': [('scriptwriter_outcome_unknown', 'script_writer')],
+    'test_late_result_requires_current_parent_and_exact_original_version': [('lease_lost', 'ownership'), ('scriptwriter_artifact_conflict', 'script_writer'), ('scriptwriter_receipt_mismatch', 'script_writer'), ('scriptwriter_result_conflict', 'script_writer')],
+    'test_takeover_keeps_checkpoint_and_global_model_completed_fact': [('scriptwriter_response_identity_mismatch', 'script_writer'), ('scriptwriter_response_conflict', 'script_writer')],
+    'test_budget_and_event_failure_rollback_task_and_operation': [('writer_event_rollback', 'event_publication'), ('scriptwriter_budget_exhausted', 'script_writer')],
+}.items():
+    EXPECTED_ERRORS[selector] = [
+        {'code':code, 'phase':phase, 'injection_point':selector,
+         'min_count':1, 'max_count':1, 'expected_data':{'result_count':0}}
+        for code,phase in faults
+    ]
+
+
+def writer_cli_exit(selector, count):
+    return {'code':'subprocess_nonzero_exit', 'phase':'execution', 'injection_point':selector,
+            'min_count':count, 'max_count':count, 'expected_data':{'exit_code':1}}
+
+
+for selector, code, phase, count in (
+    ('test_invalid_completed_response_retains_original_error_without_replay','invalid_input','response_validation',5),
+    ('test_model_capacity_rejection_records_no_send_and_no_automatic_retry','director_model_capacity','admission',3),
+    ('test_storage_failure_recovers_original_response_in_same_tool_without_second_model',
+     'scriptwriter_storage_timeout','result_storage',3),
+):
+    completed = phase != 'admission'
+    EXPECTED_ERRORS[selector] = [{'code':code, 'phase':phase, 'injection_point':selector,
+        'min_count':count, 'max_count':count, 'expected_data_by_event':{
+            'script_writer.step_failed':{'revision':1,'model_completed':completed},
+            'tool.retry.blocked':{'model_completed':completed,'retry_limit':0},
+            'tool.end':{'result_count':0}}}]
+    if phase == 'response_validation':
+        EXPECTED_ERRORS[selector].append(writer_cli_exit(selector, 1))
+
+selector = 'test_user_cannot_supply_private_context_or_override_model_and_script_converts_locally'
+EXPECTED_ERRORS[selector] = [writer_cli_exit(selector, 2),
+    {'code':'invalid_input', 'phase':'input_validation', 'injection_point':selector,
+     'min_count':4, 'max_count':4, 'expected_data_by_event':{
+         'tool.correction.allowed':{'failed_attempt':1,'retry_limit':5}, 'tool.end':{'result_count':0}}}]
+
+
+for selector, count in (
+    ('test_confirm_is_exact_idempotent_owner_bound_and_never_paid_authorization',1),
+    ('test_new_draft_rejects_stale_card_and_clears_old_confirmation',1),
+    ('test_inline_edit_queues_original_line_ids_and_host_creates_unconfirmed_next_card',2),
+    ('test_confirmation_and_continuation_rollback_atomically',1),
+):
+    rollback = selector == 'test_confirmation_and_continuation_rollback_atomically'
+    EXPECTED_ERRORS[selector] = [{'code':'queue_rollback' if rollback else 'invalid_input',
+        'phase':'continuation' if rollback else 'input_validation', 'injection_point':selector,
+        'min_count':count, 'max_count':count, 'expected_data':{'result_count':0}}]
+
+for selector in ('test_source_revision_change_between_storyboard_and_plan_is_rejected',
+                 'test_invalid_structural_edit_does_not_reserve_an_operation'):
+    EXPECTED_ERRORS[selector] = [
+        {'code':'invalid_input', 'phase':'input_validation', 'injection_point':selector,
+         'min_count':2, 'max_count':2, 'expected_data_by_event':{
+             'tool.correction.allowed':{'failed_attempt':1,'retry_limit':5}, 'tool.end':{'result_count':0}}}]
+    if selector == 'test_invalid_structural_edit_does_not_reserve_an_operation':
+        EXPECTED_ERRORS[selector].append(writer_cli_exit(selector, 1))

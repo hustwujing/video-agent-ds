@@ -24,13 +24,21 @@ class Levels(unittest.TestCase):
         staged = fixture.root / 'another-worker' / 'runs' / fixture.run / fixture.clip.name
         staged.parent.mkdir(parents=True)
         staged.write_bytes(fixture.clip.read_bytes())
-        levels = post._extract_cached_audio_levels(shot, staged, run_id=fixture.run)
+        digest = post._assembly_digest()
+        report = {'target_kind':'shot_generated','shot_id':'voice','video_path':str(fixture.clip),
+                  'tech_checks':audit, 'audio_and_lipsync':{'asr_segments':[{'text':'你好','start':0.2,'end':0.9}]}}
+        rendered = {'shot_id':'voice','out_sec':1.5,'src':str(staged)}
+        with patch.object(post, 'sha256_file', wraps=post.sha256_file) as read:
+            levels = post._extract_cached_audio_levels(shot, staged, run_id=fixture.run, digest_for=digest)
+            self.assertEqual(len(post._shot_asr_cues([report], rendered, '你好', run_id=fixture.run, digest=digest)), 1)
+            read.assert_called_once_with(staged)
         self.assertEqual(levels, (audit['mean_volume_db'],audit['max_volume_db']))
         with patch.object(post, '_probe_audio_levels', side_effect=AssertionError('unexpected probe')):
             self.assertFalse(post._should_apply_clip_loudnorm(staged, cached_audio_levels=levels))
         with staged.open('r+b') as stream:
             stream.write(b'X')
-        self.assertIsNone(post._extract_cached_audio_levels(shot, staged, run_id=fixture.run))
+        self.assertIsNone(post._extract_cached_audio_levels(shot, staged, run_id=fixture.run, digest_for=digest))
+        self.assertEqual(post._shot_asr_cues([report], rendered, '你好', run_id=fixture.run, digest=digest), [])
 
     def test_trims_and_truncations_measure_the_actual_window(self):
         with tempfile.TemporaryDirectory() as folder:

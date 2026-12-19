@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1268,
-  "total_cases": 1329,
+  "new_cases": 1269,
+  "total_cases": 1330,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -52275,7 +52275,24 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "invalid_input",
+            "phase": "input_validation",
+            "injection_point": "test_source_revision_change_between_storyboard_and_plan_is_rejected",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "tool.correction.allowed": {
+                "failed_attempt": 1,
+                "retry_limit": 5
+              },
+              "tool.end": {
+                "result_count": 0
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -52363,7 +52380,28 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "writer_event_rollback",
+            "phase": "event_publication",
+            "injection_point": "test_budget_and_event_failure_rollback_task_and_operation",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          },
+          {
+            "code": "scriptwriter_budget_exhausted",
+            "phase": "script_writer",
+            "injection_point": "test_budget_and_event_failure_rollback_task_and_operation",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -52407,7 +52445,38 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "lease_lost",
+            "phase": "ownership",
+            "injection_point": "test_cancel_expiry_and_cross_conversation_never_reserve",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          },
+          {
+            "code": "cancelled",
+            "phase": "cancellation",
+            "injection_point": "test_cancel_expiry_and_cross_conversation_never_reserve",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          },
+          {
+            "code": "scriptwriter_not_found",
+            "phase": "script_writer",
+            "injection_point": "test_cancel_expiry_and_cross_conversation_never_reserve",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -52451,7 +52520,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "scriptwriter_version_conflict",
+            "phase": "script_writer",
+            "injection_point": "test_concurrent_answers_cas_and_clarification_has_no_artifact_version",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -52495,7 +52575,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "scriptwriter_settings_changed",
+            "phase": "script_writer",
+            "injection_point": "test_frozen_settings_survive_configuration_change_and_new_prepare_race",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -52539,7 +52630,48 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "lease_lost",
+            "phase": "ownership",
+            "injection_point": "test_late_result_requires_current_parent_and_exact_original_version",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          },
+          {
+            "code": "scriptwriter_artifact_conflict",
+            "phase": "script_writer",
+            "injection_point": "test_late_result_requires_current_parent_and_exact_original_version",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          },
+          {
+            "code": "scriptwriter_receipt_mismatch",
+            "phase": "script_writer",
+            "injection_point": "test_late_result_requires_current_parent_and_exact_original_version",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          },
+          {
+            "code": "scriptwriter_result_conflict",
+            "phase": "script_writer",
+            "injection_point": "test_late_result_requires_current_parent_and_exact_original_version",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -52583,7 +52715,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "scriptwriter_settings_changed",
+            "phase": "script_writer",
+            "injection_point": "test_local_edit_consumes_no_model_budget_and_invalid_publish_rolls_back",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -52627,7 +52770,28 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "scriptwriter_response_identity_mismatch",
+            "phase": "script_writer",
+            "injection_point": "test_takeover_keeps_checkpoint_and_global_model_completed_fact",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          },
+          {
+            "code": "scriptwriter_response_conflict",
+            "phase": "script_writer",
+            "injection_point": "test_takeover_keeps_checkpoint_and_global_model_completed_fact",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -52671,7 +52835,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "scriptwriter_disabled",
+            "phase": "script_writer",
+            "injection_point": "test_two_connections_accept_identical_create_once",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -52715,7 +52890,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "scriptwriter_outcome_unknown",
+            "phase": "script_writer",
+            "injection_point": "test_unknown_blocks_new_revision_and_late_failure_cannot_weaken_fact",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -52847,7 +53033,38 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "invalid_input",
+            "phase": "response_validation",
+            "injection_point": "test_invalid_completed_response_retains_original_error_without_replay",
+            "min_count": 5,
+            "max_count": 5,
+            "expected_data_by_event": {
+              "script_writer.step_failed": {
+                "revision": 1,
+                "model_completed": true
+              },
+              "tool.retry.blocked": {
+                "model_completed": true,
+                "retry_limit": 0
+              },
+              "tool.end": {
+                "result_count": 0
+              }
+            }
+          },
+          {
+            "code": "subprocess_nonzero_exit",
+            "phase": "execution",
+            "injection_point": "test_invalid_completed_response_retains_original_error_without_replay",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "exit_code": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -52891,7 +53108,28 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "director_model_capacity",
+            "phase": "admission",
+            "injection_point": "test_model_capacity_rejection_records_no_send_and_no_automatic_retry",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data_by_event": {
+              "script_writer.step_failed": {
+                "revision": 1,
+                "model_completed": false
+              },
+              "tool.retry.blocked": {
+                "model_completed": false,
+                "retry_limit": 0
+              },
+              "tool.end": {
+                "result_count": 0
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -52935,7 +53173,28 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "scriptwriter_storage_timeout",
+            "phase": "result_storage",
+            "injection_point": "test_storage_failure_recovers_original_response_in_same_tool_without_second_model",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data_by_event": {
+              "script_writer.step_failed": {
+                "revision": 1,
+                "model_completed": true
+              },
+              "tool.retry.blocked": {
+                "model_completed": true,
+                "retry_limit": 0
+              },
+              "tool.end": {
+                "result_count": 0
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -53023,7 +53282,34 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "subprocess_nonzero_exit",
+            "phase": "execution",
+            "injection_point": "test_user_cannot_supply_private_context_or_override_model_and_script_converts_locally",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "exit_code": 1
+            }
+          },
+          {
+            "code": "invalid_input",
+            "phase": "input_validation",
+            "injection_point": "test_user_cannot_supply_private_context_or_override_model_and_script_converts_locally",
+            "min_count": 4,
+            "max_count": 4,
+            "expected_data_by_event": {
+              "tool.correction.allowed": {
+                "failed_attempt": 1,
+                "retry_limit": 5
+              },
+              "tool.end": {
+                "result_count": 0
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -55492,7 +55778,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "invalid_input",
+            "phase": "input_validation",
+            "injection_point": "test_confirm_is_exact_idempotent_owner_bound_and_never_paid_authorization",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -55535,7 +55832,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "queue_rollback",
+            "phase": "continuation",
+            "injection_point": "test_confirmation_and_continuation_rollback_atomically",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -55578,7 +55886,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "invalid_input",
+            "phase": "input_validation",
+            "injection_point": "test_inline_edit_queues_original_line_ids_and_host_creates_unconfirmed_next_card",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -55621,7 +55940,34 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "invalid_input",
+            "phase": "input_validation",
+            "injection_point": "test_invalid_structural_edit_does_not_reserve_an_operation",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "tool.correction.allowed": {
+                "failed_attempt": 1,
+                "retry_limit": 5
+              },
+              "tool.end": {
+                "result_count": 0
+              }
+            }
+          },
+          {
+            "code": "subprocess_nonzero_exit",
+            "phase": "execution",
+            "injection_point": "test_invalid_structural_edit_does_not_reserve_an_operation",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "exit_code": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -55664,7 +56010,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "invalid_input",
+            "phase": "input_validation",
+            "injection_point": "test_new_draft_rejects_stale_card_and_clears_old_confirmation",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -59079,6 +59436,49 @@
       "origin": "new",
       "source": "PostSubtitleTiming",
       "selector": "test_chinese_banner_and_wrapped_subtitles_are_visible_in_actual_frames",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_post_subtitle_timing.py",
+      "impacts": [
+        "source_todos",
+        "post_assembly",
+        "media_scheduler",
+        "technical_audio"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "PostSubtitleTiming",
+        "-v"
+      ],
+      "evidence_scope": "real FFmpeg and persisted plan with controlled dialogue, ASR segments and timing inputs",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-SUBTITLES-008",
+      "title": "same path wrong digest uses beats without old voice",
+      "origin": "new",
+      "source": "PostSubtitleTiming",
+      "selector": "test_same_path_wrong_digest_uses_beats_without_old_voice",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_post_subtitle_timing.py",
       "impacts": [

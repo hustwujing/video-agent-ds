@@ -1120,7 +1120,9 @@ def build():
             case['acceptance_policy']['expected_errors']=MEDIA_PLAN_FENCE_ERRORS[case['selector']]
         if case['suite_command'] in {'tests/check_generation_settings_tools.py', 'tests/check_generation_batch.py',
                                      'tests/check_generation_settings.py', 'tests/check_provider_outcomes.py',
-                                     'tests/check_generation_scope.py', 'tests/check_source_todos_migration.py'}:
+                                     'tests/check_generation_scope.py', 'tests/check_source_todos_migration.py',
+                                     'tests/check_scriptwriter_lifecycle.py', 'tests/check_scriptwriter_tools.py',
+                                     'tests/check_writer_confirmation.py', 'tests/check_script_handoff.py'}:
             case['acceptance_policy']['expected_errors']=V6_EXPECTED_ERRORS.get(case['selector'], [])
         if case['suite_command']=='tests/check_image_settings_tools.py':
             case['acceptance_policy']['expected_errors']=IMAGE_SETTINGS_ERRORS[case['selector']]

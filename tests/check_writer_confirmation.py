@@ -3,6 +3,7 @@ from unittest.mock import patch
 import unittest
 
 import check_real_machine_expansion as lab
+from todos_writer_evidence import handoff
 import check_scriptwriter_tools as fixtures
 from shared import db, interactions, library_paths
 from shared.errors import OperationError
@@ -36,6 +37,7 @@ class WriterConfirmation(lab.RealMySQL):
                         'FROM scriptwriter_tasks WHERE task_id=%s', (task,))
             return cur.fetchone()
 
+    @handoff('create ask_user reply reply reply')
     def test_confirm_is_exact_idempotent_owner_bound_and_never_paid_authorization(self):
         with library_paths.bound(self.folder / 'templates'):
             tool = self.tool('writer-confirm')
@@ -63,6 +65,7 @@ class WriterConfirmation(lab.RealMySQL):
                 cur.execute('SELECT id FROM media_jobs WHERE conversation_id=%s LIMIT 1', (self.cid,))
                 self.assertIsNone(cur.fetchone())
 
+    @handoff('create ask_user edit reply ask_user reply edit', edits=2)
     def test_new_draft_rejects_stale_card_and_clears_old_confirmation(self):
         with library_paths.bound(self.folder / 'templates'):
             tool = self.tool('writer-stale')
@@ -80,6 +83,7 @@ class WriterConfirmation(lab.RealMySQL):
             self.assertIsNone(consent['confirmed_hash'])
             self.assertEqual(consent['confirmed_artifact_version'], 0)
 
+    @handoff('create ask_user reply reply')
     def test_confirmation_and_continuation_rollback_atomically(self):
         with library_paths.bound(self.folder / 'templates'):
             tool = self.tool('writer-rollback')
@@ -92,6 +96,7 @@ class WriterConfirmation(lab.RealMySQL):
             self.assertIsNone(self.consent(draft['task_id'])['confirmed_hash'])
             self.assertEqual(self.reply(card, request_id=request)['status'], 'answered')
 
+    @handoff('create ask_user reply reply reply edit', edits=1)
     def test_inline_edit_queues_original_line_ids_and_host_creates_unconfirmed_next_card(self):
         with library_paths.bound(self.folder / 'templates'):
             tool = self.tool('writer-inline')
@@ -115,6 +120,7 @@ class WriterConfirmation(lab.RealMySQL):
             self.assertEqual(updated['script_artifact']['scenes'][0]['dialogue_lines'][0]['text'], '明日再会。')
             self.assertIsNone(self.consent(draft['task_id'])['confirmed_hash'])
 
+    @handoff('create ask_user reply reply edit get', edits=1)
     def test_structural_edit_receipt_and_real_host_continuation_preserve_original(self):
         response = self.response()
         response['artifact']['characters_bible'].append({'slot_id': 'B', 'name': '小白'})
@@ -154,6 +160,7 @@ class WriterConfirmation(lab.RealMySQL):
                 cur.execute('SELECT id FROM approvals WHERE conversation_id=%s LIMIT 1', (self.cid,))
                 self.assertIsNone(cur.fetchone())
 
+    @handoff('create edit', confirmed=False)
     def test_invalid_structural_edit_does_not_reserve_an_operation(self):
         with library_paths.bound(self.folder / 'templates'), self.model() as model:
             tool = self.tool('writer-structure-invalid')

@@ -13,6 +13,32 @@ MAX_SUBTITLES = 4096
 MAX_SHOT_TURNS = 1024
 
 
+def _extend_subtitles(target, entries):
+    if len(target) + len(entries) > MAX_SUBTITLES:
+        raise ValueError("字幕条数超出合片处理上限，请分段处理")
+    target.extend(entries)
+
+
+def _check_subtitle_entries(entries):
+    if not isinstance(entries, list) or len(entries) > MAX_SUBTITLES:
+        raise ValueError("字幕格式错误或条数超出合片处理上限，请分段处理")
+    total, counts = 0, {}
+    for entry in entries:
+        if not isinstance(entry, dict) or not isinstance(entry.get("text"), str):
+            raise ValueError("每条字幕必须提供文本")
+        sid = entry.get("shot_id")
+        if sid is not None and not isinstance(sid, str):
+            raise ValueError("字幕镜头编号必须是字符串")
+        count = len(_subtitle_turns(entry["text"]))
+        total += count
+        if total > MAX_SUBTITLES:
+            raise ValueError("字幕条数超出合片处理上限，请分段处理")
+        if sid:
+            counts[sid] = counts.get(sid, 0) + count
+            if counts[sid] > MAX_SHOT_TURNS:
+                raise ValueError("镜头内字幕条数过多，请分段处理")
+
+
 def _checked_beats(beats):
     if not beats:
         return ()
@@ -27,6 +53,7 @@ def _build_shot_subtitle_entries(shot_id, dialogue_lines_or_text, win_start_ms, 
         if len(raw) > MAX_SHOT_TURNS:
             raise ValueError("镜头内字幕条数过多，请分段处理")
         lines = []
+        length = 0
         for row in raw:
             if isinstance(row, dict):
                 text = next((str(row[k]).strip() for k in ("text", "line", "content", "dialogue")
@@ -37,6 +64,9 @@ def _build_shot_subtitle_entries(shot_id, dialogue_lines_or_text, win_start_ms, 
                 lines.append(f"{name}：{text}" if name else text)
             else:
                 lines.append(str(row))
+            length += len(lines[-1]) + int(len(lines) > 1)
+            if length > 16384:
+                raise ValueError("镜头内字幕内容过长，请分段处理")
         raw = "\n".join(lines)
     raw = str(raw or "")
     if len(raw) > 16384 or raw.count("\n") >= MAX_SHOT_TURNS:
@@ -131,7 +161,7 @@ def _same_take(left, right, run_id):
     return a.as_posix().split(anchor, 1)[1] == b.as_posix().split(anchor, 1)[1]
 
 
-def _shot_asr_cues(reports: list[dict], sr: dict, expected: str, *, run_id=None) -> list[dict]:
+def _shot_asr_cues(reports: list[dict], sr: dict, expected: str, *, run_id=None, digest=None) -> list[dict]:
     """Only use the latest QC for this take. ASR times are source seconds, before speed changes."""
     from .video_read import _sanitize_whisper_segments
     if sr.get("shot_state") == "reuse_clean" or sr.get("source_fallback"):
@@ -151,6 +181,12 @@ def _shot_asr_cues(reports: list[dict], sr: dict, expected: str, *, run_id=None)
         segments = audio.get("asr_segments") if isinstance(audio, dict) else None
         if not isinstance(segments, list) or len(segments) > 1024:
             return []
+        audit = report.get("tech_checks") or {}
+        if not isinstance(audit, dict):
+            return []
+        if audit.get("media_sha256") is not None:
+            if not sr.get("src") or digest is None or digest(Path(sr["src"])) != audit["media_sha256"]:
+                return []
         speed = max(0.5, float(sr.get("speed_factor") or 1))
         out_ms = round(sr["out_sec"] * 1000)
         clean, _ = _sanitize_whisper_segments(segments, sr.get("actual_sec") or sr["out_sec"] * speed, expected)

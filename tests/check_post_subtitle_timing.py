@@ -39,7 +39,7 @@ class PostSubtitleTiming(unittest.TestCase):
         self.evidence.assertion('no_duplicate_side_effects', duplicates)
         self.evidence.assertion('original_identity_preserved', identity)
 
-    def render(self, *, entries=None, dialogue='', beats=None, override=None, segments=None, planned=1.5, preset=None):
+    def render(self, *, entries=None, dialogue='', beats=None, override=None, segments=None, planned=1.5, preset=None, stale=False):
         presets = self.root / 'templates/shared_assets/editing_presets.json'
         data = json.loads(presets.read_text())
         data['presets'][0].update(preset or {}, burn_subtitles=True)
@@ -56,7 +56,7 @@ state['post_assembly'].update(expect_audio=False, sfx_cues=[])
 state['subtitles'] = args['entries']
 state['blueprint_title'] = '城市日记 100%：雨后的第一场日落'
 state['qc_reports'] = [{'target_kind':'shot_generated', 'run_id':args['run'], 'shot_id':'reply',
-    'video_path': args['clip'], 'audio_and_lipsync':{'asr_segments':args['segments']}}]
+    'video_path': args['clip'], 'tech_checks':{'media_sha256':args['digest']}, 'audio_and_lipsync':{'asr_segments':args['segments']}}]
 save_run_state(state)
 before = len(state['post_outputs'])
 report = post_assemble(args['run'], profile_resolution='480p', subtitles_override=args['override'])
@@ -64,7 +64,7 @@ after = load_run_state(args['run'])['post_outputs']
 assert after[-1]['output_video'] == report['output_video']
 print(json.dumps([report, len(after)-before]))
 ''', entries=entries or [], dialogue=dialogue, beats=beats or [], override=override,
-                segments=segments or [], planned=planned)
+                segments=segments or [], planned=planned, digest='0'*64 if stale else self.digest.hex())
 
         report, published = self.evidence.call('post_assemble', assemble, lambda result: {
             'result_category':'completed', 'result_count':result[0]['subtitle_count']})
@@ -104,6 +104,13 @@ print(json.dumps([report, len(after)-before]))
         _, srt, _ = self.render(dialogue='甲：右边！', beats=[{'t':'0-1s','dialogue':'右边！'}],
                                 segments=[{'start':0.7,'end':1.2,'text':'右边'}])
         self.assertIn('00:00:02,200 --> 00:00:02,700\n右边！', srt)
+
+    def test_same_path_wrong_digest_uses_beats_without_old_voice(self):
+        _, srt, _ = self.render(planned=3, dialogue='甲：右边！', stale=True,
+                                beats=[{'t':'0.5-1.5s','dialogue':'右边！'}],
+                                segments=[{'start':0.7,'end':1.2,'text':'右边'}])
+        self.assertIn('00:00:01,750 --> 00:00:02,250\n右边！', srt)
+        self.assertNotIn('00:00:02,200', srt)
 
     def test_absolute_relative_and_explicit_full_shot_windows_override_beats(self):
         for start, end in ((1800,2300),(300,800),(1500,3000)):
