@@ -405,6 +405,7 @@ def _build_hd_keyframe_grid(video_path: Path, out_jpg: Path, max_frames: int = 9
         "grid_path": str(out_jpg.resolve()),
         "frame_count": len(sampled_times),
         "timestamps_sec": sampled_times,
+        "grid_rows": rows,
     }
 
 
@@ -1106,12 +1107,24 @@ def _call_keyframe_grid_vlm(
     model: str = VIDEO_MODEL,
     *,
     audit: bool = True,
+    temporal_frames: list[tuple[str, Path]] | None = None,
     idle_timeout: float = 45.0,
     max_total_sec: float = 105.0,
     request_id: str | None = None,
     max_tokens: int | None = None,
 ) -> dict[str, Any]:
     """Fast L1.5 multimodal fallback: audit HD sequential keyframe grid + reference images with thinking + SSE streaming."""
+    if temporal_frames:
+        if audit or ref_images or len(temporal_frames) > 9:
+            raise ValueError("独立时间帧仅用于原片解析")
+        content = [{"type": "text", "text": prompt}]
+        for label, frame in temporal_frames:
+            image = _inline_image(frame)
+            url = f"data:{image['mime_type']};base64,{image['data']}"
+            content.extend([{"type": "text", "text": label}, {"type": "image_url", "image_url": {"url": url}}])
+        answer = _shared_vision([{'role':'user','content':content}], model=model,
+                                request_id=request_id, max_tokens=max_tokens)
+        return _review_result(lambda: _parse_review_json(answer))
     grid_note = (
         prompt
         + "\n\n【附加说明】本次视频以按时间顺序从左到右、从上到下排列的高清关键帧序列网格图提供，"

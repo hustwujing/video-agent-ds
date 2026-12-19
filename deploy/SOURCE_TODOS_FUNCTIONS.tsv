@@ -126,8 +126,8 @@ orchestration/patches/registry.py:84-126	handle_budget_patch	absent	按阶段分
 orchestration/patches/registry.py:130-154	handle_image_settings_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:7461 _apply_patch_stage_in_memory / image_settings
 orchestration/patches/registry.py:158-167	handle_editing_preset_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:8470 _apply_patch_stage_in_memory / editing_preset
 orchestration/patches/registry.py:171-176	handle_subtitles_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:8478 _apply_patch_stage_in_memory / subtitles
-orchestration/patches/registry.py:180-182	_WriterContent	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:1917 build_default_script_doc | shared/scriptwriters.py:78 read
-orchestration/patches/registry.py:185-211	_writer_script_content	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:1917 build_default_script_doc | shared/scriptwriters.py:78 read
+orchestration/patches/registry.py:180-182	_WriterContent	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:1917 build_default_script_doc | shared/scriptwriters.py:81 read
+orchestration/patches/registry.py:185-211	_writer_script_content	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:1917 build_default_script_doc | shared/scriptwriters.py:81 read
 orchestration/patches/registry.py:214-298	_post_patch_finalize	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:7215 _patch_run_stage_unlocked | experiments/video-agent/core/orchestrator.py:7331 _apply_patch_stage_in_memory
 orchestration/patches/registry.py:301-325	_apply_patch_stage_in_memory	diff	同名适配	experiments/video-agent/core/orchestrator.py:7331-10397 _apply_patch_stage_in_memory
 orchestration/patches/registry.py:328-406	_patch_run_stage_unlocked	diff	同名适配	experiments/video-agent/core/orchestrator.py:7215-7297 _patch_run_stage_unlocked
@@ -220,7 +220,7 @@ orchestration/views.py:147-159	format_shot_ref_videos	same	AST相同	experiments
 orchestration/views.py:162-170	format_shot_ref_audios	same	AST相同	experiments/video-agent/core/orchestrator.py:1182-1190 format_shot_ref_audios
 orchestration/views.py:173-190	_script_cast_member	same	AST相同	experiments/video-agent/core/orchestrator.py:1897-1914 _script_cast_member
 orchestration/views.py:193-259	build_default_script_doc	diff	同名适配	experiments/video-agent/core/orchestrator.py:1917-1982 build_default_script_doc
-orchestration/views.py:262-265	_init_script	same	分布式或内联入口	experiments/video-agent/core/orchestrator.py:1917 build_default_script_doc | shared/scriptwriters.py:78 read
+orchestration/views.py:262-265	_init_script	same	分布式或内联入口	experiments/video-agent/core/orchestrator.py:1917 build_default_script_doc | shared/scriptwriters.py:81 read
 orchestration/views.py:268-272	_sync_script	same	AST相同	experiments/video-agent/core/orchestrator.py:1985-1989 _sync_script
 orchestration/views.py:275-362	build_working_memory	diff	同名适配	experiments/video-agent/core/orchestrator.py:7098-7179 build_working_memory
 orchestration/views.py:377-391	_wm_fmt_dur	absent	分布式或内联入口	dsh-worker/working_memory.py:24 format_plan | dsh-worker/working_memory.py:83 format_tasks
@@ -234,23 +234,23 @@ orchestration/views.py:573-587	audit_ref_sources	same	AST相同	experiments/vide
 orchestration/views.py:590-604	_active_shot_qc	same	AST相同	experiments/video-agent/core/orchestrator.py:10510-10524 _active_shot_qc
 orchestration/views.py:607-767	_build_readable_shot	diff	同名适配	experiments/video-agent/core/orchestrator.py:10527-10673 _build_readable_shot
 orchestration/views.py:770-1055	build_ui_view	diff	同名适配	experiments/video-agent/core/orchestrator.py:10676-10960 build_ui_view
-research/__init__.py:78-84	__getattr__	absent	静态模块入口	experiments/video-agent/core/web_research.py:4325 analyze_confirmed_reference
+research/__init__.py:78-84	__getattr__	absent	静态模块入口	experiments/video-agent/core/web_research.py:4369 analyze_confirmed_reference
 research/analyze.py:72-143	_build_segment_keyframe_grid	absent	同名适配	experiments/video-agent/core/web_research.py:3310-3328 _build_segment_keyframe_grid
-research/analyze.py:146-180	_run_cached_local_asr	absent	分布式或内联入口	experiments/video-agent/core/video_read.py:541 transcribe_audio_local | experiments/video-agent/core/web_research.py:4325 analyze_confirmed_reference
-research/analyze.py:183-184	_analysis_shot_limit	absent	分布式或内联入口	experiments/video-agent/core/web_research.py:3758 _normalize_analysis_output
+research/analyze.py:146-180	_run_cached_local_asr	absent	分布式或内联入口	experiments/video-agent/core/video_read.py:542 transcribe_audio_local | experiments/video-agent/core/web_research.py:4369 analyze_confirmed_reference
+research/analyze.py:183-184	_analysis_shot_limit	absent	分布式或内联入口	experiments/video-agent/core/web_research.py:3802 _normalize_analysis_output
 research/analyze.py:187-209	_plan_video_segments	diff	同名适配	experiments/video-agent/core/web_research.py:3260-3279 _plan_video_segments
 research/analyze.py:212-237	_slice_asr_for_window	same	AST相同	experiments/video-agent/core/web_research.py:3282-3307 _slice_asr_for_window
 research/analyze.py:240-261	_slice_local_window	absent	分布式或内联入口	experiments/video-agent/core/media_crawler.py:1087 capture_video_window
 research/analyze.py:264-291	_slice_compact_video_segment	same	同名适配	experiments/video-agent/core/web_research.py:3331-3358 _slice_compact_video_segment
 research/analyze.py:294-355	_build_decomposition_prompt	diff	同名适配	experiments/video-agent/core/web_research.py:3361-3423 _build_decomposition_prompt
-research/analyze.py:358-450	_decompose_single_clip	diff	同名适配	experiments/video-agent/core/web_research.py:3426-3495 _decompose_single_clip
-research/analyze.py:453-567	_merge_segment_decompositions	diff	同名适配	experiments/video-agent/core/web_research.py:3503-3623 _merge_segment_decompositions
-research/analyze.py:570-688	_default_vlm_decompose	diff	同名适配	experiments/video-agent/core/web_research.py:3626-3726 _default_vlm_decompose
-research/analyze.py:691-714	_recommend_merged_segments	absent	同名适配	experiments/video-agent/core/web_research.py:3729-3755 _recommend_merged_segments
-research/analyze.py:717-916	_normalize_analysis_output	diff	同名适配	experiments/video-agent/core/web_research.py:3758-3961 _normalize_analysis_output
-research/analyze.py:919-967	_compact_analysis_brief	diff	同名适配	experiments/video-agent/core/web_research.py:3964-4012 _compact_analysis_brief
-research/analyze.py:970-990	_probe_reference_video	same	AST相同	experiments/video-agent/core/web_research.py:4015-4035 _probe_reference_video
-research/analyze.py:993-1488	analyze_confirmed_reference	diff	同名适配	experiments/video-agent/core/web_research.py:4325-4547 analyze_confirmed_reference
+research/analyze.py:358-450	_decompose_single_clip	diff	同名适配	experiments/video-agent/core/web_research.py:3452-3539 _decompose_single_clip
+research/analyze.py:453-567	_merge_segment_decompositions	diff	同名适配	experiments/video-agent/core/web_research.py:3547-3667 _merge_segment_decompositions
+research/analyze.py:570-688	_default_vlm_decompose	diff	同名适配	experiments/video-agent/core/web_research.py:3670-3770 _default_vlm_decompose
+research/analyze.py:691-714	_recommend_merged_segments	absent	同名适配	experiments/video-agent/core/web_research.py:3773-3799 _recommend_merged_segments
+research/analyze.py:717-916	_normalize_analysis_output	diff	同名适配	experiments/video-agent/core/web_research.py:3802-4005 _normalize_analysis_output
+research/analyze.py:919-967	_compact_analysis_brief	diff	同名适配	experiments/video-agent/core/web_research.py:4008-4056 _compact_analysis_brief
+research/analyze.py:970-990	_probe_reference_video	same	AST相同	experiments/video-agent/core/web_research.py:4059-4079 _probe_reference_video
+research/analyze.py:993-1488	analyze_confirmed_reference	diff	同名适配	experiments/video-agent/core/web_research.py:4369-4591 analyze_confirmed_reference
 research/bilibili.py:61-62	_BilibiliNotFoundError	same	AST相同	experiments/video-agent/core/web_research.py:200-201 _BilibiliNotFoundError
 research/bilibili.py:65-67	extract_bvid	same	AST相同	experiments/video-agent/core/web_research.py:171-173 extract_bvid
 research/bilibili.py:70-72	extract_aid	same	AST相同	experiments/video-agent/core/web_research.py:214-216 extract_aid
@@ -338,9 +338,9 @@ research/douyin.py:163-176	_extract_douyin_gallery_images	same	AST相同	experim
 research/douyin.py:179-226	_parse_douyin_aweme_detail	same	AST相同	experiments/video-agent/core/media_crawler.py:1407-1454 _parse_douyin_aweme_detail
 research/douyin.py:229-268	_crawl_douyin_share_fallback	same	AST相同	experiments/video-agent/core/media_crawler.py:1457-1496 _crawl_douyin_share_fallback
 research/douyin.py:271-399	crawl_douyin_url	diff	同名适配	experiments/video-agent/core/media_crawler.py:1499-1620 crawl_douyin_url
-research/http_utils.py:159-163	_web_attr	absent	静态模块入口	experiments/video-agent/core/web_research.py:4325 analyze_confirmed_reference
-research/http_utils.py:166-170	_crawler_attr	absent	静态模块入口	experiments/video-agent/core/web_research.py:4325 analyze_confirmed_reference
-research/http_utils.py:173-186	_resolve_hook	absent	静态模块入口	experiments/video-agent/core/web_research.py:4325 analyze_confirmed_reference
+research/http_utils.py:159-163	_web_attr	absent	静态模块入口	experiments/video-agent/core/web_research.py:4369 analyze_confirmed_reference
+research/http_utils.py:166-170	_crawler_attr	absent	静态模块入口	experiments/video-agent/core/web_research.py:4369 analyze_confirmed_reference
+research/http_utils.py:173-186	_resolve_hook	absent	静态模块入口	experiments/video-agent/core/web_research.py:4369 analyze_confirmed_reference
 research/http_utils.py:194-199	get_crawler_proxy	same	AST相同	experiments/video-agent/core/media_crawler.py:216-221 get_crawler_proxy
 research/http_utils.py:202-207	get_bilibili_cookie	same	AST相同	experiments/video-agent/core/media_crawler.py:224-229 get_bilibili_cookie
 research/http_utils.py:210-211	_now_iso	same	AST相同	experiments/video-agent/core/web_research.py:141-142 _now_iso

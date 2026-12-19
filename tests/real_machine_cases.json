@@ -21190,7 +21190,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "discovery_source_unavailable",
+            "phase": "reference_research",
+            "injection_point": "title_timeout",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -21231,7 +21242,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "preview_limit",
+            "phase": "input_validation",
+            "injection_point": "preview_limit",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -21272,7 +21294,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "vision_timeout",
+            "phase": "reference_analysis",
+            "injection_point": "vision_timeout",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "submit_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

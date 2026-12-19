@@ -6,9 +6,9 @@
 
 | 序号 | 验收重点 | 稳定 ID | 测试入口 | 证据批次 |
 | --- | --- | --- | --- | --- |
-| 01 | 编剧生命周期 · 纯剧本 | `RM-V6-LIVE-WRITER-001` | `live_v6_writer` | 云端待验 |
-| 02 | 编剧生命周期 · 局部改稿 | `RM-V6-LIVE-WRITER_REVISION-001` | `live_v6_writer_revision` | 云端待验 |
-| 03 | 编剧生命周期 · 转拍摄并进入分镜 | `RM-V6-LIVE-WRITER_STORYBOARD-001` | `live_v6_writer_storyboard` | 云端待验 |
+| 01 | 编剧生命周期 · 纯剧本 | `RM-V6-LIVE-WRITER-001` | `live_v6_writer` | online-writer1，91ea923 |
+| 02 | 编剧生命周期 · 局部改稿 | `RM-V6-LIVE-WRITER_REVISION-001` | `live_v6_writer_revision` | online-revision1，91ea923 |
+| 03 | 编剧生命周期 · 转拍摄并进入分镜 | `RM-V6-LIVE-WRITER_STORYBOARD-001` | `live_v6_writer_storyboard` | online-board1 失败，修复后 online-board2 通过，379d9c8 |
 | 04 | 编剧生命周期 · 预算和事件失败一起回滚 | `RM-TODOS-WRITER-LIFECYCLE-001` | `test_budget_and_event_failure_rollback_task_and_operation` | todos-stage10 |
 | 05 | 编剧生命周期 · 取消、过期及跨会话拒绝 | `RM-TODOS-WRITER-LIFECYCLE-002` | `test_cancel_expiry_and_cross_conversation_never_reserve` | todos-stage10 |
 | 06 | 编剧生命周期 · 澄清和并发答复 | `RM-TODOS-WRITER-LIFECYCLE-003` | `test_concurrent_answers_cas_and_clarification_has_no_artifact_version` | todos-stage10 |

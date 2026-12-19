@@ -9,6 +9,61 @@ from core import video_analysis_protocol as protocol
 
 
 class VideoAnalysisProtocol(unittest.TestCase):
+    def test_decomposition_sends_ordered_full_frames_in_one_original_request(self):
+        import base64
+        import hashlib
+        import subprocess
+        import tempfile
+        from unittest.mock import patch
+        from core import video_read, web_research
+        from shared import discovery_models
+        from live_analysis_workflow import clip
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / 'original.mp4'
+            clip(root)
+            requests = []
+
+            def invoke(kind, payload, send):
+                self.assertEqual(kind, 'reference_analysis')
+                requests.append(payload)
+                return send('original')
+
+            with patch.object(discovery_models, 'invoke', side_effect=invoke), \
+                    patch.object(video_read, '_shared_vision', return_value='{"shots":[{}]}') as model:
+                web_research._decompose_single_clip(path, None, '观察原片', {'duration_sec': 8, 'model_call_limit': 1})
+                model.assert_called_once()
+                self.assertEqual(model.call_args.kwargs['request_id'], 'original')
+                self.assertEqual(len(requests), 1)
+                parts = model.call_args.args[0][0]['content']
+                self.assertEqual(len(parts), 19)
+                self.assertNotIn('网格', parts[0]['text'])
+                labels = requests[0]['temporal_frames']
+                self.assertEqual(len(labels), 9)
+                for i, (label, digest) in enumerate(labels):
+                    self.assertEqual(parts[2*i+1]['text'], label)
+                    self.assertIn(f'第 {i+1} 帧', label)
+                    raw = base64.b64decode(parts[2*i+2]['image_url']['url'].split(',',1)[1])
+                    self.assertEqual(hashlib.sha256(raw).hexdigest(), digest)
+                    if i in (0, 8):
+                        pixels = subprocess.run(['ffmpeg','-v','error','-i','pipe:0','-vf','scale=640:360',
+                            '-pix_fmt','rgb24','-threads','1','-f','rawvideo','-'], input=raw, capture_output=True,
+                            check=True, timeout=10).stdout
+                        self.assertEqual(len(pixels), 640 * 360 * 3)
+                        left_at, right_at = ((640 * 180 + x) * 3 for x in (160, 480))
+                        left, right = pixels[left_at:left_at+3], pixels[right_at:right_at+3]
+                        if i == 0:
+                            self.assertGreater(left[0], left[2]+200)
+                            self.assertGreater(min(right), 240)
+                        else:
+                            self.assertGreater(right[2], right[0]+200)
+                            self.assertGreater(min(left), 240)
+                with patch.object(web_research, 'MAX_IMAGE_BYTES', 1), self.assertRaises(ValueError):
+                    web_research._decompose_single_clip(path, None, '观察原片', {'duration_sec': 8, 'model_call_limit': 1})
+                self.assertEqual(len(requests), 1)
+                model.assert_called_once()
+
     def test_model_specific_groups_preserve_anchor_and_legacy_recommendations(self):
         from core.web_research import _recommend_merged_segments
         shots = [dict(shot_id=str(i),duration_sec=1 if i==0 else 8,title='走路') for i in range(7)]

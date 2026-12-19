@@ -138,6 +138,9 @@ class VideoAnalysisPreparation(unittest.TestCase):
             self.assertIn('关注动作',prompt)
             first = '第 1/2 段' in prompt
             self.assertEqual(first,grid.name=='seg_00.jpg')
+            frames = kwargs['temporal_frames']
+            self.assertEqual(len(frames), 6)
+            self.assertEqual(len({label for label, path in frames if path.is_file()}), 6)
             pixels = subprocess.run(['ffmpeg','-v','error','-i',str(grid),'-vf','scale=3:2',
                 '-pix_fmt','rgb24','-threads','1','-f','rawvideo','-'],capture_output=True,
                 timeout=10,check=True).stdout

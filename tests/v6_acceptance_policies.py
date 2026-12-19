@@ -1,5 +1,14 @@
 """Predeclared exact faults for instrumented owned V6 cases; no observed allowlist."""
 EXPECTED_ERRORS = {
+    'test_grid_decomposition_has_no_audit_or_adaptation_instructions': [
+        {'code':'vision_timeout','phase':'reference_analysis','injection_point':'vision_timeout',
+         'min_count':1,'max_count':1,'expected_data':{'submit_count':1}}],
+    'test_fifth_preview_is_rendered_in_real_bounded_ffmpeg_sheet': [
+        {'code':'preview_limit','phase':'input_validation','injection_point':'preview_limit',
+         'min_count':1,'max_count':1,'expected_data':{'result_count':0}}],
+    'test_failed_refinement_preserves_originals_and_diagnostic': [
+        {'code':'discovery_source_unavailable','phase':'reference_research','injection_point':'title_timeout',
+         'min_count':1,'max_count':1,'expected_data':{'result_count':1}}],
     'test_settings_change_during_refresh_prevents_publication': [
         {'code':'invalid_input','phase':'input_validation','injection_point':'test_settings_change_during_refresh_prevents_publication',
          'min_count':1,'max_count':1,'expected_data':{'result_count':0}}],

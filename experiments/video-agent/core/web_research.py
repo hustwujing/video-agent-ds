@@ -3423,6 +3423,32 @@ def _build_decomposition_prompt(
     return "\n".join(instructions)
 
 
+def _temporal_frames(grid: Path, folder: Path, timestamps: list[float], rows: int):
+    """Only split our own three-column contact sheets. Do not infer times for remote galleries."""
+    from .video_read import _run_ffmpeg_capture
+    if (rows not in (1, 2, 3) or not 1 <= len(timestamps) <= 3 * rows
+            or not all(math.isfinite(t) and t >= 0 for t in timestamps)
+            or not 0 < grid.stat().st_size <= MAX_IMAGE_BYTES):
+        raise ValueError("关键帧数量、时间或字节数超限")
+    result = _run_ffmpeg_capture([
+        "ffmpeg", "-nostdin", "-v", "error", "-n", "-threads", "1", "-filter_threads", "1",
+        "-i", str(grid), "-vf", f"untile=3x{rows}", "-frames:v", str(len(timestamps)),
+        "-threads", "1", "-q:v", "3", str(folder / "sample-%02d.jpg"),
+    ], timeout=15)
+    if result.returncode:
+        raise ValueError("无法分离原片关键帧")
+    samples = []
+    total = 0
+    for index, seconds in enumerate(timestamps, 1):
+        path = folder / f"sample-{index:02d}.jpg"
+        size = path.stat().st_size
+        total += size
+        if size <= 0 or total > MAX_IMAGE_BYTES:
+            raise ValueError("原片关键帧总字节数无效")
+        samples.append((f"本段第 {index} 帧，约 {seconds:.2f} 秒", path))
+    return samples
+
+
 def _decompose_single_clip(
     video_path: Path | None,
     sprite_path: Path | None,
@@ -3430,23 +3456,31 @@ def _decompose_single_clip(
     meta: dict[str, Any],
     *,
     max_grid_frames: int = 9,
+    segment_grid: bool = False,
     min_shots: int = 2,
     window_label: str = "",
 ) -> tuple[dict[str, Any], str]:
     errors: list[str] = []
     grid_to_use: Path | None = None
+    timestamps = []
+    rows = 0
     tmp_dir_obj: tempfile.TemporaryDirectory[str] | None = None
 
     if video_path and video_path.exists():
         tmp_dir_obj = tempfile.TemporaryDirectory(prefix="ref_grid_")
         grid_jpg = Path(tmp_dir_obj.name) / "grid.jpg"
         try:
-            _build_hd_keyframe_grid(video_path, grid_jpg, max_frames=max_grid_frames)
+            grid_meta = _build_hd_keyframe_grid(video_path, grid_jpg, max_frames=max_grid_frames)
+            timestamps = grid_meta["timestamps_sec"]
+            rows = grid_meta.get("grid_rows", (len(timestamps) + 2) // 3)
             grid_to_use = grid_jpg
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
             errors.append(f"grid_build:{exc}")
     if grid_to_use is None and sprite_path and sprite_path.exists():
         grid_to_use = sprite_path
+        if segment_grid:
+            rows = 2
+            timestamps = [float(meta['duration_sec']) * (i + 0.5) / 6 for i in range(6)]
 
     active_prompt = prompt
     model = os.getenv('XIAOBAI_ANALYSIS_FROZEN_MODEL', FALLBACK_GRID_VLM)
@@ -3454,13 +3488,23 @@ def _decompose_single_clip(
     try:
         if grid_to_use and grid_to_use.exists():
             from shared.discovery_models import invoke
-            from shared.runtime_config import value
+            frames = None
+            if timestamps and (meta.get("model_call_limit") or segment_grid):
+                if tmp_dir_obj is None:
+                    tmp_dir_obj = tempfile.TemporaryDirectory(prefix="ref_samples_")
+                frames = _temporal_frames(grid_to_use, Path(tmp_dir_obj.name), timestamps, rows)
+                active_prompt += ("\n每张图是一帧独立完整画面，时间为本段内的近似秒数。逐帧判定画面内位置，"
+                                  "不要合并不同时刻的主体。相邻相同画面属于同一镜头，按相邻采样时间估计切点。"
+                                  "按上述结构仅输出 JSON。")
             payload = {"model": model, "analysis_step":step, "prompt": active_prompt,
                        "image_sha256": hashlib.sha256(grid_to_use.read_bytes()).hexdigest(),
                        "max_tokens": 4096}
+            if frames:
+                payload['temporal_frames'] = [(label, hashlib.sha256(path.read_bytes()).hexdigest())
+                                              for label, path in frames]
             parsed = invoke('reference_analysis', payload, lambda request_key:
                 _call_keyframe_grid_vlm(grid_to_use, active_prompt, [], model=model,
-                                       audit=False, request_id=request_key, max_tokens=4096))
+                                       audit=False, temporal_frames=frames, request_id=request_key, max_tokens=4096))
             if not parsed.get("shots"):
                 raise OperationError(Failure("reference_analysis_invalid", "原模型已完成，但未返回分镜", "result_processing", "已保留原结果，不自动重发", False, "completed"))
             return parsed, f"bilibili-gateway/{model}:grid"
@@ -3689,7 +3733,7 @@ def _default_vlm_decompose(
             focus=meta.get("focus", ""),
         )
         seg_meta = {
-            "analysis_step":idx,
+            "analysis_step":idx, "model_call_limit":frozen_limit,
             "duration_sec": seg_dur,
             "width": min(SEGMENT_COMPACT_MAX_WIDTH, int(meta.get("width") or SEGMENT_COMPACT_MAX_WIDTH)),
             "height": int(meta.get("height") or 0),
@@ -3702,7 +3746,7 @@ def _default_vlm_decompose(
             seg_prompt += '\n个人关注点（不改变事实和规则）：\n' + meta['profile']
         parsed, engine = _decompose_single_clip(
             seg_mp4, grid, seg_prompt, seg_meta,
-            max_grid_frames=6, min_shots=1, window_label=win_label,
+            max_grid_frames=6, segment_grid=grid is not None, min_shots=1, window_label=win_label,
         )
         return idx, seg_start, seg_end, parsed, engine
 
