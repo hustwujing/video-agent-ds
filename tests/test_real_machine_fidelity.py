@@ -25,6 +25,20 @@ class RealMachineFidelity(unittest.TestCase):
         self.assertEqual(len([case for case in group if case['fidelity']=='end_to_end_no_mock']),10)
         self.assertEqual(len(group),len({case['id'] for case in group}))
 
+    def test_source_review_maps_unique_cases_and_every_live_gate(self):
+        cases = json.loads((ROOT/'tests/real_machine_cases.json').read_text())['cases']
+        catalog = {case['id']: case for case in cases}
+        matrix = (ROOT/'deploy/SOURCE_TODOS_CASES.md').read_text()
+        rows = re.findall(r'\| `(RM-[^`]+)` \| `([^`]+)` \|', matrix)
+        self.assertEqual(len(rows), 84)
+        self.assertEqual(len(dict(rows)), 84)
+        for key, selector in rows:
+            self.assertEqual(catalog[key]['selector'], selector)
+        live = {c['id'] for c in cases if 'source_todos' in c['impacts']
+                and c['fidelity'] == 'end_to_end_no_mock'}
+        self.assertEqual({key for key, _ in rows
+                          if catalog[key]['fidelity'] == 'end_to_end_no_mock'}, live)
+
     def test_every_catalog_case_declares_fidelity(self):
         manifest=json.loads((ROOT/'tests/real_machine_cases.json').read_text())
         allowed={'end_to_end_no_mock','real_dependency','real_dependency_with_fault_injection','browser_contract','isolated_capacity'}

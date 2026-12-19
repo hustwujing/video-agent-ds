@@ -373,8 +373,18 @@ class MaterialVersionCases(RealMySQL):
         try:
             self.assertTrue(first.acquire());self.assertFalse(second.acquire())
             with patch.dict(os.environ,{'XIAOBAI_MILVUS_URI':'http://127.0.0.1:19530','XIAOBAI_MILVUS_DATABASE':'default','XIAOBAI_MILVUS_ALIAS':alias}):
-                material_search.reset_client();material_search.create_collection(collection)
-                descriptor=self.descriptor('Milvus 真机角色');documents=material_search.index_documents(descriptor,1,1,1)
+                material_search.reset_client()
+                descriptor=self.descriptor('Milvus 真机角色')
+                uid,_,_,_=self.conversation()
+                item=self.item_id(materials.publish_item(descriptor,uid))
+                base,projection=first.snapshot()
+                try:
+                    first.start_build(collection,base)
+                    first.build_encoder(collection,projection)
+                finally:
+                    projection.close()
+                material_search.create_collection(collection)
+                documents=material_search.index_documents(descriptor,item,1,base['current_revision'])
                 material_search.insert(collection,documents);material_search.flush(collection)
                 self.assertEqual(material_search.collection_count(collection),len(documents))
                 self.assertEqual(len(material_search.get_documents(collection,[documents[0]['doc_key']])),1)

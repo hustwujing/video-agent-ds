@@ -1,5 +1,6 @@
 """Own an isolated MySQL database; test only randomly named Milvus collections."""
 import os
+import sys
 from pathlib import Path
 import unittest
 import pymysql
@@ -30,4 +31,10 @@ def main(selectors=None):
         admin.close()
 
 
-if __name__=='__main__':main()
+if __name__=='__main__':
+    if sys.argv[1:]:
+        if len(sys.argv)!=2 or not sys.argv[1].startswith('test_') or not sys.argv[1].isidentifier():
+            raise ValueError('One incremental test selector required')
+        main(sys.argv[1:])
+    else:
+        main()

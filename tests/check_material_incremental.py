@@ -14,14 +14,10 @@ class MaterialIncremental(unittest.TestCase):
     def setUp(self):
         catalog_encoder_store.reset()
         self.created=[]
-        self.alias='xiaobai_incremental_test_'+db.ident()[:12]
+        self.alias='xiaobai_incremental_test_'+db.ident()
         env=patch.dict(os.environ,{'XIAOBAI_MILVUS_ALIAS':self.alias});env.start();self.addCleanup(env.stop)
-        original=material_search.create_collection
-        def create(name):
-            self.created.append(name)
-            return original(name)
-        wrapper=patch.object(material_search,'create_collection',side_effect=create);wrapper.start();self.addCleanup(wrapper.stop)
-        self.addCleanup(self.cleanup_remote)
+        from incremental_evidence import index_calls
+        self.enterContext(index_calls(self))
         with db.tx() as cur:
             for table in ('material_search_index_builds','material_search_documents','material_release_changes','material_item_versions','material_item_files','material_version_usage','material_field_values','material_items'):
                 cur.execute('DELETE FROM '+table)
@@ -30,15 +26,6 @@ class MaterialIncremental(unittest.TestCase):
         self.indexer=material_indexer.Indexer();self.assertTrue(self.indexer.acquire())
         self.addCleanup(self.indexer.close)
         material_search._state_cache=None
-
-    def cleanup_remote(self):
-        try:
-            aliases=material_search.client().list_aliases(timeout=material_search.timeout()).get('aliases',[])
-            if self.alias in aliases:material_search.client().drop_alias(alias=self.alias,timeout=material_search.timeout())
-        finally:
-            for name in self.created:
-                if material_search.has_collection(name):material_search.drop_collection(name)
-            material_search.reset_client();material_search._state_cache=None
 
     def release(self,item=None,keys=('hero',),title='新版中文素材',deleted=False,documents=None,metadata=None):
         with db.tx() as cur:
@@ -113,19 +100,33 @@ class MaterialIncremental(unittest.TestCase):
         self.assertEqual({row['id'] for row in material_search.candidates('素材',limit=20)},{'hero','other'})
 
     def test_full_snapshot_position_switch_then_catch_up_and_release_old(self):
-        item,_=self.release(keys=('stable',));removed,_=self.release(keys=('deleted-during-build',))
+        def check_alias(version):
+            result=material_search.client().search(
+                collection_name=self.alias, data=['豆包'], anns_field='sparse', limit=1,
+                output_fields=['item_id','item_version'], search_params={'metric_type':'BM25'},
+                consistency_level='Strong', timeout=material_search.timeout())
+            row=result[0][0]['entity']
+            self.assertEqual((row['item_id'],row['item_version']),(item,version))
+
+        item,_=self.release(keys=('stable',),title='豆包版本 X')
+        removed,_=self.release(keys=('deleted-during-build',))
         self.indexer.full_rebuild();previous=self.state()['active_collection'];start=self.state()['applied_change_id']
+        check_alias(1)
         create=material_search.create_collection
         def arrivals(name):
             create(name)
-            self.release(item,keys=('stable','added-child'))
+            self.release(item,keys=('stable','added-child'),title='豆包版本 Y')
             self.release(removed,deleted=True)
-            self.release(keys=('new-material',))
+            added,_=self.release(keys=('new-material',))
+            created.append(added)
+        created=[]
         with patch.object(material_search,'create_collection',side_effect=arrivals):self.indexer.full_rebuild()
         state=self.state();self.assertNotEqual(state['active_collection'],previous)
         self.assertEqual((state['base_change_id'],state['applied_change_id']),(start,start))
         self.assertGreater(self.indexer.target()['change_id'],start)
+        check_alias(1)
         self.indexer.apply_active()
+        check_alias(2)
         self.assertEqual(set(self.live()),{'stable','added-child','new-material'})
         self.assert_reconciled()
         with db.tx() as cur:
@@ -134,6 +135,12 @@ class MaterialIncremental(unittest.TestCase):
         loaded=str(material_search.client().get_load_state(collection_name=previous,timeout=5)['state']).lower()
         self.assertNotIn('loaded',loaded)
         self.assertEqual(set(self.live()),{'stable','added-child','new-material'})
+        self.release(item,deleted=True)
+        self.release(created[0],deleted=True)
+        self.indexer.apply_active()
+        self.assertEqual(self.live(),{})
+        self.assert_reconciled()
+        self.assertEqual(material_search.collection_checksum(state['active_collection']),(0,'0000000000000000'))
 
     def test_cursor_not_advanced_on_unknown_write_and_takeover_replays_idempotently(self):
         item,_=self.release();self.indexer.full_rebuild();before=self.state()['applied_change_id']
@@ -198,11 +205,14 @@ class MaterialIncremental(unittest.TestCase):
         self.release(documents=documents)
         # A fresh owned alias deliberately does not exist. Assert that this is
         # the sole expected SDK error; successful output cannot hide another RPC failure.
-        with self.assertLogs('pymilvus.decorators',level='ERROR') as first_alias:
-            self.indexer.full_rebuild()
-        self.assertEqual(len(first_alias.records),1)
-        self.assertIn('alias not found',first_alias.records[0].getMessage())
-        self.assertIn(self.alias,first_alias.records[0].getMessage())
+        start = len(self.sdk_errors)
+        self.indexer.full_rebuild()
+        first_alias = self.sdk_errors[start:]
+        self.assertEqual(len(first_alias),1)
+        exact, message = first_alias[0]
+        self.assertTrue(exact)
+        self.assertIn('alias not found',message)
+        self.assertIn(self.alias,message)
         original = self.state()['active_collection']
         material_search._state_cache = None
         reply = catalog_service.search('社畜向甲方讨说法',['blueprint'])
@@ -250,11 +260,16 @@ class MaterialIncremental(unittest.TestCase):
         if fixture.stat().st_size>64*1024**2:
             raise RuntimeError('Quality corpus fixture exceeds byte bound')
         documents=[]
-        for line in fixture.open():
-            documents.append(json.loads(line))
-            if len(documents)>10000:
-                raise RuntimeError('Quality corpus fixture exceeds document bound')
-        expected=json.loads(Path(os.environ['XIAOBAI_TEST_CATALOG_REFERENCE']).read_text())
+        with fixture.open() as stream:
+            for line in stream:
+                documents.append(json.loads(line))
+                if len(documents)>10000:
+                    raise RuntimeError('Quality corpus fixture exceeds document bound')
+        reference=Path(os.environ['XIAOBAI_TEST_CATALOG_REFERENCE'])
+        if reference.stat().st_size>1024*1024:
+            raise RuntimeError('Reference fixture exceeds byte bound')
+        expected=json.loads(reference.read_text())
+        self.assertTrue(0<len(expected['results'])<=100)
         self.assertEqual(len(documents),expected['documents'])
         for start in range(0,len(documents),128):
             self.release(documents=documents[start:start+128])
@@ -274,7 +289,7 @@ class MaterialIncremental(unittest.TestCase):
         report={'documents':len(documents),'build_seconds':round(elapsed,3),'queries':len(comparisons),
                 'top1_equal':sum(row['top1_equal'] for row in comparisons),'results':comparisons}
         from shared.settings import DATA
-        (DATA/'source-review/catalog-milvus-quality.json').write_text(json.dumps(report,ensure_ascii=False,indent=2))
+        (DATA/'real-machine-evidence'/'incremental'/(self.alias+'-quality.json')).write_text(json.dumps(report,ensure_ascii=False,indent=2))
         self.assertEqual(report['top1_equal'],report['queries'])
         expected_count=sum(len(row['source']) for row in comparisons)
         retained=sum(len(set(row['source'])&set(row['actual'])) for row in comparisons)

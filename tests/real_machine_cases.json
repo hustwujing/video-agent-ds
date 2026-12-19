@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1322,
-  "total_cases": 1383,
+  "new_cases": 1333,
+  "total_cases": 1394,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -63955,6 +63955,709 @@
           "execution"
         ],
         "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-MIXED-CAPACITY-001",
+      "title": "混合活动、事件续读、取消与资源回收",
+      "origin": "new",
+      "source": "owned Nginx, two API processes, SQL, Redis and controlled director completion",
+      "fidelity": "isolated_capacity",
+      "selector": "mixed_activity_stream_cancel_exit_turnover",
+      "suite_command": "tests/check_mixed_capacity.py",
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_MIXED_CAPACITY"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_MIXED_CAPACITY": "1"
+      },
+      "impacts": [
+        "source_todos",
+        "capacity",
+        "api",
+        "mysql",
+        "redis",
+        "director_scheduler",
+        "sse",
+        "recovery"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "cpu_memory_db_redis_telemetry",
+        "sse_quota_released",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-INDEX-001",
+      "title": "add modify delete recreate and late old writes",
+      "origin": "new",
+      "source": "real MySQL and exact owned Milvus collections with controlled faults",
+      "selector": "test_add_modify_delete_recreate_and_late_old_writes",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/run_material_incremental_check.py",
+      "impacts": [
+        "source_todos",
+        "materials",
+        "catalog",
+        "mysql",
+        "milvus",
+        "recovery"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "test_add_modify_delete_recreate_and_late_old_writes"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_INCREMENTAL"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_INCREMENTAL": "1"
+      },
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "milvus_alias_absent",
+            "phase": "milvus_lookup",
+            "injection_point": "test_add_modify_delete_recreate_and_late_old_writes",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data": {
+              "result_count": 0,
+              "matched_count": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-INDEX-002",
+      "title": "bounded batches persist shared cursor and only confirm complete revision",
+      "origin": "new",
+      "source": "real MySQL and exact owned Milvus collections with controlled faults",
+      "selector": "test_bounded_batches_persist_shared_cursor_and_only_confirm_complete_revision",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/run_material_incremental_check.py",
+      "impacts": [
+        "source_todos",
+        "materials",
+        "catalog",
+        "mysql",
+        "milvus",
+        "recovery"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "test_bounded_batches_persist_shared_cursor_and_only_confirm_complete_revision"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_INCREMENTAL"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_INCREMENTAL": "1"
+      },
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "milvus_alias_absent",
+            "phase": "milvus_lookup",
+            "injection_point": "test_bounded_batches_persist_shared_cursor_and_only_confirm_complete_revision",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data": {
+              "result_count": 0,
+              "matched_count": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-INDEX-003",
+      "title": "cursor not advanced on unknown write and takeover replays idempotently",
+      "origin": "new",
+      "source": "real MySQL and exact owned Milvus collections with controlled faults",
+      "selector": "test_cursor_not_advanced_on_unknown_write_and_takeover_replays_idempotently",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/run_material_incremental_check.py",
+      "impacts": [
+        "source_todos",
+        "materials",
+        "catalog",
+        "mysql",
+        "milvus",
+        "recovery"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "test_cursor_not_advanced_on_unknown_write_and_takeover_replays_idempotently"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_INCREMENTAL"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_INCREMENTAL": "1"
+      },
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "milvus_alias_absent",
+            "phase": "milvus_lookup",
+            "injection_point": "test_cursor_not_advanced_on_unknown_write_and_takeover_replays_idempotently",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data": {
+              "result_count": 0,
+              "matched_count": 1
+            }
+          },
+          {
+            "code": "incremental_write_unknown",
+            "phase": "index_apply",
+            "injection_point": "test_cursor_not_advanced_on_unknown_write_and_takeover_replays_idempotently",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          },
+          {
+            "code": "incremental_lease_lost",
+            "phase": "index_apply",
+            "injection_point": "test_cursor_not_advanced_on_unknown_write_and_takeover_replays_idempotently",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-INDEX-004",
+      "title": "full snapshot position switch then catch up and release old",
+      "origin": "new",
+      "source": "real MySQL and exact owned Milvus collections with controlled faults",
+      "selector": "test_full_snapshot_position_switch_then_catch_up_and_release_old",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/run_material_incremental_check.py",
+      "impacts": [
+        "source_todos",
+        "materials",
+        "catalog",
+        "mysql",
+        "milvus",
+        "recovery"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "test_full_snapshot_position_switch_then_catch_up_and_release_old"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_INCREMENTAL"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_INCREMENTAL": "1"
+      },
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "milvus_alias_absent",
+            "phase": "milvus_lookup",
+            "injection_point": "test_full_snapshot_position_switch_then_catch_up_and_release_old",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data": {
+              "result_count": 0,
+              "matched_count": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-INDEX-005",
+      "title": "lease loss after remote write cannot advance shared cursor",
+      "origin": "new",
+      "source": "real MySQL and exact owned Milvus collections with controlled faults",
+      "selector": "test_lease_loss_after_remote_write_cannot_advance_shared_cursor",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/run_material_incremental_check.py",
+      "impacts": [
+        "source_todos",
+        "materials",
+        "catalog",
+        "mysql",
+        "milvus",
+        "recovery"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "test_lease_loss_after_remote_write_cannot_advance_shared_cursor"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_INCREMENTAL"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_INCREMENTAL": "1"
+      },
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "milvus_alias_absent",
+            "phase": "milvus_lookup",
+            "injection_point": "test_lease_loss_after_remote_write_cannot_advance_shared_cursor",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data": {
+              "result_count": 0,
+              "matched_count": 1
+            }
+          },
+          {
+            "code": "incremental_lease_lost",
+            "phase": "index_apply",
+            "injection_point": "test_lease_loss_after_remote_write_cannot_advance_shared_cursor",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-INDEX-006",
+      "title": "payload budget rejects before body fetch and preserves active cursor",
+      "origin": "new",
+      "source": "real MySQL and exact owned Milvus collections with controlled faults",
+      "selector": "test_payload_budget_rejects_before_body_fetch_and_preserves_active_cursor",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/run_material_incremental_check.py",
+      "impacts": [
+        "source_todos",
+        "materials",
+        "catalog",
+        "mysql",
+        "milvus",
+        "recovery"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "test_payload_budget_rejects_before_body_fetch_and_preserves_active_cursor"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_INCREMENTAL"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_INCREMENTAL": "1"
+      },
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "milvus_alias_absent",
+            "phase": "milvus_lookup",
+            "injection_point": "test_payload_budget_rejects_before_body_fetch_and_preserves_active_cursor",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data": {
+              "result_count": 0,
+              "matched_count": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-INDEX-007",
+      "title": "published corpus quality through real shared search",
+      "origin": "new",
+      "source": "real MySQL and exact owned Milvus collections with controlled faults",
+      "selector": "test_published_corpus_quality_through_real_shared_search",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/run_material_incremental_check.py",
+      "impacts": [
+        "source_todos",
+        "materials",
+        "catalog",
+        "mysql",
+        "milvus",
+        "recovery"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "test_published_corpus_quality_through_real_shared_search"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_INCREMENTAL",
+        "XIAOBAI_TEST_CATALOG_CORPUS",
+        "XIAOBAI_TEST_CATALOG_REFERENCE"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_INCREMENTAL": "1"
+      },
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "milvus_alias_absent",
+            "phase": "milvus_lookup",
+            "injection_point": "test_published_corpus_quality_through_real_shared_search",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data": {
+              "result_count": 0,
+              "matched_count": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-INDEX-008",
+      "title": "real browse restores exact template slots outside milvus payload",
+      "origin": "new",
+      "source": "real MySQL and exact owned Milvus collections with controlled faults",
+      "selector": "test_real_browse_restores_exact_template_slots_outside_milvus_payload",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/run_material_incremental_check.py",
+      "impacts": [
+        "source_todos",
+        "materials",
+        "catalog",
+        "mysql",
+        "milvus",
+        "recovery"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "test_real_browse_restores_exact_template_slots_outside_milvus_payload"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_INCREMENTAL"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_INCREMENTAL": "1"
+      },
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "milvus_alias_absent",
+            "phase": "milvus_lookup",
+            "injection_point": "test_real_browse_restores_exact_template_slots_outside_milvus_payload",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data": {
+              "result_count": 0,
+              "matched_count": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-INDEX-009",
+      "title": "semantic recall relevance gate and exact encoder survive incremental changes",
+      "origin": "new",
+      "source": "real MySQL and exact owned Milvus collections with controlled faults",
+      "selector": "test_semantic_recall_relevance_gate_and_exact_encoder_survive_incremental_changes",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/run_material_incremental_check.py",
+      "impacts": [
+        "source_todos",
+        "materials",
+        "catalog",
+        "mysql",
+        "milvus",
+        "recovery"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "test_semantic_recall_relevance_gate_and_exact_encoder_survive_incremental_changes"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_INCREMENTAL"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_INCREMENTAL": "1"
+      },
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "milvus_alias_absent",
+            "phase": "milvus_lookup",
+            "injection_point": "test_semantic_recall_relevance_gate_and_exact_encoder_survive_incremental_changes",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data": {
+              "result_count": 0,
+              "matched_count": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-INDEX-010",
+      "title": "weekly schedule does not rebuild for an ordinary release",
+      "origin": "new",
+      "source": "real MySQL and exact owned Milvus collections with controlled faults",
+      "selector": "test_weekly_schedule_does_not_rebuild_for_an_ordinary_release",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/run_material_incremental_check.py",
+      "impacts": [
+        "source_todos",
+        "materials",
+        "catalog",
+        "mysql",
+        "milvus",
+        "recovery"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "test_weekly_schedule_does_not_rebuild_for_an_ordinary_release"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_INCREMENTAL"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_INCREMENTAL": "1"
+      },
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "milvus_alias_absent",
+            "phase": "milvus_lookup",
+            "injection_point": "test_weekly_schedule_does_not_rebuild_for_an_ordinary_release",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data": {
+              "result_count": 0,
+              "matched_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

@@ -24,6 +24,32 @@ EXPECTED_ERRORS = {
 }
 
 
+def sdk_capture(owned, sdk_errors, selector):
+    class SDKCapture(logging.Handler):
+        def emit(self,record):
+            raw=record.getMessage()
+            if len(raw.encode())>16384 or len(sdk_errors)>=16:
+                raise AssertionError('Milvus SDK evidence budget exceeded')
+            if record.levelno<logging.ERROR:
+                telemetry.event('milvus.sdk_record',level=record.levelno,sdk_record=raw,
+                    sdk_record_sha256=hashlib.sha256(raw.encode()).hexdigest())
+                return
+            error=sys.exc_info()[1]
+            exact=(isinstance(error,MilvusException) and error.code==1600 and
+                   owned.get('alias') and f'[alias={owned["alias"]}]' in str(error) and
+                   telemetry.context.get().get('injection_point')==selector)
+            sdk_errors.append((exact,raw))
+            # Preserve the complete bounded original SDK record as JSON,
+            # so its embedded traceback cannot lose the original call ID.
+            telemetry.event('milvus.sdk_record',level=record.levelno,
+                error_code='milvus_alias_absent' if exact else 'milvus_unexpected_sdk_error',
+                error_phase='milvus_lookup',side_effect_state='none',
+                reason='exact_owned_alias_absent' if exact else 'unexpected_sdk_record',
+                result_count=0,matched_count=int(bool(exact)),sdk_record=raw,
+                sdk_record_sha256=hashlib.sha256(raw.encode()).hexdigest())
+    return SDKCapture()
+
+
 def owned_milvus_evidence(method):
     @wraps(method)
     def run(case):
@@ -33,29 +59,7 @@ def owned_milvus_evidence(method):
         handlers,propagate,level=logger.handlers[:],logger.propagate,logger.level
         with ExitStack() as stack:
             evidence=stack.enter_context(DirectToolEvidence(selector,{'run_id':case.name}))
-            class SDKCapture(logging.Handler):
-                def emit(self,record):
-                    raw=record.getMessage()
-                    if len(raw.encode())>16384 or len(sdk_errors)>=16:
-                        raise AssertionError('Milvus SDK evidence budget exceeded')
-                    if record.levelno<logging.ERROR:
-                        telemetry.event('milvus.sdk_record',level=record.levelno,sdk_record=raw,
-                            sdk_record_sha256=hashlib.sha256(raw.encode()).hexdigest())
-                        return
-                    error=sys.exc_info()[1]
-                    exact=(isinstance(error,MilvusException) and error.code==1600 and
-                           owned.get('alias') and f'[alias={owned["alias"]}]' in str(error) and
-                           telemetry.context.get().get('injection_point')==selector)
-                    sdk_errors.append((exact,raw))
-                    # Preserve the complete bounded original SDK record as JSON,
-                    # so its embedded traceback cannot lose the original call ID.
-                    telemetry.event('milvus.sdk_record',level=record.levelno,
-                        error_code='milvus_alias_absent' if exact else 'milvus_unexpected_sdk_error',
-                        error_phase='milvus_lookup',side_effect_state='none',
-                        reason='exact_owned_alias_absent' if exact else 'unexpected_sdk_record',
-                        result_count=0,matched_count=int(bool(exact)),sdk_record=raw,
-                        sdk_record_sha256=hashlib.sha256(raw.encode()).hexdigest())
-            logger.handlers=[SDKCapture()];logger.propagate=False
+            logger.handlers=[sdk_capture(owned,sdk_errors,selector)];logger.propagate=False
             stack.callback(lambda:(setattr(logger,'handlers',handlers),setattr(logger,'propagate',propagate),logger.setLevel(level)))
             original_acquire=material_indexer.Indexer.acquire
             def acquire(indexer):

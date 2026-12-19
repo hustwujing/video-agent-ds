@@ -611,15 +611,17 @@ def collect_process_evidence(collector,capture,report,work):
     print(json.dumps({'case':case['selector'],'passed':report['release_ready'],'acceptance':evidence}),flush=True)
 
 
-def run(preflight=False):
+def run(preflight=False, *, mixed=None):
     from shared import db,turns
     from shared.runtime_config import value
     from scripts.ultimate_session import start as start_session
     work, log_paths = start_session(os.environ)
     nonce = work.name
-    users=1000 if preflight else 100000
+    users=mixed.users if mixed else 1000 if preflight else 100000
     report={'case_id':'RM-ULTIMATE-100K-001','title':'终极 10 万压力测试','users':users,
         'status':'running','preflight':preflight,'scope':'real HTTP users; sampled Chromium; controlled executors/provider; no paid cloud calls'}
+    if mixed:
+        report.update(case_id=mixed.case_id, title='混合活动与资源回收',scope=mixed.selector)
     atomic(work/'report.json',report)
     print(json.dumps({'event':'ultimate.start','users':users,'output':str(work)},ensure_ascii=False),flush=True)
     previous=dict(os.environ)
@@ -729,6 +731,10 @@ def run(preflight=False):
         processes.append(server_process(['nginx','-p',str(nginx),'-c',str(nginx/'nginx.conf'),'-g','daemon off;'],environment,work/'nginx.log'))
         base=f'http://127.0.0.1:{ingress}/updream-video-agent-ds'
         until(lambda:json.loads(request(base,'/healthz'))['status']=='ok',10,'Ingress startup')
+        if mixed:
+            mixed.exercise(base,api_ports,environment,processes,log_paths,api_ready,report)
+            report['status']='workload_completed'
+            return
         executors=[]
         for index in range(3):
             child=server_process([str(PYTHON),str(Path(__file__).resolve()),'--executor',str(work)],environment,work/f'executor-{index}.log')
@@ -924,7 +930,16 @@ def run(preflight=False):
                 except subprocess.TimeoutExpired:
                     os.killpg(process.pid,signal.SIGKILL)
                     process.wait()
-        if process_capture:
+        if process_capture and mixed:
+            try:
+                process_capture.finish()
+                mixed.collection = process_collector.report()
+                atomic(work/'process-collection.json',mixed.collection)
+            except Exception as error:
+                report['collection_error'] = type(error).__name__
+                mixed.collection = None
+            mixed.report = report
+        elif process_capture:
             try:
                 collect_process_evidence(process_collector,process_capture,report,work)
             except Exception as error:

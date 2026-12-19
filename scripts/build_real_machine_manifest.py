@@ -462,6 +462,24 @@ def build():
         'impacts':['ultimate_100k','capacity','admission','mysql','redis','api','director_scheduler','media_scheduler','provider','browser','user_visible'],
         'load_users':100000,'completed_task_target':3,'next_waiting_user_minimum':1,
         'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace','cpu_memory_db_redis_telemetry','bounded_admission_rejection_reasons']})
+    for selector in methods('tests/check_material_incremental.py','MaterialIncremental'):
+        suite='tests/run_material_incremental_check.py'
+        add(cases,'RM-TODOS-INDEX',[selector],suite,'real MySQL and exact owned Milvus collections with controlled faults',
+            ['source_todos','materials','catalog','mysql','milvus','recovery'],'new')
+        required=['XIAOBAI_RUN_REAL_INCREMENTAL']
+        if selector=='test_published_corpus_quality_through_real_shared_search':
+            required.extend(['XIAOBAI_TEST_CATALOG_CORPUS','XIAOBAI_TEST_CATALOG_REFERENCE'])
+        cases[-1].update(fidelity='real_dependency_with_fault_injection',suite_args=[selector],
+                        execution_class='exclusive',requires_env=required,
+                        requires_env_values={'XIAOBAI_RUN_REAL_INCREMENTAL':'1'})
+    cases.append({'id':'RM-TODOS-MIXED-CAPACITY-001','title':'混合活动、事件续读、取消与资源回收',
+        'origin':'new','source':'owned Nginx, two API processes, SQL, Redis and controlled director completion',
+        'fidelity':'isolated_capacity','selector':'mixed_activity_stream_cancel_exit_turnover',
+        'suite_command':'tests/check_mixed_capacity.py','execution_class':'exclusive',
+        'requires_env':['XIAOBAI_RUN_MIXED_CAPACITY'],'requires_env_values':{'XIAOBAI_RUN_MIXED_CAPACITY':'1'},
+        'impacts':['source_todos','capacity','api','mysql','redis','director_scheduler','sse','recovery'],
+        'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace',
+                   'cpu_memory_db_redis_telemetry','sse_quota_released']})
     add(cases,'RM-PRIORITY',methods('tests/check_priority_dispatch.py','PriorityDispatch'),
         'tests/check_priority_dispatch.py','owned MySQL/Redis/HTTP and real process priority contracts',
         ['priority','admission','mysql','redis','director_scheduler','lease','user_visible'],'new')
@@ -1209,6 +1227,17 @@ def build():
                 'expected_data':{'expected_count':1}}]
         if case['selector']=='ultimate_100k_arrival_turnover':
             case['acceptance_policy'].update(CAPACITY_POLICY)
+        if case['suite_command']=='tests/run_material_incremental_check.py':
+            rules = [dict(code='milvus_alias_absent',phase='milvus_lookup',injection_point=case['selector'],
+                          min_count=3,max_count=3,expected_data={'result_count':0,'matched_count':1})]
+            if case['selector']=='test_cursor_not_advanced_on_unknown_write_and_takeover_replays_idempotently':
+                rules.append(dict(code='incremental_write_unknown',phase='index_apply',injection_point=case['selector'],
+                                  min_count=1,max_count=1,expected_data={'result_count':0}))
+            if case['selector'] in {'test_cursor_not_advanced_on_unknown_write_and_takeover_replays_idempotently',
+                                    'test_lease_loss_after_remote_write_cannot_advance_shared_cursor'}:
+                rules.append(dict(code='incremental_lease_lost',phase='index_apply',injection_point=case['selector'],
+                                  min_count=1,max_count=1,expected_data={'result_count':0}))
+            case['acceptance_policy']['expected_errors']=rules
         if case['suite_command']=='tests/run_real_machine_expansion.py' and case['selector'] in MILVUS_EXPECTED_ERRORS:
             case['acceptance_policy']['expected_errors']=MILVUS_EXPECTED_ERRORS[case['selector']]
         if case['suite_command']=='tests/run_pagination_check.py':
