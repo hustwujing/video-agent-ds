@@ -3,6 +3,7 @@ import json
 from threading import BoundedSemaphore
 from unittest.mock import patch
 import unittest
+from todos_writer_evidence import handoff
 
 import check_real_machine_expansion as lab
 import check_writer_confirmation as fixture
@@ -32,6 +33,7 @@ class WriterPages(lab.RealMySQL):
         with db.tx() as cur:
             return db.decode(interactions._read(cur, self.cid, card['id'])['content'])['script_pages']
 
+    @handoff('create ask_user edit get', edits=1, confirmed=False)
     def test_deleted_conversation_preserves_writer_versions_receipts_and_full_page_bytes(self):
         from api.studio import delete_conversation
         from scripts.storage_inventory import referenced
@@ -91,6 +93,7 @@ class WriterPages(lab.RealMySQL):
             cur.execute('SELECT next_seq FROM conversations WHERE id=%s',(self.cid,))
             self.assertEqual(cur.fetchone()['next_seq'],parent['next_seq'])
 
+    @handoff('create ask_user ask_user reply reply reply edit get', edits=1)
     def test_real_tool_freezes_full_pages_without_embedding_artifact_or_storage_identity(self):
         with library_paths.bound(self.folder / 'templates'):
             tool = self.tool('writer-pages')
@@ -135,6 +138,7 @@ class WriterPages(lab.RealMySQL):
             self.assertEqual(changed['artifact']['script_doc']['highlights'],
                 [draft['artifact']['script_doc']['highlights'][0], '修改最后亮点'])
 
+    @handoff('create ask_user reply')
     def test_http_owner_revision_range_capacity_corruption_and_history(self):
         from fastapi import FastAPI
         from fastapi.testclient import TestClient
@@ -172,11 +176,15 @@ class WriterPages(lab.RealMySQL):
             damaged = bytearray(saved); damaged[-1] ^= 1; original_path.write_bytes(damaged)
             self.assertEqual(client.get(path + '0?revision=1').status_code, 200)
             damaged[0] ^= 1; original_path.write_bytes(damaged)
-            with self.assertLogs('xiaobai.events', level='ERROR') as logs:
+            from shared import telemetry
+            from v6_provider_deletion_hooks import visible_assert_logs
+            with telemetry.bind(injection_point=self._testMethodName), visible_assert_logs(self) as logs:
                 self.assertEqual(client.get(path + '0?revision=1').status_code, 503)
-            events = [json.loads(row.getMessage()) for row in logs.records]
+            events = [json.loads(row.getMessage()) for row in logs.records if row.levelname == 'ERROR']
             self.assertEqual(len(events), 1)
             self.assertEqual(events[0]['error_code'], 'script_page_unavailable')
+            self.assertEqual((events[0]['conversation_id'],events[0]['gate_id'],events[0]['revision'],
+                              events[0]['page'],events[0]['status']),(self.cid,card['id'],1,0,503))
             original_path.write_bytes(saved)
             self.reply(card)
             self.assertEqual(client.get(path + '0?revision=1').status_code, 200)

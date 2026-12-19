@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1272,
-  "total_cases": 1333,
+  "new_cases": 1276,
+  "total_cases": 1337,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -46986,7 +46986,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "settings_migration_rejected",
+            "phase": "preflight",
+            "injection_point": "test_first_install_seeds_exact_roles_and_requires_maintenance",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -47074,7 +47085,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "settings_migration_rejected",
+            "phase": "preflight",
+            "injection_point": "test_migration_rerun_preserves_existing_settings_and_rejects_drift",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -47558,7 +47580,19 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "stored_file_corrupt",
+            "phase": "agent_profile",
+            "injection_point": "test_transfer_budget_returns_retry_and_releases_after_failure",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "object_bytes": 33,
+              "maximum_bytes": 8388608
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -51259,7 +51293,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "conversion_rejected",
+            "phase": "offline_conversion",
+            "injection_point": "test_even_archived_original_request_evidence_prevents_guessing_a_base",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -51302,7 +51347,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "conversion_rejected",
+            "phase": "offline_conversion",
+            "injection_point": "test_existing_scope_must_match_original_job_and_hash",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -51345,7 +51401,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "conversion_rejected",
+            "phase": "offline_conversion",
+            "injection_point": "test_maintenance_required_and_repeat_preserves_every_original_fact",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -51388,7 +51455,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "conversion_rejected",
+            "phase": "offline_conversion",
+            "injection_point": "test_queued_legacy_analysis_requires_drain_even_without_model_attempts",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -51431,7 +51509,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "conversion_rejected",
+            "phase": "offline_conversion",
+            "injection_point": "test_started_legacy_job_blocks_before_any_queued_conversion",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -54168,7 +54257,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "conversion_rejected",
+            "phase": "offline_conversion",
+            "injection_point": "test_inconsistent_model_and_missing_evidence_fail_before_row_changes",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -54211,7 +54311,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "conversion_rejected",
+            "phase": "offline_conversion",
+            "injection_point": "test_maintenance_required_and_missing_operation_rolls_back",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -54297,7 +54408,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "conversion_rejected",
+            "phase": "offline_conversion",
+            "injection_point": "test_upload_failure_does_not_publish_partial_conversion_and_can_rerun",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -56484,7 +56606,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "lease_lost",
+            "phase": "ownership",
+            "injection_point": "test_deleted_conversation_preserves_writer_versions_receipts_and_full_page_bytes",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -56528,7 +56661,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "script_page_unavailable",
+            "phase": "script_preview",
+            "injection_point": "test_http_owner_revision_range_capacity_corruption_and_history",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "revision": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -56572,7 +56716,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "invalid_input",
+            "phase": "input_validation",
+            "injection_point": "test_real_tool_freezes_full_pages_without_embedding_artifact_or_storage_identity",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -57723,7 +57878,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "window_unavailable",
+            "phase": "media_preparation",
+            "injection_point": "test_preparation_crops_uploaded_window_before_any_model",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -60217,6 +60383,178 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-ANALYSIS-PREPARATION-003",
+      "title": "dash windows with separate audio preserve requested frames",
+      "origin": "new",
+      "source": "VideoAnalysisPreparation",
+      "selector": "test_dash_windows_with_separate_audio_preserve_requested_frames",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_video_analysis_preparation.py",
+      "impacts": [
+        "source_todos",
+        "analysis",
+        "storage",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "VideoAnalysisPreparation",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-ANALYSIS-PREPARATION-004",
+      "title": "external fractional windows are cropped and cached independently",
+      "origin": "new",
+      "source": "VideoAnalysisPreparation",
+      "selector": "test_external_fractional_windows_are_cropped_and_cached_independently",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_video_analysis_preparation.py",
+      "impacts": [
+        "source_todos",
+        "analysis",
+        "storage",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "VideoAnalysisPreparation",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-ANALYSIS-PREPARATION-005",
+      "title": "unavailable window leaves no cache or gallery substitution",
+      "origin": "new",
+      "source": "VideoAnalysisPreparation",
+      "selector": "test_unavailable_window_leaves_no_cache_or_gallery_substitution",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_video_analysis_preparation.py",
+      "impacts": [
+        "source_todos",
+        "analysis",
+        "storage",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "VideoAnalysisPreparation",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-ANALYSIS-PREPARATION-006",
+      "title": "uploaded subsecond windows do not extend or overwrite previous media",
+      "origin": "new",
+      "source": "VideoAnalysisPreparation",
+      "selector": "test_uploaded_subsecond_windows_do_not_extend_or_overwrite_previous_media",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_video_analysis_preparation.py",
+      "impacts": [
+        "source_todos",
+        "analysis",
+        "storage",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "VideoAnalysisPreparation",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [

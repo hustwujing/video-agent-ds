@@ -86,6 +86,19 @@
 | R23 素材编码与干净环境 | 进程内限额、失败退避，训练进程由索引父进程监管，模板加载不依赖开发机文件 | 5 项缓存并发与 8 项训练进程、模板检查通过，未覆盖云端模型 | 限额和本地退出已验证 |
 | R24 子任务事件与工作区 | 沿现有子任务流和工作区快照执行，限制传输与恢复体积 | 14 项通过，真实本地套接字和文件，跨实例线上重连须另验 | 本地流和快照边界已验证 |
 | R25 源 core/sandbox_kit/edit_kit.py 的字形、按宽换行、居中、多行圆角底 | 原 Media 的 agent_edit 下发 edit_kit 与 remote_worker，读取实际字体首个字面，用 FFmpeg 测字及渲染 | 11 项子进程验收通过，实际加载模块、工具次数、输出次数、PNG 像素和音轨均核验。使用逐字符宽度，字距和换行可能与源 Pillow 有像素差异 | 本地能力已验证，新包的云端能力和实际任务待验 |
+| R26 源 Profile 个人偏好、会话覆盖和全局设置 | 原 API 登录校验，shared.agent_settings 与 SQL 回执 | 17 项逐一核对 HTTP 方法、状态、受理身份及提交记录，覆盖并发写、跨账号、损坏对象和开关关闭 | 隔离库、实际 HTTP 路由与本地对象已验证 |
+| R27 源整稿读取、长稿修订与历史查看 | DSH 编剧与确认、API 按原 gate 读取冻结页、会话删除及对象盘点 | 3 项通过。损坏页保留 503、原卡、版本与重试提示。改稿重放只落原回执，删除不再发布 | 原稿、归档和交接已验证，模型响应受控 |
+| R28 历史分镜和媒体状态适配 | 离线 convert_storyboard_settings 与 convert_media_workspace，写前预检和原请求核对 | 10 项核对每次实际转换数、旧请求身份，重复执行为零，未知请求、错误基线、上传中断受保护 | 隔离迁移已验证 |
+| R29 源 research/analyze._slice_local_window、http_utils.download_external_video_stream 与 bilibili.fetch_bilibili_dash_stream | Media 原任务 → reference-analyze 准备 → core.web_research、media_crawler.capture_video_window → 原不可变对象和任务结果 | 6 项分别验证实际画面和音轨、按原片时间记录、DASH 双流、失败无残留及澄清。HTTP、模型和语音结果受控 | 本地截取已验证，线上真实来源与模型待验 |
+
+`strict-batch3-acceptance.json` 36 项通过，覆盖前轮 32 项及新增 4 项。最初遗漏了历史页的真实
+确认动作、损坏对象日志和 POST 校验请求，逐项修正路径及故障声明后完成复验。
+`window-repro.log` 复现两条外链路径按整秒合并缓存、同名上传片段互相覆盖。
+首版修复对缺片抛错，二次核对发现源会要求补片，改为小白原 input-required 协议。
+旧清单保留了初版异常预期，明确改成验证澄清内容、无视频产物、无拼图替代与清理，
+保留上传越界的异常断言。`analysis-sweep-r5.log` 另有 47 项关联回归通过。
+隔离回归 r4 在本轮视频改动前完成 145 模块 1140 项，未跳过。
+
 
 复验 `todos-stage2-acceptance.json` 的 272 项中 144 项通过，29 项待审，99 项未获执行证据。
 本轮未通过的 128 项都缺完整过程和路径，后续分别补证并重跑。R25 独立报告

@@ -58,6 +58,7 @@ from .catalog import LocalCatalogProvider, _tokenize
 from .loader import RUNS_ROOT, load_all_characters, load_shared_assets
 from .media_crawler import (
     build_image_gallery_grid,
+    capture_video_window,
     crawl_bilibili_opus,
     crawl_douyin_url,
     crawl_xiaohongshu_url,
@@ -2853,6 +2854,23 @@ def _fetch_bilibili_videoshot(
     }
 
 
+def _unavailable_window(analysis_id: str) -> dict[str, Any]:
+    return {"stage": "analyze", "status": "metadata_only_cannot_watch", "research_ref_id": analysis_id,
+            "summary": "未取得所选时段的视频画面，无法据此拆解镜头。",
+            "missing_hard_assets": ["请上传包含所选时段的原视频文件。"]}
+
+
+def _window_suffix(start_sec, end_sec) -> str:
+    if start_sec is None and end_sec is None:
+        return ""
+    first = float(start_sec or 0)
+    last = float(end_sec) if end_sec is not None else first + MAX_CLIP_CAPTURE_SEC
+    if not math.isfinite(first) or not math.isfinite(last) or not 0 <= first < last:
+        raise ValueError("解析时段需要有限且递增的原视频秒数")
+    # Include both exact bounds and a new format version so stale integer keys never match.
+    return f"_window2_{first.hex()}_{last.hex()}"
+
+
 def _fetch_bilibili_preview_stream(
     bvid: str,
     cid: int,
@@ -2868,9 +2886,7 @@ def _fetch_bilibili_preview_stream(
     win_tag = ""
     windowed = start_sec is not None or end_sec is not None
     if windowed:
-        s_i = int(round(max(0.0, float(start_sec or 0.0))))
-        e_i = int(round(float(end_sec))) if end_sec is not None else 0
-        win_tag = f"_s{s_i}_e{e_i}"
+        win_tag = _window_suffix(start_sec, end_sec)
     elif duration_sec > MAX_CLIP_CAPTURE_SEC:
         # Older DASH previews may contain only the first 90 seconds.
         win_tag = "_full"
@@ -3695,6 +3711,9 @@ def _probe_reference_video(video_path: Path) -> dict[str, Any]:
 @observe
 def prepare_reference_source(ref_id, *, start_sec=None, end_sec=None, http_fetcher=None):
     """Read-only media preparation, before any ASR/model request; host freezes returned bytes."""
+    if start_sec is not None or end_sec is not None:
+        from shared.video_analysis import window
+        start_sec, end_sec = window(0 if start_sec is None else start_sec, end_sec)
     rid = str(ref_id or "").strip()
     fetch_fn = http_fetcher or _default_http_fetch
     crawler_fetcher = None if http_fetcher is None else http_fetcher
@@ -3772,6 +3791,8 @@ def prepare_reference_source(ref_id, *, start_sec=None, end_sec=None, http_fetch
 
             if video_path is None or not video_path.exists():
                 video_path = None
+                if end_sec is not None:
+                    return _unavailable_window(analysis_id)
                 try:
                     shot_info = _fetch_bilibili_videoshot(bvid, cid, cache_dir, fetch_fn)
                     if shot_info and shot_info.get("sprite_path"):
@@ -3817,7 +3838,7 @@ def prepare_reference_source(ref_id, *, start_sec=None, end_sec=None, http_fetch
 
             if video_url and note_type != "image_gallery":
                 _emit_progress("reference_media", f"正在下载已确认抖音视频《{title[:24]}》（仅只读理解）…")
-                win_tag = f"_s{int(start_sec or 0)}_e{int(end_sec or 0)}" if (start_sec is not None or end_sec is not None) else ""
+                win_tag = _window_suffix(start_sec, end_sec)
                 dst = cache_dir / f"{aweme_id}{win_tag}_preview.mp4"
                 if dst.exists() and dst.stat().st_size > 1024:
                     video_path = dst
@@ -3839,7 +3860,7 @@ def prepare_reference_source(ref_id, *, start_sec=None, end_sec=None, http_fetch
                         end_sec=end_sec,
                         max_clip_sec=MAX_CLIP_CAPTURE_SEC,
                     )
-            if video_path is None and image_urls:
+            if video_path is None and image_urls and end_sec is None:
                 _emit_progress("reference_media", f"正在抓取抖音图文《{title[:24]}》的配图拼图进行分析…")
                 sprite_path, gallery_first_img = _prepare_gallery_contact_sheet(
                     image_urls, cache_dir, fetch_fn, referer="https://www.douyin.com/"
@@ -3882,7 +3903,7 @@ def prepare_reference_source(ref_id, *, start_sec=None, end_sec=None, http_fetch
 
             if video_url and note_type == "video":
                 _emit_progress("reference_media", f"正在下载已确认小红书视频《{title[:24]}》（仅只读理解）…")
-                win_tag = f"_s{int(start_sec or 0)}_e{int(end_sec or 0)}" if (start_sec is not None or end_sec is not None) else ""
+                win_tag = _window_suffix(start_sec, end_sec)
                 dst = cache_dir / f"{note_id}{win_tag}_preview.mp4"
                 if dst.exists() and dst.stat().st_size > 1024:
                     video_path = dst
@@ -3904,7 +3925,7 @@ def prepare_reference_source(ref_id, *, start_sec=None, end_sec=None, http_fetch
                         end_sec=end_sec,
                         max_clip_sec=MAX_CLIP_CAPTURE_SEC,
                     )
-            if video_path is None and image_urls:
+            if video_path is None and image_urls and end_sec is None:
                 _emit_progress("reference_media", f"正在抓取小红书图文《{title[:24]}》的配图拼图进行分析…")
                 sprite_path, gallery_first_img = _prepare_gallery_contact_sheet(
                     image_urls, cache_dir, fetch_fn, referer="https://www.xiaohongshu.com/"
@@ -3931,6 +3952,8 @@ def prepare_reference_source(ref_id, *, start_sec=None, end_sec=None, http_fetch
                 "next_action_rule": "请诚实告知用户无法读取该平台视频流，引导本地上传视频片段，或由用户确认仅基于文字设定做自由创作。",
             }
 
+    if video_path is None and end_sec is not None:
+        return _unavailable_window(analysis_id)
     if video_path is None and sprite_path is None:
         raise RuntimeError(f"未能获取到目标视频（{rid}）的预览流或关键帧，请引导用户直接上传本地视频片段。")
 
@@ -3940,16 +3963,27 @@ def prepare_reference_source(ref_id, *, start_sec=None, end_sec=None, http_fetch
         original_duration_sec = max(original_duration_sec, duration_sec)
         width, height = int(tech.get('width') or width), int(tech.get('height') or height)
         if media_ownership == 'user_uploaded' and (start_sec is not None or end_sec is not None):
-            from shared.video_analysis import window
-            first, last = window(start_sec or 0, end_sec)
+            first, last = start_sec, end_sec
             if last > duration_sec:raise ValueError('解析时段超出原视频')
-            cropped = video_path.parent / (video_path.stem + '-window.mp4')
-            video_path = _slice_compact_video_segment(video_path, cropped, first, last)
+            from shared.runtime_config import value
+            stat = video_path.stat()
+            key = hashlib.sha256(f"{video_path}:{stat.st_size}:{stat.st_mtime_ns}:{first}:{last}".encode()).hexdigest()
+            cropped = video_path.parent / f"clip-{key}.mp4"
+            # Keep the full spatial and temporal resolution for style frames, speech and VLM.
+            # The long-video analysis path can still compact its own individual segments.
+            video_path = capture_video_window(cropped, [str(video_path)], first, last-first, value("MAX_UPLOAD_BYTES"))
+            if video_path is None:
+                raise ValueError("无法截取所选视频时段，请核对原视频和时间范围")
             duration_sec = last - first
             analyzed_window = [first, last]
         elif media_ownership != 'user_uploaded':
             first = float(start_sec or 0)
+            if end_sec is not None:
+                if abs(first + duration_sec - float(end_sec)) > .1:
+                    raise ValueError("获取的预览与所选时段不符")
+                duration_sec = float(end_sec) - first
             analyzed_window = [first, first + duration_sec]
+            original_duration_sec = max(original_duration_sec, analyzed_window[1])
     return {
         'status':'prepared', 'research_ref_id':analysis_id, 'title':title, 'source_url':source_url,
         'platform':platform, 'media_ownership':media_ownership, 'duration_sec':duration_sec,

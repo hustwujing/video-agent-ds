@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 from threading import Barrier
 import unittest
+from todos_settings_evidence import settings_case
 from unittest.mock import patch
 
 import pymysql
@@ -73,6 +74,7 @@ class AgentSettings(unittest.TestCase):
             fn()
         self.assertEqual(caught.exception.failure.code, code)
 
+    @settings_case(1)
     def test_owner_boundaries_and_explicit_global_admin(self):
         self.assert_code('agent_settings_conversation_missing', lambda:
             settings.save_selection(self.owner, self.other_cid, 'storyboard', model=None,
@@ -90,6 +92,7 @@ class AgentSettings(unittest.TestCase):
         with db.tx() as cur:
             self.assertEqual(settings.list_profiles(cur, self.other)['items'], [])
 
+    @settings_case(2,1)
     def test_exact_receipts_survive_flags_and_reject_changed_payload(self):
         request = db.ident()
         first = self.selection(request_id=request)
@@ -107,6 +110,7 @@ class AgentSettings(unittest.TestCase):
             cur.execute('SELECT revision FROM conversation_agent_settings WHERE conversation_id=%s', (self.cid,))
             self.assertEqual(cur.fetchone()['revision'], 1)
 
+    @settings_case(1,1)
     def test_two_connections_cas_only_one_winner(self):
         barrier = Barrier(2)
         def mutate():
@@ -121,6 +125,7 @@ class AgentSettings(unittest.TestCase):
         self.assertEqual(sum(isinstance(result, dict) for result in results), 1)
         self.assertIn('agent_settings_revision_conflict', results)
 
+    @settings_case(1)
     def test_duplicate_profile_requests_create_one_identity(self):
         barrier, request = Barrier(2), db.ident()
         def mutate():
@@ -133,6 +138,7 @@ class AgentSettings(unittest.TestCase):
         with db.tx() as cur:
             self.assertEqual(len(settings.list_profiles(cur, self.owner)['items']), 1)
 
+    @settings_case(4,1)
     def test_version_snapshot_archive_and_retained_quota(self):
         first = self.profile()
         reference = {'profile_id': first['profile_id'], 'version': 1}
@@ -158,6 +164,7 @@ class AgentSettings(unittest.TestCase):
         with patch.dict(os.environ, {'XIAOBAI_AGENT_PROFILE_VERSION_LIMIT': '2'}):
             self.assert_code('agent_profile_version_limit', self.profile)
 
+    @settings_case(3)
     def test_keyset_pagination_is_bounded_and_owner_scoped(self):
         versions = [self.profile() for _ in range(3)]
         with db.tx() as cur:
@@ -169,6 +176,7 @@ class AgentSettings(unittest.TestCase):
             self.assert_code('agent_settings_cursor_invalid', lambda:
                 settings.list_profiles(cur, self.owner, limit=101))
 
+    @settings_case(1)
     def test_policy_revision_and_account_deletion(self):
         params = dict(default_model='hy4-pro', allowed_models=['hy4-flash', 'hy4-pro'],
             profile_name='default', prompt_ref=None, expected_revision=0, request_id=db.ident())
@@ -183,6 +191,7 @@ class AgentSettings(unittest.TestCase):
             cur.execute('UPDATE accounts SET is_deleted=1 WHERE id=%s', (self.owner,))
         self.assert_code('agent_settings_forbidden', self.selection)
 
+    @settings_case(1,1)
     def test_receipt_failure_rolls_back_entire_mutation(self):
         with patch.object(settings, '_receipt', side_effect=RuntimeError('test transaction abort')):
             with self.assertRaises(RuntimeError):
@@ -192,6 +201,7 @@ class AgentSettings(unittest.TestCase):
             self.assertIsNone(cur.fetchone())
         self.assertEqual(self.selection()['selection_revision'], 1)
 
+    @settings_case(2,1,migrations=3)
     def test_migration_rerun_preserves_existing_settings_and_rejects_drift(self):
         self.profile()
         self.selection()
@@ -214,6 +224,7 @@ class AgentSettings(unittest.TestCase):
                     'WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s', ('agent_prompt_profiles',))
                 self.assertIsNone(cur.fetchone())
 
+    @settings_case(0,migrations=2)
     def test_first_install_seeds_exact_roles_and_requires_maintenance(self):
         with self.assertRaisesRegex(RuntimeError, 'Offline maintenance exclusion required'):
             migration.apply()
@@ -227,6 +238,7 @@ class AgentSettings(unittest.TestCase):
             self.assertEqual({row['role']: row['revision'] for row in cur.fetchall()},
                 {role: 0 for role in agent_policy.ROLES})
 
+    @settings_case(2,1)
     def test_conversation_deletion_archives_settings_but_retains_personal_profile(self):
         self.profile()
         self.selection()

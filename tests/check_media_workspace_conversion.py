@@ -1,6 +1,7 @@
 """Offline media payload conversion, preserving every original request fact."""
 import os
 import unittest
+from todos_conversion_evidence import conversion
 
 import check_director_model_lifecycle as fixtures
 from scripts import convert_media_workspace as migration
@@ -26,6 +27,7 @@ class MediaWorkspaceConversion(OwnedRedis, unittest.TestCase):
             cur.execute('UPDATE media_jobs SET payload=%s WHERE id=%s', (db.encode(payload), accepted['job_id']))
         return accepted['job_id'], scope, payload
 
+    @conversion(None,1,0)
     def test_maintenance_required_and_repeat_preserves_every_original_fact(self):
         jid, scope, payload = self.legacy()
         with self.assertRaisesRegex(RuntimeError, 'Offline maintenance exclusion required'):migration.convert()
@@ -44,6 +46,7 @@ class MediaWorkspaceConversion(OwnedRedis, unittest.TestCase):
         self.assertEqual(media_workspace.original(current.pop('_workspace'), jid, scope[0]), {})
         self.assertEqual(current, payload)
 
+    @conversion(None)
     def test_started_legacy_job_blocks_before_any_queued_conversion(self):
         first, _, payload = self.legacy()
         second, _, _ = self.legacy()
@@ -55,6 +58,7 @@ class MediaWorkspaceConversion(OwnedRedis, unittest.TestCase):
             cur.execute('SELECT payload FROM media_jobs WHERE id=%s', (first,))
             self.assertEqual(db.decode(cur.fetchone()['payload']), payload)
 
+    @conversion(None)
     def test_even_archived_original_request_evidence_prevents_guessing_a_base(self):
         jid, scope, payload = self.legacy()
         with db.tx() as cur:
@@ -66,6 +70,7 @@ class MediaWorkspaceConversion(OwnedRedis, unittest.TestCase):
             cur.execute('SELECT payload FROM media_jobs WHERE id=%s', (jid,))
             self.assertEqual(db.decode(cur.fetchone()['payload']), payload)
 
+    @conversion(0,None)
     def test_existing_scope_must_match_original_job_and_hash(self):
         scope = self.scope()
         accepted = media.submit(*scope, 'image_search', None, {'query':'已有基线'})
@@ -76,6 +81,7 @@ class MediaWorkspaceConversion(OwnedRedis, unittest.TestCase):
         with maintenance.offline(test_database=True):
             with self.assertRaises(media_workspace.Conflict):migration.convert()
 
+    @conversion(None)
     def test_queued_legacy_analysis_requires_drain_even_without_model_attempts(self):
         jid, _, _ = self.legacy()
         with db.tx() as cur:

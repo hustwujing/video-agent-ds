@@ -1082,6 +1082,42 @@ def crawl_bilibili_opus(
     }
 
 
+def capture_video_window(dst: Path, sources: list[str], start: float, duration: float,
+                    max_bytes: int, *, headers: str = "") -> Path | None:
+    """Decode across the seek keyframe. A failed slice must never become a full-file hit."""
+    if not math.isfinite(start) or not math.isfinite(duration) or start < 0 or duration <= 0:
+        raise ValueError("Invalid video window")
+    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-filter_threads", "1"]
+    for source in sources:
+        if headers:
+            if urllib.parse.urlsplit(source).scheme not in {"http", "https"}:
+                return None
+            cmd += ["-rw_timeout", "15000000", "-headers", headers, "-protocol_whitelist", "http,https,tcp,tls"]
+        else:
+            cmd += ["-protocol_whitelist", "file"]
+        cmd += ["-threads", "2", "-ss", f"{start:.6f}", "-i", source]
+    cmd += ["-t", f"{duration:.6f}", "-map", "0:v:0", "-map", "1:a:0" if len(sources) == 2 else "0:a:0?",
+            "-c:v", "libx264", "-threads", "1", "-preset", "veryfast", "-crf", "21", "-c:a", "aac",
+            "-movflags", "+faststart", "-fs", str(max_bytes)]
+    with tempfile.TemporaryDirectory(dir=dst.parent, prefix=".capture-") as folder:
+        stage = Path(folder) / "window.mp4"
+        try:
+            result = subprocess.run([*cmd, str(stage)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                                    timeout=75)
+            if result.returncode or not stage.exists() or not 1024 < stage.stat().st_size <= max_bytes:
+                return None
+            probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                                    "stream=duration", "-of", "csv=p=0", str(stage)], capture_output=True,
+                                   text=True, timeout=10, check=True)
+            measured = float(probe.stdout.strip())
+            if not math.isfinite(measured) or abs(measured - duration) > .1:
+                return None
+            stage.replace(dst)
+            return dst
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return None
+
+
 def fetch_bilibili_dash_stream(
     bvid: str,
     cid: int,
@@ -1140,7 +1176,7 @@ def fetch_bilibili_dash_stream(
     dst.parent.mkdir(parents=True, exist_ok=True)
     clip_start = max(0.0, float(start_sec)) if start_sec is not None else 0.0
     if end_sec is not None and float(end_sec) > clip_start:
-        clip_dur = min(120.0, float(end_sec) - clip_start)
+        clip_dur = float(end_sec) - clip_start
     elif duration_sec > 0 and duration_sec <= max_clip_sec and clip_start == 0.0:
         clip_dur = 0.0  # full video
     elif duration_sec > max_clip_sec:
@@ -1170,9 +1206,16 @@ def fetch_bilibili_dash_stream(
                         araw = a_bytes
                 except Exception:
                     araw = b""
-            with tempfile.TemporaryDirectory(prefix="bili_dash_") as td:
+            with tempfile.TemporaryDirectory(prefix="bili_dash_", dir=dst.parent) as td:
                 vp = Path(td) / "video.m4s"
                 vp.write_bytes(vraw)
+                if end_sec is not None:
+                    sources = [str(vp)]
+                    if araw:
+                        ap = Path(td) / "audio.m4s"
+                        ap.write_bytes(araw)
+                        sources.append(str(ap))
+                    return capture_video_window(dst, sources, clip_start, clip_dur, max_bytes)
                 cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
                 if clip_start > 0:
                     cmd.extend(["-ss", f"{clip_start:.2f}"])
@@ -1197,6 +1240,9 @@ def fetch_bilibili_dash_stream(
     if shutil.which("ffmpeg") is None:
         return None
     ffmpeg_hdrs = f"Referer: https://www.bilibili.com/video/{bvid}/\r\nUser-Agent: {DESKTOP_UA}\r\n"
+    if end_sec is not None:
+        sources = [v_url, a_url] if a_url else [v_url]
+        return capture_video_window(dst, sources, clip_start, clip_dur, max_bytes, headers=ffmpeg_hdrs)
     cmd = [
         "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
         "-rw_timeout", "15000000",
@@ -1783,24 +1829,14 @@ def download_external_video_stream(
     if referer:
         hdrs["Referer"] = referer
 
-    # If user explicitly requested a time slice on live HTTP, use ffmpeg streaming seek directly
-    if http_fetcher is None and (start_sec is not None or end_sec is not None) and shutil.which("ffmpeg"):
-        clip_start = max(0.0, float(start_sec or 0.0))
-        clip_dur = min(120.0, float(end_sec) - clip_start) if (end_sec is not None and float(end_sec) > clip_start) else max_clip_sec
-        ff_hdrs = "".join(f"{k}: {v}\r\n" for k, v in hdrs.items())
-        cmd = [
-            "ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-            "-rw_timeout", "15000000", "-headers", ff_hdrs,
-            "-ss", f"{clip_start:.2f}", "-i", cur_url, "-t", f"{clip_dur:.2f}",
-            "-c", "copy", "-movflags", "+faststart", str(dst),
-        ]
-        try:
-            r = subprocess.run(cmd, capture_output=True, timeout=75)
-            if r.returncode == 0 and dst.exists() and dst.stat().st_size > 1024:
+    windowed = start_sec is not None or end_sec is not None
+    if windowed:
+        clip_start = float(start_sec or 0.0)
+        clip_dur = float(end_sec) - clip_start if end_sec is not None else max_clip_sec
+        if http_fetcher is None:
+            ff_hdrs = "".join(f"{k}: {v}\r\n" for k, v in hdrs.items())
+            if capture_video_window(dst, [cur_url], clip_start, clip_dur, max_bytes, headers=ff_hdrs):
                 return dst
-        except Exception:
-            pass
-        dst.unlink(missing_ok=True)
 
     for attempt in range(1, 4):
         try:
@@ -1810,6 +1846,13 @@ def download_external_video_stream(
                 head = raw[:128].lstrip().lower()
                 if head.startswith((b"<!doctype html", b"<html", b"<?xml")):
                     return None
+                if windowed:
+                    if len(raw) > max_bytes:
+                        return None
+                    with tempfile.TemporaryDirectory(dir=dst.parent, prefix=".source-") as folder:
+                        local = Path(folder) / "original.mp4"
+                        local.write_bytes(raw)
+                        return capture_video_window(dst, [str(local)], clip_start, clip_dur, max_bytes)
                 dst.write_bytes(raw)
                 return dst
             if st in _RETRYABLE_HTTP_STATUSES and attempt < 3:
@@ -1821,6 +1864,8 @@ def download_external_video_stream(
                 continue
             break
         except ValueError:
+            if windowed:
+                return None
             # Exceeded max_bytes -> fall back to bounded FFmpeg capture on live HTTP!
             if http_fetcher is None and shutil.which("ffmpeg"):
                 ff_hdrs = "".join(f"{k}: {v}\r\n" for k, v in hdrs.items())

@@ -4,6 +4,7 @@ from pathlib import Path
 import tempfile
 from threading import BoundedSemaphore
 import unittest
+from todos_settings_evidence import settings_case
 from unittest.mock import patch
 
 from fastapi import FastAPI
@@ -61,6 +62,7 @@ class AgentSettingsAPI(unittest.TestCase):
         data.update(kwargs)
         return data, self.request('POST', '/api/agent-settings/profiles', json=data)
 
+    @settings_case(1,requests='GET401 POST200 GET200 GET404 GET404 POST422 GET401')
     def test_auth_owner_validation_and_no_object_locator_exposure(self):
         self.assertEqual(self.request('GET', '/api/agent-settings/profiles', token='').status_code, 401)
         body, created = self.create()
@@ -81,6 +83,7 @@ class AgentSettingsAPI(unittest.TestCase):
                 (accounts.token_hash(self.token),))
         self.assertEqual(self.request('GET', '/api/agent-settings/profiles').status_code, 401)
 
+    @settings_case(1,1,requests='GET200 GET401 GET200 GET422 PUT405 PUT200 PUT200 PUT200 PUT422 PUT404 PUT422 PUT422 PUT422 PUT200 PUT422 GET200')
     def test_builtin_selection_is_exact_owner_scoped_and_read_only(self):
         url = f'/api/conversations/{self.cid}/agent-settings/script_writer'
         listed = self.request('GET', url).json()
@@ -125,6 +128,7 @@ class AgentSettingsAPI(unittest.TestCase):
             cur.execute('SELECT id FROM agent_prompt_profiles WHERE owner_id=%s LIMIT 1', (self.owner,))
             self.assertIsNone(cur.fetchone())
 
+    @settings_case(1,requests='GET200 GET200 POST200 GET200 GET200')
     def test_builtin_preview_can_be_saved_as_personal_without_modifying_builtin(self):
         url = f'/api/conversations/{self.cid}/agent-settings/script_writer'
         items = self.request('GET', url).json().get('builtin_profiles', [])
@@ -139,6 +143,7 @@ class AgentSettingsAPI(unittest.TestCase):
         loaded = self.request('GET', f"/api/agent-settings/profiles/{personal['profile_id']}/versions/1?role=script_writer")
         self.assertEqual(loaded.json()['text'], body['text'])
 
+    @settings_case(1,requests='POST200 POST200 POST422 POST409 GET200 GET404')
     def test_duplicate_write_and_full_quota_never_transfer_again(self):
         body, response = self.create()
         self.assertEqual(response.status_code, 200)
@@ -154,6 +159,7 @@ class AgentSettingsAPI(unittest.TestCase):
         self.assertEqual(self.request('GET', '/api/agent-settings/receipts/' + body['request_id'],
                                      token=self.other_token).status_code, 404)
 
+    @settings_case(1,requests='POST503 POST200 GET503')
     def test_transfer_budget_returns_retry_and_releases_after_failure(self):
         self.assertTrue(storage._slots.acquire(blocking=False))
         try:
@@ -180,6 +186,7 @@ class AgentSettingsAPI(unittest.TestCase):
         self.assertTrue(storage._slots.acquire(blocking=False))
         storage._slots.release()
 
+    @settings_case(2,1,requests='PUT403 PUT200 GET200 PUT200 PUT409 PUT200 PUT200 PUT422')
     def test_admin_policy_cas_global_prompt_and_frozen_selection(self):
         data = dict(default_model='hy4-pro', allowed_models=['hy4-flash', 'hy4-pro'],
             profile_name='全局规则', text='禁止擅改对白', expected_revision=0, request_id=db.ident())

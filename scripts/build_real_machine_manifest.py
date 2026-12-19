@@ -1135,7 +1135,11 @@ def build():
                                      'tests/test_template_clean_checkout.py', 'tests/check_working_memory_restore.py',
                                      'tests/check_director_permissions.py', 'tests/test_workspace_snapshot_bounds.py',
                                      'tests/test_child_stream_socket.py', 'tests/check_catalog_selection_tools.py',
-                                     'tests/check_design_review_tools.py'}:
+                                     'tests/check_design_review_tools.py',
+                                     'tests/check_writer_pages.py', 'tests/check_agent_settings.py',
+                                     'tests/check_agent_settings_api.py',
+                                     'tests/check_storyboard_settings_conversion.py', 'tests/check_media_workspace_conversion.py',
+                                     'tests/test_video_analysis_preparation.py'}:
             case['acceptance_policy']['expected_errors']=V6_EXPECTED_ERRORS.get(case['selector'], [])
         if case['suite_command']=='tests/check_image_settings_tools.py':
             case['acceptance_policy']['expected_errors']=IMAGE_SETTINGS_ERRORS[case['selector']]

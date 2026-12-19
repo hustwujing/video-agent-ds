@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import tempfile
 import unittest
+from todos_conversion_evidence import conversion
 from unittest.mock import patch
 
 import check_agent_settings as fixtures
@@ -55,6 +56,7 @@ class Conversion(unittest.TestCase):
         snapshot.pop('database_maintenance', None)
         return snapshot
 
+    @conversion(1,0)
     def test_facts_original_objects_and_prompt_retained_idempotently(self):
         with maintenance.offline(test_database=True):
             task, session, input_ref, result_ref = self.original()
@@ -78,6 +80,7 @@ class Conversion(unittest.TestCase):
             self.assertEqual(self.converter.run()['converted'], 0)
             self.assertEqual(self.facts(), complete)
 
+    @conversion(1)
     def test_unknown_request_uses_original_input_and_preserves_uncertainty(self):
         with maintenance.offline(test_database=True):
             task, _, _, _ = self.original(status='unknown', result=False)
@@ -89,6 +92,7 @@ class Conversion(unittest.TestCase):
             self.assertIsNone(row['session_ref'])
             self.assertEqual(db.decode(row['effective_settings'])['model'], 'hy4-flash')
 
+    @conversion(None,1)
     def test_upload_failure_does_not_publish_partial_conversion_and_can_rerun(self):
         with maintenance.offline(test_database=True):
             self.original()
@@ -105,6 +109,7 @@ class Conversion(unittest.TestCase):
             self.assertEqual(before, self.facts())
             self.assertEqual(self.converter.run()['converted'], 1)
 
+    @conversion(None)
     def test_inconsistent_model_and_missing_evidence_fail_before_row_changes(self):
         with maintenance.offline(test_database=True):
             task, session, _, _ = self.original()
@@ -121,6 +126,7 @@ class Conversion(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'hard bound'):
                 self.converter.task(row, operations * 17)
 
+    @conversion(None)
     def test_maintenance_required_and_missing_operation_rolls_back(self):
         with self.assertRaisesRegex(RuntimeError, 'Offline maintenance'):
             self.converter.run()

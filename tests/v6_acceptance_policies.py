@@ -444,3 +444,40 @@ for selector,count in (
         {'code':'invalid_input','phase':'input_validation','injection_point':selector,
          'min_count':count,'max_count':count,'expected_data_by_event':{
              'tool.correction.allowed':{'failed_attempt':1,'retry_limit':5},'tool.end':{'result_count':0}}}]
+
+
+for selector, code, phase in (
+    ('test_first_install_seeds_exact_roles_and_requires_maintenance','settings_migration_rejected','preflight'),
+    ('test_migration_rerun_preserves_existing_settings_and_rejects_drift','settings_migration_rejected','preflight'),
+    ('test_deleted_conversation_preserves_writer_versions_receipts_and_full_page_bytes','lease_lost','ownership'),
+    ('test_real_tool_freezes_full_pages_without_embedding_artifact_or_storage_identity','invalid_input','input_validation'),
+):
+    EXPECTED_ERRORS[selector] = [{'code':code,'phase':phase,'injection_point':selector,
+        'min_count':1,'max_count':1,'expected_data':{'result_count':0}}]
+
+for selector, code, phase, data in (
+    ('test_transfer_budget_returns_retry_and_releases_after_failure','stored_file_corrupt',
+     'agent_profile',{'object_bytes':33,'maximum_bytes':8388608}),
+    ('test_http_owner_revision_range_capacity_corruption_and_history','script_page_unavailable',
+     'script_preview',{'revision':1}),
+):
+    EXPECTED_ERRORS[selector] = [{'code':code,'phase':phase,'injection_point':selector,
+        'min_count':1,'max_count':1,'expected_data':data}]
+
+
+for selector in (
+    'test_upload_failure_does_not_publish_partial_conversion_and_can_rerun',
+    'test_inconsistent_model_and_missing_evidence_fail_before_row_changes',
+    'test_maintenance_required_and_missing_operation_rolls_back',
+    'test_maintenance_required_and_repeat_preserves_every_original_fact',
+    'test_started_legacy_job_blocks_before_any_queued_conversion',
+    'test_even_archived_original_request_evidence_prevents_guessing_a_base',
+    'test_existing_scope_must_match_original_job_and_hash',
+    'test_queued_legacy_analysis_requires_drain_even_without_model_attempts',
+):
+    EXPECTED_ERRORS[selector] = [{'code':'conversion_rejected','phase':'offline_conversion',
+        'injection_point':selector,'min_count':1,'max_count':1,'expected_data':{'result_count':0}}]
+
+for selector in ('test_preparation_crops_uploaded_window_before_any_model',):
+    EXPECTED_ERRORS[selector] = [{'code':'window_unavailable','phase':'media_preparation',
+        'injection_point':selector,'min_count':1,'max_count':1,'expected_data':{'result_count':0}}]

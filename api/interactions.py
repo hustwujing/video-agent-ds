@@ -68,7 +68,8 @@ def script_page(cid: str, gate_id: str, index: int, revision: int, uid: str = De
         from shared import telemetry
         telemetry.event('script.page_read.failed', level=logging.ERROR,
             error_code='script_page_unavailable', error_phase='script_preview', error_type=type(error).__name__,
-            side_effect_state='none', gate_id=gate_id, page=index)
+            side_effect_state='none', conversation_id=cid, gate_id=gate_id, page=index,
+            revision=revision, reason='frozen_page_read_failed', status=503)
         raise HTTPException(503, Failure('script_page_unavailable', '这一页剧本暂时无法读取，请稍后重试',
             'script_preview', '原稿和修改内容已保留', True, 'none'), headers={'Retry-After': '5'}) from None
 
