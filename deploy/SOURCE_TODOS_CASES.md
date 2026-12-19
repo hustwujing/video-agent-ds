@@ -34,9 +34,9 @@
 | 26 | 确认、分镜和拍摄交接 · 用定妆图拍摄 V7 | `RM-V6-LIVE-DESIGN_VIDEO-001` | `live_v6_design_video` | 云端待验 |
 | 27 | 确认、分镜和拍摄交接 · 合片和交付 | `RM-V6-LIVE-DELIVERY-001` | `live_v6_delivery` | 云端待验 |
 | 28 | 确认、分镜和拍摄交接 · 执行中重启恢复原任务 | `RM-V6-LIVE-RECOVERY-001` | `live_v6_recovery` | 云端待验 |
-| 29 | 视频解析 · 原片分析 | `RM-V6-LIVE-ANALYSIS-001` | `live_v6_analysis` | 云端待验 |
-| 30 | 视频解析 · 基于原报告追问 | `RM-V6-LIVE-ANALYSIS_QUERY-001` | `live_v6_analysis_query` | 云端待验 |
-| 31 | 视频解析 · 指定时窗精查 | `RM-V6-LIVE-ANALYSIS_REFINE-001` | `live_v6_analysis_refine` | 云端待验 |
+| 29 | 视频解析 · 原片分析 | `RM-V6-LIVE-ANALYSIS-001` | `live_v6_analysis` | online-analysis1 失败，修复后 online-analysis2 通过，469e335 |
+| 30 | 视频解析 · 基于原报告追问 | `RM-V6-LIVE-ANALYSIS_QUERY-001` | `live_v6_analysis_query` | online-query1，469e335 |
+| 31 | 视频解析 · 指定时窗精查 | `RM-V6-LIVE-ANALYSIS_REFINE-001` | `live_v6_analysis_refine` | online-refine1，469e335 |
 | 32 | 视频解析 · 只恢复原归档任务 | `RM-TODOS-ANALYSIS-LIFECYCLE-002` | `test_archive_recovery_is_original_running_job_and_cannot_create_model_calls` | todos-stage10 |
 | 33 | 视频解析 · 取消后保留旧结果 | `RM-TODOS-ANALYSIS-LIFECYCLE-003` | `test_cancel_retains_original_artifact_without_advancing_task` | todos-stage10 |
 | 34 | 视频解析 · 并发提交与原回复复用 | `RM-TODOS-ANALYSIS-LIFECYCLE-004` | `test_concurrent_original_step_submits_once_and_recovery_reuses_response` | todos-stage10 |
@@ -99,3 +99,10 @@ Unicode 分段和静默结尾还需结合 test_script_handoff，实际台词提�
 手机窄屏、慢消费者、事件续读和全部前端交互需要额外浏览器及传输用例，本表的组件测试不能单独证明线上可用。
 十万到达与 18 人混合活动分开报告，见[容量报告](SOURCE_TODOS_CAPACITY.md)。
 原用例及历史未通过项仍须纳入全量真机测试。任何选择器没有执行、证据不完整或日志无法归属时，都不得把该项作为已通过。
+## 上轮未通过用例复查
+
+保留 RM-USER-SIMPLE-001 原始失败。针对 simple_help，在原用户入口指定独立输出
+及四类 --process-log 参数，逐个绑定 api、dsh、media、gateway 的日志文件，
+外层 runner 同序采集路径。核验服务原始记录、唯一请求、可见答复、无 MCP 调用、
+无媒体任务、无活动方案和账号回收。只收到可见答复或缺少日志均不能通过。
+该项属于历史复验，不纳入上方 84 项计数。

@@ -217,16 +217,38 @@ def emit(name,client,**evidence):
     client.pending_result=result;return result
 
 
-def one_turn(name,prompt):
+def one_turn(name,prompt,*,capture=None):
     client=Client().start(name)
+    refs={}
     try:
-        client.message(prompt,'req-'+db.ident()[:16]);client.wait_idle();turns,jobs,_=database_rows(client)
+        client.message(prompt,'req-'+db.ident()[:16])
+        if capture:
+            refs['submission']=capture.phase(client,'submission',submit_count=1)
+        client.wait_idle()
+        turns,jobs,conversation=database_rows(client)
         assert turns and turns[0]['status']=='completed';assert not jobs
-        return emit(name,client,turns=len(turns),jobs=0)
-    finally:client.cleanup()
+        if capture:
+            if (len(turns)!=1 or turns[0]['id']!=client.last_turn_id or jobs or not conversation
+                    or conversation['active_run'] or turns[0]['status']!='completed'):
+                raise AssertionError('Unexpected turn identity, active run or media job')
+            refs['execution']=capture.phase(client,'execution',result_count=len(turns),resource_count=len(jobs))
+        result=emit(name,client,turns=len(turns),jobs=0)
+        if capture:
+            client.pending_result=None
+            refs['delivery']=capture.phase(client,'delivery',result_count=result['visible_chars'])
+    finally:
+        cleaned=client.cleanup()
+    if capture:
+        result['cleanup_complete']=cleaned
+        if cleaned:
+            refs['cleanup']=capture.phase(client,'cleanup',matched_count=1)
+        capture.finish_help(client,result,refs)
+        print(json.dumps(result,ensure_ascii=False),flush=True)
+    return result
 
 
-def simple_help():return one_turn('user_simple_help','你好，用简单的话说说你能帮我做什么。不要建立方案，不要生成任何素材。')
+def simple_help(*,capture=None):
+    return one_turn('user_simple_help','你好，用简单的话说说你能帮我做什么。不要建立方案，不要生成任何素材。',capture=capture)
 
 
 def conflicting_requirements():return one_turn('user_conflicting_requirements','我要同一条成片必须同时是 9:16 竖屏和 16:9 横屏，既要立即拍摄又绝对不能提交任何生成。请先处理这个冲突。')
@@ -358,6 +380,7 @@ CASES={fn.__name__:fn for fn in (simple_help,conflicting_requirements,ambiguous_
 def main():
     global CASE_SECONDS
     parser=argparse.ArgumentParser();parser.add_argument('--case',choices=sorted(CASES));parser.add_argument('--output',type=Path)
+    parser.add_argument('--process-log',action='append',default=[])
     parser.add_argument('--timeout',type=int,default=1200);parser.add_argument('--allow-service-restart',action='store_true');args=parser.parse_args()
     if not 60<=args.timeout<=1800:raise ValueError('Whole user invocation timeout must be 60..1800')
     CASE_SECONDS=args.timeout
@@ -365,11 +388,28 @@ def main():
     if 'restart_and_resume' in names and not args.allow_service_restart:raise ValueError('Director restart requires an explicit exclusive window')
     if args.output and args.output.exists():raise ValueError('Original result must not be overwritten')
     if os.getenv('XIAOBAI_RUN_REAL_USER_CHAOS')!='1':raise RuntimeError('Set XIAOBAI_RUN_REAL_USER_CHAOS=1 for real model/provider cases')
+    capture=None
+    if args.process_log:
+        if args.case!='simple_help' or not args.output:
+            parser.error('Direct answer log capture requires --case simple_help and a new --output')
+        from real_edit_acceptance import log_argument
+        from user_help_acceptance import HelpCapture
+        capture=HelpCapture([log_argument(raw) for raw in args.process_log],
+                            args.output.with_suffix('.process'),'user_simple_help')
+        capture.preflight()
     results=[]
     try:
         with wall_deadline(args.timeout):
-            for name in names:results.append(CASES[name]())
+            for name in names:
+                results.append(CASES[name](capture=capture) if capture else CASES[name]())
     finally:
+        if capture and not capture.finished:
+            original_failure=sys.exc_info()[0] is not None
+            try:
+                capture.capture.finish(directory=capture.directory)
+            except Exception as error:
+                if not original_failure:raise
+                print(json.dumps({'event':'real_case.capture_failed','error_type':type(error).__name__}),flush=True)
         if args.output:
             original_failure=sys.exc_info()[0] is not None
             try:

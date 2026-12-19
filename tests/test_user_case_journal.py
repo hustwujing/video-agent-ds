@@ -20,6 +20,27 @@ import run_real_user_chaos_matrix as entry
 import run_real_v3_director_extensions as director
 
 
+class HelpPath(unittest.TestCase):
+    def test_single_model_turn_without_tool_has_exact_service_edges(self):
+        from user_help_acceptance import verify_path
+        from copy import deepcopy
+        roles = {'api':'api','director':'dsh'}
+        data = [dict(event=event, line=i, source_id='director' if i else 'api',
+                     sha256=str(i), identities=dict(conversation_id='owned', turn_id='turn'))
+                for i,event in enumerate(['http.end','turn.start','model.http.start','model.http.end','turn.end'])]
+        for row in data[2:4]:
+            row['identities']['model_request_id']='request'
+        data[3]['outcome']='completed'
+        data[4]['status']='completed'
+        self.assertEqual(verify_path(data,roles,'owned','turn'),['1','2','3','4'])
+        mismatch = deepcopy(data)
+        mismatch[3]['identities']['model_request_id']='other'
+        for rows in (data[1:], data[:-1], data[:2]+data[3:], data+data[2:4], mismatch,
+                     data+[dict(data[2],event='mcp.start')], data+[dict(data[2],event='job.start')]):
+            with self.assertRaises(ValueError):
+                verify_path(rows,roles,'owned','turn')
+
+
 class UserCaseJournal(unittest.TestCase):
     def setUp(self):
         self.temp=tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1]/'.data')
