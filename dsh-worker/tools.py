@@ -1146,6 +1146,7 @@ class Tools:
                 reason = {'UNSUPPORTED_DURATION': '路由不支持原镜头时长',
                           'VIDEO_FAILED': '没有可用视频生成路由',
                           'MISSING_LOCAL_ASSETS': '缺少必需参考素材',
+                          'REFERENCE_MISMATCH': '请核对剧本对白、说话人、声音和镜头引用',
                           'generation_quote_invalid': '接续来源或生成参数不完整'}.get(error.get('code'),
                           '存在失败、阻塞或未完整校验的生成对象')
                 blocked = raw.get('blocked_shot_ids')

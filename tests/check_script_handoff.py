@@ -2,6 +2,8 @@
 from copy import deepcopy
 import json
 import os
+from pathlib import Path
+import sys
 from unittest.mock import patch
 import unittest
 
@@ -82,6 +84,45 @@ class ScriptHandoff(lab.RealMySQL):
                 db.fence(cur, self.cid, self.lease)
                 script_confirmation.sync(cur, self.cid, prepared)
                 self.assertFalse(script_confirmation.read(cur, self.cid, rid)['script_confirmed'])
+
+    @handoff('create ask_user reply director_storyboard_a2a plan_init plan_patch plan_patch')
+    def test_revised_script_checks_actual_submission_and_silent_shot(self):
+        self.enterContext(patch.object(sys, 'path', [str(Path(__file__).resolve().parents[1] / 'experiments/video-agent'), *sys.path]))
+        from core import executor
+        with library_paths.bound(self.folder / 'templates'):
+            tool = self.tool('handoff-revised')
+            result = self.plan(tool, self.storyboard(tool, self.draft(tool)))
+            rid = result.get('run_id') or result['view']['run_id']
+            self.assertTrue(result['script_confirmation_inherited'])
+            for i, text in enumerate(('小安：后天见。', '')):
+                with db.tx() as cur:
+                    original = script_confirmation.read(cur, self.cid, rid)
+                tool = self.tool('edit' + str(i))
+                tool.call('plan_patch', {'run_id':rid, 'stage':'script_doc',
+                    'payload':{'shots_outline':[{'shot_id':'s1', 'dialogue':text}]},
+                    'script_version':original['plan_version']})
+                state = read_state(tool.root, rid)
+                with db.tx() as cur:
+                    current = script_confirmation.read(cur, self.cid, rid)
+                self.assertFalse(current['script_confirmed'])
+                self.assertNotEqual(original['plan_version'], current['plan_version'])
+                shot = state['video_shots'][0]
+                row = current['script_doc']['shots_outline'][0]
+                self.assertEqual(row['dialogue'], text)
+                self.assertEqual(row['speakers'], ['小安'] if text else [])
+                self.assertEqual([entry['text'] for entry in state['subtitles']], ['后天见。'] if text else [])
+                before = deepcopy(shot)
+                wire = executor._submission_prompt(shot, [], [], state, has_ref_video=False)
+                for body in (row['action'], wire):
+                    self.assertNotIn('明天见', body)
+                    self.assertEqual(body.count('小安说「后天见。」'), int(bool(text)))
+                    if not text:
+                        self.assertNotIn('后天见', body)
+                with patch.object(executor, 'apply_submission_defaults', return_value=wire+'陌生人说「等我」。'):
+                    with self.assertRaisesRegex(ValueError, '未确认'):
+                        executor._submission_prompt(shot, [], [], state, has_ref_video=False)
+                self.assertNotIn('confirmed_dialogue', shot)
+                self.assertEqual(shot, before)
 
     @handoff('create director_storyboard_a2a plan_init ask_user reply plan_init')
     def test_unconfirmed_or_disabled_cannot_inherit(self):

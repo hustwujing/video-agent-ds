@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1304,
-  "total_cases": 1365,
+  "new_cases": 1305,
+  "total_cases": 1366,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -16473,7 +16473,34 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "invalid_input",
+            "phase": "input_validation",
+            "injection_point": "test_manual_prompt_dialogue_is_replaced_or_rejected_without_partial_publish",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "tool.correction.allowed": {
+                "retry_limit": 5,
+                "failed_attempt": 1
+              },
+              "tool.end": {
+                "result_count": 0
+              }
+            }
+          },
+          {
+            "code": "subprocess_nonzero_exit",
+            "phase": "execution",
+            "injection_point": "test_manual_prompt_dialogue_is_replaced_or_rejected_without_partial_publish",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "exit_code": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -16514,7 +16541,31 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "invalid_input",
+            "phase": "input_validation",
+            "injection_point": "test_model_cannot_bypass_script_batch_through_document_or_batch_wrapper",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "tool.correction.allowed": {
+                "retry_limit": 5,
+                "failed_attempt": 1
+              }
+            }
+          },
+          {
+            "code": "script_input_rejected",
+            "phase": "input_validation",
+            "injection_point": "test_model_cannot_bypass_script_batch_through_document_or_batch_wrapper",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -16555,7 +16606,31 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "invalid_input",
+            "phase": "input_validation",
+            "injection_point": "test_old_edit_cannot_overwrite_new_compiled_plan",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data_by_event": {
+              "tool.correction.allowed": {
+                "retry_limit": 5,
+                "failed_attempt": 1
+              }
+            }
+          },
+          {
+            "code": "script_input_rejected",
+            "phase": "input_validation",
+            "injection_point": "test_old_edit_cannot_overwrite_new_compiled_plan",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -16596,7 +16671,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "fixture_rejected",
+            "phase": "input_validation",
+            "injection_point": "test_paid_stage_fixture_requires_owned_account_lease_and_current_workspace",
+            "min_count": 4,
+            "max_count": 4,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -16637,7 +16723,31 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "invalid_input",
+            "phase": "input_validation",
+            "injection_point": "test_partial_post_scope_is_rejected_before_creating_unusable_approval",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data_by_event": {
+              "tool.correction.allowed": {
+                "retry_limit": 5,
+                "failed_attempt": 1
+              }
+            }
+          },
+          {
+            "code": "script_input_rejected",
+            "phase": "input_validation",
+            "injection_point": "test_partial_post_scope_is_rejected_before_creating_unusable_approval",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -16801,7 +16911,34 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "invalid_input",
+            "phase": "input_validation",
+            "injection_point": "test_script_doc_cannot_silently_change_voice_binding",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "tool.correction.allowed": {
+                "retry_limit": 5,
+                "failed_attempt": 1
+              },
+              "tool.end": {
+                "result_count": 0
+              }
+            }
+          },
+          {
+            "code": "subprocess_nonzero_exit",
+            "phase": "execution",
+            "injection_point": "test_script_doc_cannot_silently_change_voice_binding",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "exit_code": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -16842,7 +16979,31 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "invalid_input",
+            "phase": "input_validation",
+            "injection_point": "test_stale_take_blocks_post_approval_and_actual_assembler",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data_by_event": {
+              "tool.correction.allowed": {
+                "retry_limit": 5,
+                "failed_attempt": 1
+              }
+            }
+          },
+          {
+            "code": "script_input_rejected",
+            "phase": "input_validation",
+            "injection_point": "test_stale_take_blocks_post_approval_and_actual_assembler",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -18513,7 +18674,33 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "invalid_input",
+            "phase": "input_validation",
+            "injection_point": "test_declared_script_summary_fields_compile_after_specific_correction",
+            "min_count": 4,
+            "max_count": 4,
+            "expected_data_by_event": {
+              "tool.correction.allowed": {
+                "retry_limit": 5
+              },
+              "tool.end": {
+                "result_count": 0
+              }
+            }
+          },
+          {
+            "code": "subprocess_nonzero_exit",
+            "phase": "execution",
+            "injection_point": "test_declared_script_summary_fields_compile_after_specific_correction",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "exit_code": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -62458,6 +62645,50 @@
       ],
       "suite_args": [
         "VideoAnalysisWorker",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-HANDOFF-005",
+      "title": "revised script checks actual submission and silent shot",
+      "origin": "new",
+      "source": "ScriptHandoff",
+      "selector": "test_revised_script_checks_actual_submission_and_silent_shot",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_script_handoff.py",
+      "impacts": [
+        "source_todos",
+        "writer",
+        "storyboard",
+        "approval",
+        "plan"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "ScriptHandoff",
         "-v"
       ],
       "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",

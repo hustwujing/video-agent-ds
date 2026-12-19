@@ -556,3 +556,29 @@ for selector, faults in {
 }.items():
     EXPECTED_ERRORS[selector] = [{'code':code,'phase':phase,'injection_point':selector,
         'min_count':n,'max_count':n,'expected_data':{'result_count':0}} for code,phase,n in faults]
+
+
+for selector, count, cli in (
+    ('test_old_edit_cannot_overwrite_new_compiled_plan',1,False),
+    ('test_partial_post_scope_is_rejected_before_creating_unusable_approval',1,False),
+    ('test_stale_take_blocks_post_approval_and_actual_assembler',1,False),
+    ('test_model_cannot_bypass_script_batch_through_document_or_batch_wrapper',2,False),
+    ('test_declared_script_summary_fields_compile_after_specific_correction',2,True),
+    ('test_manual_prompt_dialogue_is_replaced_or_rejected_without_partial_publish',1,True),
+    ('test_script_doc_cannot_silently_change_voice_binding',1,True),
+):
+    correction = {'retry_limit':5}
+    if not cli or count == 1:
+        correction['failed_attempt'] = 1
+    EXPECTED_ERRORS[selector] = [{'code':'invalid_input','phase':'input_validation','injection_point':selector,
+        'min_count':count * 2 if cli else count, 'max_count':count * 2 if cli else count,
+        'expected_data_by_event':{'tool.correction.allowed':correction, **({'tool.end':{'result_count':0}} if cli else {})}}]
+    if cli:
+        EXPECTED_ERRORS[selector].append(writer_cli_exit(selector, count))
+    else:
+        EXPECTED_ERRORS[selector].append({'code':'script_input_rejected','phase':'input_validation',
+            'injection_point':selector,'min_count':count,'max_count':count,'expected_data':{'result_count':0}})
+
+selector = 'test_paid_stage_fixture_requires_owned_account_lease_and_current_workspace'
+EXPECTED_ERRORS[selector] = [{'code':'fixture_rejected','phase':'input_validation','injection_point':selector,
+    'min_count':4,'max_count':4,'expected_data':{'result_count':0}}]

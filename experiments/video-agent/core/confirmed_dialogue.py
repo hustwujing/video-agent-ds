@@ -89,25 +89,74 @@ def check_submission(shot: dict, original_body: str, result: str, audio_enabled:
     return result
 
 
-def rewrite_dialogue(shot: dict, source: str, old: str, new: str) -> str:
+def writer_shot(state: dict, sid: str) -> bool:
+    for segment in state.get('segments') or []:
+        if sid in (segment.get('shot_ids') or []):
+            return bool(segment.get('script_lineage'))
+    return bool(state.get('script_lineage'))
+
+
+def writer_lines(shot: dict, text: str) -> list[dict[str, str]]:
+    speakers = shot.get('speakers') or []
+    lines = []
+    for raw in text.splitlines():
+        if not raw.strip():
+            continue
+        parts = re.match(r'^([^：:]+)[：:]\s*(.*)$', raw.strip())
+        if parts:
+            speaker, line = parts[1].strip(), parts[2].strip()
+        elif len(speakers) == 1:
+            speaker, line = speakers[0], raw.strip()
+        else:
+            raise ValueError('请为每句对白标明说话人')
+        lines.append(dict(speaker=speaker, text=line, delivery=shot.get('dialogue_mode') or 'spoken'))
+    return lines
+
+
+def writer_cues(shot: dict, text: str) -> list[str]:
+    return [render_dialogue_cue(**line) for line in writer_lines(shot, text)]
+
+
+def submission_shot(shot: dict, state: dict) -> dict:
+    """Validate the current plan locally. Only SQL can grant consent or paid authorization."""
+    sid = shot.get('shot_id')
+    if not writer_shot(state, sid):
+        return shot
+    from .shot_compiler import _BINDING_HEADER
+
+    doc = state.get('script_doc') or {}
+    rows = [row for row in doc.get('shots_outline', []) if row.get('shot_id') == sid]
+    dialogue = shot.get('dialogue_text') or ''
+    speakers = shot.get('speakers') or []
+    if len(rows) != 1 or rows[0].get('dialogue') != dialogue or rows[0].get('speakers') != speakers:
+        raise ValueError('分镜对白与剧本卡片不一致，请重新核对剧本')
+    lines = writer_lines(shot, dialogue)
+    if any(line['speaker'] not in speakers for line in lines):
+        raise ValueError('台词与说话人不一致，请核对分镜与声音绑定')
+    cues = [render_dialogue_cue(**line) for line in lines]
+    spec = shot.get('shot_spec') or {}
+    if cues and spec.get('audio_enabled') is False:
+        raise ValueError('未启用声音，请先开启声音或删除台词')
+    raw = None if shot.get('custom_prompt_override') else spec.get('raw_prompt') or shot.get('raw_prompt')
+    compiled = _BINDING_HEADER.sub('', shot.get('prompt') or '').strip()
+    for body in dict.fromkeys([raw or compiled, compiled]):
+        validate_confirmed_dialogue(body, cues, allowed_visual_texts=shot.get('allowed_visual_texts') or [])
+    if 'confirmed_dialogue' in shot:
+        if shot['confirmed_dialogue'] != cues:
+            raise ValueError('分镜对白与已确认的剧本不一致')
+        return shot
+    checked = dict(shot)
+    freeze_confirmed_shot(checked, cues, raw=raw, body=compiled,
+                          style_name=(doc.get('video_specs') or {}).get('style_name'))
+    return checked
+
+
+def rewrite_dialogue(shot: dict, source: str, old: str, new: str, *, before: dict | None = None) -> str:
     """Rewrite exact writer cues, including deletion; ambiguous edits do not commit."""
-    def cues(text):
-        lines = []
-        speakers = shot.get('speakers') or []
-        for raw in text.splitlines():
-            if not raw.strip():continue
-            parts = re.match(r'^([^：:]+)[：:]\s*(.*)$', raw.strip())
-            if parts:
-                speaker, line = parts[1].strip(), parts[2].strip()
-            elif len(speakers) == 1:
-                speaker, line = speakers[0], raw.strip()
-            else:
-                raise ValueError('请为每句对白标明说话人')
-            lines.append(render_dialogue_cue(speaker, line, shot.get('dialogue_mode') or 'spoken'))
-        return lines
     previous = shot.get('confirmed_dialogue')
-    if previous is None:previous = cues(old)
-    following = cues(new)
+    if previous is None:
+        previous = writer_cues(before or shot, old)
+    following = writer_cues(shot, new)
     parts, cursor = [], 0
     for index, cue in enumerate(previous):
         pos = source.find(cue, cursor)
@@ -118,7 +167,8 @@ def rewrite_dialogue(shot: dict, source: str, old: str, new: str) -> str:
         if index < len(following):parts.append(following[index])
         cursor = pos + len(cue)
     parts.append(source[cursor:])
-    parts.extend(following[len(previous):])
+    if len(following) > len(previous):
+        parts.append(' ' + ' '.join(following[len(previous):]))
     result = ''.join(parts).strip()
     validate_confirmed_dialogue(result, following, allowed_visual_texts=shot.get('allowed_visual_texts', []))
     return result

@@ -1054,6 +1054,8 @@ def _submission_prompt(
     has_ref_video: bool | None = None,
 ) -> str:
     """Render image, audio & video numbers from exactly the references submitted on this route while preserving state/designs."""
+    from .confirmed_dialogue import check_submission, submission_shot
+    shot = submission_shot(shot, state or {})
     raw_prompt = str(shot.get("prompt", "") or "")
     header_match = _BINDING_HEADER.match(raw_prompt)
     header_text = header_match.group(0) if header_match else ""
@@ -1068,7 +1070,7 @@ def _submission_prompt(
         if direction and direction not in body:
             body += f"\n声音指导：{direction}"
         dialogue = missing_dialogue(body, str(shot.get("dialogue_text") or "").strip(), direction)
-        if dialogue:
+        if dialogue and 'confirmed_dialogue' not in shot:
             body += f"\n台词：{dialogue}"
     body = _align_named_image_tags(body, original)
     by_url = {_resolve_ref_https_url(r): i for i, r in enumerate(images, 1) if _resolve_ref_https_url(r)}
@@ -1214,7 +1216,6 @@ def _submission_prompt(
         wire["prompt"] = re.sub(r"参考\s*\[\s*参考视频\s*\d+\s*\][^，。；;]*[，。；;]?", "", wire["prompt"])
         wire["prompt"] = re.sub(r"^\s*-\s*\[\s*参考视频\s*\d+\s*\][^\n]*\n?", "", wire["prompt"], flags=re.MULTILINE)
     result = apply_submission_defaults(shot, wire["prompt"], images, bool(audio_enabled), state)
-    from .confirmed_dialogue import check_submission
     return check_submission(shot, raw_prompt, result, bool(audio_enabled))
 
 
@@ -1475,6 +1476,13 @@ def _execute_single_video_shot(
                 return {'shot_id': sid, 'status': 'failed', 'attempts': attempts,
                         'error': {'code': 'MISSING_LOCAL_ASSETS',
                                   'message': '镜头要求参考视频，但方案没有绑定原参考视频'}}
+            # Quotes use metadata only. Check authored dialogue without fetching or inventing wire refs.
+            from .confirmed_dialogue import submission_shot
+            try:
+                submission_shot(shot, state_snapshot or {})
+            except ValueError as exc:
+                return {'shot_id':sid, 'status':'failed', 'attempts':attempts,
+                        'error':{'code':'REFERENCE_MISMATCH', 'message':str(exc)}}
             return {
                 "shot_id": sid, "status": "completed", "dry_run": True, "route_used": tier,
                 "model": model, "params": params, "local_path": shot.get("source_clip_local"),

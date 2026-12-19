@@ -1,6 +1,7 @@
 """Owned MySQL, object store and actual compiler processes; no paid calls."""
 import json
 import unittest
+from todos_script_evidence import script_tools
 
 import check_real_machine_expansion as lab
 import check_post_audio_tools as tool_fixture
@@ -31,6 +32,7 @@ print('{}')
             script_confirmation.sync(cur, self.cid, prepared)
         return prepared
 
+    @script_tools('ask_user respond plan_patch ask_user plan_patch ask_user run_get respond run_get', [2])
     def test_persisted_card_edit_compiles_once_then_requires_new_confirmation(self):
         original = self.seed()
         with library_paths.bound(self.folder / 'templates'):
@@ -64,6 +66,7 @@ print('{}')
                     'request_id': db.ident(), 'revision': 1, 'action': 'confirm'})
             self.assertTrue(self.tool('confirmed').call('run_get', {'run_id': self.run})['script_confirmed'])
 
+    @script_tools('plan_patch plan_patch', [2])
     def test_old_edit_cannot_overwrite_new_compiled_plan(self):
         original = self.seed()
         with library_paths.bound(self.folder / 'templates'):
@@ -74,6 +77,7 @@ print('{}')
                     'payload': {'title': '旧修改'}, 'script_version': original['content_hash']})
             self.assertEqual(before, self.workspace())
 
+    @script_tools('request_approval', [1])
     def test_partial_post_scope_is_rejected_before_creating_unusable_approval(self):
         self.seed()
         with library_paths.bound(self.folder / 'templates'):
@@ -86,6 +90,7 @@ print('{}')
             cur.execute('SELECT id FROM media_jobs WHERE conversation_id=%s LIMIT 1', (self.cid,))
             self.assertIsNone(cur.fetchone())
 
+    @script_tools(' '.join(['confirm_fixture_script'] * 5), [1])
     def test_paid_stage_fixture_requires_owned_account_lease_and_current_workspace(self):
         from run_real_material_shoot import confirm_fixture_script
         from unittest.mock import patch
@@ -108,6 +113,7 @@ print('{}')
             cur.execute('SELECT id FROM approvals WHERE conversation_id=%s LIMIT 1', (self.cid,))
             self.assertIsNone(cur.fetchone())
 
+    @script_tools('plan_init run_get plan_init run_get', [1,1])
     def test_plan_init_actual_cli_keeps_free_and_blended_script_summary(self):
         from shared.settings import ROOT
         (self.folder / 'templates/platform/model_adapter_policy.json').write_bytes(
@@ -126,6 +132,7 @@ print('{}')
                     self.assertEqual(view['script_doc']['concept_direction'], '创作方向' * 100)
                     self.assertFalse(view['script_confirmed'])
 
+    @script_tools('plan_init plan_init plan_init run_get', [1])
     def test_declared_script_summary_fields_compile_after_specific_correction(self):
         from tools import BY_NAME
         from shared.settings import ROOT
@@ -149,6 +156,7 @@ print('{}')
                 self.assertEqual(caught.exception.failure.code, 'invalid_input')
                 self.assertEqual(caught.exception.failure.side_effect_state, 'none')
                 self.assertIn(field, caught.exception.failure.message)
+                self.assertEqual(tool.tool_correction_failures['plan_init'], 1 if field == 'highlights' else 2)
                 self.assertEqual(self.workspace(), before)
             summary = {'title': '雨后', 'concept_direction': '行人走过街角', 'highlights': ['自然光'],
                        'tone': '平静', 'video_specs': {'task_type': '短片', 'style_name': '写实', 'tone': '温暖'}}
@@ -164,6 +172,7 @@ print('{}')
             cur.execute('SELECT id FROM approvals WHERE conversation_id=%s LIMIT 1', (self.cid,))
             self.assertIsNone(cur.fetchone())
 
+    @script_tools('plan_patch', [2])
     def test_compiled_dialogue_subtitles_and_original_paid_take_survive(self):
         from check_non_character_slots import legacy_shot
         shot = legacy_shot()
@@ -190,6 +199,7 @@ print('{}')
         self.assertEqual(current['summary']['completed_generate_shots'], 0)
         self.assertEqual(current['billing_scope_version'], 7)
 
+    @script_tools('request_approval', [1])
     def test_stale_take_blocks_post_approval_and_actual_assembler(self):
         from check_non_character_slots import legacy_shot
         shot = legacy_shot()
@@ -210,6 +220,7 @@ else:
 ''')
         self.assertIn('重拍', result.get('rejected', ''))
 
+    @script_tools('plan_patch', [1])
     def test_script_doc_cannot_silently_change_voice_binding(self):
         from check_non_character_slots import legacy_shot
         from shared.errors import OperationError
@@ -220,6 +231,7 @@ else:
                 'payload':{'shots_outline':[{'shot_id':shot['shot_id'], 'dialogue':'店主：换个角色说。'}]}})
         self.assertEqual(self.workspace(), before)
 
+    @script_tools('plan_patch plan_patch', [1])
     def test_model_cannot_bypass_script_batch_through_document_or_batch_wrapper(self):
         from unittest.mock import patch
         from tools import Tools
@@ -237,6 +249,7 @@ else:
             self.assertEqual(self.workspace(), before)
         with self.assertRaises(ValueError): Tools.script_patch_items('batch', {'operations':[{'stage':'batch'}]})
 
+    @script_tools('ask_user respond plan_patch ask_user', [2])
     def test_persisted_user_edit_is_atomic_above_model_batch_limit(self):
         from unittest.mock import patch
         from check_non_character_slots import legacy_shot
@@ -263,6 +276,8 @@ else:
             with db.tx() as cur:
                 self.assertEqual(script_confirmation.read(cur, self.cid, self.run)['version_number'], 2)
 
+    # The second seed replaces the successful edit with a fresh v1 before the rejection.
+    @script_tools('plan_patch run_get plan_patch', [1])
     def test_manual_prompt_dialogue_is_replaced_or_rejected_without_partial_publish(self):
         from check_non_character_slots import legacy_shot
         shot = legacy_shot()

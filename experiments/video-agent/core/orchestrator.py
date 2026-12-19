@@ -37,6 +37,7 @@ from typing import Any, Iterator
 from shared.errors import Failure,OperationError
 from shared.settings import MAX_INPUT_FILES
 from . import design_bindings
+from .confirmed_dialogue import writer_cues, writer_lines, writer_shot
 
 from shared.generation_scope import RUN_STATE_SCHEMA, SHOOTING_RULESET
 
@@ -1926,6 +1927,9 @@ def build_default_script_doc(state: dict[str, Any], override: dict[str, Any] | N
         action = row["visual"]
         if action.startswith("生成 ") or "预装干声" in action:
             action = row["title"]
+        if writer_shot(state, row['shot_id']) and shot.get('shot_state') == 'generate':
+            action = (_BINDING_HEADER.sub('', shot.get('prompt') or '') if shot.get('custom_prompt_override')
+                      else (shot.get('shot_spec') or {}).get('raw_prompt') or shot.get('raw_prompt') or action)
         dialogue = shot.get("dialogue_text", row["dialogue"])
         outline.append({
             "shot_id": row["shot_id"], "index": row["index"],
@@ -1985,22 +1989,55 @@ def _sync_script(state: dict[str, Any], edits: dict[str, Any]) -> None:
     state["script_doc"] = build_default_script_doc(state, merged)
 
 
-def _set_shot_dialogue(shot: dict[str, Any], dialogue: str) -> None:
+def _repair_beats(shot: dict, change: dict, visual: str, dialogue: str | None) -> None:
+    """Retain timing only when the original spoken turns can still be identified."""
+    if 'beats' in change:
+        return
+    prompt = str(change.get('prompt') or change.get('raw_prompt') or '').strip()
+    if not (prompt or visual) and dialogue is None:
+        return
+    beats = shot.get('beats') or (shot.get('shot_spec') or {}).get('beats') or []
+    speaking = [beat for beat in beats if isinstance(beat, dict) and str(beat.get('dialogue') or '').strip()]
+    lines = [line.strip() for line in (dialogue or '').splitlines() if line.strip()]
+    if prompt and not visual and dialogue is None and speaking and all(str(b['dialogue']) in prompt for b in speaking):
+        beats = [{key:b[key] for key in ('t','dialogue','speaker') if key in b} for b in speaking]
+    elif prompt or visual or not speaking or (lines and len(lines) != len(speaking)):
+        beats = None
+    else:
+        for beat, line in zip(speaking, lines or [''] * len(speaking)):
+            beat['dialogue'] = line
+            prefix = re.match(r'^([^：:\n]{1,12})[：:]\s*.+$', line)
+            if prefix:
+                beat['speaker'] = prefix[1].strip()
+            else:
+                beat.pop('speaker', None)
+    _set_shot_directing_fields(shot, {'beats':beats})
+
+
+def _set_writer_action(shot: dict, visual: str) -> None:
+    cues = writer_cues(shot, shot.get('dialogue_text') or '')
+    raw = visual if any(cue in visual for cue in cues) else ' '.join([visual, *cues])
+    shot['custom_prompt_override'] = False
+    _set_shot_directing_fields(shot, {'raw_prompt': raw})
+
+
+def _set_shot_dialogue(shot: dict[str, Any], dialogue: str, *, writer: bool = False,
+                       before: dict | None = None) -> None:
     old = str(shot.get("dialogue_text") or "")
     shot["dialogue_text"] = dialogue
     spec = shot.get("shot_spec") or {}
     if not old or spec.get("dialogue_goal") in (None, '', old):
         spec["dialogue_goal"] = dialogue
-    if old == dialogue:
+    if old == dialogue and not (writer and before and before.get('dialogue_mode') != shot.get('dialogue_mode')):
         return
     raw = spec.get('raw_prompt') or shot.get('raw_prompt')
     if raw and dialogue:
         spec['dialogue_patched'] = True
-    if 'dialogue_refs' in shot or 'confirmed_dialogue' in shot:
+    if writer or 'dialogue_refs' in shot or 'confirmed_dialogue' in shot:
         source = shot.get('prompt') if shot.get('custom_prompt_override') else raw
         if source:
             from .confirmed_dialogue import rewrite_dialogue
-            updated = rewrite_dialogue(shot, source, old, dialogue)
+            updated = rewrite_dialogue(shot, source, old, dialogue, before=before)
             if shot.get('custom_prompt_override'):
                 shot['prompt'] = updated
             else:
@@ -2113,35 +2150,56 @@ def _edit_script_dialogue(state: dict[str, Any], rows: list[dict[str, Any]]) -> 
         if shot.get('shot_state') != 'generate':
             raise ValueError('复用或跳过的镜头不能只改台词；请先在对话中调整该镜头的拍摄方式')
         previous = original.get(sid, '')
-        speakers = list(shot.get('speakers') or _extract_dialogue_speaker_prefixes(previous))
-        requested = _extract_dialogue_speaker_prefixes(dialogue)
-        if (requested and set(requested) != set(speakers)) or (dialogue.strip() and not requested and len(speakers) > 1):
-            raise ValueError('台词编辑不能含糊改变说话人与声音绑定，请在对话中明确调整角色与演绎')
-        lines = []
-        for line in dialogue.splitlines():
-            if not line.strip():continue
-            match = re.match(r'^\s*([^：:\n]+)[：:]\s*(.*)$', line)
-            speaker = match.group(1).strip() if match and match.group(1).strip() in speakers else ''
-            lines.append({'speaker': speaker or (speakers[0] if len(speakers) == 1 else ''),
-                          'text': match.group(2) if speaker else line})
-        # Manual director prose must not retain contradictory old dialogue.
-        # When the old copy is not identifiable, leave the plan untouched and
-        # ask for an explicit rewrite through the existing script tool.
-        if not shot.get('shot_spec') or shot.get('custom_prompt_override'):
-            prompt = shot.get('prompt') or ''
-            if not previous or previous not in prompt:
-                raise ValueError('该镜头的独立演绎提示词无法直接替换台词，请在对话中同步修改台词与演绎')
-            shot['prompt'] = prompt.replace(previous, dialogue)
+        writer = writer_shot(state, sid)
+        if writer:
+            old_lines = writer_lines(shot, previous)
+            lines = writer_lines(shot, dialogue)
+            remaining = list(dict.fromkeys(line['speaker'] for line in lines))
+            if set(remaining) - set(shot.get('speakers') or []):
+                raise ValueError('更换说话人请先修改分镜与声音绑定')
+        else:
+            speakers = list(shot.get('speakers') or _extract_dialogue_speaker_prefixes(previous))
+            requested = _extract_dialogue_speaker_prefixes(dialogue)
+            if (requested and set(requested) != set(speakers)) or (dialogue.strip() and not requested and len(speakers) > 1):
+                raise ValueError('台词编辑不能含糊改变说话人与声音绑定，请在对话中明确调整角色与演绎')
+            lines = []
+            for line in dialogue.splitlines():
+                if not line.strip():continue
+                match = re.match(r'^\s*([^：:\n]+)[：:]\s*(.*)$', line)
+                speaker = match.group(1).strip() if match and match.group(1).strip() in speakers else ''
+                lines.append({'speaker': speaker or (speakers[0] if len(speakers) == 1 else ''),
+                              'text': match.group(2) if speaker else line})
+            # Manual director prose must not retain contradictory old dialogue.
+            # When the old copy is not identifiable, leave the plan untouched and
+            # ask for an explicit rewrite through the existing script tool.
+            if not shot.get('shot_spec') or shot.get('custom_prompt_override'):
+                prompt = shot.get('prompt') or ''
+                if not previous or previous not in prompt:
+                    raise ValueError('该镜头的独立演绎提示词无法直接替换台词，请在对话中同步修改台词与演绎')
+                shot['prompt'] = prompt.replace(previous, dialogue)
         if previous and previous in str(shot.get('voice_direction') or ''):
             shot['voice_direction'] = shot['voice_direction'].replace(previous, dialogue)
-        _set_shot_dialogue(shot, dialogue)
+        _set_shot_dialogue(shot, dialogue, writer=writer)
+        if writer:
+            removed = set(shot.get('speakers') or []) - set(remaining)
+            if removed and not shot.get('explicit_ref_audios'):
+                shot['ref_audios'] = [ref for ref in shot.get('ref_audios') or []
+                                      if ref.get('canonical_name') not in removed]
+            shot['speakers'] = remaining
+            _repair_beats(shot, {}, '', dialogue)
         shot['dialogue_lines'] = lines
         if isinstance(shot.get('shot_spec'), dict):
             shot['shot_spec']['dialogue_lines'] = lines
         shot.pop('dialogue_timing', None)
         current = [cue.get("text") for cue in state.get("subtitles") or [] if cue.get("shot_id") == sid]
         previous_text = [cue["text"] for cue in _build_shot_subtitle_entries(sid, previous, 0, 60000)]
-        if not current or current == [previous] or current == previous_text:
+        if writer:
+            previous_text = [line['text'] for line in old_lines]
+        if (not writer and current == [previous] and previous_text != current and len(lines) == 1
+                and len(_build_shot_subtitle_entries(sid, lines, 0, 60000)) == 1):
+            # Older workspaces store one labelled subtitle with the original timing.
+            next(cue for cue in state['subtitles'] if cue.get('shot_id') == sid)['text'] = dialogue
+        elif not current or current == [previous] or current == previous_text:
             subtitle_updates[sid] = lines
         if shot.get("shot_spec") and not shot.get("custom_prompt_override"):
             recompile_shot(shot, state)
@@ -7884,7 +7942,7 @@ def _apply_patch_stage_in_memory(
             except Exception:
                 pass
         # Preserve untouched shots' subtitles by merging per shot_id rather than wiping the whole film!
-        sub_text_by_shot: dict[str, str] = {}
+        sub_text_by_shot: dict[str, str | list[dict]] = {}
         vseq_by_shot: dict[str, dict[str, Any]] = {
             str(q["shot_id"]): q
             for q in ((state.get("post_assembly") or {}).get("video_sequence") or [])
@@ -8019,6 +8077,7 @@ def _apply_patch_stage_in_memory(
                     if sid in vseq_by_shot:
                         vseq_by_shot[sid]["target_duration_ms"] = int(round(shot["duration_sec"] * 1000))
 
+                before_dialogue = {key:shot.get(key) for key in ('speakers','dialogue_mode')}
                 if item.get("dialogue_mode") is not None:
                     dm_val = _validate_dialogue_mode(item.get("dialogue_mode"))
                     shot["dialogue_mode"] = dm_val
@@ -8163,13 +8222,33 @@ def _apply_patch_stage_in_memory(
                         "纯音乐后期贴回",
                     )
 
-                if new_dlg or any(k in item for k in ("dialogue", "new_dialogue", "dialogue_lines")):
+                writer = writer_shot(state, sid)
+                dialogue_changed = any(k in item for k in ("dialogue", "new_dialogue", "dialogue_lines"))
+                if writer and 'dialogue_mode' in item and not dialogue_changed:
+                    _set_shot_dialogue(shot, shot.get('dialogue_text') or '', writer=True, before=before_dialogue)
+                if new_dlg or dialogue_changed:
                     labeled_dialogue = (
                         f"{spk_name}：{new_dlg}"
-                        if spk_name and new_dlg and "\n" not in new_dlg and not new_dlg.startswith(f"{spk_name}：")
+                        if spk_name and new_dlg and "\n" not in new_dlg and not new_dlg.startswith((f"{spk_name}：", f"{spk_name}:"))
                         else new_dlg
                     )
-                    _set_shot_dialogue(shot, labeled_dialogue)
+                    if writer and item.get('raw_prompt'):
+                        shot['dialogue_text'] = labeled_dialogue
+                        if isinstance(shot.get('shot_spec'), dict):
+                            shot['shot_spec']['dialogue_goal'] = labeled_dialogue
+                    else:
+                        _set_shot_dialogue(shot, labeled_dialogue, writer=writer, before=before_dialogue)
+                    if writer:
+                        lines = writer_lines(shot, labeled_dialogue)
+                        shot['dialogue_lines'] = lines
+                        if isinstance(shot.get('shot_spec'), dict):
+                            shot['shot_spec']['dialogue_lines'] = lines
+                        if not lines and not raw_speakers_item:
+                            shot['speakers'] = []
+                            if explicit_item_ref_audios is None and not shot.get('explicit_ref_audios'):
+                                shot['ref_audios'] = []
+                if writer and not (explicit_prompt_item or item.get('raw_prompt')) and combined_visual:
+                    _set_writer_action(shot, combined_visual)
                 if explicit_prompt_item:
                     shot["backfilled_script"] = script_text or explicit_prompt_item
                     shot["visual_summary"] = combined_visual or explicit_prompt_item
@@ -8177,6 +8256,9 @@ def _apply_patch_stage_in_memory(
                     shot["custom_prompt_override"] = True
                     _sync_shot_ref_index_block(shot, state)
                     shot["prompt_needs_script_fill"] = False
+                elif writer and (script_text or dir_fields_changed or 'dialogue_mode' in item):
+                    _sync_shot_ref_index_block(shot, state)
+                    shot['prompt_needs_script_fill'] = False
                 elif script_text:
                     shot["backfilled_script"] = script_text
                     if combined_visual:
@@ -8285,7 +8367,8 @@ def _apply_patch_stage_in_memory(
                     else:
                         sub_text = str(dl)
                 if sub_text or any(key in item for key in ('dialogue_lines','dialogue','new_dialogue','subtitle_hook')):
-                    sub_text_by_shot[sid] = str(sub_text or '')
+                    sub_text_by_shot[sid] = (writer_lines(shot, shot.get('dialogue_text') or '')
+                        if writer and 'subtitle_hook' not in item else str(sub_text or ''))
         if sub_text_by_shot:
             _sync_shot_subtitles(state, sub_text_by_shot)
         if state.get("script_stage"):
@@ -8390,6 +8473,7 @@ def _apply_patch_stage_in_memory(
                 k in payload
                 for k in (
                     *_SHOT_OPTIONS,
+                    "visual_action", "motion_prompt", "raw_prompt", "beats", "blocking",
                     "source_refs",
                     "ref_images",
                     "add_refs",
@@ -8503,6 +8587,7 @@ def _apply_patch_stage_in_memory(
                 for ref_e in _resolve_source_ref_specs(state, list(payload["add_refs"])):
                     shot.setdefault("ref_images", []).append(ref_e)
                 _set_shot_design_deps(shot, _collect_shot_design_deps(shot, state))
+            before_dialogue = {key:shot.get(key) for key in ('speakers','dialogue_mode')}
             if payload.get("dialogue_mode") is not None:
                 dm_val = _validate_dialogue_mode(payload["dialogue_mode"])
                 shot["dialogue_mode"] = dm_val
@@ -8573,10 +8658,38 @@ def _apply_patch_stage_in_memory(
                 if rep_audio_active and not has_explicit_rep_ref_audios:
                     shot["ref_audios"] = exact_auds
                     shot.pop("explicit_ref_audios", None)
-            if rep_dlg_raw is not None or rep_dlg_lines:
-                _set_shot_dialogue(shot, rep_dlg)
+            writer = writer_shot(state, target_id)
+            visual = str(payload.get('visual_action') or payload.get('motion_prompt') or '').strip()
+            if visual:
+                shot['visual_summary'] = visual
+                if isinstance(shot.get('shot_spec'), dict):
+                    shot['shot_spec']['visual_action_override'] = visual
+                    shot['custom_prompt_override'] = False
+                elif not has_prompt:
+                    shot['prompt'] = visual
+            directing = dict(payload)
+            if not has_prompt and payload.get('raw_prompt'):
+                shot['custom_prompt_override'] = False
+            elif visual and not writer:
+                directing.setdefault('raw_prompt', None)
+            _set_shot_directing_fields(shot, directing)
+            dialogue_changed = rep_dlg_raw is not None or 'dialogue_lines' in payload
+            _repair_beats(shot, payload, visual, rep_dlg if dialogue_changed else None)
+            if writer and 'dialogue_mode' in payload and not dialogue_changed:
+                _set_shot_dialogue(shot, shot.get('dialogue_text') or '', writer=True, before=before_dialogue)
+            if dialogue_changed:
+                _set_shot_dialogue(shot, rep_dlg, writer=writer, before=before_dialogue)
                 shot["prompt_needs_script_fill"] = False
-                _sync_shot_subtitles(state, {target_id: rep_dlg})
+                if writer or not rep_dlg:
+                    lines = writer_lines(shot, rep_dlg)
+                    shot['dialogue_lines'] = lines
+                    if isinstance(shot.get('shot_spec'), dict):
+                        shot['shot_spec']['dialogue_lines'] = lines
+                if not rep_dlg and 'speakers' not in payload and not payload.get('speaker'):
+                    shot['speakers'] = []
+                    if not has_explicit_rep_ref_audios and not shot.get('explicit_ref_audios'):
+                        shot['ref_audios'] = []
+                _sync_shot_subtitles(state, {target_id: lines if writer else rep_dlg})
             if has_explicit_rep_ref_audios and effective_rep_enable is not False:
                 shot["ref_audios"] = _resolve_audio_ref_specs(state, list(raw_rep_auds_in or []), shot=shot)
                 shot["explicit_ref_audios"] = True
@@ -8608,6 +8721,8 @@ def _apply_patch_stage_in_memory(
             if has_prompt:
                 shot["prompt"] = str(payload["prompt"]).strip()
                 shot["custom_prompt_override"] = True
+            elif visual and not payload.get('raw_prompt') and writer:
+                _set_writer_action(shot, visual)
             _sync_shot_ref_index_block(shot, state)
 
             if payload.get("prefer_route"):
