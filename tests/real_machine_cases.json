@@ -13431,7 +13431,7 @@
       "origin": "new",
       "source": "actual media CLI parsers and owner subprocess with controlled Worker staging",
       "selector": "test_real_owner_cli_preserves_argument_diagnostic",
-      "fidelity": "real_dependency",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_cli_contract.py",
       "impacts": [
         "sandbox",
@@ -13440,21 +13440,41 @@
         "user_visible"
       ],
       "asserts": [
-        "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
-        "diagnostic_trace",
+        "structured_argument_error",
+        "no_paid_request",
         "process_log_review",
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "evidence_scope": "real parser and owner process; controlled staging, no provider/model execution",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "subprocess_nonzero_exit",
+            "phase": "execution",
+            "injection_point": "test_real_owner_cli_preserves_argument_diagnostic",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "exit_code": 2
+            }
+          },
+          {
+            "code": "cli_arguments_invalid",
+            "phase": "input_validation",
+            "injection_point": "test_real_owner_cli_preserves_argument_diagnostic",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -13479,7 +13499,6 @@
       ],
       "asserts": [
         "command_argument_scope",
-        "structured_argument_error",
         "no_paid_request",
         "process_log_review",
         "tool_path_review",
@@ -13517,7 +13536,6 @@
       ],
       "asserts": [
         "command_argument_scope",
-        "structured_argument_error",
         "no_paid_request",
         "process_log_review",
         "tool_path_review",
@@ -38234,7 +38252,7 @@
       "origin": "new",
       "source": "actual media CLI parsers and owner subprocess with controlled Worker staging",
       "selector": "test_expired_or_unidentified_analysis_never_stages_or_launches_cli",
-      "fidelity": "real_dependency",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_cli_contract.py",
       "impacts": [
         "sandbox",
@@ -38243,21 +38261,41 @@
         "user_visible"
       ],
       "asserts": [
-        "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
-        "diagnostic_trace",
+        "reject_before_staging",
+        "no_paid_request",
         "process_log_review",
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "evidence_scope": "real parser and owner process; controlled staging, no provider/model execution",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "reference_analysis_start_missing",
+            "phase": "reference_analysis",
+            "injection_point": "test_expired_or_unidentified_analysis_never_stages_or_launches_cli",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          },
+          {
+            "code": "reference_analysis_timeout",
+            "phase": "reference_analysis",
+            "injection_point": "test_expired_or_unidentified_analysis_never_stages_or_launches_cli",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -38281,8 +38319,7 @@
         "user_visible"
       ],
       "asserts": [
-        "command_argument_scope",
-        "structured_argument_error",
+        "original_deadline",
         "no_paid_request",
         "process_log_review",
         "tool_path_review",

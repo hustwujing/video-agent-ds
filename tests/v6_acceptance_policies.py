@@ -582,3 +582,19 @@ for selector, count, cli in (
 selector = 'test_paid_stage_fixture_requires_owned_account_lease_and_current_workspace'
 EXPECTED_ERRORS[selector] = [{'code':'fixture_rejected','phase':'input_validation','injection_point':selector,
     'min_count':4,'max_count':4,'expected_data':{'result_count':0}}]
+
+
+selector = 'test_expired_or_unidentified_analysis_never_stages_or_launches_cli'
+EXPECTED_ERRORS[selector] = [
+    {'code':code,'phase':'reference_analysis','injection_point':selector,
+     'min_count':1,'max_count':1,'expected_data':{'result_count':0}}
+    for code in ('reference_analysis_start_missing','reference_analysis_timeout')
+]
+
+selector = 'test_real_owner_cli_preserves_argument_diagnostic'
+EXPECTED_ERRORS[selector] = [
+    {'code':'subprocess_nonzero_exit','phase':'execution','injection_point':selector,
+     'min_count':1,'max_count':1,'expected_data':{'exit_code':2}},
+    {'code':'cli_arguments_invalid','phase':'input_validation','injection_point':selector,
+     'min_count':1,'max_count':1,'expected_data':{'result_count':0}},
+]

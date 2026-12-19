@@ -648,12 +648,18 @@ def build():
         case.update(fidelity='browser_contract',
                     asserts=['nginx_api_policy_equal','trusted_image_load','untrusted_origin_blocked'],
                     evidence_scope='actual browser CSP enforcement with fixture images and unavailable API; no cloud availability claim')
-    add(cases,'RM-CLI-CONTRACT',methods('tests/check_cli_contract.py','CLIContract'),
+    contract_names = methods('tests/check_cli_contract.py','CLIContract')
+    add(cases,'RM-CLI-CONTRACT',contract_names,
         'tests/check_cli_contract.py','actual media CLI parsers and owner subprocess with controlled Worker staging',
         ['sandbox','input_contract','errors','user_visible'],'new')
-    for case in cases[-3:]:
+    for case in cases[-len(contract_names):]:
+        assertion = {
+            'test_reference_analysis_uses_original_deadline_including_preparation':'original_deadline',
+            'test_expired_or_unidentified_analysis_never_stages_or_launches_cli':'reject_before_staging',
+            'test_real_owner_cli_preserves_argument_diagnostic':'structured_argument_error',
+        }.get(case['selector'],'command_argument_scope')
         case.update(fidelity='real_dependency_with_fault_injection',
-                    asserts=['command_argument_scope','structured_argument_error','no_paid_request'],
+                    asserts=[assertion,'no_paid_request'],
                     evidence_scope='real parser and owner process; controlled staging, no provider/model execution')
     add(cases,'RM-AGENT-REPORT',[
         'test_explicit_reports_are_bounded_deduplicated_and_do_not_set_task_status',
@@ -1181,6 +1187,7 @@ def build():
                                      'tests/test_plan_uploads.py',
                                      'tests/check_catalog_selection.py', 'tests/check_design_reviews.py', 'tests/check_reference_dispatch.py',
                                      'tests/check_v4_script_tools.py',
+                                     'tests/check_cli_contract.py',
                                      'tests/test_video_analysis_preparation.py'}:
             case['acceptance_policy']['expected_errors']=V6_EXPECTED_ERRORS.get(case['selector'], [])
         if case['suite_command']=='tests/check_image_settings_tools.py':
