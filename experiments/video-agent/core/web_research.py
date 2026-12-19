@@ -4135,7 +4135,13 @@ def prepare_reference_source(ref_id, *, start_sec=None, end_sec=None, http_fetch
             page_num = int(rec.get("page_num") or 1)
             duration_sec = float(rec.get("duration_sec") or 0.0)
             if not cid:
-                refreshed = _fetch_bilibili_view_detail(bvid, fetch_fn, page_num=page_num)
+                try:
+                    refreshed = _fetch_bilibili_view_detail(bvid, fetch_fn, page_num=page_num)
+                except ReferenceSourceError as error:
+                    raise OperationError(Failure(
+                        "reference_source_unavailable", error.public_message + "，未能读取所选原片",
+                        "reference_metadata", "请上传原视频文件，或提供可访问的原片链接。不要重复提交原任务。",
+                        False, "none")) from error
                 cid = int(refreshed.get("cid") or 0)
                 duration_sec = float(refreshed.get("duration_sec") or duration_sec)
                 title = refreshed.get("title") or title

@@ -159,6 +159,24 @@ class ReferenceDetailHTTP(unittest.TestCase):
         self.assertEqual(self.counts['/x/web-interface/view/detail'], 7)
         self.assertEqual(self.counts['/responses'], 0)
 
+    def test_confirmed_candidate_refusal_is_actionable_without_triggering_analysis(self):
+        with patch.object(web, 'load_research_record', return_value={'platform':'bilibili','bvid':BV}), \
+                patch.object(web, '_fetch_bilibili_preview_stream') as preview, \
+                patch.object(web, '_default_vlm_decompose') as model:
+            for code, expected in ((412, '拒绝'), (429, '频率'), (503, '暂时无法提供服务')):
+                self.status = code
+                with self.subTest(status=code), self.assertRaises(OperationError) as raised:
+                    web.prepare_reference_source('confirmed', http_fetcher=self.fetch)
+                failure = raised.exception.failure
+                self.assertEqual((failure.code, failure.phase), ('reference_source_unavailable','reference_metadata'))
+                self.assertEqual((failure.retryable, failure.side_effect_state), (False,'none'))
+                self.assertIn(expected, failure.message)
+                self.assertIn('上传原视频', failure.guidance)
+                self.assertNotIn('PRIVATE_REMOTE_BODY', str(failure.public()))
+        preview.assert_not_called()
+        model.assert_not_called()
+        self.assertEqual(self.counts['/x/web-interface/view/detail'], 3)
+
     def test_no_original_native_candidate_never_fabricates_a_reference(self):
         result = self.stage([])
         self.assertEqual(result['bili_details'], [])

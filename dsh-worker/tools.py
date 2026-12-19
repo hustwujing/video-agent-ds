@@ -96,7 +96,7 @@ def schema(name, description, properties, required=()):
 
 
 SCHEMAS = [
-    schema('ask_user', '展示一张持久化选择卡片并等待用户。图片/视频仅使用实际 ref_token，cover_ref_token 只代表封面；目录素材须先 catalog_get 绑定；库内角色须 catalog_assets 确认准确造型，默认 image/multi。设计图审看须 design_review/image/multi，传 run_id 和 design:编号，每卡最多12项；用户点击确认或明确跳过后才能申请视频。方案剧本确认传 run_id，编剧原稿确认传 script_task_id 和 script_version，二者不能混用，都不是付费授权。刷新须传原卡片 refresh_of 和 expected_revision。',
+    schema('ask_user', '展示一张持久化选择卡片并等待用户。图片/视频选项只能传实际 ref_token，禁止传 cover_ref_token；目录素材须先 catalog_get 绑定；库内角色须 catalog_assets 确认准确造型，默认 image/multi。设计图审看须 design_review/image/multi，传 run_id 和 design:编号，每卡最多12项；用户点击确认或明确跳过后才能申请视频。方案剧本确认传 run_id，编剧原稿确认传 script_task_id 和 script_version，二者不能混用，都不是付费授权。刷新须传原卡片 refresh_of 和 expected_revision。',
            {'gate_type': {'enum': ['catalog_assets','reference_select','style_select','script_confirm','clarify_choice','design_review']},
             'title': {'type':'string','minLength':1,'maxLength':160},
             'description': {'type':'string','maxLength':2000},

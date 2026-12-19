@@ -234,9 +234,9 @@ orchestration/views.py:573-587	audit_ref_sources	same	AST相同	experiments/vide
 orchestration/views.py:590-604	_active_shot_qc	same	AST相同	experiments/video-agent/core/orchestrator.py:10510-10524 _active_shot_qc
 orchestration/views.py:607-767	_build_readable_shot	diff	同名适配	experiments/video-agent/core/orchestrator.py:10527-10673 _build_readable_shot
 orchestration/views.py:770-1055	build_ui_view	diff	同名适配	experiments/video-agent/core/orchestrator.py:10676-10960 build_ui_view
-research/__init__.py:78-84	__getattr__	absent	静态模块入口	experiments/video-agent/core/web_research.py:4369 analyze_confirmed_reference
+research/__init__.py:78-84	__getattr__	absent	静态模块入口	experiments/video-agent/core/web_research.py:4375 analyze_confirmed_reference
 research/analyze.py:72-143	_build_segment_keyframe_grid	absent	同名适配	experiments/video-agent/core/web_research.py:3310-3328 _build_segment_keyframe_grid
-research/analyze.py:146-180	_run_cached_local_asr	absent	分布式或内联入口	experiments/video-agent/core/video_read.py:542 transcribe_audio_local | experiments/video-agent/core/web_research.py:4369 analyze_confirmed_reference
+research/analyze.py:146-180	_run_cached_local_asr	absent	分布式或内联入口	experiments/video-agent/core/video_read.py:542 transcribe_audio_local | experiments/video-agent/core/web_research.py:4375 analyze_confirmed_reference
 research/analyze.py:183-184	_analysis_shot_limit	absent	分布式或内联入口	experiments/video-agent/core/web_research.py:3802 _normalize_analysis_output
 research/analyze.py:187-209	_plan_video_segments	diff	同名适配	experiments/video-agent/core/web_research.py:3260-3279 _plan_video_segments
 research/analyze.py:212-237	_slice_asr_for_window	same	AST相同	experiments/video-agent/core/web_research.py:3282-3307 _slice_asr_for_window
@@ -250,7 +250,7 @@ research/analyze.py:691-714	_recommend_merged_segments	absent	同名适配	exper
 research/analyze.py:717-916	_normalize_analysis_output	diff	同名适配	experiments/video-agent/core/web_research.py:3802-4005 _normalize_analysis_output
 research/analyze.py:919-967	_compact_analysis_brief	diff	同名适配	experiments/video-agent/core/web_research.py:4008-4056 _compact_analysis_brief
 research/analyze.py:970-990	_probe_reference_video	same	AST相同	experiments/video-agent/core/web_research.py:4059-4079 _probe_reference_video
-research/analyze.py:993-1488	analyze_confirmed_reference	diff	同名适配	experiments/video-agent/core/web_research.py:4369-4591 analyze_confirmed_reference
+research/analyze.py:993-1488	analyze_confirmed_reference	diff	同名适配	experiments/video-agent/core/web_research.py:4375-4597 analyze_confirmed_reference
 research/bilibili.py:61-62	_BilibiliNotFoundError	same	AST相同	experiments/video-agent/core/web_research.py:200-201 _BilibiliNotFoundError
 research/bilibili.py:65-67	extract_bvid	same	AST相同	experiments/video-agent/core/web_research.py:171-173 extract_bvid
 research/bilibili.py:70-72	extract_aid	same	AST相同	experiments/video-agent/core/web_research.py:214-216 extract_aid
@@ -338,9 +338,9 @@ research/douyin.py:163-176	_extract_douyin_gallery_images	same	AST相同	experim
 research/douyin.py:179-226	_parse_douyin_aweme_detail	same	AST相同	experiments/video-agent/core/media_crawler.py:1407-1454 _parse_douyin_aweme_detail
 research/douyin.py:229-268	_crawl_douyin_share_fallback	same	AST相同	experiments/video-agent/core/media_crawler.py:1457-1496 _crawl_douyin_share_fallback
 research/douyin.py:271-399	crawl_douyin_url	diff	同名适配	experiments/video-agent/core/media_crawler.py:1499-1620 crawl_douyin_url
-research/http_utils.py:159-163	_web_attr	absent	静态模块入口	experiments/video-agent/core/web_research.py:4369 analyze_confirmed_reference
-research/http_utils.py:166-170	_crawler_attr	absent	静态模块入口	experiments/video-agent/core/web_research.py:4369 analyze_confirmed_reference
-research/http_utils.py:173-186	_resolve_hook	absent	静态模块入口	experiments/video-agent/core/web_research.py:4369 analyze_confirmed_reference
+research/http_utils.py:159-163	_web_attr	absent	静态模块入口	experiments/video-agent/core/web_research.py:4375 analyze_confirmed_reference
+research/http_utils.py:166-170	_crawler_attr	absent	静态模块入口	experiments/video-agent/core/web_research.py:4375 analyze_confirmed_reference
+research/http_utils.py:173-186	_resolve_hook	absent	静态模块入口	experiments/video-agent/core/web_research.py:4375 analyze_confirmed_reference
 research/http_utils.py:194-199	get_crawler_proxy	same	AST相同	experiments/video-agent/core/media_crawler.py:216-221 get_crawler_proxy
 research/http_utils.py:202-207	get_bilibili_cookie	same	AST相同	experiments/video-agent/core/media_crawler.py:224-229 get_bilibili_cookie
 research/http_utils.py:210-211	_now_iso	same	AST相同	experiments/video-agent/core/web_research.py:141-142 _now_iso

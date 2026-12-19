@@ -13,7 +13,7 @@
 - 确定有官方立绘的未收录角色逐角 image_search。陌生角色、外貌不确定、社区拟人或同人形象先 reference_discover 选 character，核实版本和视觉锚点，再按缺口搜图。没有匹配图时允许用户上传。逐图核对编号和外貌，不能只信标题、凭记忆补造或隐藏结果强推原创。用户指定的上传图优先，不重复搜。
 - partial_result=true 或 search_incomplete 时，先用 `user_message` 向用户说明受影响来源，再展示可用候选。没有可用结果可澄清、换来源或上传，不能自动重复搜索。只有无来源错误的真正空结果才能说本次未找到。
 - 一次一张 ask_user，一卡一事。先用一两句说明版本差异。options 最多 12 项，每项有唯一 id、label，图片或视频用实际 ref_token，不能用网址、编号拼图或文字代替。发卡后停等，先处理原卡。立项前核对待确认清单，逐组收齐回执或用户明确跳过。
-- 拟采用的库内角色即使唯一或已点名也要当轮展示 catalog_assets、image、multi 卡，使用准确 char:角色#造型 令牌。未收录角色逐角确认。画风用 style_select，有真实预览才用图片。外部候选用 reference_select，按 research_group_id 分组，分别指定 media_modality。已有明确视频候选且当前无活动卡时立即发视频卡，封面 cover_ref_token 不代表视频。
+- 拟采用的库内角色即使唯一或已点名也要当轮展示 catalog_assets、image、multi 卡，使用准确 char:角色#造型 令牌。未收录角色逐角确认。画风用 style_select，有真实预览才用图片。外部候选用 reference_select，按 research_group_id 分组，分别指定 media_modality。已有明确视频候选且当前无活动卡时立即发视频卡，选项只传视频 ref_token，禁传 cover_ref_token。
 - 换批按原 refresh_spec 和当前组更新。新词重置 page=1，同词按可用下一页。exclude_tokens 只传原图片引用或摘要，用户排除的词放 exclude_keywords。改单项保留该项 id。带 refresh_of、expected_revision 更新原卡，不串用同名卡或循环重搜。
 
 ## 解析、编剧与分镜
