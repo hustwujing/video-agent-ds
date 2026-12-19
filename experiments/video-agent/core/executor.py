@@ -153,8 +153,12 @@ def default_updream_runner(cmd: list[str]) -> dict[str, Any]:
             except (OSError, ValueError):
                 pass
     snapshot = _generate_observation(cmd)
+    timeout = 660
+    if os.getenv('XIAOBAI_MEDIA_JOB_ID') and cmd[-3:-1] == ['task', 'get']:
+        from shared.runtime_config import value
+        timeout = value('EXTERNAL_RECONCILE_REQUEST_SECONDS')
     try:
-        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=660)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
         _record_generate_invocation(snapshot, 'timeout')
         return {"ok": False, "error": {"code": "TASK_TIMEOUT", "message": "updream CLI execution timed out"}}
@@ -273,6 +277,8 @@ def _continue_waiting_task(
       - ("halted", werr)
       - ("failed", werr)
     """
+    if os.getenv('XIAOBAI_MEDIA_JOB_ID'):
+        return 'halted', {'code': 'TASK_TIMEOUT', 'task_id': task_id}
     last_err: dict[str, Any] = {"code": "TASK_TIMEOUT", "message": f"task {task_id} wait exhausted"}
     for wait_round in range(1, max_wait_rounds + 1):
         _emit_progress(
@@ -427,6 +433,11 @@ def _try_recover_inflight_task(run_id, run_dir, media_kind, item, project_id, ru
         if status in ('completed', 'succeeded', 'success', 'done') or (waiting and not status):
             break
         if waiting:
+            return stopped()
+        if os.getenv('XIAOBAI_MEDIA_JOB_ID'):
+            if status in {'pending', 'running', 'processing', 'queued', 'creating'}:
+                # A poll is not a new attempt. The Worker persists the original ID and yields.
+                return {**stopped(), 'legacy_task_wait': True, 'attempts': []}
             return stopped()
         outcome, data = _continue_waiting_task(tid, media_kind, identifier, model, tier, project_id,
                                                runner, max_wait_rounds=2, wait_timeout='8m')

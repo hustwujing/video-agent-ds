@@ -338,4 +338,106 @@ class ImageDependencies(unittest.TestCase):
     def test_repair_waits_for_new_parent_take_and_preserves_old_take(self):self.exercise(repair=True)
 
 
+    def test_legacy_image_releases_worker_between_original_task_queries(self):
+        import importlib.util
+        from scripts.real_machine_hooks import DirectToolEvidence
+        from shared import objects
+        root = Path(__file__).resolve().parents[1]
+        self.enterContext(patch.object(sys,'path',[str(root/'edit-worker'),*sys.path]))
+        spec = importlib.util.spec_from_file_location('legacy_worker',root/'edit-worker/main.py')
+        worker = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(worker)
+        owned,_ = self.fixture(state=None,running=True)
+        jid = owned['id']
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'])))
+        (folder/'tmp').mkdir()
+        self.enterContext(patch.dict(os.environ,XIAOBAI_S3_BUCKET='',XIAOBAI_BOS_BUCKET=''))
+        self.enterContext(patch.object(worker,'DATA',folder))
+        self.enterContext(patch.object(objects,'DATA',folder))
+        self.enterContext(patch.object(orchestrator,'RUNS_ROOT',folder/'initial'/'runs'))
+        state = {'schema_version':'video_agent.run_state/v6','shooting_ruleset':orchestrator.SHOOTING_RULESET,
+                 'run_id':'legacy-image','plan_version':1,'phase':'PLAN','resolution':'720p','aspect_ratio':'16:9',
+                 'credits_spent':0,'updream_project_id':'owned','video_shots':[], 'summary':{},'budget':{},
+                 'design_image_stage':[{'design_id':'parent','prompt':'harbour','ref_images':[],'status':'pending',
+                     'active_task_id':'legacy-original','active_task_route':'primary','active_task_model':'seedream-5.0-pro',
+                     'adapter_routes':{'primary':{'model':'seedream-5.0-pro','params':{}}}}]}
+        with db.tx() as cur:
+            authorize(cur,jid,['parent'],domain='image',phase='design',state=state)
+        orchestrator.save_run_state(state)
+        store = ObjectStore()
+        manifest = store.snapshot(folder/'initial',portable=True)
+        with db.tx() as cur:
+            cur.execute('UPDATE media_jobs SET lease=NULL,lease_until=NULL,next_at=NOW(6),draft_workspace=%s WHERE id=%s',
+                        (db.encode(manifest),jid))
+            cur.execute('SELECT * FROM media_jobs WHERE id=%s',(jid,))
+            media_queue.enqueue(cur,cur.fetchone())
+        import time
+        self.enterContext(patch.dict(os.environ, XIAOBAI_GENERATION_POLL_SECONDS='1'))
+        calls, claims, receipts = [], [], []
+        def upstream(command):
+            calls.append(command)
+            data = {'task_id':'legacy-original','status':'running'}
+            if len(claims)==2:
+                data.update(status='completed',result_url='https://example.invalid/original.png')
+            return {'ok':True,'data':data}
+        def download(url,path):
+            self.assertEqual(url,'https://example.invalid/original.png')
+            path.parent.mkdir(parents=True,exist_ok=True)
+            path.write_bytes(png(42))
+            return path
+        def cli(command,workspace,*,job,**kwargs):
+            self.assertEqual(command[0],'run-generation')
+            with patch.object(orchestrator,'RUNS_ROOT',workspace/'runs'), patch.dict(os.environ,
+                    XIAOBAI_MEDIA_JOB_ID=jid,XIAOBAI_MEDIA_JOB_LEASE=job['lease']):
+                result = executor.run_generation(state['run_id'],'design',['parent'],runner=upstream,max_concurrency=1)
+                receipts.append(orchestrator.load_run_state(state['run_id'])['design_image_stage'][0])
+                return result
+        self.enterContext(patch.object(worker,'run_cli',cli))
+        self.enterContext(patch.object(executor,'default_updream_runner',upstream))
+        self.enterContext(patch.object(executor,'preprocess_run_media',return_value={}))
+        self.enterContext(patch.object(executor,'_download_url',side_effect=download))
+        identity = {'conversation_id':owned['conversation_id'],'job_id':jid,'turn_id':owned['turn_id']}
+        with DirectToolEvidence(self._testMethodName,identity) as evidence:
+            for index in range(2):
+                claim = evidence.call('media.claim',lambda:media.claim('image_generation',admission=False),
+                    lambda row:{'result_category':'original_claimed','matched_count':int(row['id']==jid)})
+                self.assertEqual(claim['id'],jid)
+                claims.append(claim)
+                def run():
+                    worker.execute_pinned_job(claim)
+                    with db.tx() as cur:
+                        cur.execute('SELECT phase,status,lease,next_at FROM media_jobs WHERE id=%s',(jid,))
+                        return cur.fetchone()
+                row = evidence.call('media.execute_pinned_job',run,
+                    lambda row:{'result_category':row['phase'],'result_count':len(calls)})
+                self.assertEqual([command[-3:] for command in calls],[['task','get','legacy-original']]*(index+1))
+                self.assertIsNone(row['lease'])
+                if not index:
+                    self.assertEqual((row['phase'],row['status']),('await_provider','running'))
+                    self.assertEqual(receipts[0]['active_task_id'],'legacy-original')
+                    self.assertFalse(receipts[0].get('attempts'))
+                    time.sleep(1.05)
+                else:
+                    self.assertEqual(row['status'],'completed')
+            def route():
+                self.assertEqual([call['name'] for call in evidence.calls],['media.claim','media.execute_pinned_job']*2)
+                self.assertEqual(len(calls),2)
+                return {'matched_count':len(calls)}
+            def original():
+                self.assertNotEqual(claims[0]['lease'],claims[1]['lease'])
+                self.assertEqual(claims[0]['processing_started_at'],claims[1]['processing_started_at'])
+                self.assertNotIn('active_task_id',receipts[-1])
+                self.assertEqual([take['task_id'] for take in receipts[-1]['takes']],['legacy-original'])
+                return {'matched_count':len(claims)}
+            def duplicates():
+                self.assertFalse(any('generate' in cmd or 'wait' in cmd for cmd in calls))
+                with db.tx() as cur:
+                    cur.execute('SELECT request_key FROM provider_attempts WHERE job_id=%s LIMIT 1',(jid,))
+                    self.assertIsNone(cur.fetchone())
+                return {'submit_count':0}
+            evidence.assertion('dedicated_tools_first',route)
+            evidence.assertion('original_identity_preserved',original)
+            evidence.assertion('no_duplicate_side_effects',duplicates)
+
+
 if __name__ == '__main__':unittest.main(verbosity=2)

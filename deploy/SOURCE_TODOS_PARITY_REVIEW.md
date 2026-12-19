@@ -431,6 +431,23 @@ API 落原卡与审批决定，Media Worker 依原 SQL 作业执行、挂起和�
 真实隔离 SQL 及原输入读写，供应商受控，未作为线上付费验收。原 SQL 键与连接数不变，
 每个新视频意图增加一个模型名和一份摘要，仅旧拒绝回执缺摘要时需要按原对象引用有界读取。
 
+### R59 旧工作区原任务续办
+
+源 execution 的 recovery 与 CLI 收集逻辑在小白由 executor._try_recover_inflight_task、
+shared.provider 和 Media Worker.execute_pinned_job 分担。复核发现，旧工作区只有
+active_task_id 时，首次 task get 返回运行中还会调用 task wait，最长两轮各八分钟。
+旧路径已改为提交原任务的查询结果和工作区后让出执行槽。正常 SQL 请求继续走原账本。
+单次查询超时和旧任务下一次排队期限见 [续办规范](V6_CONTINUATION.md)。
+保留本地独立运行方式，Worker 内的等待入口加保护，不能调用长等待命令。
+
+隔离 SQL 用例 test_legacy_image_releases_worker_between_original_task_queries
+先复现一次 get 后多出 wait，再验证两个不同租约、起始时间相同、两次 get、零 wait、
+零生成、零新增供应商账本、最终只收一个原任务产物。首轮夹具只改两张表的到期时间，
+未更新 owner 队头，已改为等待真实队列到期。单测修正未提供 attempts 查询结果的夹具。
+legacy-round-strict1 共 38 项均通过，legacy-round-unit2 共 51 项通过，
+含图像与视频、过期、取消、身份冲突、只读查询超时和配置边界。供应商为受控回执。
+这些证据不能替代线上原请求回收与付费真机验收。
+
 ## M01–M16 完整验收台账
 
 回查此前过程证据还发现 design-review-native-inbox.log 的 SDK 输出管道未关闭警告。

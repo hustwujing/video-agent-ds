@@ -241,7 +241,30 @@ def generation_recovery_only(job, value, pending):
     return stopped or (not waiting and value.get('ok') is not True)
 
 
+def legacy_generation_wait(job, value, round_started):
+    """Only a matching, still running pre-ledger task can request another lease."""
+    started = job.get('processing_started_at')
+    observed = job.get('observed_at')
+    if type(started) is not int or type(observed) is not int or not 0 < started <= observed:
+        return False
+    elapsed = (observed - started) / 1000 + time.monotonic() - round_started
+    if elapsed + configured('GENERATION_POLL_SECONDS') >= configured('GENERATION_LEGACY_POLL_TIMEOUT_SECONDS'):
+        return False
+    for key in ('design_results', 'video_results'):
+        for row in value.get(key, []):
+            if row.get('legacy_task_wait') is not True or row.get('status') != 'halted':
+                continue
+            error = row['error']
+            data = error.get('data')
+            task_id = row.get('task_id')
+            if (error.get('code') == 'PROVIDER_PENDING' and isinstance(data, dict)
+                    and task_id and task_id == data.get('task_id')):
+                return True
+    return False
+
+
 def execute_pinned_job(job):
+    round_started = time.monotonic()
     from shared.library_paths import pinned_task
     with heartbeat("media_jobs", job["id"], job["lease"]) as heartbeat_check, pinned_task('media',job['id'],job['conversation_id']), tempfile.TemporaryDirectory(dir=DATA / "tmp") as d:
         def check():
@@ -317,7 +340,8 @@ def execute_pinned_job(job):
                 if failure and failure.code == "provider_capacity" and not drain_only:
                     raise media.AwaitRemote("await_provider", configured("QUEUE_RETRY_SECONDS"), workspace=manifest)
                 collect_retry = bool(failure and failure.code == "artifact_collection_failed")
-                if pending.get("accepted") or (collect_retry and job["collection_retries"] < configured("MEDIA_COLLECTION_RETRIES")):
+                legacy_wait = not drain_only and legacy_generation_wait(job, value, round_started)
+                if legacy_wait or pending.get("accepted") or (collect_retry and job["collection_retries"] < configured("MEDIA_COLLECTION_RETRIES")):
                     raise media.AwaitRemote("recover_provider" if drain_only else "await_provider",
                                             configured("MEDIA_COLLECTION_RETRY_SECONDS" if collect_retry else "GENERATION_POLL_SECONDS"),
                                             workspace=manifest, collection_retry=collect_retry)

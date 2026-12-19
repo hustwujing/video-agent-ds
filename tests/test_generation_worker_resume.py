@@ -19,10 +19,11 @@ def receipt(code, task=None):
 
 
 class Resume(unittest.TestCase):
-    def execute(self, rows, *, domain='image', phase='await_provider', pending=None, cancel=False, fault=None, terminal=None):
+    def execute(self, rows, *, domain='image', phase='await_provider', pending=None, cancel=False, fault=None, terminal=None, timing=None):
         job = dict(id='a'*32, conversation_id='b'*32, lease='c'*32, generation_domain=domain,
                    kind='run_generation', payload='{}', phase=phase, draft_workspace={}, run_id=None,
                    collection_retries=0, cancel_requested=cancel)
+        job.update(timing or {})
         value = {'ok':False, 'design_results' if domain=='image' else 'video_results':rows}
         store = Mock()
         store.snapshot.return_value = {}
@@ -40,6 +41,7 @@ class Resume(unittest.TestCase):
             process = stack.enter_context(patch.object(worker,'process',return_value=value,side_effect=fault))
             lookup = stack.enter_context(patch.object(worker.provider,'pending_attempts',
                                              return_value={'accepted':1} if pending is None else pending))
+            stack.enter_context(patch.object(worker.provider,'attempts',return_value=[]))
             paused = stack.enter_context(patch.object(worker.media,'pause'))
             finish = stack.enter_context(patch.object(worker.media,'finish'))
             worker.execute_pinned_job(job)
@@ -58,6 +60,22 @@ class Resume(unittest.TestCase):
             paused.assert_called_once()
             self.assertIs(paused.call_args.args[0],job)
             return paused.call_args
+
+    def test_preledger_only_requeues_known_running_original_inside_deadline(self):
+        original = dict(receipt('PROVIDER_PENDING','original'), task_id='original', legacy_task_wait=True)
+        timing = dict(processing_started_at=1000, observed_at=1100)
+        limit = worker.configured('GENERATION_LEGACY_POLL_TIMEOUT_SECONDS') * 1000
+        interval = worker.configured('GENERATION_POLL_SECONDS')
+        for domain in ('image','video'):
+            result = self.execute([original],pending={},domain=domain,timing=timing)
+            self.assertEqual(result.args[1:3],(interval,'await_provider'))
+            for args in ({}, {'timing':dict(timing,observed_at=1000+limit-interval*1000)},
+                         {'timing':dict(timing,observed_at=999)}, {'timing':timing,'phase':'recover_provider'}):
+                self.execute([original],pending={},domain=domain,terminal='provider_task_pending',**args)
+            self.execute([dict(original,task_id='other')],pending={},domain=domain,
+                         timing=timing,terminal='provider_task_pending')
+            result = self.execute([original],domain=domain,timing=timing,cancel=True)
+            self.assertEqual(result.args[2],'recover_provider')
 
     def test_wait_and_collection_keep_normal_progress(self):
         for domain in ('image','video'):

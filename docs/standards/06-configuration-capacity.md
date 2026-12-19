@@ -153,3 +153,10 @@ Media 的生成 CLI 在首个新请求前计算整批增长。每目标预留输
 每份 Take 输入最多 2048 个，每目标另留 1024 个，每处绑定 2 个，整批另留 4096 个。
 新状态默认 8 MiB，历史读取和原请求回收硬限 32 MiB、524288 个标记。
 实际编码仍须检查两类边界。配置下调不得截断原请求列表或放行新目标。
+
+## 旧生成任务续查
+
+GENERATION_LEGACY_POLL_TIMEOUT_SECONDS 仅约束旧工作区请求的继续排队，默认 960 秒，
+范围 5 至 3600 秒，必须大于 GENERATION_POLL_SECONDS。按数据库首次处理时间计算，
+各实例配置相同。生成 Worker 单次 task get 的进程超时复用 EXTERNAL_RECONCILE_REQUEST_SECONDS。
+续查不增加线程池、队列、数据库表或每次轮询的工作区历史。

@@ -327,6 +327,7 @@ GROUPS = {
         ("DSH_LEASE_SECONDS", 45, 3, 600, "Conversation lease lifetime"),
         ("LEASE_HEARTBEAT_SECONDS", 10, 1, 120, "Lease renewal interval"),
         ("SANDBOX_POLL_SECONDS", 1, 1, 300, "Sandbox status poll interval"),
+        ("GENERATION_LEGACY_POLL_TIMEOUT_SECONDS", 960, 5, 3600, "Pre-ledger generation polling deadline"),
         ("GENERATION_POLL_SECONDS", 5, 1, 300, "Generation status poll interval"),
         ("MEDIA_RETRY_SECONDS", 6, 1, 300, "Reconciliation retry interval"),
         ("MEDIA_COLLECTION_RETRY_SECONDS", 5, 1, 300, "Result retrieval retry interval"),
@@ -525,6 +526,8 @@ def validate():
         raise ValueError('Export upload slots must cover media worker replicas')
     if value('LIBRARY_EXPORT_QUEUE_LIMIT') < value('CLUSTER_LIBRARY_EXPORT_SLOTS'):
         raise ValueError('Export queue must cover export execution slots')
+    if value('GENERATION_LEGACY_POLL_TIMEOUT_SECONDS') <= value('GENERATION_POLL_SECONDS'):
+        raise ValueError('legacy generation deadline must exceed poll interval')
     activity_interval = max(value(name) for name in ('LEASE_HEARTBEAT_SECONDS','GENERATION_POLL_SECONDS',
         'SANDBOX_POLL_SECONDS','MEDIA_RETRY_SECONDS','MEDIA_COLLECTION_RETRY_SECONDS',
         'QUEUE_RETRY_SECONDS','SANDBOX_CLEANUP_RETRY_SECONDS','SANDBOX_CLEANUP_POLL_SECONDS'))

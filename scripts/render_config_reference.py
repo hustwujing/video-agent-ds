@@ -313,6 +313,7 @@ MEDIA_LEASE_SECONDS|媒体任务及清理任务租约有效秒数；失效后允
 DSH_LEASE_SECONDS|导演对话租约有效秒数；用于防止同一对话被多个 Worker 同时执行。
 LEASE_HEARTBEAT_SECONDS|运行任务续租间隔秒数；必须严格小于导演和媒体租约有效期。
 SANDBOX_POLL_SECONDS|剪辑任务查询沙箱执行状态的间隔秒数。
+GENERATION_LEGACY_POLL_TIMEOUT_SECONDS|仅旧工作区原生成任务的续查期限秒数，自媒体作业首次处理起算，必须大于查询间隔。
 GENERATION_POLL_SECONDS|生成任务查询已受理上游状态的间隔秒数。
 MEDIA_RETRY_SECONDS|媒体任务异常核对或恢复时延后再次处理的秒数。
 MEDIA_COLLECTION_RETRY_SECONDS|结果回收失败后的重试间隔秒数。

@@ -6,6 +6,13 @@ from scripts.render_ingress import render
 
 
 class CapacityConfigTests(unittest.TestCase):
+    def test_legacy_generation_deadline_bounds(self):
+        for limit in ('0','3601','5'):
+            with patch.dict('os.environ', XIAOBAI_GENERATION_LEGACY_POLL_TIMEOUT_SECONDS=limit,
+                            XIAOBAI_GENERATION_POLL_SECONDS='5'):
+                with self.assertRaises(ValueError):
+                    validate()
+
     def test_director_context_refresh_fits_model_deadline(self):
         with patch.dict('os.environ', {'XIAOBAI_DSH_WORKING_MEMORY_REFRESH_SECONDS':'15',
                                        'XIAOBAI_DSH_PROXY_TOTAL_SECONDS':'15'}):

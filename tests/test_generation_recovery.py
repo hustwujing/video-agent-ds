@@ -17,7 +17,7 @@ class LegacyRecovery(unittest.TestCase):
                                                   side_effect=AssertionError('early receipt deletion')))
 
     def recover(self, replies, video=False, repair=False):
-        commands = []
+        self.commands = commands = []
         def upstream(command):
             self.assertIn(command[2], ('get', 'wait'))
             self.assertEqual(command[3], 'original')
@@ -49,6 +49,30 @@ class LegacyRecovery(unittest.TestCase):
                         result = self.recover(replies, video, repair)
                         self.assertEqual(result['status'], 'halted')
                         self.assertTrue(result['timeout_pending'])
+
+    @patch.dict('os.environ', XIAOBAI_MEDIA_JOB_ID='job')
+    def test_worker_queries_once_and_only_authorizes_known_original(self):
+        for video in (False, True):
+            for status, task_id, resume in [('running','original',True),('processing','original',True),
+                                            ('queued','other',False),('undefined','original',False)]:
+                data = {'task':{'id':task_id,'status':status}}
+                result = self.recover([{'ok':True,'data':data}],video,repair=True)
+                self.assertEqual(self.commands,[['updream','task','get','original']])
+                self.assertEqual(result.get('legacy_task_wait',False),resume)
+                if resume:
+                    self.assertEqual(result['attempts'],[])
+
+    @patch.dict('os.environ', XIAOBAI_MEDIA_JOB_ID='job')
+    def test_worker_limits_read_only_query_and_prevents_fallback_wait(self):
+        from shared.runtime_config import value
+        with patch.object(executor.subprocess,'run',side_effect=executor.subprocess.TimeoutExpired('task',1)) as run:
+            reply = executor.default_updream_runner(['updream','--project','a','task','get','original'])
+            self.assertEqual(reply['error']['code'],'TASK_TIMEOUT')
+            self.assertEqual(run.call_args.kwargs['timeout'],value('EXTERNAL_RECONCILE_REQUEST_SECONDS'))
+            status, _ = executor._continue_waiting_task('original','video','id','model','tier',None,
+                                                       executor.default_updream_runner)
+            self.assertEqual(status,'halted')
+            run.assert_called_once()
 
     def test_terminal_failure_ends_invocation(self):
         for status in ('cancelled', 'failed'):
@@ -112,7 +136,7 @@ class RestartDuringCollection(unittest.TestCase):
                 run = state['run_id']
                 state = orchestrator.patch_run_stage(run, 'add_ref_image', {
                     'design_id':'still', 'prompt':'固定灯塔镜头', 'title':'灯塔'})
-                commands = []
+                self.commands = commands = []
                 def upstream(command):
                     commands.append(command)
                     if 'generate' in command:

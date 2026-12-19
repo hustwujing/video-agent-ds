@@ -356,6 +356,7 @@
 | `DSH_LEASE_SECONDS` | 45 | 3～600 | 每个导演对话租约 | 导演对话租约有效秒数；用于防止同一对话被多个 Worker 同时执行。 |
 | `LEASE_HEARTBEAT_SECONDS` | 10 | 1～120 | 每份运行中租约 | 运行任务续租间隔秒数；必须严格小于导演和媒体租约有效期。 |
 | `SANDBOX_POLL_SECONDS` | 1 | 1～300 | 单任务／单进程调度 | 剪辑任务查询沙箱执行状态的间隔秒数。 |
+| `GENERATION_LEGACY_POLL_TIMEOUT_SECONDS` | 960 | 5～3600 | 单任务／单进程调度 | 仅旧工作区原生成任务的续查期限秒数，自媒体作业首次处理起算，必须大于查询间隔。 |
 | `GENERATION_POLL_SECONDS` | 5 | 1～300 | 单任务／单进程调度 | 生成任务查询已受理上游状态的间隔秒数。 |
 | `MEDIA_RETRY_SECONDS` | 6 | 1～300 | 单任务／单进程调度 | 媒体任务异常核对或恢复时延后再次处理的秒数。 |
 | `MEDIA_COLLECTION_RETRY_SECONDS` | 5 | 1～300 | 单任务／单进程调度 | 结果回收失败后的重试间隔秒数。 |
