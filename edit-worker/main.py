@@ -203,6 +203,44 @@ def execute_job(job):
     return execute_pinned_job(job)
 
 
+def generation_recovery_only(job, value, pending):
+    """Persist the stop decision across Worker leases, even if a pending item finished first."""
+    if (job.get('recovery_only') or job.get('cancel_requested') or pending.get('unknown')
+            or pending.get('submitting') or not isinstance(value, dict)):
+        return True
+    error = value.get('error')
+    if error and (not isinstance(error, dict) or error.get('code') not in
+                  ('PROVIDER_PENDING','COLLECTION_FAILED','PROVIDER_CAPACITY','GENERATION_NOT_SUBMITTED')):
+        return True
+    capacity = stopped = waiting = False
+    for key in ('design_results', 'video_results'):
+        rows = value.get(key, [])
+        if not isinstance(rows, list):
+            return True
+        for row in rows:
+            if not isinstance(row, dict):
+                return True
+            if row.get('status') == 'completed':
+                continue
+            error = row.get('error')
+            if not isinstance(error, dict):
+                return True
+            code = error.get('code')
+            if code == 'PROVIDER_CAPACITY':
+                capacity = True
+            elif code == 'GENERATION_NOT_SUBMITTED':
+                # Local capacity can also close this wave before an intent exists.
+                stopped = True
+            elif code in ('PROVIDER_PENDING', 'COLLECTION_FAILED') and (
+                    row.get('task_id') or isinstance(error.get('data'), dict) and error['data'].get('task_id')):
+                waiting = True
+            else:
+                return True
+    if capacity:
+        return False
+    return stopped or (not waiting and value.get('ok') is not True)
+
+
 def execute_pinned_job(job):
     from shared.library_paths import pinned_task
     with heartbeat("media_jobs", job["id"], job["lease"]) as heartbeat_check, pinned_task('media',job['id'],job['conversation_id']), tempfile.TemporaryDirectory(dir=DATA / "tmp") as d:
@@ -275,11 +313,12 @@ def execute_pinned_job(job):
             manifest = prior | store.snapshot(workspace, portable=True, previous=prior,progress=progress,**snapshot_options)
             if job["kind"] == "run_generation":
                 pending = generation_pending
-                if failure and failure.code == "provider_capacity" and not job.get("cancel_requested"):
+                drain_only = generation_recovery_only(job, value, pending)
+                if failure and failure.code == "provider_capacity" and not drain_only:
                     raise media.AwaitRemote("await_provider", configured("QUEUE_RETRY_SECONDS"), workspace=manifest)
                 collect_retry = bool(failure and failure.code == "artifact_collection_failed")
                 if pending.get("accepted") or (collect_retry and job["collection_retries"] < configured("MEDIA_COLLECTION_RETRIES")):
-                    raise media.AwaitRemote("recover_provider" if job.get("recovery_only") else "await_provider",
+                    raise media.AwaitRemote("recover_provider" if drain_only else "await_provider",
                                             configured("MEDIA_COLLECTION_RETRY_SECONDS" if collect_retry else "GENERATION_POLL_SECONDS"),
                                             workspace=manifest, collection_retry=collect_retry)
                 if pending.get("unknown") or pending.get("submitting"):
@@ -395,7 +434,10 @@ def execute_pinned_job(job):
             if job["kind"] == "run_generation":
                 pending = provider.pending_attempts(job)
                 if pending.get("accepted"):
-                    media.pause(job, configured("GENERATION_POLL_SECONDS"), "recover_provider" if job.get("recovery_only") else "await_provider")
+                    # A failed CLI or snapshot cannot prove which siblings were safe to start.
+                    media.pause(job, configured("GENERATION_POLL_SECONDS"), "recover_provider")
+                    obs.event("job.deferred", phase="recover_provider", error_code=failure.code,
+                              error_phase=failure.phase, error_type=type(error).__name__)
                     return
                 if pending.get("unknown") or pending.get("submitting"):
                     failure = PROVIDER["SUBMISSION_UNKNOWN"]

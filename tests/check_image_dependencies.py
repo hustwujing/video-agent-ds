@@ -199,6 +199,114 @@ class ImageDependencies(unittest.TestCase):
                 'sibling_take_ids': [take['task_id'] for take in by_id['sibling'].get('takes', [])],
             }
 
+    def test_terminal_error_survives_pause_and_reclaim_with_slow_failed_sibling(self):
+        import importlib.util
+        from scripts.real_machine_hooks import DirectToolEvidence
+        from shared import objects
+        root = Path(__file__).resolve().parents[1]
+        self.enterContext(patch.object(sys, 'path', [str(root/'edit-worker'), *sys.path]))
+        spec = importlib.util.spec_from_file_location('dependency_worker', root/'edit-worker/main.py')
+        worker = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(worker)
+        owned, _ = self.fixture(state=None, running=True)
+        jid = owned['id']
+        names = ['broken','pending','unstarted']
+        state = {'schema_version':'video_agent.run_state/v6', 'shooting_ruleset':orchestrator.SHOOTING_RULESET,
+                 'run_id':'interrupted-run','plan_version':1,'phase':'PLAN','resolution':'720p',
+                 'aspect_ratio':'16:9','credits_spent':0,'updream_project_id':'owned','video_shots':[],
+                 'design_image_stage':[{'design_id':name,'status':'pending','prompt':name,'ref_images':[],
+                      'adapter_routes':{'primary':{'model':'seedream-5.0-pro','params':{}}}} for name in names],
+                 'summary':{},'budget':{}}
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'])))
+        self.enterContext(patch.dict(os.environ, XIAOBAI_S3_BUCKET='', XIAOBAI_BOS_BUCKET=''))
+        self.enterContext(patch.object(worker, 'DATA', folder))
+        self.enterContext(patch.object(objects, 'DATA', folder))
+        self.enterContext(patch.object(orchestrator, 'RUNS_ROOT', folder/'initial'/'runs'))
+        (folder/'tmp').mkdir()
+        with db.tx() as cur:
+            authorize(cur,jid,names,domain='image',phase='design',state=state)
+            for name, status in [('broken','failed'),('pending','accepted')]:
+                cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,conversation_id,"
+                            "state,task_id,error_code,project_id) VALUES(%s,%s,'image',%s,%s,%s,%s,%s,'owned')",
+                            (jid,provider.request_key(jid,'image',name,'primary'),name,owned['conversation_id'],
+                             status,name,'TASK_FAILED' if status=='failed' else None))
+        orchestrator.save_run_state(state)
+        manifest = ObjectStore().snapshot(folder/'initial',portable=True)
+        with db.tx() as cur:
+            cur.execute('UPDATE media_jobs SET lease=NULL,lease_until=NULL,next_at=NOW(6),draft_workspace=%s WHERE id=%s',
+                        (db.encode(manifest),jid))
+            cur.execute('SELECT * FROM media_jobs WHERE id=%s',(jid,))
+            media_queue.enqueue(cur,cur.fetchone())
+
+        started, calls, attempts, phases = Event(), [], [], []
+        real_image = executor._execute_single_design_image
+        def controlled_image(*args, **kwargs):
+            # The original failure can be read later than another sibling's pending result.
+            if len(attempts) == 2 and args[2]['design_id'] == 'broken':
+                started.wait(3)
+            return real_image(*args, **kwargs)
+        def upstream(command):
+            if 'generate' in command:
+                calls.append('new_submit')
+                started.set()
+                return {'ok':True,'data':{'task_id':'unstarted','status':'running'}}
+            calls.append(command[-1])
+            return {'ok':True,'data':{'task_id':command[-1],'status':'running'}}
+        def cli(command, workspace, *, job, **kw):
+            self.assertEqual(command[0],'run-generation')
+            attempts.append(job.get('recovery_only',False))
+            with patch.object(orchestrator,'RUNS_ROOT',workspace/'runs'), patch.dict(os.environ,
+                    XIAOBAI_MEDIA_JOB_ID=jid, XIAOBAI_MEDIA_JOB_LEASE=job['lease'],
+                    XIAOBAI_MEDIA_RECOVERY_ONLY='1' if attempts[-1] else ''):
+                return executor.run_generation(state['run_id'],'design',names,runner=upstream,max_concurrency=len(attempts))
+        self.enterContext(patch.object(executor,'_execute_single_design_image',controlled_image))
+        self.enterContext(patch.object(executor,'default_updream_runner',upstream))
+        self.enterContext(patch.object(executor,'preprocess_run_media',return_value={}))
+        self.enterContext(patch.object(worker,'run_cli',cli))
+        configured = worker.configured
+        self.enterContext(patch.object(worker,'configured',
+            lambda key:0 if key == 'GENERATION_POLL_SECONDS' else configured(key)))
+        identity = {'conversation_id':owned['conversation_id'],'job_id':jid,'turn_id':owned['turn_id']}
+        with DirectToolEvidence(self._testMethodName,identity) as evidence:
+            leases = set()
+            for _ in range(2):
+                job = evidence.call('media.claim',lambda:media.claim('image_generation',admission=False),
+                    lambda row:{'result_category':'original_claimed','matched_count':int(row['id']==jid)})
+                self.assertEqual(job['id'],jid)
+                self.assertNotIn(job['lease'],leases)
+                leases.add(job['lease'])
+                def execute():
+                    worker.execute_pinned_job(job)
+                    with db.tx() as cur:
+                        cur.execute('SELECT phase,lease FROM media_jobs WHERE id=%s',(jid,))
+                        row = cur.fetchone()
+                        self.assertIsNone(row['lease'])
+                        phases.append(row['phase'])
+                    return row
+                evidence.call('media.execute_pinned_job',execute,
+                              lambda row:{'result_category':row['phase'],'result_count':len(calls)})
+            def route():
+                self.assertEqual(calls,['pending','pending'])
+                self.assertEqual(phases,['recover_provider','recover_provider'])
+                self.assertEqual(attempts,[False,True])
+                return {'matched_count':len(attempts)}
+            def duplicates():
+                with db.tx() as cur:
+                    cur.execute('SELECT item_id,task_id,state FROM provider_attempts WHERE job_id=%s ORDER BY item_id LIMIT 4',(jid,))
+                    rows = cur.fetchall()
+                self.assertEqual([(r['item_id'],r['task_id'],r['state']) for r in rows],
+                                 [('broken','broken','failed'),('pending','pending','accepted')])
+                return {'submit_count':calls.count('new_submit'),'result_count':len(rows)}
+            def original():
+                self.assertEqual(len(leases),2)
+                with db.tx() as cur:
+                    with self.assertRaises(db.LeaseLost):
+                        media.owned(cur,job)
+                return {'matched_count':len(leases)}
+            evidence.assertion('dedicated_tools_first',route)
+            evidence.assertion('no_duplicate_side_effects',duplicates)
+            evidence.assertion('original_identity_preserved',original)
+
     @dependency_evidence(attempts=3, executions=2, parent_state='completed')
     def test_siblings_overlap_and_dependent_uses_committed_parent(self):self.exercise()
 

@@ -2,9 +2,13 @@
 
 Lease expiry is explicit fault injection. No paid supplier calls are made.
 """
+from contextlib import ExitStack
 import multiprocessing
 import os
 import unittest
+from unittest.mock import patch
+
+from scripts.real_machine_hooks import DirectToolEvidence
 
 import check_v4_discovery_queue as fixtures
 from shared import admission, db, media, media_queue
@@ -18,6 +22,76 @@ class GenerationDomains(unittest.TestCase):
             XIAOBAI_CLUSTER_IMAGE_GENERATION_CONCURRENCY='2',
             XIAOBAI_CLUSTER_GENERATION_CONCURRENCY='2',
         )
+
+    def _callTestMethod(self, method):
+        created, captured, shares = {}, [], {}
+        with DirectToolEvidence(self._testMethodName,{'execution_id':self.name}) as evidence, ExitStack() as stack:
+            original = self.job
+            def enqueue(domain):
+                jid = evidence.call('media_queue.enqueue',lambda:original(domain),
+                                    lambda value:{'result_category':domain,'result_count':int(bool(value))})
+                self.assertNotIn(jid,created)
+                created[jid] = domain
+                return jid
+            def observe(role, row):
+                if row:
+                    self.assertEqual(created[row['id']],{'generation':'video','image_generation':'image'}[role])
+                    captured.append((row['id'],row['lease']))
+            def race():
+                results = self.race()
+                for role,row,error in results:
+                    self.assertIsNone(error)
+                    observe(role,row)
+                return results
+            self.claim_race = lambda:evidence.call('media.claim_processes',race,
+                lambda rows:{'result_category':'joined','result_count':len(rows),'matched_count':len(captured)})
+            claim, cancel = media.claim, media.cancel
+            def acquire(role, *, admission):
+                row = evidence.call('media.claim',lambda:claim(role,admission=admission),
+                    lambda result:{'result_category':role,'matched_count':int(bool(result))})
+                observe(role,row)
+                return row
+            def stop(cur,cid,jid):
+                return evidence.call('media.cancel',lambda:cancel(cur,cid,jid),
+                    lambda result:{'result_category':result,'result_count':int(jid in created)})
+            def slots(role):
+                value = evidence.call('runtime_config.media_slots',lambda:media_slots(role),
+                    lambda result:{'result_category':role,'resource_count':sum(result)})
+                shares[role] = value
+                return value
+            self.slots = slots
+            stack.enter_context(patch.object(self,'job',enqueue))
+            stack.enter_context(patch.object(media,'claim',acquire))
+            stack.enter_context(patch.object(media,'cancel',stop))
+            method()
+            with db.tx() as cur:
+                cur.execute('SELECT id,status,generation_domain,lease FROM media_jobs ORDER BY pk_id LIMIT 9')
+                rows = list(cur.fetchall())
+                cur.execute('SELECT pk_id FROM provider_attempts LIMIT 1')
+                self.assertIsNone(cur.fetchone())
+            def route():
+                names = [call['name'] for call in evidence.calls]
+                expected = {0:['runtime_config.media_slots']*2, 1:['media_queue.enqueue']+['media.claim']*3,
+                    2:['media_queue.enqueue']*2+['media.cancel']*3+['media.claim']*2,
+                    8:['media_queue.enqueue']*8+['media.claim_processes']+['media.claim']*2}
+                self.assertEqual(names,expected[len(created)])
+                return {'result_count':len(names)}
+            def duplicates():
+                self.assertEqual(len(captured),{0:0,1:2,2:1,8:6}[len(created)])
+                self.assertEqual(len({token for _,token in captured}),len(captured))
+                self.assertEqual(len({jid for jid,_ in captured}),{0:0,1:1,2:1,8:6}[len(created)])
+                return {'submit_count':0,'result_count':len(captured)}
+            def identity():
+                self.assertEqual({r['id']:r['generation_domain'] for r in rows},created)
+                if not created:
+                    self.assertEqual(shares,{'image_generation':(0,2),'generation':(1,2)})
+                for row in rows:
+                    if row['status']=='running':
+                        self.assertIn((row['id'],row['lease']),captured)
+                return {'matched_count':len(rows)+len(shares)}
+            evidence.assertion('dedicated_tools_first',route)
+            evidence.assertion('no_duplicate_side_effects',duplicates)
+            evidence.assertion('original_identity_preserved',identity)
 
     def cleanup(self):
         fixtures.DiscoveryQueue.cleanup(self)
@@ -45,6 +119,18 @@ class GenerationDomains(unittest.TestCase):
     def test_independent_processes_claim_only_their_domain_with_global_caps(self):
         image_ids = {self.job('image') for _ in range(4)}
         video_ids = {self.job('video') for _ in range(4)}
+        results = self.claim_race()
+        for role, allowed in (('image_generation', image_ids), ('generation', video_ids)):
+            jobs = [job for actual, job, _ in results if actual == role and job]
+            self.assertEqual(len(jobs), 2)
+            self.assertEqual(len({job['id'] for job in jobs}), 2)
+            self.assertTrue({job['id'] for job in jobs} <= allowed)
+            for job in jobs:
+                self.complete(job)
+            self.assertIsNotNone(media.claim(role, admission=True))
+        self.assertTrue(admission.audit())
+
+    def race(self):
         context = multiprocessing.get_context('spawn')
         roles = ('image_generation',) * 3 + ('generation',) * 3
         barrier, output = context.Barrier(len(roles)), context.Queue(maxsize=len(roles))
@@ -68,15 +154,7 @@ class GenerationDomains(unittest.TestCase):
                     child.join(timeout=5)
             output.close()
             output.join_thread()
-        for role, allowed in (('image_generation', image_ids), ('generation', video_ids)):
-            jobs = [job for actual, job, _ in results if actual == role and job]
-            self.assertEqual(len(jobs), 2)
-            self.assertEqual(len({job['id'] for job in jobs}), 2)
-            self.assertTrue({job['id'] for job in jobs} <= allowed)
-            for job in jobs:
-                self.complete(job)
-            self.assertIsNotNone(media.claim(role, admission=True))
-        self.assertTrue(admission.audit())
+        return results
 
     def test_domain_recovery_keeps_original_job_and_fences_old_lease(self):
         jid = self.job('image')
@@ -127,8 +205,8 @@ class GenerationDomains(unittest.TestCase):
             XIAOBAI_CLUSTER_GENERATION_ADMISSION_SLOTS='4',
             XIAOBAI_CLUSTER_GENERATION_POLL_SLOTS='8',
         )
-        self.assertEqual(media_slots('image_generation'), (0, 2))
-        self.assertEqual(media_slots('generation'), (1, 2))
+        self.assertEqual(self.slots('image_generation'), (0, 2))
+        self.assertEqual(self.slots('generation'), (1, 2))
 
 
 if __name__ == '__main__':

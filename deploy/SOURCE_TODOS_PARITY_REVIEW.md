@@ -364,6 +364,21 @@ API 落原卡与审批决定，Media Worker 依原 SQL 作业执行、挂起和�
 保留旧集合 61 项断言。最终本地 93 项通过，含隔离 MySQL、实际 PNG 文件存取和 FFmpeg 解码，
 以及受控重启与日志反例。这些结果不代表十条无 Mock 通过，未执行线上重启、付费生成或全量回归。
 
+### R55 已失败批次在另一个 Media Worker 续办时继续停发
+
+源 `execution/design_stage.py:run_design_stage` 与 `execution/video_stage.py:run_video_stage` 的本轮
+致命失败会停止新启动。小白多次领取的边界还要保存停发决定。原实现同轮生效，但只要仍有已受理
+兄弟，普通挂起可能丢掉停发。隔离 MySQL、真实 Worker 领取和释放、进程内 CLI 执行器与受控上游复现。
+第一次已知一项失败、一项等待，第二次放慢失败项，原程序先查等待项，再发出未启动的第三项。
+修复后两轮只查询等待项各一次，账本保持两条。证据 `fatal-drain-before1.log` 与
+`fatal-stop-final1-acceptance.json`，用例 `test_terminal_error_survives_pause_and_reclaim_with_slow_failed_sibling`。
+
+`edit-worker/main.py:generation_recovery_only` 检查已有结果，沿用 `media.pause` 原事务持久化
+`recover_provider`。正常等待与本地容量不足仍按 `await_provider` 续办。详见[恢复矩阵](V6_CONTINUATION.md#跨轮停发)。
+首次扩展 53 项有 49 通过、1 缺证据、3 未执行。在图片和视频队列补入原调用、跨进程领取和 SQL
+身份核对后，原四项单跑通过，六套统一复跑 53 通过。另 37 项本地验证通过。旧解析 CLI 夹具
+的两处失败独立复核。公开清单 1371 项。未发起供应商付费提交，未变更线上状态。
+
 ## M01–M16 完整验收台账
 
 回查此前过程证据还发现 design-review-native-inbox.log 的 SDK 输出管道未关闭警告。
