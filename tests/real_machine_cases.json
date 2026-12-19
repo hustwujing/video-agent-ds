@@ -7883,7 +7883,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "cleanup_io_error",
+            "phase": "cleanup",
+            "injection_point": "test_fast_cleanup_retries_renew_only_their_own_flag",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -7930,7 +7941,78 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "provider_capacity",
+            "phase": "provider_submission",
+            "injection_point": "capacity-with-accepted",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "resource_count": 1
+            }
+          },
+          {
+            "code": "provider_capacity",
+            "phase": "provider_submission",
+            "injection_point": "capacity-in-recovery",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "resource_count": 1
+            }
+          },
+          {
+            "code": "provider_request_failed",
+            "phase": "provider_query",
+            "injection_point": "provider-observation",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "resource_count": 1
+            }
+          },
+          {
+            "code": "artifact_collection_failed",
+            "phase": "sandbox_collection",
+            "injection_point": "collection-retry",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "resource_count": 0
+            }
+          },
+          {
+            "code": "sandbox_allocation_pending",
+            "phase": "sandbox_allocation",
+            "injection_point": "allocation-pending",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "resource_count": 0
+            }
+          },
+          {
+            "code": "storage_unavailable",
+            "phase": "storage_write",
+            "injection_point": "retired-script",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "resource_count": 0
+            }
+          },
+          {
+            "code": "invalid_script",
+            "phase": "execution",
+            "injection_point": "terminal-failure",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "resource_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

@@ -598,3 +598,22 @@ EXPECTED_ERRORS[selector] = [
     {'code':'cli_arguments_invalid','phase':'input_validation','injection_point':selector,
      'min_count':1,'max_count':1,'expected_data':{'result_count':0}},
 ]
+
+
+selector = 'test_fast_failure_matrix_renews_active_jobs_and_clears_terminal_jobs'
+EXPECTED_ERRORS[selector] = [
+    {'code':code, 'phase':phase, 'injection_point':point, 'min_count':count, 'max_count':count,
+     'expected_data':{'resource_count':accepted}}
+    for point, code, phase, count, accepted in (
+        ('capacity-with-accepted','provider_capacity','provider_submission',1,1),
+        ('capacity-in-recovery','provider_capacity','provider_submission',1,1),
+        ('provider-observation','provider_request_failed','provider_query',1,1),
+        ('collection-retry','artifact_collection_failed','sandbox_collection',1,0),
+        ('allocation-pending','sandbox_allocation_pending','sandbox_allocation',1,0),
+        ('retired-script','storage_unavailable','storage_write',2,0),
+        ('terminal-failure','invalid_script','execution',2,0),
+    )
+]
+selector = 'test_fast_cleanup_retries_renew_only_their_own_flag'
+EXPECTED_ERRORS[selector] = [{'code':'cleanup_io_error','phase':'cleanup','injection_point':selector,
+    'min_count':1,'max_count':1,'expected_data':{'result_count':0}}]

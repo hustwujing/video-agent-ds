@@ -19,7 +19,7 @@ def receipt(code, task=None):
 
 
 class Resume(unittest.TestCase):
-    def execute(self, rows, *, domain='image', phase='await_provider', pending=None, cancel=False, fault=None):
+    def execute(self, rows, *, domain='image', phase='await_provider', pending=None, cancel=False, fault=None, terminal=None):
         job = dict(id='a'*32, conversation_id='b'*32, lease='c'*32, generation_domain=domain,
                    kind='run_generation', payload='{}', phase=phase, draft_workspace={}, run_id=None,
                    collection_retries=0, cancel_requested=cancel)
@@ -38,12 +38,19 @@ class Resume(unittest.TestCase):
             stack.enter_context(patch.object(worker.db,'tx',return_value=nullcontext(cursor)))
             stack.enter_context(patch.object(worker,'ObjectStore',return_value=store))
             process = stack.enter_context(patch.object(worker,'process',return_value=value,side_effect=fault))
-            stack.enter_context(patch.object(worker.provider,'pending_attempts',
+            lookup = stack.enter_context(patch.object(worker.provider,'pending_attempts',
                                              return_value={'accepted':1} if pending is None else pending))
             paused = stack.enter_context(patch.object(worker.media,'pause'))
             finish = stack.enter_context(patch.object(worker.media,'finish'))
             worker.execute_pinned_job(job)
             process.assert_called_once()
+            lookup.assert_called_once_with(job)
+            if terminal:
+                paused.assert_not_called()
+                finish.assert_called_once()
+                self.assertTrue(finish.call_args.kwargs['failed'])
+                self.assertEqual(finish.call_args.kwargs['result']['code'],terminal)
+                return
             if fault is None:
                 store.snapshot.assert_called_once()
                 self.assertEqual(paused.call_args.args[3],{})
@@ -64,6 +71,26 @@ class Resume(unittest.TestCase):
         rows = [receipt('PROVIDER_CAPACITY'),receipt('GENERATION_NOT_SUBMITTED')]
         self.assertEqual(self.execute(rows,pending={}).args[2],'await_provider')
         self.assertEqual(self.execute(rows+[receipt('TASK_FAILED')]).args[2],'recover_provider')
+
+    def test_capacity_exception_cannot_reopen_a_drain(self):
+        for domain in ('image','video'):
+            for phase,pending,expected in (
+                ('await_provider',{},'await_provider'),
+                ('await_provider',{'accepted':1},'recover_provider'),
+                ('recover_provider',{'accepted':1},'recover_provider'),
+                ('recover_provider',{'accepted':1,'unknown':1},'recover_provider'),
+            ):
+                with self.subTest(domain=domain,phase=phase,pending=pending):
+                    fault = worker.OperationError(worker.PROVIDER['PROVIDER_CAPACITY'])
+                    result = self.execute([],domain=domain,phase=phase,pending=pending,fault=fault)
+                    self.assertEqual(result.args[2],expected)
+
+    def test_capacity_exception_never_retries_unconfirmed_or_closed_requests(self):
+        for pending in ({'unknown':1}, {'submitting':1}, {}):
+            with self.subTest(pending=pending):
+                self.execute([],phase='recover_provider',pending=pending,
+                             fault=worker.OperationError(worker.PROVIDER['PROVIDER_CAPACITY']),
+                             terminal=worker.PROVIDER['SUBMISSION_UNKNOWN'].code if pending else 'provider_capacity')
 
     def test_mixed_results_are_order_independent(self):
         for domain in ('image','video'):

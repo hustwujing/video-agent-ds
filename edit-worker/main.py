@@ -405,9 +405,6 @@ def execute_pinned_job(job):
                 if elapsed + delay < configured('DISCOVERY_TIMEOUT_SECONDS'):
                     media.pause(job, delay, 'discovery_wait_model', event_stage='reference_searching')
                     return
-            if job["kind"] == "run_generation" and failure.code == "provider_capacity" and not job.get("cancel_requested"):
-                media.pause(job, configured("QUEUE_RETRY_SECONDS"), "await_provider")
-                return
             obs.capture("job.failure", "output", {"detail": str(error), "error": failure.public()})
             if job["kind"] == "agent_edit" and failure.phase in {"sandbox_collection", "storage_write"} and failure.retryable:
                 with db.tx() as cur:
@@ -441,6 +438,11 @@ def execute_pinned_job(job):
                     return
                 if pending.get("unknown") or pending.get("submitting"):
                     failure = PROVIDER["SUBMISSION_UNKNOWN"]
+                elif (failure.code == "provider_capacity" and failure.side_effect_state == "none"
+                      and not job.get("recovery_only") and not job.get("cancel_requested")):
+                    # An exception carries no per-item results. Only a clean capacity wait may resume.
+                    media.pause(job, configured("QUEUE_RETRY_SECONDS"), "await_provider")
+                    return
             terminal = {"code": failure.code, "message": failure.message, "error": failure.public()}
             if failure.code == 'sandbox_input_missing':
                 terminal.update(task_status='blocked', missing_inputs=getattr(error, 'missing_inputs', []))

@@ -152,6 +152,10 @@ class SqlBudget(unittest.TestCase):
                             [(job['conversation_id'],job['id'],db.fingerprint(index),db.ident()) for index in range(3)])
             cur.executemany("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,state) VALUES(%s,%s,'image',%s,'accepted')",
                             [(job['id'],f'accepted-{i:03d}',f'image-{i//3}') for i in range(299)])
+        with measured() as statements:
+            self.assertEqual(provider.pending_attempts(job),{'accepted':299})
+        groups['generation.pending_attempts']=statements
+        self.assertEqual(len(statements),2)
         with measured() as statements:token,_=models.reserve(job,'reference_analysis',job['analysis_input'])
         groups['discovery.reserve']=statements;self.assertEqual(len(statements),12)
         with measured() as statements:models.receipt(job['id'],token,result={'ok':True})

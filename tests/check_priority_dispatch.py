@@ -127,6 +127,12 @@ class PriorityDispatch(unittest.TestCase):
     def classification(self):
         return priority_cache.resolve(priority_cache.candidate(self.token,self.cid),self.uid)
 
+    def _callTestMethod(self, method):
+        if self._testMethodName == 'test_fast_failure_matrix_renews_active_jobs_and_clears_terminal_jobs':
+            return method()
+        from priority_process_evidence import observe
+        observe(self, method)
+
     def test_cache_miss_and_unavailable_never_read_database(self):
         self.client.delete(priority_cache.key('user',self.uid))
         with patch('shared.db.connect',side_effect=AssertionError('Message classification read SQL')):
@@ -260,6 +266,11 @@ class PriorityDispatch(unittest.TestCase):
         self.assertIsNone(self.client.get(base+':flag:'+member))
 
     def test_fast_failure_matrix_renews_active_jobs_and_clears_terminal_jobs(self):
+        from scripts.real_machine_hooks import DirectToolEvidence
+        with DirectToolEvidence(self._testMethodName,{'execution_id':db.ident()}) as evidence:
+            self.fast_failure_matrix(evidence)
+
+    def fast_failure_matrix(self, evidence):
         from contextlib import nullcontext
         import importlib.util
         from shared import media_queue
@@ -270,23 +281,31 @@ class PriorityDispatch(unittest.TestCase):
         worker=importlib.util.module_from_spec(spec);spec.loader.exec_module(worker)
         cases=[
             ('provider-capacity','run_generation','provider_capacity','provider_submission',True,False,'await_provider'),
-            ('provider-observation','run_generation','provider_request_failed','provider_query',True,True,'await_provider'),
+            ('capacity-with-accepted','run_generation','provider_capacity','provider_submission',True,True,'recover_provider'),
+            ('capacity-in-recovery','run_generation','provider_capacity','provider_submission',True,True,'recover_provider'),
+            ('provider-observation','run_generation','provider_request_failed','provider_query',True,True,'recover_provider'),
             ('collection-retry','agent_edit','artifact_collection_failed','sandbox_collection',True,False,'await_sandbox'),
             ('allocation-pending','agent_edit','sandbox_allocation_pending','sandbox_allocation',True,False,'executing'),
             ('retired-script','edit_script','storage_unavailable','storage_write',True,False,'cleanup'),
             ('terminal-failure','edit_script','invalid_script','execution',False,False,'cleanup'),
             ('cancel-cleanup','edit_script',None,None,False,False,'cancel_cleanup'),
         ]
+        observed = []
         for label,kind,code,phase,retryable,accepted,expected_phase in cases:
             with self.subTest(label=label):
                 uid,cid,token=self.conversation();tid=self.enqueue(cid);jid=db.ident()
                 initial_phase='cancel_cleanup' if label=='cancel-cleanup' else 'await_provider' if kind=='run_generation' else 'executing'
+                if label=='capacity-in-recovery':
+                    initial_phase='recover_provider'
                 with db.tx() as cur:
                     cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,status,phase,execution_deadline,allocation_deadline,sandbox_id) "
                                 "VALUES(%s,%s,%s,%s,'',%s,%s,'{}','running',%s,%s,%s,'controlled')",
                                 (jid,cid,uid,tid,kind,jid,initial_phase,int(time.time())+600,int(time.time())+600))
                     cur.execute('SELECT id,owner_id,kind,generation_domain,status,next_at,queue_deadline FROM media_jobs WHERE id=%s',(jid,))
                     media_queue.enqueue(cur,cur.fetchone())
+                    if accepted:
+                        cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,conversation_id,state,task_id) "
+                                    "VALUES(%s,%s,'video','shot_01',%s,'accepted',%s)",(jid,jid,cid,jid))
                 job=media.claim('generation' if kind=='run_generation' else 'editing',admission=False)
                 self.assertEqual(job['id'],jid)
                 failure=OperationError(Failure(code,'controlled fast failure',phase,'controlled',retryable)) if code else None
@@ -296,13 +315,20 @@ class PriorityDispatch(unittest.TestCase):
                      patch.object(worker,'ObjectStore'),patch.object(worker,'process',side_effect=failure), \
                      patch.object(worker,'retire',return_value=False), \
                      patch.object(worker.agent_job,'retryable_observation',return_value=False), \
-                     patch.object(worker.provider,'pending_attempts',return_value={'accepted':int(accepted)}), \
                      patch.object(worker.provider,'recorded_project',return_value='controlled'):
-                    worker.execute(job)
+                    with worker.obs.bind(resource_count=int(accepted), reason='controlled_worker_failure' if code else None,
+                                         error_phase=phase if label=='collection-retry' else None):
+                        evidence.call('media.execute',lambda:worker.execute(job),
+                                      lambda _: {'result_category':'worker_returned','matched_count':int(job['id']==jid)},
+                                      injection_point=label)
                 member=uid+'|media:'+jid;base=priority_cache.key('conversation',cid)
                 self.assertGreater(self.client.zscore(base,member),time.time())
                 with db.tx() as cur:
-                    cur.execute('SELECT phase,status FROM media_jobs WHERE id=%s',(jid,));current=cur.fetchone()
+                    cur.execute('SELECT id,phase,status,lease FROM media_jobs WHERE id=%s',(jid,))
+                    current=cur.fetchone()
+                    cur.execute('SELECT task_id,state FROM provider_attempts WHERE job_id=%s LIMIT 2',(jid,))
+                    attempts=cur.fetchall()
+                observed.append((job['id'],current,attempts,accepted))
                 self.assertEqual(current['phase'],expected_phase)
                 self.assertEqual(current['status'],'failed' if label in {'retired-script','terminal-failure'} else 'running')
                 # Terminal failure keeps its marker ONLY for physical cleanup.
@@ -317,6 +343,27 @@ class PriorityDispatch(unittest.TestCase):
                     with db.tx() as cur:
                         cur.execute('UPDATE media_jobs SET next_at=NOW(6)+INTERVAL 1 DAY WHERE id=%s',(jid,))
                         cur.execute('UPDATE media_job_queue SET next_at=NOW(6)+INTERVAL 1 DAY WHERE job_id=%s',(jid,))
+
+        def route():
+            self.assertEqual([call['name'] for call in evidence.calls],['media.execute']*len(cases))
+            self.assertEqual([row['phase'] for _,row,_,_ in observed],[case[-1] for case in cases])
+            return {'matched_count':len(observed)}
+
+        def identities():
+            self.assertEqual(len({job_id for job_id,_,_,_ in observed}),len(cases))
+            for job_id,row,_,_ in observed:
+                self.assertEqual(row['id'],job_id)
+                self.assertIsNone(row['lease'])
+            return {'matched_count':len(observed)}
+
+        def receipts():
+            for job_id,_,rows,accepted in observed:
+                self.assertEqual(list(rows),[{'task_id':job_id,'state':'accepted'}] if accepted else [])
+            return {'result_count':sum(len(rows) for _,_,rows,_ in observed)}
+
+        evidence.assertion('dedicated_tools_first',route)
+        evidence.assertion('original_identity_preserved',identities)
+        evidence.assertion('no_duplicate_side_effects',receipts)
 
     def test_fast_cleanup_retries_renew_only_their_own_flag(self):
         sys.path.insert(0,str(ROOT/'edit-worker'))
@@ -479,7 +526,13 @@ class PriorityDispatch(unittest.TestCase):
     def child_claim(self):
         child=subprocess.Popen([sys.executable,str(Path(__file__).resolve()),'--claim-worker'],
             env=dict(os.environ),stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
-        self.addCleanup(lambda: child.kill() if child.poll() is None else None)
+        def close_child():
+            if child.poll() is None:
+                child.kill()
+            child.wait(timeout=5)
+            for stream in (child.stdin, child.stdout, child.stderr):
+                stream.close()
+        self.addCleanup(close_child)
         import select
         self.assertTrue(select.select([child.stdout],[],[],8)[0],'claim child did not respond')
         value=json.loads(child.stdout.readline())

@@ -1188,6 +1188,7 @@ def build():
                                      'tests/check_catalog_selection.py', 'tests/check_design_reviews.py', 'tests/check_reference_dispatch.py',
                                      'tests/check_v4_script_tools.py',
                                      'tests/check_cli_contract.py',
+                                     'tests/check_priority_dispatch.py',
                                      'tests/test_video_analysis_preparation.py'}:
             case['acceptance_policy']['expected_errors']=V6_EXPECTED_ERRORS.get(case['selector'], [])
         if case['suite_command']=='tests/check_image_settings_tools.py':
