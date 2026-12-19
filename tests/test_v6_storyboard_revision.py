@@ -101,6 +101,28 @@ class StoryboardRevision(unittest.TestCase):
         self.assertEqual(orchestrator.replace_storyboard_revision('film',request),result)
         self.assertEqual(len(list(self.path.parent.glob('history/storyboard/*.snapshot'))),1)
 
+    def test_global_design_survives_single_bound_shot_and_revision_without_local_leak(self):
+        state = deepcopy(self.state)
+        binding = {'pack_id':'pinned-char','name':'角色甲','anchor':'主角','features':'蓝衣','proportions':'正常'}
+        original = {'pack_id':'pinned-char','cloud_asset_id':'asset://original-version','view_id':'locked-v1'}
+        for shot in state['video_shots']:
+            shot['shot_spec']['slot_bindings'] = {'hero':[binding]}
+        state['video_shots'][0]['superseded_ref_images'] = [original]
+        state['video_shots'][0]['ref_images'] = [{'stage_ref':'design:private','replaces_pack_id':'pinned-char'}]
+        state['design_image_stage'] = [
+            dict(design_id='private',shot_id='a',bind_to_shots_all=False,bind_to_shots=['a'],replaces_pack_id='pinned-char'),
+            dict(design_id='scene',shot_id='removed',bind_to_shots_all=True,bind_to_shots=['removed'],layer_role='scene')]
+        orchestrator.save_run_state(state)
+        with patch.object(orchestrator,'load_all_characters',side_effect=AssertionError('No current catalog lookup')):
+            result = orchestrator.replace_storyboard_revision('film', self.envelope([
+                self.shot('new',present_slots=['hero']),self.shot('empty',present_slots=[])]))
+        self.assertEqual([d['design_id'] for d in result['design_image_stage']],['scene'])
+        self.assertEqual(result['design_image_stage'][0]['bind_to_shots'],['new','empty'])
+        for shot in result['video_shots']:
+            self.assertEqual(shot['depends_on_design_ids'],['scene'])
+            self.assertEqual([r for r in shot['ref_images'] if r.get('pack_id')],[original] if shot['shot_id']=='new' else [])
+            self.assertEqual(shot['generation_mode'],'定妆图生视频')
+
     def test_removed_then_restored_id_keeps_version_floor_without_growing_take_history(self):
         first = orchestrator.replace_storyboard_revision('film',self.envelope([self.shot('a')]))
         second = orchestrator.replace_storyboard_revision('film',self.envelope([self.shot('removed')],first,3))

@@ -36,6 +36,7 @@ from typing import Any, Iterator
 
 from shared.errors import Failure,OperationError
 from shared.settings import MAX_INPUT_FILES
+from . import design_bindings
 
 from shared.generation_scope import RUN_STATE_SCHEMA, SHOOTING_RULESET
 
@@ -6246,27 +6247,124 @@ def _resolve_source_ref_specs(state: dict[str, Any], specs: list[Any]) -> list[d
     return resolved
 
 
+def _design_reference(design):
+    did = design['design_id']
+    stage_key = f'design:{did}'
+    entry: dict[str, Any] = {
+        "stage_ref": stage_key,
+        "role_tag": design.get("role_tag") or "参考图",
+        "owner_name": design.get("title") or did,
+        "desc": design.get("title") or did,
+    }
+    if design.get("replaces_pack_id"):
+        entry["replaces_pack_id"] = design["replaces_pack_id"]
+    if design.get("replaces_pack_ids"):
+        entry["replaces_pack_ids"] = list(design["replaces_pack_ids"])
+    if design.get("layer_role"):
+        entry["layer_role"] = design["layer_role"]
+    if design.get("result_url"):
+        entry["uploaded_url"] = design["result_url"]
+    if design.get("local_path"):
+        entry["local_path"] = design["local_path"]
+    return entry
+
+
+def _locked_character_reference(character, pack=None):
+    pid = character['pack_id']
+    owner = character.get('canonical_name') or pid
+    locked = _bound_locked_view(pack, character) if pack else None
+    if locked and _is_concrete_ref(locked):
+        return {'pack_id':pid, 'owner_name':owner, **locked}
+    local = character.get('selected_view_local')
+    url = character.get('selected_view_url')
+    if not local or not Path(local).is_file():
+        local = None
+        if not url:
+            return None
+    return {'pack_id':pid, 'owner_name':owner, 'view_id':character.get('selected_view_id') or 'locked',
+            'role_tag':character.get('selected_view_role_tag') or '三视图',
+            'path':character.get('selected_view_path') or '', 'local_path':local,
+            'desc':character.get('selected_view_desc') or '', 'is_primary':True,
+            **({'cloud_asset_id':url,'uploaded_url':url} if not local else {})}
+
+
+def _pinned_character_refs(state):
+    from shared import db
+    refs = {}
+    def remember(ref):
+        if ref.get('pack_id') and not ref.get('stage_ref'):
+            refs.setdefault(db.fingerprint(ref), ref)
+            if len(refs) > MAX_INPUT_FILES:
+                raise ValueError('原方案角色参考图数量超过上限')
+    for ref in state.get('storyboard_reference_bindings') or []:
+        remember(ref)
+    for shot in state['video_shots']:
+        for field in ('ref_images', 'superseded_ref_images'):
+            for ref in shot.get(field) or []:
+                remember(ref)
+    known = {ref['pack_id'] for ref in refs.values()}
+    for character in state.get('bound_characters', []):
+        if character.get('pack_id') and character['pack_id'] not in known:
+            locked = _locked_character_reference(character)
+            if locked:
+                remember(locked)
+    return deepcopy(list(refs.values()))
+
+
+def _restore_character_refs(refs, pinned, visible):
+    attached = {r.get('pack_id') for r in refs}
+    for ref in refs:
+        attached.update(design_bindings.packs(ref))
+    for pid in sorted(set(visible) - attached):
+        candidates = [ref for ref in pinned if ref.get('pack_id') == pid]
+        if len(candidates) > 1:
+            raise ValueError('新增镜头的角色参考不唯一，原计划已保留：' + pid)
+        if candidates:
+            refs.append(deepcopy(candidates[0]))
+
+
+def _apply_script_cast(state, shot, slots, bindings, pinned):
+    selected, visible = design_bindings.select(bindings, slots)
+    shot.update(present_slots=list(slots), present_pack_ids=visible)
+    spec = shot.setdefault('shot_spec', {'mode':shot['generation_mode'], 'scene_mode':'replace_scene',
+        'motion_and_camera':shot.get('visual_summary',''), 'style_bridge_desc':state.get('style_bridge_desc',''),
+        'dialogue_mode':shot.get('dialogue_mode','spoken')})
+    spec.update(slot_bindings=selected, present_slots=list(selected))
+    hidden = {c['pack_id'] for entries in bindings.values() for c in entries} - set(visible)
+    for field in ('ref_images', 'superseded_ref_images'):
+        if field in shot:
+            shot[field] = [r for r in shot[field] if r.get('pack_id') not in hidden]
+    sid = shot['shot_id']
+    dependencies = _collect_shot_design_deps(shot)
+    removed = set()
+    for design in state.get('design_image_stage', []):
+        if not design_bindings.visible(design, visible) and design_bindings.packs(design) & hidden:
+            if sid in (design.get('bind_to_shots') or []):
+                design_bindings.track(design, sid, False)
+            removed.add(design['design_id'])
+    refs = [r for r in shot.get('ref_images', []) if str(r.get('stage_ref') or '').removeprefix('design:') not in removed]
+    _inherit_designs(state, sid, refs, visible)
+    _restore_character_refs(refs, pinned, visible)
+    shot['ref_images'] = refs
+    _set_shot_design_deps(shot, [key for key in dependencies if key not in removed])
+    _set_shot_design_deps(shot, _collect_shot_design_deps(shot))
+    _sync_shot_ref_index_block(shot, state)
+
+
+def _inherit_designs(state, sid, refs, present):
+    attached = {ref.get('stage_ref') for ref in refs}
+    for design in design_bindings.inherit(state, present):
+        design_bindings.track(design, sid, True)
+        if 'design:' + design['design_id'] not in attached:
+            refs.append(_design_reference(design))
+
+
 def _bind_design_to_shot(shot: dict[str, Any], design: dict[str, Any], state: dict[str, Any] | None = None) -> None:
     did = design["design_id"]
     stage_key = f"design:{did}"
     existing = next((r for r in shot.get("ref_images", []) if r.get("stage_ref") == stage_key), None)
     if existing is None:
-        entry: dict[str, Any] = {
-            "stage_ref": stage_key,
-            "role_tag": design.get("role_tag") or "参考图",
-            "owner_name": design.get("title") or did,
-            "desc": design.get("title") or did,
-        }
-        if design.get("replaces_pack_id"):
-            entry["replaces_pack_id"] = design["replaces_pack_id"]
-        if design.get("replaces_pack_ids"):
-            entry["replaces_pack_ids"] = list(design["replaces_pack_ids"])
-        if design.get("layer_role"):
-            entry["layer_role"] = design["layer_role"]
-        if design.get("result_url"):
-            entry["uploaded_url"] = design["result_url"]
-        if design.get("local_path"):
-            entry["local_path"] = design["local_path"]
+        entry = _design_reference(design)
         shot.setdefault("ref_images", []).append(entry)
     else:
         existing["role_tag"] = design.get("role_tag") or existing.get("role_tag") or "参考图"
@@ -6439,34 +6537,17 @@ def _compile_storyboard_revision(state: dict[str, Any], artifact: dict[str, Any]
         raise ValueError('完整分镜修订缺少 staging_bible')
     result = deepcopy(state)
     old_shots = {shot['shot_id']: shot for shot in state['video_shots']}
-    bindings = deepcopy(state.get('storyboard_slot_bindings') or {})
-    for old in old_shots.values():
-        for slot, entries in (old.get('shot_spec') or {}).get('slot_bindings', {}).items():
-            if slot in bindings and bindings[slot] != entries:
-                raise ValueError('原方案存在不同的槽位绑定，须明确映射后再替换分镜：' + slot)
-            bindings[slot] = deepcopy(entries)
-    if len(bindings) > 24:
-        raise ValueError('原方案角色槽位数量超过上限')
+    bindings = design_bindings.cast_bindings(state)
     result['storyboard_slot_bindings'] = deepcopy(bindings)
     # Shot-specific generated references describe the old creative input. They
     # remain in the full historical state, not as outputs of the new revision.
     result['design_image_stage'] = [deepcopy(item) for item in state.get('design_image_stage', [])
-                                    if not item.get('shot_id')]
+                                    if not item.get('shot_id') or design_bindings.shared_design(item)]
     designs = {item['design_id']: item for item in result['design_image_stage']}
     for item in designs.values():
         item['bind_to_shots'] = []
-    pinned_refs = deepcopy(state.get('storyboard_reference_bindings') or [])
-    seen_refs = {db.fingerprint(ref) for ref in pinned_refs}
-    for old in old_shots.values():
-        for ref in old.get('ref_images', []):
-            if not (ref.get('pack_id') or ref.get('replaces_pack_id')):
-                continue
-            key = db.fingerprint(ref)
-            if key not in seen_refs:
-                pinned_refs.append(deepcopy(ref))
-                seen_refs.add(key)
-    if len(pinned_refs) > MAX_INPUT_FILES:
-        raise ValueError('原方案角色参考数量超过上限')
+        item['shot_id'] = None
+    pinned_refs = _pinned_character_refs(state)
     result['storyboard_reference_bindings'] = deepcopy(pinned_refs)
     allowed = {'shot_id','title','duration_sec','is_hero_smoke_shot','requires_source_video',
                'native_bgm','native_subtitles','scene','visual_action','speakers','dialogue_lines',
@@ -6504,21 +6585,18 @@ def _compile_storyboard_revision(state: dict[str, Any], artifact: dict[str, Any]
         selected_bindings = {slot: deepcopy(bindings[slot]) for slot in slots if slot in bindings}
         pack_ids = {entry['pack_id'] for entries in selected_bindings.values() for entry in entries}
         old = old_shots.get(sid, {})
-        selected_refs = old.get('ref_images', []) if old else pinned_refs
-        refs = [deepcopy(ref) for ref in selected_refs
-                if (ref.get('pack_id') or ref.get('replaces_pack_id')) in pack_ids]
-        if not old:
-            for pid in pack_ids:
-                candidates = [ref for ref in refs if (ref.get('pack_id') or ref.get('replaces_pack_id')) == pid]
-                if len(candidates) > 1:
-                    raise ValueError('新增镜头的角色参考不唯一，原计划已保留：' + pid)
-        # Explicit media already bound to this exact shot retains its original
-        # object/version; no current catalog lookup or positional source guess.
-        refs.extend(deepcopy(ref) for ref in old.get('ref_images', [])
-                    if not (ref.get('pack_id') or ref.get('replaces_pack_id'))
-                    and not str(ref.get('stage_ref') or '').startswith('design:'))
-        refs = [ref for ref in refs if not str(ref.get('stage_ref') or '').startswith('design:')
-                or str(ref['stage_ref'])[7:] in designs]
+        refs = []
+        for ref in old.get('ref_images', []):
+            key = str(ref.get('stage_ref') or '')
+            if key.startswith('design:'):
+                design = designs.get(key[7:])
+                if not design or not design.get('enabled', True) or not design_bindings.visible(design, pack_ids):
+                    continue
+            elif ref.get('pack_id') and ref['pack_id'] not in pack_ids:
+                continue
+            refs.append(deepcopy(ref))
+        _inherit_designs(result, sid, refs, pack_ids)
+        _restore_character_refs(refs, pinned_refs, pack_ids)
         lines = row.get('dialogue_lines', [])
         if not isinstance(lines, list) or any(not isinstance(line, dict) or not isinstance(line.get('text'), str) for line in lines):
             raise ValueError('分镜对白必须为明确的结构化台词')
@@ -6550,7 +6628,7 @@ def _compile_storyboard_revision(state: dict[str, Any], artifact: dict[str, Any]
         deps = _collect_shot_design_deps(shot)
         _set_shot_design_deps(shot, deps)
         for did in deps:
-            designs[did]['bind_to_shots'].append(sid)
+            design_bindings.track(designs[did], sid, True)
         result['video_shots'].append(shot)
         sequence.append({'shot_id':sid,'target_duration_ms':round(duration*1000),
                          'transition_in':'硬切','transition_out':'硬切'})
@@ -7025,6 +7103,7 @@ def _patch_run_stage_unlocked(run_id: str, stage: str, payload: dict[str, Any]) 
                 ops = sorted(ops, key=lambda op: op.get("stage") != "add_shots")
 
     # Compare the effective plan once, including script and qc_repair changes inside a batch.
+    before_refs = {shot['shot_id']:bool(shot.get('ref_images')) for shot in state.get('video_shots', [])}
     before_durations = _video_durations(state)
     before_designs = {d["design_id"] for d in state.get("design_image_stage", [])}
     before_ratio = state.get("aspect_ratio")
@@ -7038,6 +7117,25 @@ def _patch_run_stage_unlocked(run_id: str, stage: str, payload: dict[str, Any]) 
         stages.append(sub_stage)
         _apply_patch_stage_in_memory(state, shared, sub_stage, dict(op.get("payload") or {}))
 
+    binding_policy = None
+    for shot in state.get('video_shots', []):
+        sid = shot['shot_id']
+        has_refs = bool(shot.get('ref_images'))
+        if (state.get('blueprint_id') == 'free_create' and sid in before_refs and before_refs[sid] != has_refs
+                and shot.get('shot_state') == 'generate' and shot.get('generation_mode') in {'文生视频','定妆图生视频'}):
+            mode = '定妆图生视频' if has_refs else '文生视频'
+            if mode != shot['generation_mode']:
+                shot['generation_mode'] = mode
+                if isinstance(shot.get('shot_spec'), dict):
+                    shot['shot_spec']['mode'] = mode
+                if binding_policy is None:
+                    binding_policy = load_adapter_policy(state.get('generation_settings'))
+                shot['adapter_routes'] = _resolve_video_routes(
+                    binding_policy, mode,
+                    state.get('effective_safety_risk_tier','standard'), float(shot.get('duration_sec') or 5),
+                    state.get('resolution',DEFAULT_VIDEO_RESOLUTION), state.get('aspect_ratio','16:9'),
+                    '纯音乐后期贴回')
+                _sync_shot_ref_index_block(shot, state)
     normalized_images = False
     if any(name not in _META_NON_VERSIONED_STAGES for name in stages):
         from .design_settings import normalize_pending
@@ -7310,18 +7408,9 @@ def _apply_patch_stage_in_memory(
                         replaces_pid_val = adhoc_hits[0]
                         layer_role_val = layer_role_val or "lead"
 
-        if bind_raw == "all" and (replaces_pid_val or replaces_pids_val):
-            target_packs = ({replaces_pid_val} if replaces_pid_val else set()) | set(replaces_pids_val)
-            shot_by_id = {s["shot_id"]: s for s in state.get("video_shots", [])}
-            scoped = [
-                sid for sid in bind_sids
-                if (
-                    shot_by_id.get(sid, {}).get("present_pack_ids") is None
-                    or bool(target_packs & set(shot_by_id[sid]["present_pack_ids"]))
-                )
-            ]
-            if scoped:
-                bind_sids = scoped
+        if bind_raw == "all":
+            bind_sids = design_bindings.matching_shots(state, {
+                "replaces_pack_id": replaces_pid_val, "replaces_pack_ids": replaces_pids_val})
 
         design_entry: dict[str, Any] = {
             "design_id": raw_did,
@@ -7339,6 +7428,7 @@ def _apply_patch_stage_in_memory(
             "ref_images": resolved_refs,
             "prompt": prompt_txt,
             "bind_to_shots": bind_sids,
+            "bind_to_shots_all": bind_raw == "all",
             "adapter_routes": chosen_routes,
         }
         from .design_settings import apply as apply_design_settings
@@ -7394,10 +7484,11 @@ def _apply_patch_stage_in_memory(
             _invalidate_downstream_shots(state, did, f"上游参考图 {did} 已更新，下游成片需重拍对齐")
 
         shot_map = {s["shot_id"]: s for s in state.get("video_shots", [])}
-        if "bind_to_shots" in payload:
-            bind_raw = payload["bind_to_shots"]
+        if "bind_to_shots" in payload or (changed_meta and design_bindings.shared_design(design)):
+            bind_raw = payload.get("bind_to_shots", "all")
+            design["bind_to_shots_all"] = bind_raw == "all"
             if bind_raw == "all":
-                new_sids = [s["shot_id"] for s in state.get("video_shots", []) if s.get("shot_state") == "generate"]
+                new_sids = design_bindings.matching_shots(state, design)
             elif isinstance(bind_raw, str) and bind_raw.strip():
                 new_sids = [bind_raw.strip()]
             else:
@@ -7748,7 +7839,7 @@ def _apply_patch_stage_in_memory(
         state["script_output"] = list(previous.values())
 
         shot_map = {s["shot_id"]: s for s in state["video_shots"]}
-        design_map = {d.get("shot_id"): d for d in state.get("design_image_stage", []) if d.get("shot_id")}
+        design_map = {d.get("shot_id"): d for d in state.get("design_image_stage", []) if d.get("shot_id") and not design_bindings.shared_design(d)}
         # Load Class-3 4-direction views map if blueprint has world_assets
         dir_view_map: dict[str, dict[str, Any]] = {}
         if state.get("template_category") == "角色自由演绎" and state.get("blueprint_id") != "free_create":
@@ -7794,6 +7885,10 @@ def _apply_patch_stage_in_memory(
                 if isinstance(sh_sb.get("shot_spec"), dict) and not sh_sb.get("custom_prompt_override"):
                     recompile_shot(sh_sb, state)
 
+        if any("present_slots" in item for item in items):
+            bindings = design_bindings.cast_bindings(state)
+            pinned = _pinned_character_refs(state)
+            state.update(storyboard_slot_bindings=bindings, storyboard_reference_bindings=pinned)
         initial_state_sound_mode = state.get("sound_mode")
         for item in items:
             sid = item.get("shot_id") or item.get("beat_id") or item.get("scene_id")
@@ -7804,6 +7899,8 @@ def _apply_patch_stage_in_memory(
                 if item.get("title"):
                     shot["title"] = str(item["title"])[:60]
 
+                if "present_slots" in item:
+                    _apply_script_cast(state, shot, item['present_slots'], bindings, pinned)
                 # Parse speakers & dialogue lines early so free_create spoken shots can auto-enable audio cleanly
                 raw_speakers_item: list[Any] = []
                 if isinstance(item.get("speakers"), list):
@@ -8773,10 +8870,11 @@ def _apply_patch_stage_in_memory(
             if not isinstance(d_ex, dict) or not d_ex.get("enabled", True):
                 continue
             rp_ex = str(d_ex.get("replaces_pack_id") or "").strip()
-            if rp_ex and d_ex.get("design_id"):
+            if rp_ex and d_ex.get("design_id") and design_bindings.shared_design(d_ex):
                 active_style_design_by_pid[rp_ex] = d_ex
 
         bound_char_refs: list[dict[str, Any]] = []
+        overridden_views = {}
         bound_char_audios: list[dict[str, Any]] = []
         bound_char_feats: list[str] = []
         bound_char_props: list[str] = []
@@ -8786,55 +8884,16 @@ def _apply_patch_stage_in_memory(
             if not pid:
                 continue
             cpack = all_chars_map.get(pid)
+            locked_ref = _locked_character_reference(bc, cpack)
             stylized_d = active_style_design_by_pid.get(pid)
             if stylized_d is not None:
-                sref_d = {
-                    "stage_ref": f"design:{stylized_d['design_id']}",
-                    "role_tag": stylized_d.get("role_tag") or "角色转绘",
-                    "layer_role": stylized_d.get("layer_role") or "lead",
-                    "replaces_pack_id": pid,
-                    "owner_name": bc.get("canonical_name") or stylized_d.get("title") or pid,
-                    "desc": stylized_d.get("title") or stylized_d["design_id"],
-                }
-                if stylized_d.get("local_path"):
-                    sref_d["local_path"] = stylized_d["local_path"]
-                if stylized_d.get("result_url"):
-                    sref_d["uploaded_url"] = stylized_d["result_url"]
-                bound_char_refs.append(sref_d)
-            else:
-                locked_v: dict[str, Any] | None = None
-                if cpack:
-                    locked_v = _bound_locked_view(cpack, bc)
-                if locked_v and _is_concrete_ref(locked_v):
-                    bound_char_refs.append({"pack_id": pid, "owner_name": bc.get("canonical_name", pid), **locked_v})
-                elif bc.get("selected_view_local") and Path(str(bc["selected_view_local"])).exists():
-                    bound_char_refs.append(
-                        {
-                            "pack_id": pid,
-                            "owner_name": bc.get("canonical_name", pid),
-                            "view_id": bc.get("selected_view_id") or "locked",
-                            "role_tag": bc.get("selected_view_role_tag") or "三视图",
-                            "path": bc.get("selected_view_path") or "",
-                            "local_path": bc["selected_view_local"],
-                            "desc": bc.get("selected_view_desc") or "",
-                            "is_primary": True,
-                        }
-                    )
-                elif bc.get("selected_view_url"):
-                    bound_char_refs.append(
-                        {
-                            "pack_id": pid,
-                            "owner_name": bc.get("canonical_name", pid),
-                            "view_id": bc.get("selected_view_id") or "locked",
-                            "role_tag": bc.get("selected_view_role_tag") or "三视图",
-                            "path": bc.get("selected_view_path") or "",
-                            "local_path": None,
-                            "cloud_asset_id": bc["selected_view_url"],
-                            "uploaded_url": bc["selected_view_url"],
-                            "desc": bc.get("selected_view_desc") or "",
-                            "is_primary": True,
-                        }
-                    )
+                ref = _design_reference(stylized_d)
+                ref['owner_name'] = bc.get('canonical_name') or ref['owner_name']
+                bound_char_refs.append(ref)
+                if locked_ref:
+                    overridden_views[pid] = locked_ref
+            elif locked_ref:
+                bound_char_refs.append(locked_ref)
             if cpack and cpack.get("preloaded_audio"):
                 local_auds = [a for a in cpack["preloaded_audio"] if _is_concrete_ref(a)]
                 if local_auds:
@@ -8935,6 +8994,10 @@ def _apply_patch_stage_in_memory(
                 shot_char_refs = [dict(r) for r in bound_char_refs]
                 shot_char_auds = [dict(a) for a in bound_char_audios]
 
+            present_ids = design_bindings.present_packs(state, item, has_explicit_chars, shot_char_refs)
+            if present_ids is not None:
+                shot_char_refs = [r for r in shot_char_refs
+                                  if (r.get("pack_id") or r.get("replaces_pack_id")) in present_ids]
             dep_ids: list[str] = []
             vid_refs: list[dict[str, Any]] = []
             for scr in shot_char_refs:
@@ -8943,9 +9006,6 @@ def _apply_patch_stage_in_memory(
                     did_sc = sr_sc.removeprefix("design:")
                     if did_sc not in dep_ids:
                         dep_ids.append(did_sc)
-                    d_target = active_style_design_by_pid.get(str(scr.get("replaces_pack_id") or ""))
-                    if d_target is not None and sid not in (d_target.get("bind_to_shots") or []):
-                        d_target.setdefault("bind_to_shots", []).append(sid)
             if kf_prompt:
                 dep_id = f"keyframe_{sid}"
                 dep_ids.append(dep_id)
@@ -9019,6 +9079,11 @@ def _apply_patch_stage_in_memory(
                 item_speakers = [str(x.get("speaker") if isinstance(x, dict) else x).strip() for x in item_speakers_raw if str(x).strip()]
 
             # Preserve LLM's explicit prompt verbatim; only sync neutral 【当前实绑参考索引】 header & validate tags!
+            # Retain the original locked view in the existing superseded reference
+            # list. Deduplication removes it from the actual model inputs.
+            vid_refs.extend(dict(overridden_views[r['replaces_pack_id']]) for r in shot_char_refs
+                            if r.get('replaces_pack_id') in overridden_views)
+            _inherit_designs(state, sid, vid_refs, present_ids)
             gen_mode = "多图配干声重拍" if want_audio else ("定妆图生视频" if vid_refs else "文生视频")
             routes = _resolve_video_routes(
                 policy,
@@ -9057,6 +9122,11 @@ def _apply_patch_stage_in_memory(
             }
             if item_speakers:
                 new_shot_obj["speakers"] = item_speakers
+            if present_ids is not None:
+                new_shot_obj['present_pack_ids'] = present_ids
+            if 'present_slots' in item:
+                new_shot_obj['present_slots'] = list(item['present_slots'])
+            _set_shot_design_deps(new_shot_obj, _collect_shot_design_deps(new_shot_obj))
             _set_shot_options(new_shot_obj, item)
             _sync_shot_ref_index_block(new_shot_obj, state)
             new_shots.append(new_shot_obj)
@@ -9159,7 +9229,7 @@ def _apply_patch_stage_in_memory(
             if was_bound_to_removed and (d.get("shot_id") in rm_set or not d.get("shot_id")):
                 d["shot_id"] = d["bind_to_shots"][0] if (d.get("bind_to_shots") and len(d["bind_to_shots"]) == 1) else None
             if was_bound_to_removed and not d.get("bind_to_shots") and not d.get("shot_id"):
-                if not (d.get("status") == "completed" or d.get("local_path") or d.get("result_url")
+                if not (design_bindings.shared_design(d) or d.get("status") == "completed" or d.get("local_path") or d.get("result_url")
                         or d.get("takes") or d.get("active_task_id") or d.get("active_idempotency_key")):
                     continue
                 d["bind_to_shots"] = []

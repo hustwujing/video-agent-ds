@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1294,
-  "total_cases": 1355,
+  "new_cases": 1296,
+  "total_cases": 1357,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -61915,6 +61915,96 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-CHARACTER-ADAPTATION-011",
+      "title": "new shots keep scene and only visible global designs",
+      "origin": "new",
+      "source": "CharacterAdaptation",
+      "selector": "test_new_shots_keep_scene_and_only_visible_global_designs",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_character_adaptation.py",
+      "impacts": [
+        "source_todos",
+        "plan",
+        "storyboard",
+        "provider",
+        "recovery",
+        "mysql"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "CharacterAdaptation",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-CHARACTER-ADAPTATION-012",
+      "title": "script visibility detaches and restores locked character design",
+      "origin": "new",
+      "source": "CharacterAdaptation",
+      "selector": "test_script_visibility_detaches_and_restores_locked_character_design",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_character_adaptation.py",
+      "impacts": [
+        "source_todos",
+        "plan",
+        "storyboard",
+        "provider",
+        "recovery",
+        "mysql"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "CharacterAdaptation",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [

@@ -145,6 +145,61 @@ class CharacterAdaptation(unittest.TestCase):
             executor._require_adapted_characters(state,[first])
         self.verify(1,1)
 
+    def test_new_shots_keep_scene_and_only_visible_global_designs(self):
+        state = self.plan(slot_args=self.cast())
+        first = state['video_shots'][0]['shot_id']
+        state = self.amend(state,'add_ref_image',design_id='look',title='定妆图',prompt='全身立绘',
+            replaces_pack_id='research_image_0',source_refs=['research_img:image_0'],bind_to_shots=[first])
+        state = self.amend(state,'add_ref_image',design_id='place',title='场景',prompt='古城街道',
+                           layer_role='scene',bind_to_shots='all')
+        state = self.amend(state,'add_shots',shots=[{'shot_id':'next','prompt':'人物转身'},
+            {'shot_id':'sky','characters':[],'prompt':'空镜'}])
+        def check_refs(expected):
+            for shot, wanted in zip(state['video_shots'],expected,strict=True):
+                stages = [r['stage_ref'][7:] for r in shot['ref_images'] if r.get('stage_ref')]
+                self.assertCountEqual(stages,wanted)
+                self.assertCountEqual(shot['depends_on_design_ids'],wanted)
+        check_refs([['look','place'],['place'],['place']])
+        self.assertEqual(state['video_shots'][2]['generation_mode'],'定妆图生视频')
+        state = self.amend(state,'update_ref_image',design_id='look',bind_to_shots='all')
+        state = self.amend(state,'add_shots',shots=[{'shot_id':'back','prompt':'人物入镜'},
+            {'shot_id':'empty','present_pack_ids':[],'prompt':'空镜'}])
+        check_refs([['look','place'],['look','place'],['place'],['look','place'],['place']])
+        from shared import generation_scope
+        approval = generation_scope.freeze(generation_scope.prepare(state, {}),'video','batch',['back'])
+        self.assertFalse(state['video_shots'][-1].get('superseded_ref_images'))
+        state = self.amend(state,'update_ref_image',design_id='look',bind_to_shots=[first])
+        state = self.amend(state,'add_shots',shots=[{'shot_id':'last','prompt':'挥手'}])
+        check_refs([['look','place']]+[['place']]*5)
+        self.assertFalse(generation_scope.matches(generation_scope.prepare(state, {}),approval))
+        for index in (1,3,5):
+            self.assertIn('research_image_0',[r.get('pack_id') for r in state['video_shots'][index]['ref_images']])
+        self.assertEqual(state['design_image_stage'][0]['bind_to_shots'],[first])
+        self.assertEqual(state['design_image_stage'][1]['bind_to_shots'],
+                         [s['shot_id'] for s in state['video_shots']])
+        self.verify(1,7)
+
+    def test_script_visibility_detaches_and_restores_locked_character_design(self):
+        state = self.plan(slot_args=self.cast())
+        first = state['video_shots'][0]
+        key = next(iter(first['shot_spec']['slot_bindings']))
+        state = self.amend(state,'add_ref_image',design_id='look',title='定妆图',prompt='全身立绘',
+            replaces_pack_id='research_image_0',source_refs=['research_img:image_0'],bind_to_shots='all')
+        for visible in (False,True,False):
+            state = self.amend(state,'script',items=[{'shot_id':first['shot_id'],'present_slots':[key] if visible else [],
+                                                     'visual_action':'空镜' if not visible else '挥手'}])
+            shot = state['video_shots'][0]
+            self.assertEqual(shot['present_pack_ids'],['research_image_0'] if visible else [])
+            self.assertEqual(shot['generation_mode'], '定妆图生视频' if visible else '文生视频')
+            self.assertEqual([r.get('stage_ref') for r in shot['ref_images']],['design:look'] if visible else [])
+            self.assertEqual(state['design_image_stage'][0]['bind_to_shots'],[first['shot_id']] if visible else [])
+        state = self.amend(state,'update_ref_image',design_id='look',bind_to_shots='all')
+        self.assertEqual(state['video_shots'][0]['ref_images'],[])
+        state = self.amend(state,'update_ref_image',design_id='look',bind_to_shots=[])
+        state = self.amend(state,'script',items=[{'shot_id':first['shot_id'],'present_slots':[key]}])
+        self.assertEqual([r.get('pack_id') for r in state['video_shots'][0]['ref_images']],['research_image_0'])
+        self.verify(1,7)
+
     def test_explicit_direct_choice_keeps_independent_style_requirement(self):
         state = self.plan(slot_args=self.cast(),style_id='style_cinematic_film')
         state = self.amend(state,'world_adapt',allow_raw_research_characters=True,keep_original_character_style='false')

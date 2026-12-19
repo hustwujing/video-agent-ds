@@ -286,6 +286,18 @@ Worker 使用的队列、作用域、快照和执行器，没有启动整套线�
 [执行与恢复](SOURCE_TODOS_GENERATION.md#图片依赖补位的设计与恢复矩阵) 和
 [SQL 计数](V6_SQL_REVIEW.md#本次源项目同步后的变化) 记录范围与限制。
 
+### R48 参考图与出镜范围
+
+源 `world_design_patches` 的新增／更新、`shot_ops_patches.handle_add_shots_patch`、
+`script_patches._apply_storyboard_cast` 对应小白 `orchestrator._apply_patch_stage_in_memory`、
+`_apply_script_cast`、`_compile_storyboard_revision` 和 `design_bindings`。保留本地原版本归档、
+准确引用与 SQL 授权校验。补测复现单镜定妆串入新增镜头、全局场景丢失、
+剧本空镜仍带角色以及收窄绑定后新镜原图丢失，现已修复。显式空列表始终按无人出镜处理。
+分镜整批替换保留只绑定过一个镜头的全局图，新增镜头不复制旧镜私有定妆。
+两轮各 47 项严格专项通过，含真实计划编译、限定 CLI、SQL 和受控上游。
+新增两项后清单为 1,357 项。另有整批替换、版本及台词编辑等 37 项本地验证。
+[执行限制与发布](SOURCE_TODOS_GENERATION.md#后续镜头与出镜范围)
+
 ## M01–M16 完整验收台账
 
 回查此前过程证据还发现 design-review-native-inbox.log 的 SDK 输出管道未关闭警告。
