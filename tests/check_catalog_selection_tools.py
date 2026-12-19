@@ -3,6 +3,8 @@ import json
 import os
 from unittest.mock import patch
 
+from todos_adoption_evidence import adoption
+
 import check_real_machine_expansion as lab
 import check_v4_preview_tools as preview
 import check_post_audio_tools as plans
@@ -50,6 +52,7 @@ class CatalogSelectionTools(OwnedRedis,lab.RealMySQL):
                 'revision':card['revision'],'action':'select','selected_ids':['a']})
         return card
 
+    @adoption('script_writer_a2a', decisions=0)
     def test_writer_rejects_unconfirmed_library_cast_before_intent_and_cli(self):
         tool=self.tool('unconfirmed-writer')
         before=self.workspace()
@@ -64,6 +67,7 @@ class CatalogSelectionTools(OwnedRedis,lab.RealMySQL):
             cur.execute('SELECT id FROM director_model_requests WHERE conversation_id=%s LIMIT 1',(self.cid,))
             self.assertIsNone(cur.fetchone())
 
+    @adoption('ask_user script_writer_a2a script_writer_a2a', decisions=1, models=1)
     def test_confirmed_writer_uses_exact_cast_and_one_original_model_request(self):
         import check_scriptwriter_tools as writer_case
         from shared import director_model_requests as ledger
@@ -86,6 +90,7 @@ class CatalogSelectionTools(OwnedRedis,lab.RealMySQL):
             self.assertEqual(result['artifact_version'],1)
             self.assertEqual(model.call_count,1)
 
+    @adoption('plan_init ask_user plan_init', decisions=1)
     def test_alias_resolution_cannot_publish_without_actual_click(self):
         before=self.workspace()
         with library_paths.bound(self.templates):
@@ -101,6 +106,7 @@ class CatalogSelectionTools(OwnedRedis,lab.RealMySQL):
             state=read_state(tool.root,rid)
             self.assertIn('char:char_test#default',catalog_selection.compiled_tokens(state))
 
+    @adoption('plan_init plan_patch plan_patch', decisions=0)
     def test_uploaded_character_is_not_misclassified_as_a_catalog_package(self):
         uploaded=self.media_fixture.execute('''
 from core.uploads import register_upload_file
@@ -142,6 +148,7 @@ print(json.dumps(register_upload_file(args['image'], conversation_id=args['cid']
             changed_state=read_state(changed.root,rid)
         self.assertIn('[参考图1]',changed_state['video_shots'][0]['prompt'])
 
+    @adoption('plan_init', decisions=0)
     def test_catalog_manifest_cannot_impersonate_an_upload_by_raw_flags(self):
         manifest=self.templates/'characters/char_test/manifest.json'
         content=json.loads(manifest.read_text())
@@ -153,6 +160,7 @@ print(json.dumps(register_upload_file(args['image'], conversation_id=args['cid']
                 'blueprint':'free_create','topic':'角色相遇','slots':{'A':'测试角色'}})
         self.assertEqual(self.workspace(),before)
 
+    @adoption('ask_user plan_init plan_patch plan_patch plan_patch', decisions=1)
     def test_subtitles_and_nonbinding_batch_do_not_require_reconfirming_existing_cast(self):
         self.choose()
         with library_paths.bound(self.templates):
@@ -187,6 +195,7 @@ print(json.dumps(register_upload_file(args['image'], conversation_id=args['cid']
             self.assertEqual(row['state'],'handled')
             self.assertEqual(db.decode(row['confirmed_variants']),[])
 
+    @adoption('ask_user plan_init plan_patch ask_user plan_patch', decisions=2)
     def test_per_shot_variant_switch_requires_exact_second_click(self):
         self.choose()
         with library_paths.bound(self.templates):
@@ -206,6 +215,7 @@ print(json.dumps(register_upload_file(args['image'], conversation_id=args['cid']
             state=read_state(tool.root,rid)
             self.assertIn('char:char_test#winter',catalog_selection.compiled_tokens(state))
 
+    @adoption('ask_user plan_init plan_patch plan_patch plan_patch', decisions=1)
     def test_reused_locked_variant_is_checked_instead_of_unselected_default(self):
         self.choose('char:char_test#winter')
         with library_paths.bound(self.templates):
@@ -227,6 +237,7 @@ print(json.dumps(register_upload_file(args['image'], conversation_id=args['cid']
             changed.call('plan_patch',{'run_id':rid,'stage':'shot_refs',
                 'payload':{'shot_id':'shot_01','add_refs':['char:char_test']}})
 
+    @adoption('ask_user plan_init plan_patch ask_user plan_patch', decisions=2)
     def test_automatic_visual_style_requires_selected_variant_not_default(self):
         from shared.workspace_projection import replace
         manifest=self.templates/'characters/char_test/manifest.json'
@@ -260,6 +271,7 @@ print(json.dumps(register_upload_file(args['image'], conversation_id=args['cid']
             rows=read_state(changed.root,rid)['bound_characters']
             self.assertEqual(next(row for row in rows if row['pack_id']=='char_test')['selected_variant_id'],'winter')
 
+    @adoption('ask_user plan_init plan_patch plan_patch ask_user plan_patch plan_patch', decisions=2)
     def test_role_tag_and_variant_precedence_check_actual_compiler_selection(self):
         self.choose()
         with library_paths.bound(self.templates):
@@ -283,6 +295,7 @@ print(json.dumps(register_upload_file(args['image'], conversation_id=args['cid']
                     'payload':{'pack_id':'char_test',**selector}})
                 self.assertEqual(read_state(changed.root,rid)['bound_characters'][0]['selected_variant_id'],'winter')
 
+    @adoption('ask_user plan_init plan_patch plan_patch plan_patch ask_user plan_patch', decisions=2)
     def test_historical_plan_edits_and_removal_need_no_invented_origin_or_consent(self):
         from shared.workspace_projection import replace
         self.choose()
@@ -334,6 +347,7 @@ print(json.dumps(register_upload_file(args['image'], conversation_id=args['cid']
                 read_state(accepted.root,rid)['video_shots'][0]['ref_images']))
         self.assertEqual(original_object.read_bytes(),original_bytes)
 
+    @adoption('plan_patch', decisions=0)
     def test_missing_cli_adoption_receipt_cannot_publish_even_for_nonbinding_patch(self):
         before=self.workspace()
         tool=self.tool('missing-adoption-result')
@@ -346,3 +360,8 @@ print(json.dumps(register_upload_file(args['image'], conversation_id=args['cid']
             with self.assertRaisesRegex(ValueError,'采用校验'):
                 tool.call('plan_patch',{'run_id':self.run,'stage':'subtitles','payload':{'subtitles':[]}})
         self.assertEqual(self.workspace(),before)
+
+
+if __name__ == '__main__':
+    import unittest
+    unittest.main()

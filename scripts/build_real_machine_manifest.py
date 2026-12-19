@@ -158,6 +158,14 @@ def source_todos_cases(cases):
     )
     for prefix, module, klass, impacts in specs:
         path = 'tests/' + module + '.py'
+        # The runner executes a script directly. Discovery alone can find cases in
+        # a file which silently exits without starting the selected class.
+        tree = ast.parse((ROOT / path).read_text())
+        if not any(isinstance(node, ast.If)
+                   and ast.unparse(node.test) == "__name__ == '__main__'"
+                   and any(isinstance(expr, ast.Call) and ast.unparse(expr.func) == 'unittest.main'
+                           for expr in ast.walk(node)) for node in tree.body):
+            raise ValueError('Missing direct unittest entry point: ' + path)
         names = methods(path, klass)
         if not names:
             raise ValueError('Missing TODOs dependency cases: ' + path + ':' + klass)
@@ -1122,7 +1130,12 @@ def build():
                                      'tests/check_generation_settings.py', 'tests/check_provider_outcomes.py',
                                      'tests/check_generation_scope.py', 'tests/check_source_todos_migration.py',
                                      'tests/check_scriptwriter_lifecycle.py', 'tests/check_scriptwriter_tools.py',
-                                     'tests/check_writer_confirmation.py', 'tests/check_script_handoff.py'}:
+                                     'tests/check_writer_confirmation.py', 'tests/check_script_handoff.py',
+                                     'tests/check_catalog_encoder_cache.py', 'tests/test_catalog_training_process.py',
+                                     'tests/test_template_clean_checkout.py', 'tests/check_working_memory_restore.py',
+                                     'tests/check_director_permissions.py', 'tests/test_workspace_snapshot_bounds.py',
+                                     'tests/test_child_stream_socket.py', 'tests/check_catalog_selection_tools.py',
+                                     'tests/check_design_review_tools.py'}:
             case['acceptance_policy']['expected_errors']=V6_EXPECTED_ERRORS.get(case['selector'], [])
         if case['suite_command']=='tests/check_image_settings_tools.py':
             case['acceptance_policy']['expected_errors']=IMAGE_SETTINGS_ERRORS[case['selector']]

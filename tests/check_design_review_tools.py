@@ -1,6 +1,8 @@
 """DSH card, actual frozen HTTP preview and user response API; owned resources."""
 from unittest.mock import patch
 
+from todos_adoption_evidence import adoption
+
 import check_catalog_selection_tools as fixture
 import check_v4_preview_tools as preview
 import check_real_machine_expansion as lab
@@ -32,6 +34,7 @@ class DesignReviewTools(OwnedRedis,lab.RealMySQL):
             return tool.call('ask_user',{'gate_type':'design_review','media_modality':'image','selection_mode':'multi',
                 'run_id':self.run,'title':'审看参考图','options':[{'id':'a','label':'参考图','ref_token':'design:image_a'}]})
 
+    @adoption('ask_user', decisions=0)
     def test_actual_tool_and_http_preview_return_exact_original_bytes(self):
         self.prepared();original=self.art.read_bytes();card=self.card()
         self.assertNotIn('design_versions',card)
@@ -40,6 +43,7 @@ class DesignReviewTools(OwnedRedis,lab.RealMySQL):
         with db.tx() as cur:
             with self.assertRaisesRegex(ValueError,'尚待'):design_reviews.require_reviewed(cur,self.cid,self.run)
 
+    @adoption('ask_user', decisions=1)
     def test_actual_response_api_accepts_only_owned_exact_skip_and_replays_request(self):
         from fastapi import FastAPI
         from fastapi.testclient import TestClient
@@ -61,6 +65,7 @@ class DesignReviewTools(OwnedRedis,lab.RealMySQL):
             cur.execute('SELECT id FROM approvals WHERE conversation_id=%s LIMIT 1',(self.cid,))
             self.assertIsNone(cur.fetchone())
 
+    @adoption('plan_init plan_patch ask_user request_approval ask_user request_approval', decisions=2, approvals=1)
     def test_actual_approval_tool_blocks_until_user_reviews_and_keeps_fee_separate(self):
         from shared import script_confirmation, workspace_projection
         with library_paths.bound(self.templates):
@@ -105,3 +110,8 @@ class DesignReviewTools(OwnedRedis,lab.RealMySQL):
             with db.tx() as cur:
                 cur.execute('SELECT id FROM media_jobs WHERE conversation_id=%s LIMIT 1',(self.cid,))
                 self.assertIsNone(cur.fetchone())
+
+
+if __name__ == '__main__':
+    import unittest
+    unittest.main()

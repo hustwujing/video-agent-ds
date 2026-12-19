@@ -85,3 +85,8 @@ class CatalogSlotVersions(lab.RealMySQL):
         self.assertEqual(plan['key'],'uk_material_item_version')
         self.assertEqual(plan['type'],'range')
         self.assertLessEqual(plan['rows'],4)
+
+
+if __name__ == '__main__':
+    import unittest
+    unittest.main()

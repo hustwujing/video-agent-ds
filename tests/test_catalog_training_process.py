@@ -1,5 +1,6 @@
 """Real training processes: resource limits, cancellation and parent-death cleanup."""
 import ctypes
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,6 +13,7 @@ from time import monotonic, sleep
 import unittest
 from unittest.mock import patch
 
+from scripts.real_machine_hooks import DirectToolEvidence
 from shared import process
 from shared.catalog_encoder import Encoder
 from shared.catalog_training import Spool
@@ -34,6 +36,49 @@ class TrainingProcess(unittest.TestCase):
         self.env={**os.environ,'PYTHONPATH':str(ROOT),'TMPDIR':str(self.root),'SQLITE_TMPDIR':str(self.root),
             'OPENBLAS_NUM_THREADS':'1','OMP_NUM_THREADS':'1','MKL_NUM_THREADS':'1'}
 
+        self.evidence=self.enterContext(DirectToolEvidence(self._testMethodName,{'execution_id':self.root.name}))
+        self.original=hashlib.sha256(self.path.read_bytes()).digest()
+
+    def tearDown(self):
+        operation, count, outputs = {
+            'test_real_training_emits_valid_frozen_model_and_no_corpus': ('training.run',1,1),
+            'test_spool_initialization_failure_closes_original_sqlite_connection': ('training.spool',1,0),
+            'test_wall_clock_and_lease_cancellation_reap_blocked_training': ('training.run',2,0),
+            'test_limits_are_armed_and_parent_death_kills_original_child': ('training.parent',1,0),
+        }[self._testMethodName]
+
+        def route():
+            self.assertEqual([call['name'] for call in self.evidence.calls],[operation]*count)
+            return {'matched_count':len(self.evidence.calls),'expected_count':count}
+
+        def duplicates():
+            published=list(self.root.glob('*.json'))
+            self.assertEqual(published,[self.output] if outputs else [])
+            return {'submit_count':len(published),'expected_count':outputs}
+
+        def identity():
+            self.assertEqual(hashlib.sha256(self.path.read_bytes()).digest(),self.original)
+            return {'matched_count':1,'expected_count':1}
+
+        self.evidence.assertion('dedicated_tools_first',route)
+        self.evidence.assertion('no_duplicate_side_effects',duplicates)
+        self.evidence.assertion('original_identity_preserved',identity)
+
+    def observe(self,operation,invoke):
+        def failure(error):
+            code={LeaseLost:'lease_lost',subprocess.TimeoutExpired:'training_timeout',
+                  sqlite3.OperationalError:'invalid_spool_schema'}[type(error)]
+            return {'error_code':code,'error_phase':'training','reason':code,
+                    'side_effect_state':'none','data':{'result_count':0}}
+
+        def summarize(result):
+            if operation=='training.run':
+                self.assertEqual(result.returncode,0,result.stderr.decode()[:1000])
+            if operation=='training.parent':
+                self.assertEqual(result.args[-2:],[str(self.path),str(self.output)])
+            return {'result_category':'started' if operation=='training.parent' else 'completed','result_count':1}
+        return self.evidence.call(operation,invoke,summarize,failure=failure,injection_point=self._testMethodName)
+
     def command(self):
         return [sys.executable,'-m','shared.catalog_training',str(os.getpid()),str(self.path),str(self.output)]
 
@@ -44,8 +89,8 @@ class TrainingProcess(unittest.TestCase):
         return connection
 
     def test_real_training_emits_valid_frozen_model_and_no_corpus(self):
-        result=process.run(self.command(),env=self.env,cwd=ROOT,timeout=10,
-            on_stderr=lambda _:None,output_limit=65536)
+        result=self.observe("training.run",lambda:process.run(self.command(),env=self.env,cwd=ROOT,timeout=10,
+            on_stderr=lambda _:None,output_limit=65536))
         self.assertEqual(result.returncode,0,result.stderr.decode()[:1000])
         raw=self.output.read_bytes();encoder=Encoder.from_bytes(raw)
         self.assertEqual(json.loads(result.stdout)['bytes'],len(raw))
@@ -62,7 +107,8 @@ class TrainingProcess(unittest.TestCase):
         def connect(*args,**kwargs):
             result=actual(*args,**kwargs);opened.append(result);return result
         with patch('shared.catalog_training.sqlite3.connect',side_effect=connect):
-            with self.assertRaises(sqlite3.OperationalError):Spool(path)
+            with self.assertRaises(sqlite3.OperationalError):
+                self.observe("training.spool",lambda:Spool(path))
         self.assertEqual(len(opened),1)
         with self.assertRaisesRegex(sqlite3.ProgrammingError,'closed'):
             opened[0].execute('SELECT 1')
@@ -79,8 +125,8 @@ class TrainingProcess(unittest.TestCase):
                     if monotonic()-began>.3:raise LeaseLost()
                 with patch.object(process.subprocess,'Popen',side_effect=started):
                     with self.assertRaises(LeaseLost if cancel else subprocess.TimeoutExpired):
-                        process.run(self.command(),env=self.env,cwd=ROOT,timeout=.8,
-                            check=check if cancel else None,on_stderr=lambda _:None,output_limit=65536)
+                        self.observe("training.run",lambda:process.run(self.command(),env=self.env,cwd=ROOT,timeout=.8,
+                            check=check if cancel else None,on_stderr=lambda _:None,output_limit=65536))
                 self.assertLess(monotonic()-began,3)
                 self.assertEqual(len(children),1)
                 self.assertIsNotNone(children[0].poll())
@@ -101,8 +147,9 @@ print(child.pid,flush=True)
 time.sleep(20)
 '''
         try:
-            parent=subprocess.Popen([sys.executable,'-c',script,str(self.path),str(self.output)],
-                env=self.env,cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+            parent=self.observe("training.parent",lambda:subprocess.Popen(
+                [sys.executable,'-c',script,str(self.path),str(self.output)],
+                env=self.env,cwd=ROOT,stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True))
             self.assertTrue(select.select([parent.stdout],[],[],3)[0])
             child=int(parent.stdout.readline())
             deadline=monotonic()+3

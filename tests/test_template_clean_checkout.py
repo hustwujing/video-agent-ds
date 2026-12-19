@@ -1,4 +1,5 @@
 """Real offline validator process with owned shared configuration; no library/SQL writes."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -7,6 +8,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+
+from scripts.real_machine_hooks import DirectToolEvidence
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -23,9 +26,44 @@ class TemplateCleanCheckout(unittest.TestCase):
             shutil.copytree(ROOT / 'templates' / name, self.root / name)
 
     def run_validator(self):
-        return subprocess.run([sys.executable, str(ROOT / 'templates/scripts/validate_templates.py')],
-            env={**os.environ, 'VIDEO_AGENT_TEMPLATES_ROOT': str(self.root)}, cwd=ROOT,
-            capture_output=True, text=True, timeout=20)
+        def snapshot():
+            return {file.relative_to(self.root):hashlib.sha256(file.read_bytes()).digest()
+                    for file in self.root.rglob('*') if file.is_file()}
+        original = snapshot()
+        command = [sys.executable, str(ROOT / 'templates/scripts/validate_templates.py')]
+        env = {**os.environ, 'VIDEO_AGENT_TEMPLATES_ROOT': str(self.root)}
+        valid = self._testMethodName == 'test_clean_checkout_validates_shared_assets_without_local_index_or_media'
+        with DirectToolEvidence(self._testMethodName, {'execution_id':self.root.name}) as evidence:
+            def summary(result):
+                self.assertEqual(result.returncode, 0 if valid else 1)
+                self.assertIn('VALIDATION PASSED' if valid else 'VALIDATION FAILED',result.stdout)
+                info = {'result_category':'valid' if valid else 'rejected','result_count':int(valid)}
+                if not valid:
+                    info['failure'] = {'error_code':'invalid_template','error_phase':'offline_validation',
+                                       'side_effect_state':'none','reason':'fixture_contract_rejected'}
+                return info
+            result = evidence.call('templates.validate', lambda:subprocess.run(command,env=env,cwd=ROOT,
+                capture_output=True,text=True,timeout=20), summary, injection_point=evidence.selector)
+
+            def route():
+                self.assertEqual(result.args,command)
+                self.assertEqual([row['name'] for row in evidence.calls],['templates.validate'])
+                return {'matched_count':len(evidence.calls),'expected_count':1}
+
+            def duplicates():
+                self.assertEqual(result.stdout.count('VALIDATION '),1)
+                self.assertFalse((self.root/'catalog_index.json').exists())
+                return {'submit_count':result.stdout.count('VALIDATION '),'expected_count':1}
+
+            def identity():
+                current=snapshot()
+                self.assertEqual(current,original)
+                return {'matched_count':len(current),'expected_count':len(original)}
+
+            evidence.assertion('dedicated_tools_first',route)
+            evidence.assertion('no_duplicate_side_effects',duplicates)
+            evidence.assertion('original_identity_preserved',identity)
+            return result
 
     def test_clean_checkout_validates_shared_assets_without_local_index_or_media(self):
         result = self.run_validator()

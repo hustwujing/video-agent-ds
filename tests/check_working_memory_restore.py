@@ -9,6 +9,7 @@ from time import monotonic
 from unittest.mock import patch
 
 import check_real_machine_expansion as lab
+from todos_context_evidence import context_calls
 import check_director_model_relay as relay_fixture
 from shared import db, director_context, storyboard_storage, workspace_projection
 from shared.errors import OperationError
@@ -80,6 +81,7 @@ class WorkingMemoryRestore(lab.RealMySQL):
             director_context.select_writer(cur,cid or self.cid,task_id)
         return task_id, ref
 
+    @context_calls(3, focuses=1)
     def test_explicit_writer_focus_survives_restart_and_clear_does_not_resurrect_history(self):
         from shared import scriptwriters
         first,_=self.writer_fixture()
@@ -96,6 +98,7 @@ class WorkingMemoryRestore(lab.RealMySQL):
             director_context.clear_writer(cur,self.cid)
         self.assertNotIn('SCRIPT_WRITER',self.refresh(self.new_tools()))
 
+    @context_calls(1, focuses=3)
     def test_invalid_writer_focus_cannot_replace_original_pointer(self):
         from shared import scriptwriters
         first,_=self.writer_fixture()
@@ -109,6 +112,7 @@ class WorkingMemoryRestore(lab.RealMySQL):
             scriptwriters.focus(self.cid,self.tid,db.ident(),first,1)
         self.assertIn(first,self.refresh())
 
+    @context_calls(0, focuses=1)
     def test_deleted_conversation_rejects_focus_and_archives_pointer_without_touching_other_owner(self):
         from shared import conversation_deletion, scriptwriters, reference_dispatch
         current,_=self.writer_fixture()
@@ -146,6 +150,7 @@ class WorkingMemoryRestore(lab.RealMySQL):
             cur.execute('SELECT writer_task_id,is_deleted FROM director_context_state WHERE conversation_id=%s',(self.cid,))
             self.assertEqual(cur.fetchone(),{'writer_task_id':current,'is_deleted':0})
 
+    @context_calls(5)
     def test_writer_tail_without_plan_cache_confirmation_and_changed_session(self):
         task_id, ref = self.writer_fixture()
         with db.tx() as cur:
@@ -173,6 +178,7 @@ class WorkingMemoryRestore(lab.RealMySQL):
         self.assertIn('script_version=2',self.refresh(self.new_tools()))
         self.assertNotEqual(ref,new_ref)
 
+    @context_calls(3)
     def test_writer_wrong_object_identity_blocks_model_and_clears_cache(self):
         task_id, _ = self.writer_fixture()
         self.refresh()
@@ -190,6 +196,7 @@ class WorkingMemoryRestore(lab.RealMySQL):
         self.assertIn('owned-run',self.refresh())
         self.assertNotIn('SCRIPT_WRITER',self.tool.memory.read())
 
+    @context_calls(3)
     def test_pending_groups_cards_expiry_commit_rollback_and_owner_isolation(self):
         group, gate = db.ident(),db.ident()
         _, foreign, _, _ = self.conversation()
@@ -226,6 +233,7 @@ class WorkingMemoryRestore(lab.RealMySQL):
                     'private':'DO_NOT_COPY_SOURCE'}),artifact))
         return task_id
 
+    @context_calls(6)
     def test_analysis_background_changes_unknown_and_terminal_cancel(self):
         job = self.raw_job(self.uid,self.cid,self.tid,kind='reference_analyze')
         task = self.analysis_fixture(job)
@@ -251,6 +259,7 @@ class WorkingMemoryRestore(lab.RealMySQL):
             cur.execute("UPDATE media_jobs SET status='cancelled',result=NULL,cancel_requested=NOW(6) WHERE id=%s",(job,))
         self.assertIn('status=cancelled',self.refresh())
 
+    @context_calls(1)
     def test_analysis_input_required_survives_active_plan_and_worker_restart(self):
         job = self.raw_job(self.uid,self.cid,self.tid,kind='reference_analyze',status='completed',phase='done')
         task = self.analysis_fixture(job)
@@ -266,6 +275,7 @@ class WorkingMemoryRestore(lab.RealMySQL):
         self.assertNotIn('DO_NOT_COPY_SOURCE_TEXT',text)
         self.assertNotIn('ACTIVE_JOBS',text)
 
+    @context_calls(2)
     def test_snapshot_sees_one_commit_even_when_other_worker_publishes_between_queries(self):
         task, _ = self.writer_fixture(status='input-required')
         original = director_context._tasks
@@ -277,6 +287,7 @@ class WorkingMemoryRestore(lab.RealMySQL):
             self.assertIn('恢复问题',self.refresh())
         self.assertIn('核对原失败',self.refresh())
 
+    @context_calls(1)
     def test_task_reads_remain_indexed_and_bounded_with_history_and_lowered_admission(self):
         _, foreign, _, _ = self.conversation()
         active = self.raw_job(self.uid,self.cid,self.tid,kind='reference_analyze')
@@ -349,6 +360,7 @@ class WorkingMemoryRestore(lab.RealMySQL):
         evidence = Path(__file__).resolve().parents[1]/'.data/source-review/memory-task-query-plans.json'
         evidence.write_text(json.dumps(plans,ensure_ascii=False,indent=2,default=str))
 
+    @context_calls(3)
     def test_first_request_and_restart_restore_without_any_run_get(self):
         self.assertEqual(self.tool.memory.read(), '')
         self.assertIn('owned-run v1', self.refresh())
@@ -357,6 +369,7 @@ class WorkingMemoryRestore(lab.RealMySQL):
         self.assertIn('shots(1/1)', self.refresh())
         self.assertIn('v2 ', self.refresh(self.new_tools()))
 
+    @context_calls(3)
     def test_unchanged_reference_uses_cache_and_never_reads_unpublished_cli_file(self):
         first = self.refresh()
         path = self.tool.root/'runs'/self.run/'run_state.json'
@@ -367,6 +380,7 @@ class WorkingMemoryRestore(lab.RealMySQL):
             self.publish(3, rollback=True)
             self.assertEqual(self.refresh(), first)
 
+    @context_calls(2)
     def test_sql_receipt_and_running_phase_refresh_without_redownloading_plan(self):
         aid=db.ident()
         with db.tx() as cur:
@@ -387,6 +401,7 @@ class WorkingMemoryRestore(lab.RealMySQL):
             self.assertNotIn('status=approved',text)
             self.assertNotIn('PRIVATE',text)
 
+    @context_calls(3)
     def test_switch_between_existing_runs_with_unchanged_workspace(self):
         self.refresh()
         self.publish(7, run='other-run')
@@ -396,6 +411,7 @@ class WorkingMemoryRestore(lab.RealMySQL):
         self.assertIn('owned-run v1', self.refresh())
         self.assertNotIn('other-run', self.tool.memory.read())
 
+    @context_calls(4)
     def test_missing_plan_and_unselected_run_clear_previous_summary(self):
         self.refresh()
         with db.tx() as cur:
@@ -409,6 +425,7 @@ class WorkingMemoryRestore(lab.RealMySQL):
             cur.execute('UPDATE conversations SET active_run=NULL WHERE id=%s', (self.cid,))
         self.assertEqual(self.refresh(), '')
 
+    @context_calls(3)
     def test_corrupt_object_clears_summary_and_does_not_poison_future_recovery(self):
         self.refresh()
         ref = self.publish(2)
@@ -422,6 +439,7 @@ class WorkingMemoryRestore(lab.RealMySQL):
         archive.write_bytes(original)
         self.assertIn('v2 ', self.refresh())
 
+    @context_calls(3, rejected_input=1)
     def test_expired_lease_and_foreign_input_fail_before_object_read(self):
         self.refresh()
         with patch.object(storyboard_storage, 'run', side_effect=AssertionError('invalid scope downloaded')):
@@ -433,6 +451,7 @@ class WorkingMemoryRestore(lab.RealMySQL):
                 self.refresh()
         self.assertEqual(self.tool.memory.read(), '')
 
+    @context_calls(2)
     def test_cancelled_turn_cannot_refresh_cached_or_new_context(self):
         self.refresh()
         with db.tx() as cur:
@@ -442,6 +461,7 @@ class WorkingMemoryRestore(lab.RealMySQL):
                 self.refresh()
         self.assertEqual(self.tool.memory.read(), '')
 
+    @context_calls(5)
     def test_concurrent_checks_merge_object_download_and_appended_input_shares_cache(self):
         original = storyboard_storage.run
         with patch.object(storyboard_storage, 'run', wraps=original) as transfer:
@@ -453,6 +473,7 @@ class WorkingMemoryRestore(lab.RealMySQL):
             self.assertEqual(appended.context_memory(deadline=monotonic()+15), texts[0])
             self.assertEqual(transfer.call_count, 1)
 
+    @context_calls(1, direct=True)
     def test_sql_reference_reads_use_unique_keys_and_return_only_one_reference(self):
         from shared.workspace_projection import path_hash
         with db.connect() as connection, connection.cursor() as cur:
@@ -472,6 +493,7 @@ class WorkingMemoryRestore(lab.RealMySQL):
         self.assertEqual(run, self.run)
         self.assertLess(len(db.encode(ref).encode()), 16384)
 
+    @context_calls(4, models=2)
     def test_actual_http_requests_refresh_between_steps_and_preserve_duplicate_fence(self):
         scope = (self.cid, self.lease, self.tid)
         def memory(sid, lease, input_id, *, deadline):
@@ -493,6 +515,7 @@ class WorkingMemoryRestore(lab.RealMySQL):
             cur.execute('SELECT state FROM director_model_requests WHERE conversation_id=%s LIMIT 3', (self.cid,))
             self.assertEqual([row['state'] for row in cur.fetchall()], ['completed','completed'])
 
+    @context_calls(1)
     def test_context_failure_creates_no_model_intent_or_upstream_request(self):
         ref = self.publish(2)
         (self.store.local/self.store.key(ref)).unlink()
@@ -506,3 +529,8 @@ class WorkingMemoryRestore(lab.RealMySQL):
         with db.tx() as cur:
             cur.execute('SELECT id FROM director_model_requests WHERE conversation_id=%s LIMIT 1', (self.cid,))
             self.assertIsNone(cur.fetchone())
+
+
+if __name__ == '__main__':
+    import unittest
+    unittest.main()

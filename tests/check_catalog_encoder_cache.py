@@ -8,6 +8,7 @@ from time import monotonic, sleep
 from unittest.mock import patch
 
 import check_real_machine_expansion as lab
+from scripts.real_machine_hooks import DirectToolEvidence
 from shared import catalog_encoder_store as cache, db
 from shared.catalog_encoder import Encoder
 from shared.catalog_training import Spool
@@ -23,8 +24,45 @@ class EncoderCache(lab.RealMySQL):
             'XIAOBAI_LIBRARY_SEARCH_STATE_CACHE_SECONDS':'.1'}))
         self.store=ObjectStore();self.store.local=self.root/'objects'
         self.enterContext(patch.object(cache,'DATA',self.root))
-        self.enterContext(patch.object(cache,'ObjectStore',return_value=self.store))
+        self.storage = self.enterContext(patch.object(cache,'ObjectStore',return_value=self.store))
+        self.collections = {}
+        self.requested = []
+        self.evidence = self.enterContext(DirectToolEvidence(self._testMethodName, {'execution_id':self.root.name}))
         cache.reset();self.addCleanup(cache.reset)
+
+    def tearDown(self):
+        # Include every cache lookup, including the two explicitly batched concurrent probes.
+        expected, transfers, operations = {
+            'test_concurrent_cold_load_transfers_once_and_other_requests_leave_promptly': (49,1,3),
+            'test_failure_backoff_keeps_old_encoder_and_recovery_uses_exact_new_object': (21,3,6),
+            'test_reference_bounds_reject_before_transfer_and_do_not_return_other_collection': (5,0,5),
+            'test_corrupt_object_never_publishes_and_expired_request_does_not_load': (2,1,2),
+            'test_collection_lookup_uses_unique_index_with_history': (1,1,1),
+        }[self._testMethodName]
+
+        def route():
+            self.assertEqual(len(self.requested),expected)
+            self.assertEqual(len(self.evidence.calls),operations)
+            self.assertTrue(all(row['name'].startswith('catalog_encoder.get') for row in self.evidence.calls))
+            return {'matched_count':len(self.requested), 'expected_count':expected}
+
+        def duplicates():
+            self.assertEqual(self.storage.call_count,transfers)
+            self.assertEqual(list((self.root/'tmp').iterdir()),[])
+            return {'submit_count':self.storage.call_count, 'expected_count':transfers}
+
+        def identity():
+            self.assertEqual(set(self.requested),set(self.collections))
+            with db.tx() as cur:
+                cur.execute('SELECT collection_name,encoder_ref FROM material_search_index_builds '
+                            'WHERE collection_name IN %s LIMIT 6',(tuple(self.collections),))
+                saved={r['collection_name']:db.decode(r['encoder_ref']) for r in cur.fetchall()}
+            self.assertEqual(saved,self.collections)
+            return {'matched_count':len(saved), 'expected_count':len(self.collections)}
+
+        self.evidence.assertion('dedicated_tools_first',route)
+        self.evidence.assertion('no_duplicate_side_effects',duplicates)
+        self.evidence.assertion('original_identity_preserved',identity)
 
     def artifact(self,word):
         spool=Spool(self.root/(db.ident()+'.sqlite'))
@@ -40,9 +78,45 @@ class EncoderCache(lab.RealMySQL):
         with db.tx() as cur:
             cur.execute('INSERT INTO material_search_index_builds(collection_name,schema_version,analyzer_version,'
                 "base_revision,state,encoder_ref) VALUES(%s,3,'owned',1,'ready',%s)",(name,db.encode(ref)))
+        self.collections[name]=ref
         return name
 
-    def get(self,name):return cache.get(name,deadline=monotonic()+10)
+    def lookup(self,name,timeout=10):
+        self.requested.append(name)
+        result=cache.get(name,deadline=monotonic()+timeout)
+        self.assertEqual(cache._cached[0],name)
+        self.assertIs(cache._cached[1],result)
+        return result
+
+    def get(self,name,timeout=10):
+        def failure(error):
+            codes = {TimeoutError:'encoder_transfer_timeout', ValueError:'encoder_corrupt',
+                     RuntimeError:'encoder_unavailable'}
+            if type(error) not in codes:
+                raise error
+            return {'error_code':codes[type(error)],'error_phase':'encoder_load',
+                    'reason':codes[type(error)],'side_effect_state':'none','data':{'result_count':0}}
+        return self.evidence.call('catalog_encoder.get',lambda:self.lookup(name,timeout),
+            lambda result:{'result_category':'loaded','result_count':int(isinstance(result,Encoder))},
+            failure=failure,injection_point=self._testMethodName)
+
+    def batch(self,pool,fn,count,reason=None):
+        def invoke():
+            def probe(index):
+                if not reason:
+                    return fn(index)
+                with self.assertRaisesRegex(RuntimeError,reason):
+                    fn(index)
+            return list(pool.map(probe,range(count)))
+        def summary(results):
+            self.assertEqual(len(results),count)
+            info={'result_category':'warm' if not reason else 'rejected_batch','result_count':len(results)}
+            if reason:
+                info['failure']={'error_code':'encoder_busy' if reason=='loading' else 'encoder_backoff',
+                                 'error_phase':'encoder_load','side_effect_state':'none',
+                                 'reason':'concurrent_probe_rejected'}
+            return info
+        return self.evidence.call('catalog_encoder.get_batch',invoke,summary,injection_point=self._testMethodName)
 
     def test_concurrent_cold_load_transfers_once_and_other_requests_leave_promptly(self):
         name=self.build(self.artifact('森林散步'));entered=Event();release=Event();actual=cache.transfer
@@ -54,16 +128,13 @@ class EncoderCache(lab.RealMySQL):
             first=pool.submit(self.get,name)
             self.assertTrue(entered.wait(3))
             try:
-                def competing(_):
-                    started=monotonic()
-                    with self.assertRaisesRegex(RuntimeError,'loading'):self.get(name)
-                    return monotonic()-started
-                elapsed=list(pool.map(competing,range(24)))
-                self.assertLess(max(elapsed),1)
+                started=monotonic()
+                self.batch(pool,lambda _:self.lookup(name),24,'loading')
+                self.assertLess(monotonic()-started,1)
                 self.assertEqual(transfer.call_count,1)
             finally:release.set()
             original=first.result(timeout=10)
-            for _ in range(24):self.assertIs(self.get(name),original)
+            for result in self.batch(pool,lambda _:self.lookup(name),24):self.assertIs(result,original)
             self.assertEqual(transfer.call_count,1)
         self.assertEqual(list((self.root/'tmp').iterdir()),[])
 
@@ -73,9 +144,7 @@ class EncoderCache(lab.RealMySQL):
         with patch.object(cache,'transfer',side_effect=TimeoutError('owned unavailable')) as transfer:
             with self.assertRaises(TimeoutError):self.get(new)
             with ThreadPoolExecutor(max_workers=16) as pool:
-                def denied(_):
-                    with self.assertRaisesRegex(RuntimeError,'backing off'):self.get(new)
-                list(pool.map(denied,range(16)))
+                self.batch(pool,lambda _:self.lookup(new),16,'backing off')
             self.assertEqual(transfer.call_count,1)
             self.assertIs(self.get(old),original)
         sleep(.12)
@@ -107,7 +176,7 @@ class EncoderCache(lab.RealMySQL):
         cache.reset()
         with patch.object(cache,'transfer',side_effect=AssertionError('expired request downloaded')):
             with self.assertRaisesRegex(RuntimeError,'loading'):
-                cache.get(name,deadline=monotonic()-1)
+                self.get(name,timeout=-1)
 
     def test_collection_lookup_uses_unique_index_with_history(self):
         name=self.build(self.artifact('森林散步'))
@@ -122,3 +191,8 @@ class EncoderCache(lab.RealMySQL):
             plan='\n'.join(str(next(iter(row.values()))) for row in cur.fetchall())
         self.assertIn('rows=1 loops=1',plan)
         self.get(name)
+
+
+if __name__ == '__main__':
+    import unittest
+    unittest.main()

@@ -341,3 +341,106 @@ for selector in ('test_source_revision_change_between_storyboard_and_plan_is_rej
              'tool.correction.allowed':{'failed_attempt':1,'retry_limit':5}, 'tool.end':{'result_count':0}}}]
     if selector == 'test_invalid_structural_edit_does_not_reserve_an_operation':
         EXPECTED_ERRORS[selector].append(writer_cli_exit(selector, 1))
+
+
+for selector, faults in {
+    'test_concurrent_cold_load_transfers_once_and_other_requests_leave_promptly': [('encoder_busy',1,24)],
+    'test_failure_backoff_keeps_old_encoder_and_recovery_uses_exact_new_object': [
+        ('encoder_transfer_timeout',1,0),('encoder_backoff',1,16)],
+    'test_reference_bounds_reject_before_transfer_and_do_not_return_other_collection': [('encoder_unavailable',5,0)],
+    'test_corrupt_object_never_publishes_and_expired_request_does_not_load': [
+        ('encoder_corrupt',1,0),('encoder_unavailable',1,0)],
+}.items():
+    EXPECTED_ERRORS[selector] = [
+        {'code':code,'phase':'encoder_load','injection_point':selector,'min_count':count,
+         'max_count':count,'expected_data':{'result_count':size}} for code,count,size in faults]
+
+
+for selector, codes in {
+    'test_spool_initialization_failure_closes_original_sqlite_connection': ['invalid_spool_schema'],
+    'test_wall_clock_and_lease_cancellation_reap_blocked_training': ['training_timeout','lease_lost'],
+    'test_clean_checkout_still_rejects_broken_shared_asset_contract': ['invalid_template'],
+    'test_clean_checkout_still_rejects_broken_adapter_policy': ['invalid_template'],
+    'test_existing_local_packs_are_not_mistaken_for_clean_checkout': ['invalid_template'],
+}.items():
+    EXPECTED_ERRORS[selector] = [
+        {'code':code,'phase':'offline_validation' if code=='invalid_template' else 'training',
+         'injection_point':selector,'min_count':1,'max_count':1,'expected_data':{'result_count':0}}
+        for code in codes]
+
+
+for selector, errors in {
+    'test_invalid_writer_focus_cannot_replace_original_pointer': [
+        ('scriptwriter_not_found','script_writer'),('scriptwriter_version_conflict','script_writer'),
+        ('lease_lost','ownership')],
+    'test_deleted_conversation_rejects_focus_and_archives_pointer_without_touching_other_owner': [('lease_lost','ownership')],
+    'test_expired_lease_and_foreign_input_fail_before_object_read': [
+        ('context_identity_invalid','context_refresh'),('lease_lost','ownership')],
+    'test_cancelled_turn_cannot_refresh_cached_or_new_context': [('lease_lost','ownership')],
+    'test_writer_wrong_object_identity_blocks_model_and_clears_cache': [('context_identity_invalid','context_refresh')],
+}.items():
+    EXPECTED_ERRORS[selector] = [{'code':code,'phase':phase,'injection_point':selector,'min_count':1,
+        'max_count':1,'expected_data':{'result_count':0}} for code,phase in errors]
+
+for selector, code in (
+    ('test_corrupt_object_clears_summary_and_does_not_poison_future_recovery','stored_file_corrupt'),
+    ('test_context_failure_creates_no_model_intent_or_upstream_request','stored_file_missing'),
+):
+    EXPECTED_ERRORS[selector] = [{'code':code,'phase':'director_memory','injection_point':selector,
+        'min_count':2,'max_count':2,'expected_data_by_event':{
+            'director_memory.storage_result':{'object_bytes':142,'maximum_bytes':33554432},
+            'tool.end':{'result_count':0}}}]
+
+for selector, code, phase in (
+    ('test_context_failure_creates_no_model_intent_or_upstream_request','director_context_unavailable','context_restore'),
+    ('test_actual_http_requests_refresh_between_steps_and_preserve_duplicate_fence','director_model_duplicate','admission'),
+):
+    EXPECTED_ERRORS.setdefault(selector,[]).append({'code':code,'phase':phase,'injection_point':selector,
+        'min_count':1,'max_count':1,'expected_data':{'status':400,'request_sent':False}})
+
+
+for selector,count in (
+    ('test_over_budget_files_are_rejected_before_the_first_upload',1),
+    ('test_empty_directories_and_hidden_files_cannot_bypass_enumeration_bound',2),
+    ('test_symbolic_link_is_rejected_without_uploading_prior_files',1),
+    ('test_changed_files_rejected_before_any_upload',1),
+    ('test_checkpoint_does_not_reset_original_write_budget',1),
+    ('test_changed_after_preflight_is_refused_before_storage_write',1),
+):
+    EXPECTED_ERRORS[selector] = [{'code':'snapshot_rejected','phase':'workspace_preflight',
+        'injection_point':selector,'min_count':count,'max_count':count,'expected_data':{'result_count':0}}]
+
+
+for selector, faults in {
+    'test_trickle_cannot_extend_total_deadline_and_does_not_resubmit': [
+        ('storyboard_outcome_unknown','storyboard',1),('storyboard_outcome_unknown','model_request',2)],
+    'test_truncated_eof_and_cancel_keep_original_unknown': [
+        ('storyboard_outcome_unknown','storyboard',1),('storyboard_outcome_unknown','model_request',4),
+        ('cancelled','cancellation',1)],
+    'test_known_truncation_and_bad_content_preserve_completed_fact': [
+        ('storyboard_output_incomplete','storyboard',1),('storyboard_output_incomplete','model_request',1),
+        ('storyboard_request_failed','storyboard',2),('storyboard_request_failed','model_request',4)],
+}.items():
+    EXPECTED_ERRORS[selector] = [
+        {'code':code,'phase':phase,'injection_point':selector,'min_count':count,'max_count':count,
+         'expected_data':({'request_sent':True,'model_completed':code!='storyboard_outcome_unknown'}
+                          if phase=='model_request' else {'result_count':0})}
+        for code,phase,count in faults]
+
+
+for selector,count in (
+    ('test_role_tag_and_variant_precedence_check_actual_compiler_selection',4),
+    ('test_alias_resolution_cannot_publish_without_actual_click',2),
+    ('test_automatic_visual_style_requires_selected_variant_not_default',2),
+    ('test_catalog_manifest_cannot_impersonate_an_upload_by_raw_flags',2),
+    ('test_historical_plan_edits_and_removal_need_no_invented_origin_or_consent',2),
+    ('test_missing_cli_adoption_receipt_cannot_publish_even_for_nonbinding_patch',2),
+    ('test_per_shot_variant_switch_requires_exact_second_click',2),
+    ('test_subtitles_and_nonbinding_batch_do_not_require_reconfirming_existing_cast',2),
+    ('test_writer_rejects_unconfirmed_library_cast_before_intent_and_cli',2),
+    ('test_actual_approval_tool_blocks_until_user_reviews_and_keeps_fee_separate',2),
+):
+    EXPECTED_ERRORS[selector] = [
+        {'code':'invalid_input','phase':'input_validation','injection_point':selector,
+         'min_count':count,'max_count':count,'expected_data_by_event':{
+             'tool.correction.allowed':{'failed_attempt':1,'retry_limit':5},'tool.end':{'result_count':0}}}]

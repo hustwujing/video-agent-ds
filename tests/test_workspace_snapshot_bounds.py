@@ -2,7 +2,8 @@
 from pathlib import Path
 import tempfile
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
+from scripts.real_machine_hooks import DirectToolEvidence
 from shared.objects import ObjectStore, digest
 
 
@@ -16,6 +17,59 @@ class SnapshotBounds(unittest.TestCase):
         self.store.profile=None
         self.store.prefix=''
         self.store.put=Mock(return_value={'sha256':'a'*64,'size':1})
+
+        self.evidence = self.enterContext(DirectToolEvidence(self._testMethodName,{'execution_id':self.root.name}))
+        self.roots = []
+        self.operations = []
+        self.enterContext(patch.object(self.store,'snapshot',self.snapshot))
+
+    def observe(self, name, root, invoke):
+        self.roots.append(root)
+        self.operations.append(name)
+        def failure(error):
+            if not isinstance(error,ValueError):
+                raise error
+            return {'error_code':'snapshot_rejected','error_phase':'workspace_preflight',
+                    'reason':'unsafe_or_over_budget','side_effect_state':'none','data':{'result_count':0}}
+        return self.evidence.call(name,invoke,
+            lambda value:{'result_category':'published','result_count':len(value)},
+            failure=failure,injection_point=self._testMethodName)
+
+    def snapshot(self,root,**options):
+        return self.observe('workspace.snapshot',root,lambda:ObjectStore.snapshot(self.store,root,**options))
+
+    def tearDown(self):
+        attempts, puts = {
+            'test_over_budget_files_are_rejected_before_the_first_upload': (1,0),
+            'test_empty_directories_and_hidden_files_cannot_bypass_enumeration_bound': (2,0),
+            'test_valid_snapshot_is_sorted_bounded_and_does_not_publish_control_files': (1,2),
+            'test_symbolic_link_is_rejected_without_uploading_prior_files': (1,0),
+            'test_many_unchanged_inputs_do_not_consume_single_change_budget': (1,21),
+            'test_changed_files_rejected_before_any_upload': (1,0),
+            'test_checkpoint_does_not_reset_original_write_budget': (1,0),
+            'test_portable_json_uses_published_bytes_for_change_count': (2,3),
+            'test_changed_after_preflight_is_refused_before_storage_write': (1,0),
+        }[self._testMethodName]
+
+        def route():
+            operation = ('workspace.put' if self._testMethodName.startswith('test_changed_after_preflight_')
+                         else 'workspace.snapshot')
+            self.assertEqual(self.operations,[operation]*attempts)
+            return {'matched_count':len(self.operations),'expected_count':attempts}
+
+        def duplicate():
+            self.assertEqual(self.store.put.call_count,puts)
+            changes = [call for call in self.store.put.call_args_list if not call.kwargs.get('previous')]
+            self.assertEqual(len(changes),{21:1,3:2}.get(puts,puts))
+            return {'submit_count':self.store.put.call_count,'expected_count':puts}
+
+        def identity():
+            self.assertEqual(self.roots,[self.root]*attempts)
+            return {'matched_count':len(self.roots),'expected_count':attempts}
+
+        self.evidence.assertion('dedicated_tools_first',route)
+        self.evidence.assertion('no_duplicate_side_effects',duplicate)
+        self.evidence.assertion('original_identity_preserved',identity)
 
     def test_over_budget_files_are_rejected_before_the_first_upload(self):
         for index in range(5):(self.root/str(index)).write_bytes(b'x')
@@ -88,7 +142,7 @@ class SnapshotBounds(unittest.TestCase):
         expected=digest(path)
         path.write_bytes(b'changed')
         with self.assertRaisesRegex(ValueError,'changed during publication'):
-            ObjectStore.put(self.store,path,expected=expected)
+            self.observe('workspace.put',path.parent,lambda:ObjectStore.put(self.store,path,expected=expected))
         self.store.put.assert_not_called()
 
 

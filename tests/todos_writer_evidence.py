@@ -1,23 +1,11 @@
 """Observe independent writer transactions; keep the two racing MySQL calls concurrent."""
 from contextlib import ExitStack
 from functools import wraps
-from threading import RLock
 from unittest.mock import patch
 
-from scripts.real_machine_hooks import DirectToolEvidence
+from todos_shared_evidence import ConcurrentEvidence
 from shared import db, scriptwriters
 from v6_generation_process_evidence import failure
-
-
-class WriterEvidence(DirectToolEvidence):
-    def __init__(self, *args):
-        super().__init__(*args)
-        self.lock = RLock()
-
-    def _emit(self, event, **fields):
-        # Only serialize the evidence line, never the transaction under observation.
-        with self.lock:
-            return super()._emit(event, **fields)
 
 
 def writer_failure(error):
@@ -32,7 +20,7 @@ def writer_case(*, tasks, actions, started, published, recovered=0):
         @wraps(method)
         def run(case):
             accepted, requests = {}, {}
-            with WriterEvidence(case._testMethodName, {'execution_id': case.name}) as evidence, ExitStack() as stack:
+            with ConcurrentEvidence(case._testMethodName, {'execution_id': case.name}) as evidence, ExitStack() as stack:
                 def observe(name):
                     actual = getattr(scriptwriters, name)
 
@@ -110,7 +98,7 @@ def writer_tools(actions, operations, sends, *, initializes=1):
             invoke, cli = Tools.call, Tools.cli
             calls, commands = [], []
             identity = {'conversation_id':case.cid, 'turn_id':case.tid}
-            with WriterEvidence(case._testMethodName, identity) as evidence:
+            with ConcurrentEvidence(case._testMethodName, identity) as evidence:
                 def observe(instance, name, args, **options):
                     case.assertEqual(name, 'script_writer_a2a')
                     calls.append(args['action'])
@@ -184,7 +172,7 @@ def handoff(path, *, edits=0, confirmed=True):
             identity = {'conversation_id':case.cid, 'turn_id':first_turn}
             observed, writers, boards, receipts = [], [], [], set()
             invoke, respond = Tools.call, interactions.respond
-            with WriterEvidence(case._testMethodName, identity) as evidence:
+            with ConcurrentEvidence(case._testMethodName, identity) as evidence:
                 def classify(error):
                     if isinstance(error, ValueError):
                         return {'error_code':'invalid_input','error_phase':'input_validation',

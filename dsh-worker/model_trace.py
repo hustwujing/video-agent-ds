@@ -5,6 +5,7 @@ import hmac
 import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import re
 import secrets
 import socket
 import sys
@@ -182,6 +183,9 @@ class Relay:
                 if not 0 < size <= configured('DSH_PROXY_MAX_REQUEST_BYTES'):
                     self.reply(413, 'director_model_body_invalid')
                     return
+                # Shared relays outlive individual turns. Never attribute an early
+                # rejection to the turn that happened to start the harness.
+                request_fields = {} if session_route else fields
                 try:
                     body = self.rfile.read(size)
                     if len(body) != size or self.expired.is_set(): return
@@ -192,8 +196,12 @@ class Relay:
                     if session_route and routed is None:
                         self.reply(400, 'director_model_scope_invalid')
                         return
+                    if session_route:
+                        input_id = self.headers.get('X-Xiaobai-Input') or ''
+                        if re.fullmatch('[0-9a-f]{32}', input_id):
+                            request_fields = {'turn_id':input_id}
                     if self.path == '/v1/messages' and ((should_yield and should_yield()) or routed):
-                        with obs.bind(**fields): self.finish_turn(body)
+                        with obs.bind(**request_fields): self.finish_turn(body)
                         return
                     if session_memory:
                         from working_memory import append_tail
@@ -203,9 +211,11 @@ class Relay:
                                                     self.headers.get('X-Xiaobai-Lease'),
                                                     self.headers.get('X-Xiaobai-Input'), deadline=self.deadline)
                         except Exception as error:
-                            obs.event('director.context_refresh_failed', error_code='director_context_unavailable',
-                                      error_phase='context_restore', side_effect_state='none',
-                                      error_type=type(error).__name__, **exception_details(error))
+                            with obs.bind(**request_fields):
+                                obs.event('director.context_refresh_failed', error_code='director_context_unavailable',
+                                          error_phase='context_restore', side_effect_state='none',
+                                          reason='context_restore_failed', request_sent=False, status=400,
+                                          error_type=type(error).__name__, **exception_details(error))
                             self.reply(400, 'director_context_unavailable')
                             return
                         self.remaining()
@@ -219,9 +229,12 @@ class Relay:
                         context = ledger.reserve(self.headers.get('X-Xiaobai-Session'), self.headers.get('X-Xiaobai-Lease'),
                                                  self.headers.get('X-Xiaobai-Input'), digest)
                         self.request_id = context.pop('request_id')
-                    with obs.bind(**{**fields, **context}): self.forward(body)
+                    with obs.bind(**{**request_fields, **context}): self.forward(body)
                 except ledger.Rejected as error:
-                    obs.event('director.model_rejected', code=error.code, status=error.status)
+                    with obs.bind(**request_fields):
+                        obs.event('director.model_rejected', code=error.code, status=error.status,
+                                  error_code=error.code, error_phase='admission', reason=error.code,
+                                  side_effect_state='none', request_sent=False)
                     try: self.reply(error.status, error.code)
                     except OSError: pass
                 except (ValueError, UnicodeError) as error:

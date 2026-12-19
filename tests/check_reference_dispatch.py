@@ -366,3 +366,7 @@ class ReferenceDispatch(OwnedRedis,unittest.TestCase):
             with db.tx() as cur:
                 cur.execute('SELECT state FROM runtime_protocol_state WHERE protocol=%s',(conversion.PROTOCOL,))
                 self.assertEqual(cur.fetchone()['state'],'building')
+
+
+if __name__ == '__main__':
+    unittest.main()

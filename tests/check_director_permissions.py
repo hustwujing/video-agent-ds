@@ -3,6 +3,7 @@ from time import monotonic
 import re
 
 import check_real_machine_expansion as lab
+from todos_context_evidence import context_calls
 from shared import db,director_context
 from working_memory import format_tasks
 
@@ -24,6 +25,7 @@ class DirectorPermissions(lab.RealMySQL):
 
     def snapshot(self):return director_context.snapshot(self.cid,self.lease,deadline=monotonic()+10)
 
+    @context_calls(3, direct=True)
     def test_snapshot_observes_pending_approved_consumed_and_never_regrants(self):
         aid=self.approval()
         text=format_tasks(self.snapshot(),{})
@@ -37,6 +39,7 @@ class DirectorPermissions(lab.RealMySQL):
         self.assertNotIn('status=approved',text)
         self.assertNotIn('PRIVATE',text)
 
+    @context_calls(2, direct=True)
     def test_rollback_and_foreign_run_are_not_observed(self):
         aid=self.approval('approved')
         foreign=self.approval('approved',run='other-run')
@@ -52,6 +55,7 @@ class DirectorPermissions(lab.RealMySQL):
         with db.tx() as cur:cur.execute('UPDATE conversations SET active_run=NULL WHERE id=%s',(self.cid,))
         self.assertEqual(self.snapshot()['approvals'],[])
 
+    @context_calls(1, direct=True)
     def test_history_scan_and_projection_bytes_are_bounded(self):
         from shared.director_permissions import snapshot
         with db.tx() as cur:
@@ -78,3 +82,8 @@ class DirectorPermissions(lab.RealMySQL):
             self.assertTrue(all(float(rows)*int(loops)<=12 for rows,loops in counts),plan)
         text=format_tasks(self.snapshot(),{})
         self.assertIn('更多',text);self.assertNotIn('PRIVATE',text);self.assertNotIn('shot_99',text)
+
+
+if __name__ == '__main__':
+    import unittest
+    unittest.main()
