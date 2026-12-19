@@ -333,3 +333,19 @@ STORYBOARD_REVISION_STATE_BYTES、GENERATION_SCOPE_TARGET_LIMIT 与 DSH_TOOL_TIM
 每镜按实际 slot_bindings、角色素材及版本复核确认，不可证明一致时回到创作复核，
 不创建付费授权。诊断随 DSH 和 Media 一起发布，检查输入校验与原回执不一致的事件字段，
 禁止利用失败重发上游。历史套件拆分运行保留原 selector、用例 ID 和原始失败记录。
+
+### 已有审批与索引构建表的精确匹配
+
+在 da121b8 对应的历史库演练，审批表原先以 ALTER 追加 consumed_job_id 到 mtime 之后，
+pk_id 和 dedupe_key 两处没有新建库的注释。索引构建表以 ALTER 追加
+idx_material_build_retired 到 idx_material_search_build_mtime 之后。两种历史排列仍在使用。
+只从规范生成完整的另一份预期定义。旧表升级前和升级后复跑都做整表精确匹配；
+不重排列、不改注释、不删除或重建既有索引，不调整索引内部列顺序。
+仍只创建既定新表、增加既定列和索引、更新既定状态说明，任何额外漂移在持久 DDL 前拒绝。
+匹配在本地内存执行，没有额外 SQL、连接或在线分支。
+
+维护前先用具备完整触发器与存储过程可见性的维护账号核实数量。服务账号看到的
+SHOW TRIGGERS 可能为空，禁止以此制作不完整备份。创建空隔离库用单独的管理连接，
+不能在原库维护锁期间新建业务连接。使用 maintenance.restore_into_empty 复原完整快照，
+验证每表行数、摘要、12 个触发器及原队列协议过程返回的 6 个触发器，再在隔离库重复
+执行结构升级。正式转换仍由 migrate_source_todos 独立检查停写、备份并校验历史事实。

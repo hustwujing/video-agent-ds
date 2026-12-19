@@ -13,6 +13,12 @@
 
 `shared/schema.sql` 与 `shared/material_schema.sql` 的全部应用表均执行此规范：`turns.sequence_id` 作为既有无业务意义自增聚簇键，其余旧核心表使用 `pk_id` 或 `id`，原业务键保留唯一索引。`scripts/migrate_final_protocol.py` 只在停写维护屏障内对新数据库副本直接迁移，并按旧主键顺序核对原列摘要；禁止在线随手改表。
 
+### 离线迁移的历史定义
+
+升级前及重入时按完整表定义核对。只有从固定、已演练的历史变更生成的明确预期可以
+作为另一种已知结构。不得统一删除 COMMENT、忽略列属性或对索引内部列排序后接受漂移。
+已有审批与索引构建表的确切差异见[历史结构核验](../../deploy/SOURCE_TODOS_MIGRATION.md#已有审批与索引构建表的精确匹配)。
+
 ## 删除规范
 
 - 对话删除前及后台每批清理前，必须检查原供应商请求是否仍为 submitting/accepted/unknown；历史归档未决记录也阻断清理。使用 `ix_provider_conversation_state(conversation_id,state,pk_id)` 覆盖索引，不扫描终态历史；不得先释放仍需对账的素材引用。已排队/正在 finalizing 的旧删除任务也必须执行保护，等待沿用 `QUEUE_RETRY_SECONDS`。

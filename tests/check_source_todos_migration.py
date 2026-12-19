@@ -232,7 +232,13 @@ class TodosMigration(unittest.TestCase):
                     for table in migration.TABLES:
                         if table not in ('approvals','storyboard_tasks','research_selection_groups','material_search_index_builds'):
                             cur.execute('DROP TABLE ' + table)
-                    cur.execute('ALTER TABLE approvals DROP INDEX ix_approval_run_status')
+                    # Match both historical ALTER sequences, not just fresh schema minus the additions.
+                    cur.execute("ALTER TABLE approvals DROP INDEX ix_approval_run_status, "
+                                "MODIFY pk_id BIGINT NOT NULL AUTO_INCREMENT, MODIFY dedupe_key CHAR(64) NOT NULL, "
+                                "MODIFY consumed_job_id CHAR(32) COMMENT '一次消费绑定的原媒体任务' AFTER mtime")
+                    cur.execute("ALTER TABLE material_search_index_builds DROP INDEX idx_material_build_retired")
+                    cur.execute("ALTER TABLE material_search_index_builds ADD INDEX idx_material_build_retired "
+                                "(state,is_deleted,retired_at,id)")
                     cur.execute('ALTER TABLE storyboard_tasks DROP COLUMN effective_settings')
                     cur.execute('ALTER TABLE material_search_index_builds DROP COLUMN encoder_ref')
                     cur.execute('ALTER TABLE research_selection_groups MODIFY COLUMN ' + migration.RESEARCH_STATE_OLD)

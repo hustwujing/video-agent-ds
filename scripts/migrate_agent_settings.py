@@ -12,6 +12,35 @@ TABLES = ('agent_model_policies', 'conversation_agent_settings',
           'agent_prompt_profiles', 'agent_settings_receipts')
 
 
+def matches_layout(table, actual, expected):
+    """Accept only canonical or the observed, fully specified pre-TODOs layout."""
+    if actual == expected:
+        return True
+    if table == 'approvals':
+        # The original online upgrade appended consumed_job_id after mtime.
+        # Construct an alternative expectation. Never strip facts from the live DDL.
+        consumed = "  `consumed_job_id` char(32) DEFAULT NULL COMMENT '一次消费绑定的原媒体任务',\n"
+        primary = "  PRIMARY KEY (`pk_id`),"
+        fields = (
+            ("  `pk_id` bigint NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',",
+             "  `pk_id` bigint NOT NULL AUTO_INCREMENT,"),
+            ("  `dedupe_key` char(64) NOT NULL COMMENT '同一确认请求的幂等业务键',",
+             "  `dedupe_key` char(64) NOT NULL,"),
+            (consumed, ''), (primary, consumed + primary),
+        )
+    elif table == 'material_search_index_builds':
+        retired = "  KEY `idx_material_build_retired` (`state`,`is_deleted`,`retired_at`,`id`)"
+        modified = "  KEY `idx_material_search_build_mtime` (`mtime`,`id`)"
+        fields = ((retired + ',\n' + modified, modified + ',\n' + retired),)
+    else:
+        return False
+    for old, new in fields:
+        if expected.count(old) != 1:
+            return False
+        expected = expected.replace(old, new, 1)
+    return actual == expected
+
+
 def install_tables(tables, *, appended_columns=None, appended_indexes=None, modified_columns=None):
     """Validate every supplied definition before persistent DDL; fixed caller allowlist."""
     maintenance.require_offline()
@@ -53,7 +82,7 @@ def install_tables(tables, *, appended_columns=None, appended_indexes=None, modi
                         sql = sql.replace('CREATE TEMPORARY TABLE', 'CREATE TABLE')
                         sql = sql.replace('`' + expected + '`', '`' + table + '`')
                         return re.sub(r' AUTO_INCREMENT=\d+', '', sql)
-                    if normalize(actual) != normalize(canonical):
+                    if not matches_layout(table, normalize(actual), normalize(canonical)):
                         addition = appended_columns.get(table)
                         index_addition = appended_indexes.get(table)
                         modification = modified_columns.get(table)
@@ -88,7 +117,7 @@ def install_tables(tables, *, appended_columns=None, appended_indexes=None, modi
                             if normalize(cur.fetchone()['Create Table'])!=normalize(canonical):
                                 raise RuntimeError('Column replacement differs from canonical schema')
                             upgrade='ALTER TABLE '+table+' MODIFY COLUMN '+new_column
-                        if not upgrade or normalize(actual) != normalize(legacy):
+                        if not upgrade or not matches_layout(table, normalize(actual), normalize(legacy)):
                             raise RuntimeError('Settings schema drift; no persistent DDL applied: ' + table)
                         upgrades.append(upgrade)
             finally:
