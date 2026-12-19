@@ -448,6 +448,10 @@ legacy-round-strict1 共 38 项均通过，legacy-round-unit2 共 51 项通过�
 含图像与视频、过期、取消、身份冲突、只读查询超时和配置边界。供应商为受控回执。
 这些证据不能替代线上原请求回收与付费真机验收。
 
+反查实际 CLI 启动环境发现非默认的只读查询时限未传入隔离进程。
+用 13 秒配置先复现子进程缺少该键，在 shared.business._run_cli 仅向生成子进程
+转发该项。legacy-config-after 的 22 项环境与恢复测试通过。
+
 ## M01–M16 完整验收台账
 
 回查此前过程证据还发现 design-review-native-inbox.log 的 SDK 输出管道未关闭警告。

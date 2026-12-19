@@ -134,6 +134,7 @@ obs.event('vision.end',vision_request_id='b'*32,error_code='vision_output_trunca
                 captured.update(kwargs['env'])
                 return SimpleNamespace(returncode=0,stdout=b'{"ok":true,"data":{}}',stderr=b'')
             values={'XIAOBAI_PROVIDER_INFLIGHT_LIMIT':'17','XIAOBAI_PROVIDER_REQUESTS_PER_MINUTE':'7',
+                    'XIAOBAI_EXTERNAL_RECONCILE_REQUEST_SECONDS':'13',
                     'XIAOBAI_PROVIDER_ASSET_RECOVERY_PAGES':'3','XIAOBAI_GENERATION_CONCURRENCY':'5'}
             with patch.dict(os.environ,values),patch('shared.business.process.run',side_effect=execute):
                 _run_cli(['run-generation'],Path(folder),editing=True,
