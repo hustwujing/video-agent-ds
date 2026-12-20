@@ -296,3 +296,7 @@ video_per_sec_by_resolution 的同分辨率估算。未匹配的分辨率仍沿�
 ### 原沙箱连接复用
 
 Media Worker 启动后、载入固定版本 SDK 前将 SANDBOX_SDK_KEEPALIVE_SECONDS 映射到 E2B_KEEPALIVE_EXPIRY。只控制空闲连接复用，不能作为请求超时、执行期限或重试预算。观察期间连接断开仍由 Media Worker 按原 job、lease、sandbox_id 和 execution 续办。禁止因 TLS 失败另建实例或重发已启动的编辑。验证需同时检查 SDK 读取值、空闲后实际 TCP 连接、端到端回执和副作用次数。
+
+### 精确音视频时间线
+
+有同步、精确起点或时长要求时，三种剪辑 Harness 必须回读保存后的成片，逐轨验证用户要求的时间线与声音内容。容器总时长不证明每条轨完整。首条音轨、视频轨的起点和时长以秒计，缺失或非有限值返回 None。缺测需另查时间戳，不能填入容器总时长、零值或把编码尾部填充当成有效音频。

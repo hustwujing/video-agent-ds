@@ -55,6 +55,7 @@ class SandboxSecurityTests(unittest.TestCase):
             self.assertIn('capabilities.command_status', prompt)
             self.assertIn('当前用户任务：', prompt)
             self.assertIn('edit_kit.report_progress', prompt)
+            self.assertIn('audio_duration_seconds', prompt)
         for kind, value in calls:
             if kind == 'config':
                 self.assertEqual(value['api_key'], runner.LOCAL_MODEL_KEY)
@@ -90,6 +91,7 @@ class SandboxSecurityTests(unittest.TestCase):
                 self.assertEqual(env['XIAOBAI_TASK_REPORT'],str(root/'control/reports.ndjson'))
                 self.assertIn('edit_kit.report_progress',runner.POLICY)
                 self.assertIn('shutil.which', runner.POLICY)
+                self.assertIn('audio_duration_seconds', runner.POLICY)
                 self.assertIn('xxd', runner.POLICY)
                 self.assertIn('先生成并关闭交付文件，再调用回读验证', runner.POLICY)
                 if name == 'claude':

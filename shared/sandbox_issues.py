@@ -157,6 +157,7 @@ def diagnostic(value):
 METRICS = frozenset({
     'width', 'height', 'fps', 'avg_frame_rate', 'r_frame_rate', 'frame_count',
     'decoded_frames', 'nb_read_frames', 'duration', 'duration_seconds', 'audio_duration_seconds',
+    'video_start_seconds', 'video_duration_seconds', 'audio_start_seconds',
     'sample_rate', 'audio_rms', 'frequency_hz', 'audio_frequency_hz',
     'pixel_value', 'box_bounds_outside_not_white', 'box_bounds_inside_white',
     'alpha', 'nonzero_alpha_pixels', 'foreground_pixels', 'margin',

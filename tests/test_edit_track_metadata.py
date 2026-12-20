@@ -1,0 +1,48 @@
+"""Exercise the shipped helper on the saved file, without a cloud sandbox."""
+import importlib.util
+import tempfile
+from pathlib import Path
+import unittest
+
+from real_video_edit import command
+
+
+def helper():
+    path = Path(__file__).resolve().parents[1] / 'edit-worker' / 'edit_kit.py'
+    spec = importlib.util.spec_from_file_location('probe_helper',path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class TrackMetadata(unittest.TestCase):
+    def test_container_duration_cannot_hide_short_audio_or_delay(self):
+        kit = helper()
+        with tempfile.TemporaryDirectory() as folder:
+            for name, offset, length in [('full',0,4),('short',0,3.989),('late',.125,3.875),('silent',0,None)]:
+                path = Path(folder) / (name+'.mp4')
+                args = ['ffmpeg','-v','error','-f','lavfi','-i','color=s=64x64:r=12:d=4']
+                if length:
+                    args += ['-itsoffset',str(offset),'-f','lavfi','-i',
+                             f'sine=sample_rate=48000:duration={length}','-c:a','aac']
+                command(args+['-c:v','libx264','-threads','1','-bf','0',str(path)])
+                info = kit.probe(path)
+                self.assertEqual(info['video_duration_seconds'],4)
+                self.assertEqual(info['video_start_seconds'],0)
+                if name == 'late':
+                    self.assertGreater(info['audio_start_seconds'],0)
+                else:
+                    self.assertEqual(info['duration_sec'],4)
+                    self.assertEqual(info['audio_start_seconds'],0 if length else None)
+                    self.assertEqual(info['audio_duration_seconds'],length)
+
+    def test_missing_or_invalid_duration_is_unmeasured(self):
+        kit = helper()
+        for value in (None, 'N/A', '', '-10', 'inf', 'nan', []):
+            self.assertIsNone(kit._track_seconds({'duration':value},'duration'))
+        self.assertEqual(kit._track_seconds({'start_time':'-0.010'},'start_time'),-.01)
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'broken.mp4'
+            path.write_bytes(b'invalid fixture')
+            with self.assertRaisesRegex(RuntimeError,'ffprobe exited with code'):
+                kit.probe(path)

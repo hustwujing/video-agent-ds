@@ -261,29 +261,41 @@ def _parse_fps(rate_str: str | None) -> float:
         return 0.0
 
 
+def _track_seconds(stream, key):
+    if not stream:
+        return None
+    try:
+        seconds = float(stream.get(key))
+    except (ValueError, TypeError, OverflowError):
+        return None
+    if not math.isfinite(seconds) or (key == "duration" and seconds < 0):
+        return None
+    return seconds
+
+
 def probe(path: str | Path) -> dict[str, Any]:
-    """Probe a media file with ffprobe and return compact metadata."""
-    p = Path(path)
-    if not p.exists():
+    """Read container duration_sec and first video/audio stream timestamps in seconds.
+
+    Check video_start_seconds, video_duration_seconds, audio_start_seconds and
+    audio_duration_seconds separately. None means absent or unmeasured.
+    Container duration and declared frame rate do not prove track length or frame count.
+    """
+    p = Path(path).resolve()
+    if not p.is_file():
         raise FileNotFoundError(f"Media file not found: {p}")
-    r = subprocess.run(
-        [
-            "ffprobe",
-            "-v",
-            "error",
-            "-show_entries",
-            "format=duration,size:stream=codec_type,codec_name,width,height,avg_frame_rate,r_frame_rate,sample_rate,channels",
-            "-of",
-            "json",
-            str(p),
-        ],
-        capture_output=True,
-        text=True,
-        timeout=20.0,
-    )
-    if r.returncode != 0:
-        raise RuntimeError(f"ffprobe failed for {p}: {r.stderr[-400:]}")
-    raw = json.loads(r.stdout or "{}")
+    args = ["ffprobe", "-v", "error", "-max_streams", "64", "-show_entries",
+            "format=duration,size:stream=codec_type,codec_name,width,height,avg_frame_rate,"
+            "r_frame_rate,sample_rate,channels,start_time,duration", "-of", "json", str(p)]
+    with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
+        result = subprocess.run(args, stdout=output, stderr=errors, stdin=subprocess.DEVNULL, timeout=20)
+        if result.returncode:
+            errors.seek(max(0, errors.tell()-400))
+            tail = errors.read(400).decode(errors="replace")
+            raise RuntimeError(f"ffprobe exited with code {result.returncode}: {tail}")
+        if output.tell() > 65536:
+            raise RuntimeError("ffprobe metadata exceeds 64 KiB")
+        output.seek(0)
+        raw = json.loads(output.read(65536))
     streams = raw.get("streams") or []
     v_stream = next((s for s in streams if s.get("codec_type") == "video"), {})
     a_stream = next((s for s in streams if s.get("codec_type") == "audio"), None)
@@ -291,6 +303,10 @@ def probe(path: str | Path) -> dict[str, Any]:
     return {
         "path": str(p.resolve()),
         "duration_sec": round(float(fmt.get("duration") or 0.0), 3),
+        "video_start_seconds": _track_seconds(v_stream, "start_time"),
+        "video_duration_seconds": _track_seconds(v_stream, "duration"),
+        "audio_start_seconds": _track_seconds(a_stream, "start_time"),
+        "audio_duration_seconds": _track_seconds(a_stream, "duration"),
         "width": int(v_stream.get("width") or 0),
         "height": int(v_stream.get("height") or 0),
         "fps": _parse_fps(v_stream.get("avg_frame_rate")) or _parse_fps(v_stream.get("r_frame_rate")),
