@@ -13,7 +13,25 @@ let stage='session';
   const context=await browser.newContext({serviceWorkers:'block',viewport:{width:1280,height:900}});
   await context.addCookies([{name:"xiaobai_session",value:sid,url:base}]);
   const page=await context.newPage();
-  const writes=[],errors=[];
+  const writes=[],errors=[],pending=new Set();
+  let lastAsset=0,assetResponses=0;
+  const ownedMedia=request=>{
+   const url=request.url();
+   return url.startsWith(base+"api/conversations/"+cid+"/") &&
+    (url.includes("/assets/")||url.includes("/media/"));
+  };
+  page.on("request",request=>{
+   if(!ownedMedia(request))return;
+   pending.add(request);lastAsset=Date.now();
+  });
+  for(const event of ["requestfinished","requestfailed"])page.on(event,request=>{
+   if(pending.delete(request))lastAsset=Date.now();
+  });
+  page.on("response",response=>{
+   if(!ownedMedia(response.request()))return;
+   assetResponses++;
+   if(response.status()>=400)errors.push("media_http_"+response.status());
+  });
   page.on("pageerror",e=>errors.push(e.name));
   await page.route("**/*",route=>{
    const method=route.request().method();
@@ -47,7 +65,16 @@ let stage='session';
    verdicts.push({id,visible:true,reason,message_sha256:hash(text),copies:await p.count(),width:b.width,height:b.height});
   }
   stage="requests";
-  assert(!writes.length&&!errors.length);
-  process.stdout.write(JSON.stringify({verdicts,writes,errors}));
+  // Scrolling can trigger a second lazy load. Keep the owner alive until
+  // same-session preview requests settle. SSE remains open and is unrelated.
+  const deadline=Date.now()+10000;
+  lastAsset=Date.now();
+  while(pending.size||Date.now()-lastAsset<1000){
+   assert(Date.now()<deadline);
+   await page.waitForTimeout(100);
+  }
+  await context.close();
+  assert(!pending.size&&!writes.length&&!errors.length);
+  process.stdout.write(JSON.stringify({verdicts,writes,errors,assetResponses}));
  }finally{await browser.close()}
 })().catch(()=>{process.stderr.write(stage);process.exitCode=1});
