@@ -17,7 +17,8 @@ import zipfile
 
 from check_real_machine_expansion import RealMySQL
 import agent_job
-from shared import db, task_contract
+from scripts.real_machine_hooks import DirectToolEvidence
+from shared import db, task_contract, telemetry
 from shared.errors import OperationError
 from shared.objects import ObjectStore
 from shared.settings import DATA
@@ -26,13 +27,14 @@ from shared.settings import DATA
 class UploadHTTP:
     """Tiny bounded S3 endpoint enforcing the direct-upload ETag contract."""
     def __init__(self):
-        self.objects = {}; self.gets = 0
+        self.objects = {}; self.gets = self.puts = self.pinned_empty = 0
         owner = self
 
         class Handler(BaseHTTPRequestHandler):
             def log_message(self, *args): pass
 
             def do_PUT(self):
+                owner.puts += 1
                 size = int(self.headers['Content-Length'])
                 if not 0 <= size <= 1024**2:
                     self.send_error(413); return
@@ -51,6 +53,8 @@ class UploadHTTP:
                 etag = '"' + hashlib.md5(data).hexdigest() + '"'
                 if self.headers.get('If-Match', etag) != etag:
                     self.send_error(412); return
+                if head and not data and self.headers.get('If-Match') == etag:
+                    owner.pinned_empty += 1
                 if not head: owner.gets += 1
                 self.send_response(200)
                 self.send_header('Content-Length', str(len(data)))
@@ -97,11 +101,60 @@ class UploadedInputs(RealMySQL):
         self.files = LocalSandboxFiles(Path(self.temp.name))
         self.sandbox = types.SimpleNamespace(files=self.files)
         _, self.cid, _, _ = self.conversation()
+        self.trace = self.enterContext(DirectToolEvidence(self._testMethodName,{'conversation_id':self.cid}))
+        self.uploads = {}
+        self.stages = []
+
+    def tearDown(self):
+        puts, stages, writes = {
+            'test_direct_uploads_of_arbitrary_file_types_get_exact_digests':(6,6,6),
+            'test_revision_reuses_frozen_bytes_and_recovery_rebuilds_missing_manifest':(1,3,2),
+            'test_changed_upload_etag_fails_before_sandbox_file_delivery':(1,1,0),
+            'test_foreign_conversation_cannot_stage_uploaded_bytes':(1,1,0),
+        }[self._testMethodName]
+
+        def identity():
+            with db.tx() as cur:
+                cur.execute('SELECT id,object_ref FROM assets WHERE conversation_id=%s LIMIT 7',(self.cid,))
+                saved = {row['id']:db.decode(row['object_ref']) for row in cur.fetchall()}
+            self.assertEqual(saved,{key:val[0] for key,val in self.uploads.items()})
+            self.assertEqual(len(saved),puts)
+            self.assertEqual(len(self.stages),stages if writes else 0)
+            for item in self.stages:
+                ref, digest = self.uploads[item['input_ref'].removeprefix('asset:')]
+                self.assertEqual((item['ref'],item['sha256']),(ref,digest))
+            return dict(matched_count=len(saved),expected_count=puts)
+
+        def route():
+            pairs = ['storage.direct_upload','sandbox.prepare_inputs']
+            expected = pairs*puts + ['sandbox.prepare_inputs']*(stages-puts)
+            self.assertEqual([call['name'] for call in self.trace.calls],expected)
+            self.assertEqual([call['outcome'] for call in self.trace.calls],
+                             ['completed']*(len(expected)-int(not writes)) + ([] if writes else ['failed']))
+            return dict(matched_count=len(self.trace.calls),expected_count=len(expected))
+
+        def unique():
+            # Empty uploads verify size by HEAD only, before writing a zero-byte file.
+            empty = sum(ref['size']==0 for ref,_ in self.uploads.values())
+            self.assertEqual(self.http.pinned_empty,empty)
+            self.assertEqual((self.http.puts,self.http.gets,self.files.writes),(puts,writes-empty,writes))
+            self.assertFalse(list(Path(self.temp.name).rglob('*.pending')))
+            return dict(submit_count=self.http.puts,resource_count=self.files.writes,expected_count=writes)
+
+        self.trace.assertion('original_identity_preserved',identity)
+        self.trace.assertion('dedicated_tools_first',route)
+        self.trace.assertion('no_duplicate_side_effects',unique)
 
     def restore_environment(self):
         os.environ.clear(); os.environ.update(self.environment)
 
     def upload(self, name, raw, media_type='application/octet-stream'):
+        aid, ref = self.trace.call('storage.direct_upload',lambda:self._upload(name,raw,media_type),
+            lambda row:dict(result_category='etag_verified',actual_bytes=row[1]['size']))
+        self.uploads[aid] = ref, hashlib.sha256(raw).hexdigest()
+        return aid, ref
+
+    def _upload(self, name, raw, media_type):
         aid = db.ident()
         ref, _, _ = self.store.upload_intent(db.ident(), len(raw), media_type)
         self.store.client.put_object(Bucket=self.store.bucket, Key=self.store.key(ref),
@@ -117,8 +170,18 @@ class UploadedInputs(RealMySQL):
         spec = task_contract.normalize_request({'input_mode':'selected',
             'input_refs':[{'ref':'asset:'+aid, 'role':role}], 'upload_ids':[aid],
             'result_mode':'files', 'expected_artifacts':['result.bin']})
-        return agent_job.prepare_inputs(self.sandbox, {'conversation_id':cid or self.cid}, spec,
-                                        self.store, {}, previous=previous)
+        def rejected(exc):
+            if not isinstance(exc,OperationError):
+                return {}
+            return dict(error_code=exc.failure.code,error_phase=exc.failure.phase,reason=exc.failure.code,
+                        data=dict(resource_count=self.files.writes))
+        items = self.trace.call('sandbox.prepare_inputs',
+            lambda:agent_job.prepare_inputs(self.sandbox, {'conversation_id':cid or self.cid}, spec,
+                                            self.store, {}, previous=previous),
+            lambda rows:dict(result_category='staged',result_count=len(rows),resource_count=self.files.writes),
+            failure=rejected,injection_point=self._testMethodName)
+        self.stages.extend(items)
+        return items
 
     def test_direct_uploads_of_arbitrary_file_types_get_exact_digests(self):
         archive = io.BytesIO()
@@ -158,7 +221,8 @@ class UploadedInputs(RealMySQL):
         aid, ref = self.upload('measurements.csv', b'one,two\n')
         key = '/' + self.store.bucket + '/' + self.store.key(ref)
         self.http.objects[key] = (b'two,one\n', 'application/octet-stream')
-        with self.assertRaises(OperationError) as caught: self.stage(aid)
+        with telemetry.bind(reason='storage_read_failed'), self.assertRaises(OperationError) as caught:
+            self.stage(aid)
         self.assertEqual(caught.exception.failure.code, 'storage_read_failed')
         self.assertEqual(self.files.writes, 0)
 

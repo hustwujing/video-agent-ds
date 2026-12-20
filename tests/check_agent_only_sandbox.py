@@ -12,13 +12,25 @@ from types import SimpleNamespace
 import unittest
 
 import check_real_machine_expansion as lab
-from shared import db, edit_runtime, media, task_contract, turns
+from shared import db, edit_runtime, media, task_contract, telemetry, turns
 from shared.errors import OperationError, from_exception
 from shared.settings import DATA, ROOT
 from tools import BY_NAME, Tools
+from scripts.real_machine_hooks import DirectToolEvidence
+from v6_research_hooks import OwnedRedis
 
 
 class AgentOnlySandbox(lab.RealMySQL):
+    @classmethod
+    def setUpClass(cls):
+        class Cache(OwnedRedis):
+            pass
+        Cache.setUpClass()
+        cls.addClassCleanup(Cache.tearDownClass)
+        super().setUpClass()
+        os.environ.update(XIAOBAI_REDIS_URL=Cache.redis_url, XIAOBAI_SANDBOX_HARNESSES='deepseek',
+                          XIAOBAI_SANDBOX_MODEL_DEEPSEEK='controlled')
+
     def setUp(self):
         os.environ['XIAOBAI_LIBRARY_SYNC_ENABLED'] = '0'
         self.uid, self.cid, self.tid, self.lease = self.conversation(lease=True)
@@ -26,6 +38,69 @@ class AgentOnlySandbox(lab.RealMySQL):
         self.folder = tempfile.TemporaryDirectory(dir=DATA/'tmp', prefix='agent-only-')
         self.addCleanup(self.folder.cleanup)
         self.root = Path(self.folder.name)
+        os.environ['XIAOBAI_REDIS_PREFIX'] = 'agent-only:' + self.cid
+        self.observed = []
+        self.trace = self.enterContext(DirectToolEvidence(self._testMethodName,
+            {'conversation_id':self.cid, 'turn_id':self.tid}))
+
+    def invoke(self, name, operation):
+        def summary(value):
+            rows = value if isinstance(value,list) else [value]
+            if name!='sandbox.stage_runner':
+                self.observed.extend(row['job_id'] for row in rows)
+            return dict(result_category='runtime_profile' if name=='sandbox.stage_runner' else 'job_receipt',
+                        result_count=len(rows))
+
+        def failure(exc):
+            if isinstance(exc,ValueError):
+                code,phase = 'invalid_input','input_validation'
+            elif isinstance(exc,db.LeaseLost):
+                code,phase = 'lease_lost','ownership'
+            elif isinstance(exc,OperationError):
+                code,phase = exc.failure.code,exc.failure.phase
+            else:
+                return {}
+            return dict(error_code=code,error_phase=phase,reason=code,data=dict(result_count=0))
+
+        return self.trace.call(name,operation,summary,failure=failure,injection_point=self._testMethodName)
+
+    def tearDown(self):
+        path, receipts = {
+            'test_retired_tool_and_direct_submission_cannot_create_tasks':
+                (['run_edit_script','media.edit_script','media.unknown_execution'],0),
+            'test_checkpoint_refresh_directs_custom_work_to_agent_without_code_fields':(['run_sandbox_task'],1),
+            'test_parallel_duplicate_agent_submissions_keep_one_job_and_cancel_releases':
+                (['media.concurrent_submit','media.submit'],5),
+            'test_expired_lease_does_not_admit_agent_task':(['media.submit'],0),
+            'test_historical_failed_script_callback_cannot_create_new_agent_task':(['run_sandbox_task'],0),
+            'test_arbitrary_attachment_identity_survives_agent_admission':(['media.submit'],1),
+            'test_missing_optional_media_tools_does_not_block_agent_preparation':(['sandbox.stage_runner'],0),
+        }[self._testMethodName]
+        with db.tx() as cur:
+            cur.execute('SELECT id,kind,turn_id,status FROM media_jobs WHERE conversation_id=%s LIMIT 2',(self.cid,))
+            rows = cur.fetchall()
+
+        def identity():
+            self.assertEqual(len(self.observed),receipts)
+            self.assertEqual(set(self.observed),{row['id'] for row in rows})
+            self.assertTrue(all(row['turn_id']==self.tid and row['kind']=='agent_edit' for row in rows))
+            return dict(result_count=len(rows),matched_count=len(self.observed))
+
+        def route():
+            self.assertEqual([call['name'] for call in self.trace.calls],path)
+            outcome = 'completed' if receipts or path==['sandbox.stage_runner'] else 'failed'
+            self.assertEqual([call['outcome'] for call in self.trace.calls],[outcome]*len(path))
+            return dict(matched_count=len(self.trace.calls),expected_count=len(path))
+
+        def unique():
+            self.assertEqual(len(rows),int(bool(receipts)))
+            self.assertTrue(all(row['status']=='cancelled' for row in rows))
+            return dict(resource_count=len(rows),expected_count=int(bool(receipts)))
+
+        self.trace.assertion('original_identity_preserved',identity)
+        self.trace.assertion('dedicated_tools_first',route)
+        self.trace.assertion('no_duplicate_side_effects',unique)
+
 
     def spec(self, **changes):
         return {'title': 'owned Agent task', 'instruction': '核验当前环境并汇报实际结果',
@@ -43,11 +118,14 @@ class AgentOnlySandbox(lab.RealMySQL):
     def test_retired_tool_and_direct_submission_cannot_create_tasks(self):
         self.assertNotIn('run_edit_script', BY_NAME)
         tool = Tools({'id': self.cid, 'lease': self.lease}, {'id': self.tid}, self.root)
-        with self.assertRaisesRegex(ValueError, 'run_sandbox_task'):
-            tool.call('run_edit_script', {'code': 'raise RuntimeError("must not execute")'})
+        with telemetry.bind(error_phase='input_validation',reason='invalid_input'), self.assertRaisesRegex(
+                ValueError, 'run_sandbox_task'):
+            self.invoke('run_edit_script',lambda:tool.call('run_edit_script',
+                {'code': 'raise RuntimeError("must not execute")'}))
         for kind in ('edit_script', 'unknown_execution'):
             with self.assertRaises(ValueError) as caught:
-                media.submit(self.cid, self.lease, self.tid, kind, '', {'code': 'print(1)'})
+                self.invoke('media.'+kind,lambda:media.submit(self.cid, self.lease, self.tid,
+                                                            kind, '', {'code': 'print(1)'}))
             failure = from_exception(caught.exception)
             self.assertEqual((failure.code, failure.phase, failure.side_effect_state),
                              ('invalid_input', 'input_validation', 'none'))
@@ -59,12 +137,14 @@ class AgentOnlySandbox(lab.RealMySQL):
         self.assertIn('沙箱 Agent', text)
         self.assertNotIn('code', BY_NAME['run_sandbox_task']['properties'])
         tool = Tools({'id': self.cid, 'lease': self.lease}, {'id': self.tid}, self.root)
-        result = tool.call('run_sandbox_task', self.spec())
+        result = self.invoke('run_sandbox_task',lambda:tool.call('run_sandbox_task', self.spec()))
         with db.tx() as cur:
             cur.execute('SELECT kind,payload FROM media_jobs WHERE id=%s', (result['job_id'],))
             row = cur.fetchone()
             self.assertEqual(row['kind'], 'agent_edit')
-            self.assertNotIn('code', db.decode(row['payload']))
+            payload = db.decode(row['payload'])
+            self.assertNotIn('code',payload)
+            self.assertEqual((payload['harness'],payload['model']),('deepseek','controlled'))
             media.cancel(cur, self.cid, result['job_id'])
 
     def test_parallel_duplicate_agent_submissions_keep_one_job_and_cancel_releases(self):
@@ -73,26 +153,26 @@ class AgentOnlySandbox(lab.RealMySQL):
             barrier.wait(10)
             return self.submit()
         with ThreadPoolExecutor(max_workers=4) as pool:
-            results = list(pool.map(submit, range(4)))
+            results = self.invoke('media.concurrent_submit',lambda:list(pool.map(submit, range(4),timeout=20)))
         self.assertEqual(len({row['job_id'] for row in results}), 1)
         jid = results[0]['job_id']
         with db.tx() as cur:
             self.assertEqual(media.cancel(cur, self.cid, jid), 'cancelled')
             cur.execute('SELECT job_id FROM media_job_queue WHERE job_id=%s AND is_deleted=0', (jid,))
             self.assertIsNone(cur.fetchone())
-        self.assertEqual(self.submit(), {'job_id': jid, 'status': 'cancelled'})
+        self.assertEqual(self.invoke('media.submit',self.submit), {'job_id': jid, 'status': 'cancelled'})
 
     def test_expired_lease_does_not_admit_agent_task(self):
         with db.tx() as cur:
             cur.execute('UPDATE conversations SET lease_until=NOW(6)-INTERVAL 1 SECOND WHERE id=%s', (self.cid,))
-        with self.assertRaises(db.LeaseLost): self.submit()
+        with self.assertRaises(db.LeaseLost): self.invoke('media.submit',self.submit)
         self.assert_empty()
 
     def test_historical_failed_script_callback_cannot_create_new_agent_task(self):
         tool = Tools({'id': self.cid, 'lease': self.lease}, {'id': self.tid}, self.root)
         tool.request = {'kind': 'edit_script', 'status': 'failed'}
         with self.assertRaises(OperationError) as caught:
-            tool.call('run_sandbox_task', self.spec())
+            self.invoke('run_sandbox_task',lambda:tool.call('run_sandbox_task', self.spec()))
         self.assertEqual(caught.exception.failure.code, 'sandbox_retry_requires_user')
         self.assert_empty()
 
@@ -101,7 +181,8 @@ class AgentOnlySandbox(lab.RealMySQL):
         with db.tx() as cur:
             cur.execute("INSERT INTO assets(id,conversation_id,name,media_type,object_ref) VALUES(%s,%s,'no-extension','application/octet-stream',%s)",
                         (aid, self.cid, db.encode({'size': 0, 'sha256': hashlib.sha256(b'').hexdigest()})))
-        result = self.submit(input_mode='selected', input_refs=[{'ref': 'asset:'+aid, 'role': 'source'}])
+        result = self.invoke('media.submit',lambda:self.submit(input_mode='selected',
+            input_refs=[{'ref': 'asset:'+aid, 'role': 'source'}]))
         with db.tx() as cur:
             cur.execute('SELECT payload FROM media_jobs WHERE id=%s', (result['job_id'],))
             self.assertEqual(db.decode(cur.fetchone()['payload'])['input_refs'][0]['ref'], 'asset:'+aid)
@@ -116,7 +197,8 @@ class AgentOnlySandbox(lab.RealMySQL):
         class Commands:
             def run(self, command, **kwargs):
                 return SimpleNamespace(stdout=json.dumps({'ffmpeg': None, 'probe_status': {'ffmpeg': 'missing'}}))
-        result = aliyun.stage_runner(SimpleNamespace(files=Files(), commands=Commands()), 'owned-no-media')
+        result = self.invoke('sandbox.stage_runner',lambda:aliyun.stage_runner(
+            SimpleNamespace(files=Files(), commands=Commands()), 'owned-no-media'))
         self.assertEqual(result['probe_status']['ffmpeg'], 'missing')
         self.assertIsNone(result['ffmpeg'])
         self.assertEqual(len(staged), 2)
@@ -131,11 +213,40 @@ class AgentEnvironment(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=DATA/'tmp', prefix='agent-reference-') as folder:
             root = Path(folder)
             for name, raw in edit_runtime.bundle()[0].items(): (root/name).write_bytes(raw)
-            run = subprocess.run([sys.executable, '-c', code], cwd=root,
-                env={**os.environ, 'PYTHONPATH': os.pathsep.join((str(root), str(ROOT/'sandbox-runtime'), str(ROOT/'shared'))), **extra},
-                capture_output=True, text=True, timeout=30)
+            trace = self.enterContext(DirectToolEvidence(self._testMethodName,{'execution_id':root.name}))
+            calls = []
+            def invoke():
+                calls.append(root)
+                return subprocess.run([sys.executable, '-c', code], cwd=root,
+                    env={**os.environ, 'PYTHONPATH': os.pathsep.join((str(root), str(ROOT/'sandbox-runtime'),
+                        str(ROOT/'shared'))), **extra}, capture_output=True, text=True, timeout=30)
+            run = trace.call('sandbox.local_probe',invoke,
+                lambda value:dict(result_category='local_probe',response_bytes=len(value.stdout.encode())))
             self.assertEqual(run.returncode, 0, run.stderr)
-            return json.loads(run.stdout)
+            self.assertFalse(run.stderr)
+            self.assertLessEqual(len(run.stdout.encode()),65536)
+            result = json.loads(run.stdout)
+
+            def identity():
+                self.assertEqual(calls,[root])
+                for name, raw in edit_runtime.bundle()[0].items():
+                    self.assertEqual((root/name).read_bytes(),raw)
+                return dict(matched_count=len(calls))
+
+            def route():
+                self.assertIsInstance(result,dict)
+                self.assertEqual(run.args,[sys.executable,'-c',code])
+                self.assertEqual(trace.calls[0]['name'],'sandbox.local_probe')
+                return dict(result_count=len(result))
+
+            def unique():
+                self.assertEqual((len(trace.calls),len(calls)),(1,1))
+                return dict(submit_count=len(calls),expected_count=1)
+
+            trace.assertion('original_identity_preserved',identity)
+            trace.assertion('dedicated_tools_first',route)
+            trace.assertion('no_duplicate_side_effects',unique)
+            return result
 
     def test_retired_cli_and_worker_refuse_execution_before_staging(self):
         result = self.child('''import importlib.util,json,subprocess,sys

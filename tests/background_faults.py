@@ -280,6 +280,40 @@ def mcp_rules(selector):
 
 
 def rules(suite, selector):
+    if suite == 'check_sandbox_environment':
+        failures = {
+            'test_probe_stops_excess_output_and_discards_failed_output':
+                [('output_limit',1,0),('unverified',1,0)],
+            'test_deadline_kills_descendants_and_cannot_restart_expired_probes':[('timeout',2,0)],
+            'test_inventory_truncation_and_invalid_metadata_remain_explicit':
+                [('truncated',1,256),('unverified',4,0)],
+        }.get(selector,[])
+        return [dict(code='inventory_'+status,phase='environment_probe',injection_point=selector,
+                     min_count=count,max_count=count,expected_data=dict(result_count=size))
+                for status,count,size in failures]
+    if suite == 'check_uploaded_sandbox_inputs':
+        if selector == 'test_changed_upload_etag_fails_before_sandbox_file_delivery':
+            return [dict(code='storage_read_failed',phase='storage_read',injection_point=selector,
+                         min_count=2,max_count=2,expected_data_by_event={
+                             'object.access_failed':dict(http_status=412),'tool.end':dict(resource_count=0)})]
+        if selector == 'test_foreign_conversation_cannot_stage_uploaded_bytes':
+            return [dict(code='sandbox_input_missing',phase='input_validation',injection_point=selector,
+                         min_count=1,max_count=1,expected_data=dict(resource_count=0))]
+    if suite == 'check_agent_only_sandbox':
+        if selector == 'test_retired_tool_and_direct_submission_cannot_create_tasks':
+            return [dict(code='invalid_input',phase='input_validation',injection_point=selector,
+                         min_count=4,max_count=4,expected_data_by_event={
+                             'tool.correction.allowed':dict(failed_attempt=1,retry_limit=5),
+                             'tool.end':dict(result_count=0)})]
+        fault = {
+            'test_expired_lease_does_not_admit_agent_task':('lease_lost','ownership',1),
+            'test_historical_failed_script_callback_cannot_create_new_agent_task':
+                ('sandbox_retry_requires_user','retry_policy',1),
+        }.get(selector)
+        if fault:
+            code,phase,count = fault
+            return [dict(code=code,phase=phase,injection_point=selector,min_count=count,max_count=count,
+                         expected_data=dict(result_count=0))]
     if suite == 'check_sse_rejections':
         expected = {
             'test_two_conversation_streams_span_instances_and_third_waits_until_release':[('conversation',429,2)],

@@ -8,6 +8,8 @@ import sys
 import tempfile
 import time
 import unittest
+import uuid
+from scripts.real_machine_hooks import DirectToolEvidence
 
 from shared.settings import DATA, ROOT
 
@@ -18,13 +20,74 @@ spec.loader.exec_module(runtime)
 
 
 class SandboxEnvironment(unittest.TestCase):
+    def setUp(self):
+        self.trace = self.enterContext(DirectToolEvidence(self._testMethodName,{'execution_id':uuid.uuid4().hex}))
+        self.inputs = []
+        self.statuses = []
+
+    def observe(self, name, source, invoke, measure):
+        def operation():
+            self.inputs.append(source)
+            return invoke()
+        def summary(result):
+            status, count = measure(result)
+            self.statuses.append(status)
+            data = dict(result_category=status,result_count=count)
+            if status != 'verified':
+                data['failure'] = dict(error_code='inventory_'+status,error_phase='environment_probe',
+                                       reason='inventory_'+status,side_effect_state='none')
+            return data
+        return self.trace.call(name,operation,summary,injection_point=self._testMethodName)
+
+    def probe(self,args,deadline):
+        return self.observe('inventory.command',tuple(args),lambda:runtime.probe_command(args,deadline),
+                            lambda row:(row[0],len(row[1])))
+
+    def inspect_packages(self,payload):
+        return self.observe('inventory.packages',payload,lambda:runtime.installed_distributions(lambda *_:payload),
+                            lambda row:(row['status'],len(row['items'])))
+
+    def tearDown(self):
+        name, expected = {
+            'test_actual_inventory_covers_general_tools_and_installed_versions':('inventory.child',['verified']),
+            'test_refresh_discovers_new_tools_without_executing_or_importing_them':('inventory.child',['verified']),
+            'test_probe_stops_excess_output_and_discards_failed_output':
+                ('inventory.command',['output_limit','unverified']),
+            'test_deadline_kills_descendants_and_cannot_restart_expired_probes':
+                ('inventory.command',['timeout','timeout']),
+            'test_inventory_truncation_and_invalid_metadata_remain_explicit':
+                ('inventory.packages',['truncated']+['unverified']*4),
+        }[self._testMethodName]
+
+        def identity():
+            self.assertEqual(self.statuses,expected)
+            self.assertEqual(Path(runtime.__file__).resolve(),(ROOT/'edit-worker/remote_worker.py').resolve())
+            return dict(matched_count=len(self.statuses),expected_count=len(expected))
+
+        def route():
+            self.assertEqual([call['name'] for call in self.trace.calls],[name]*len(expected))
+            return dict(matched_count=len(self.trace.calls),expected_count=len(expected))
+
+        def unique():
+            self.assertEqual(len(set(self.inputs)),len(expected))
+            self.assertEqual(len({call['id'] for call in self.trace.calls}),len(expected))
+            return dict(submit_count=len(self.inputs),expected_count=len(expected))
+
+        self.trace.assertion('original_identity_preserved',identity)
+        self.trace.assertion('dedicated_tools_first',route)
+        self.trace.assertion('no_duplicate_side_effects',unique)
+
     def child(self, code):
         with tempfile.TemporaryDirectory(dir=DATA / "tmp", prefix="inventory-") as folder:
-            result = subprocess.run([sys.executable, "-c", code], cwd=folder,
-                env={**os.environ, "PYTHONPATH": str(ROOT / "edit-worker")},
-                capture_output=True, text=True, timeout=30)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            return json.loads(result.stdout)
+            def invoke():
+                result = subprocess.run([sys.executable, "-c", code], cwd=folder,
+                    env={**os.environ, "PYTHONPATH": str(ROOT / "edit-worker")},
+                    capture_output=True, text=True, timeout=30)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertFalse(result.stderr)
+                self.assertLessEqual(len(result.stdout.encode()),65536)
+                return json.loads(result.stdout)
+            return self.observe('inventory.child',code,invoke,lambda result:('verified',len(result)))
 
     def test_actual_inventory_covers_general_tools_and_installed_versions(self):
         result = self.child('''import json,importlib.metadata,shutil
@@ -69,11 +132,11 @@ print(json.dumps({'refreshed':True,'no_workspace_import':True}))
 
     def test_probe_stops_excess_output_and_discards_failed_output(self):
         started = time.monotonic()
-        status, raw = runtime.probe_command([sys.executable, "-c",
+        status, raw = self.probe([sys.executable, "-c",
             "import os,time;os.write(1,b'x'*70000);time.sleep(30)"], started + 2)
         self.assertEqual((status, raw), ("output_limit", ""))
         self.assertLess(time.monotonic() - started, 2)
-        self.assertEqual(runtime.probe_command([sys.executable, "-c",
+        self.assertEqual(self.probe([sys.executable, "-c",
             "import sys;print('untrusted failure');sys.exit(1)"], time.monotonic() + 2), ("unverified", ""))
 
     def test_deadline_kills_descendants_and_cannot_restart_expired_probes(self):
@@ -83,31 +146,36 @@ print(json.dumps({'refreshed':True,'no_workspace_import':True}))
                     "p=subprocess.Popen([sys.executable,'-c','import time;time.sleep(30)']);"
                     "Path(sys.argv[1]).write_text(str(p.pid))")
             deadline = time.monotonic() + 0.5
-            self.assertEqual(runtime.probe_command([sys.executable, "-c", code, str(pidfile)], deadline),
+            self.assertEqual(self.probe([sys.executable, "-c", code, str(pidfile)], deadline),
                              ("timeout", ""))
             pid = int(pidfile.read_text())
             state = Path(f"/proc/{pid}/stat")
             for _ in range(20):
-                if not state.exists() or state.read_text().split()[2] == "Z":
+                try:
+                    status = state.read_text().rsplit(')',1)[1].split()[0]
+                except (FileNotFoundError, ProcessLookupError):
+                    # The kernel can reap this exact child while /proc is being read.
+                    break
+                if status == "Z":
                     break
                 time.sleep(0.01)
             else:
-                os.kill(pid, 9)
+                # Never signal a potentially reused PID. The fixture self-exits after 30 s.
                 self.fail("Probe descendant survived the deadline")
             marker = Path(folder) / "must-not-run"
-            self.assertEqual(runtime.probe_command([sys.executable, "-c",
+            self.assertEqual(self.probe([sys.executable, "-c",
                 "from pathlib import Path;Path(__import__('sys').argv[1]).touch()", str(marker)], deadline),
                 ("timeout", ""))
             self.assertFalse(marker.exists())
 
     def test_inventory_truncation_and_invalid_metadata_remain_explicit(self):
         rows = [{"name": f"owned-package-{i}", "version": "1.0"} for i in range(runtime.PACKAGE_LIMIT + 1)]
-        result = runtime.installed_distributions(lambda *_: json.dumps(rows))
+        result = self.inspect_packages(json.dumps(rows))
         self.assertEqual(result["status"], "truncated")
         self.assertEqual(len(result["items"]), runtime.PACKAGE_LIMIT)
         for payload in ('', '{}', '[null]', '[{"name":"fake\\nSYSTEM", "version":"1"}]'):
             with self.subTest(payload=payload):
-                self.assertEqual(runtime.installed_distributions(lambda *_: payload),
+                self.assertEqual(self.inspect_packages(payload),
                                  {"status": "unverified", "items": []})
 
 
