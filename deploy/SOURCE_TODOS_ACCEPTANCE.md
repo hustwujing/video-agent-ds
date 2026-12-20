@@ -21,7 +21,9 @@
 | online-board2 | 修复转拍摄后的干净复跑。未用外部候选、图片筛选与原片分析 |
 | online-analysis2、online-query1、online-refine1 | 上传原片或读取原报告，未选外部原片或调用图片筛选。视觉传输新增可选参数仅由图片筛选显式设置，缺省请求已做回环核验 |
 | post-identity1 | 恢复已有 BOSS 图片、换图、审图事务、API、实际工具和工作区预检。原工作区快照测试保留 |
-| video-estimate1 | 720p 和 2K 报价、模型和图片规格。仅计追源范围内的 ID |
+| video-estimate1 | 早期 720p 和 2K 报价、模型和图片规格。后续复验见下两行 |
+| sizes-post1 | b86cd58 部署后的图片与视频设置及报价 12 项通过，计入追源 10 项 |
+| sizes-dependencies1 | b86cd58 逐张计价后重跑定妆依赖 12 项及取消 5 项，均通过 |
 | export-ceiling1、export-bytes2 | 按 20 和 32 GiB 两种字节预算实际本地归档 6000 项，验证 6001 项拒绝。旧 3175 项用例不计入追源 |
 | paid-design4 | 原图与确认完成，采集期间另有一条无法独立归属的 405，原过程失败保留 |
 | paid-design5 | 独立新会话在附件身份修复后完成单图、验图和确认，无后续拍摄审批，双层过程验收通过 |
@@ -34,11 +36,11 @@
 | ID | 来源 | 选择器 | 结果 | 批次 | 版本 | 错误观察数 | 工具事件数 |
 | --- | --- | --- | --- | --- | --- | ---: | ---: |
 | RM-V4-PREVIEW-004 | 复用 | `test_inventory_keeps_frozen_previews_after_card_archival` | 通过 | post-vision | a209bab3 | 0 | 2 |
-| RM-NEXT-DEPENDENCIES-001 | 复用 | `test_explicit_dependency_orders_execution_without_image_reference` | 通过 | post-vision | a209bab3 | 0 | 4 |
-| RM-NEXT-DEPENDENCIES-002 | 复用 | `test_external_unfinished_dependency_cannot_expand_paid_scope` | 通过 | post-vision | a209bab3 | 0 | 2 |
-| RM-NEXT-DEPENDENCIES-003 | 复用 | `test_failed_parent_keeps_successful_sibling_and_blocks_child` | 通过 | post-vision | a209bab3 | 1 | 2 |
-| RM-NEXT-DEPENDENCIES-004 | 复用 | `test_siblings_overlap_and_dependent_uses_committed_parent` | 通过 | post-vision | a209bab3 | 0 | 4 |
-| RM-NEXT-DEPENDENCIES-005 | 复用 | `test_unknown_parent_keeps_original_ledger_and_blocks_child` | 通过 | post-vision | a209bab3 | 2 | 4 |
+| RM-NEXT-DEPENDENCIES-001 | 复用 | `test_explicit_dependency_orders_execution_without_image_reference` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 4 |
+| RM-NEXT-DEPENDENCIES-002 | 复用 | `test_external_unfinished_dependency_cannot_expand_paid_scope` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 2 |
+| RM-NEXT-DEPENDENCIES-003 | 复用 | `test_failed_parent_keeps_successful_sibling_and_blocks_child` | 通过 | sizes-dependencies1 | b86cd583 | 1 | 2 |
+| RM-NEXT-DEPENDENCIES-004 | 复用 | `test_siblings_overlap_and_dependent_uses_committed_parent` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 4 |
+| RM-NEXT-DEPENDENCIES-005 | 复用 | `test_unknown_parent_keeps_original_ledger_and_blocks_child` | 通过 | sizes-dependencies1 | b86cd583 | 2 | 4 |
 | RM-NEXT-PLAN-TOOLS-001 | 复用 | `test_declared_options_reject_string_boolean_without_publishing_workspace` | 通过 | post-todos | 9a651697 | 3 | 3 |
 | RM-NEXT-PLAN-TOOLS-002 | 复用 | `test_missing_source_is_rejected_before_paid_card_and_visible_in_read_view` | 通过 | post-todos | 9a651697 | 2 | 12 |
 | RM-NEXT-PLAN-TOOLS-003 | 复用 | `test_native_audio_and_subtitle_edits_invalidate_exact_sql_paid_scope` | 通过 | post-todos | 9a651697 | 2 | 17 |
@@ -53,11 +55,11 @@
 | RM-NEXT-PROMPT-009 | 复用 | `test_text_role_and_catalog_collision` | 通过 | post-vision | a209bab3 | 0 | 6 |
 | RM-NEXT-PROMPT-010 | 复用 | `test_timeout_keeps_evidence_and_leaves_unknown_fields_unset` | 通过 | post-vision | a209bab3 | 0 | 2 |
 | RM-NEXT-PROMPT-011 | 复用 | `test_visible_cast_and_offscreen_voices` | 通过 | post-vision | a209bab3 | 0 | 4 |
-| RM-NEXT-DEPENDENCIES-006 | 复用 | `test_repair_waits_for_new_parent_take_and_preserves_old_take` | 通过 | post-vision | a209bab3 | 0 | 4 |
-| RM-V6-GENERATION-CANCELLATION-001 | 复用 | `test_cancel_snapshot_uses_indexed_bounded_queries_and_is_reused` | 通过 | post-vision | a209bab3 | 0 | 2 |
-| RM-V6-GENERATION-CANCELLATION-002 | 复用 | `test_cancelled_image_dependency_stays_closed_after_lease_takeover` | 通过 | post-vision | a209bab3 | 0 | 4 |
-| RM-V6-GENERATION-CANCELLATION-003 | 复用 | `test_image_dependency_late_completion_cannot_reopen_cancelled_dag` | 通过 | post-vision | a209bab3 | 0 | 2 |
-| RM-V6-GENERATION-CANCELLATION-004 | 复用 | `test_original_recovery_cannot_create_a_missing_attempt` | 通过 | post-vision | a209bab3 | 2 | 2 |
+| RM-NEXT-DEPENDENCIES-006 | 复用 | `test_repair_waits_for_new_parent_take_and_preserves_old_take` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 4 |
+| RM-V6-GENERATION-CANCELLATION-001 | 复用 | `test_cancel_snapshot_uses_indexed_bounded_queries_and_is_reused` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 2 |
+| RM-V6-GENERATION-CANCELLATION-002 | 复用 | `test_cancelled_image_dependency_stays_closed_after_lease_takeover` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 4 |
+| RM-V6-GENERATION-CANCELLATION-003 | 复用 | `test_image_dependency_late_completion_cannot_reopen_cancelled_dag` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 2 |
+| RM-V6-GENERATION-CANCELLATION-004 | 复用 | `test_original_recovery_cannot_create_a_missing_attempt` | 通过 | sizes-dependencies1 | b86cd583 | 2 | 2 |
 | RM-V6-L0-001 | 复用 | `test_black_frozen_output_is_a_technical_blocker` | 通过 | post-todos | 9a651697 | 0 | 2 |
 | RM-V6-L0-002 | 复用 | `test_l0_observations_do_not_invalidate_authorized_generation_inputs` | 通过 | post-todos | 9a651697 | 0 | 6 |
 | RM-V6-L0-003 | 复用 | `test_required_dialogue_missing_is_reported_but_does_not_regenerate` | 通过 | post-todos | 9a651697 | 0 | 2 |
@@ -313,11 +315,11 @@
 | RM-TODOS-BROWSER-002 | 新增 | `agent_settings_builtin_drafts` | 通过 | post-todos | 9a651697 | 0 | 2 |
 | RM-TODOS-MEDIA-PLAN-FENCING-001 | 新增 | `test_pair_arriving_after_actual_compilation_blocks_publish_and_cold_retry_uses_original` | 通过 | post-todos | 9a651697 | 2 | 13 |
 | RM-TODOS-MEDIA-PLAN-FENCING-002 | 新增 | `test_queued_and_running_pair_rejects_plan_changes_before_cli` | 通过 | post-todos | 9a651697 | 8 | 28 |
-| RM-TODOS-IMAGE-SETTINGS-001 | 新增 | `test_exact_image_scope_requote_and_wire_settings_survive_cold_worker` | 通过 | video-estimate1 | 49110433 | 1 | 8 |
-| RM-TODOS-IMAGE-SETTINGS-002 | 新增 | `test_existing_api_reuses_request_id_and_rejects_owner_or_body_changes` | 通过 | video-estimate1 | 49110433 | 1 | 10 |
-| RM-TODOS-IMAGE-SETTINGS-003 | 新增 | `test_expired_lease_and_cancel_after_compile_keep_original_plan` | 通过 | video-estimate1 | 49110433 | 2 | 8 |
-| RM-TODOS-IMAGE-SETTINGS-004 | 新增 | `test_invalid_settings_and_late_consent_change_cannot_publish` | 通过 | video-estimate1 | 49110433 | 5 | 12 |
-| RM-TODOS-IMAGE-SETTINGS-005 | 新增 | `test_legacy_pending_normalized_once_before_quote_preserves_original_takes` | 通过 | video-estimate1 | 49110433 | 0 | 8 |
+| RM-TODOS-IMAGE-SETTINGS-001 | 新增 | `test_exact_image_scope_requote_and_wire_settings_survive_cold_worker` | 通过 | sizes-post1 | b86cd583 | 1 | 8 |
+| RM-TODOS-IMAGE-SETTINGS-002 | 新增 | `test_existing_api_reuses_request_id_and_rejects_owner_or_body_changes` | 通过 | sizes-post1 | b86cd583 | 1 | 10 |
+| RM-TODOS-IMAGE-SETTINGS-003 | 新增 | `test_expired_lease_and_cancel_after_compile_keep_original_plan` | 通过 | sizes-post1 | b86cd583 | 2 | 8 |
+| RM-TODOS-IMAGE-SETTINGS-004 | 新增 | `test_invalid_settings_and_late_consent_change_cannot_publish` | 通过 | sizes-post1 | b86cd583 | 5 | 12 |
+| RM-TODOS-IMAGE-SETTINGS-005 | 新增 | `test_legacy_pending_normalized_once_before_quote_preserves_original_takes` | 通过 | sizes-post1 | b86cd583 | 0 | 8 |
 | RM-TODOS-BROWSER-003 | 新增 | `image_settings_original_request_and_requote` | 通过 | post-todos | 9a651697 | 1 | 2 |
 | RM-V6-STORYBOARD-STORAGE-007 | 新增 | `test_director_memory_child_file_limit_matches_configured_archive_limit` | 通过 | post-todos | 9a651697 | 0 | 4 |
 | RM-TODOS-TAKE-INPUTS-001 | 新增 | `test_cancel_after_upload_cannot_create_intent` | 通过 | post-todos | 9a651697 | 0 | 2 |
@@ -330,13 +332,13 @@
 | RM-TODOS-TAKE-INPUTS-008 | 新增 | `test_unknown_never_reads_changed_input_or_resubmits` | 通过 | post-todos | 9a651697 | 1 | 4 |
 | RM-TODOS-BROWSER-004 | 新增 | `take_history_original_inputs` | 通过 | post-todos | 9a651697 | 0 | 2 |
 | RM-TODOS-TAKE-INPUTS-009 | 新增 | `test_executor_recovers_original_video_and_inputs_after_plan_edit` | 通过 | post-todos | 9a651697 | 0 | 4 |
-| RM-TODOS-IMAGE-SETTINGS-006 | 新增 | `test_video_rejects_target_injection_and_invalid_values_before_compile` | 通过 | video-estimate1 | 49110433 | 4 | 12 |
-| RM-TODOS-IMAGE-SETTINGS-007 | 新增 | `test_video_resolution_requotes_without_approval_or_new_job` | 通过 | video-estimate1 | 49110433 | 0 | 6 |
-| RM-TODOS-IMAGE-SETTINGS-008 | 新增 | `test_video_settings_change_only_selected_shot_and_require_creative_consent` | 通过 | video-estimate1 | 49110433 | 0 | 6 |
+| RM-TODOS-IMAGE-SETTINGS-006 | 新增 | `test_video_rejects_target_injection_and_invalid_values_before_compile` | 通过 | sizes-post1 | b86cd583 | 4 | 12 |
+| RM-TODOS-IMAGE-SETTINGS-007 | 新增 | `test_video_resolution_requotes_without_approval_or_new_job` | 通过 | sizes-post1 | b86cd583 | 0 | 6 |
+| RM-TODOS-IMAGE-SETTINGS-008 | 新增 | `test_video_settings_change_only_selected_shot_and_require_creative_consent` | 通过 | sizes-post1 | b86cd583 | 0 | 6 |
 | RM-TODOS-BROWSER-005 | 新增 | `video_settings_original_request_and_requote` | 通过 | post-todos | 9a651697 | 1 | 2 |
-| RM-V6-GENERATION-CANCELLATION-005 | 新增 | `test_state_capacity_drains_original_without_cancellation_or_new_sibling` | 通过 | post-vision | a209bab3 | 0 | 4 |
+| RM-V6-GENERATION-CANCELLATION-005 | 新增 | `test_state_capacity_drains_original_without_cancellation_or_new_sibling` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 4 |
 | RM-TODOS-TAKE-INPUTS-010 | 新增 | `test_poll_ignores_conflicting_nested_receipts_and_preserves_original` | 通过 | post-todos | 9a651697 | 0 | 8 |
-| RM-TODOS-IMAGE-SETTINGS-009 | 新增 | `test_missing_reference_blocks_approval_after_settings_resolution` | 通过 | video-estimate1 | 49110433 | 2 | 4 |
+| RM-TODOS-IMAGE-SETTINGS-009 | 新增 | `test_missing_reference_blocks_approval_after_settings_resolution` | 通过 | sizes-post1 | b86cd583 | 2 | 4 |
 | RM-EXTERNAL-RECONCILIATION-021 | 新增 | `test_wrong_nested_terminal_cannot_close_original` | 通过 | post-todos | 9a651697 | 2 | 4 |
 | RM-PROVIDER-OUTCOME-008 | 新增 | `test_untrusted_conflicting_acceptance_never_polls_or_replays` | 通过 | post-todos | 9a651697 | 3 | 12 |
 | RM-TODOS-MIGRATION-012 | 新增 | `test_full_offline_migration_backup_replay_and_rerun_keep_original_requests` | 通过 | post-todos | 9a651697 | 0 | 10 |
@@ -370,12 +372,12 @@
 | RM-TODOS-CHARACTER-DISCOVERY-002 | 新增 | `test_competing_names_are_filtered_before_registration_and_card` | 通过 | post-vision | a209bab3 | 0 | 2 |
 | RM-TODOS-CHARACTER-DISCOVERY-003 | 新增 | `test_untrusted_gallery_uses_one_sheet_and_preserves_reference_identity` | 通过 | post-vision | a209bab3 | 0 | 2 |
 | RM-V6-L0-006 | 新增 | `test_route_sound_without_dialogue_requires_audio_and_preserves_original_take` | 通过 | post-todos | 9a651697 | 0 | 6 |
-| RM-NEXT-DEPENDENCIES-007 | 新增 | `test_repair_child_starts_after_new_parent_commit_while_unrelated_sibling_waits` | 通过 | post-vision | a209bab3 | 0 | 4 |
-| RM-NEXT-DEPENDENCIES-008 | 新增 | `test_media_reclaim_runs_child_while_sibling_remains_pending` | 通过 | post-vision | a209bab3 | 0 | 18 |
-| RM-NEXT-DEPENDENCIES-009 | 新增 | `test_media_reclaim_uses_only_new_repair_take_while_sibling_remains_pending` | 通过 | post-vision | a209bab3 | 0 | 18 |
+| RM-NEXT-DEPENDENCIES-007 | 新增 | `test_repair_child_starts_after_new_parent_commit_while_unrelated_sibling_waits` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 4 |
+| RM-NEXT-DEPENDENCIES-008 | 新增 | `test_media_reclaim_runs_child_while_sibling_remains_pending` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 18 |
+| RM-NEXT-DEPENDENCIES-009 | 新增 | `test_media_reclaim_uses_only_new_repair_take_while_sibling_remains_pending` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 18 |
 | RM-TODOS-CHARACTER-ADAPTATION-011 | 新增 | `test_new_shots_keep_scene_and_only_visible_global_designs` | 通过 | post-vision | a209bab3 | 0 | 16 |
 | RM-TODOS-CHARACTER-ADAPTATION-012 | 新增 | `test_script_visibility_detaches_and_restores_locked_character_design` | 通过 | post-vision | a209bab3 | 0 | 16 |
-| RM-NEXT-DEPENDENCIES-010 | 新增 | `test_self_repair_uses_previous_take_but_child_requires_new_take` | 通过 | post-vision | a209bab3 | 0 | 4 |
+| RM-NEXT-DEPENDENCIES-010 | 新增 | `test_self_repair_uses_previous_take_but_child_requires_new_take` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 4 |
 | RM-V6-LIVE-WRITER-001 | 新增 | `live_v6_writer` | 通过 | online-writer1 | 91ea9239 | 0 | 4 |
 | RM-V6-LIVE-WRITER_REVISION-001 | 新增 | `live_v6_writer_revision` | 通过 | online-revision1 | 91ea9239 | 0 | 10 |
 | RM-V6-LIVE-WRITER_STORYBOARD-001 | 新增 | `live_v6_writer_storyboard` | 通过 | online-board2 | 379d9c8c | 0 | 20 |
@@ -388,14 +390,14 @@
 | RM-V6-LIVE-DESIGN_VIDEO-001 | 新增 | `live_v6_design_video` | 通过 | paid-design_video1 | 49110433 | 0 | 28 |
 | RM-V6-LIVE-DELIVERY-001 | 新增 | `live_v6_delivery` | 通过 | paid-delivery2 | 3c3196b4 | 0 | 34 |
 | RM-V6-LIVE-RECOVERY-001 | 新增 | `live_v6_recovery` | 通过 | paid-recovery1 | 3c3196b4 | 0 | 28 |
-| RM-NEXT-DEPENDENCIES-011 | 新增 | `test_terminal_error_survives_pause_and_reclaim_with_slow_failed_sibling` | 通过 | post-vision | a209bab3 | 0 | 8 |
+| RM-NEXT-DEPENDENCIES-011 | 新增 | `test_terminal_error_survives_pause_and_reclaim_with_slow_failed_sibling` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 8 |
 | RM-VIDEO-MODERATION-001 | 新增 | `test_ambiguous_policy_metadata_never_releases_video_request` | 通过 | post-todos | 9a651697 | 1 | 2 |
 | RM-VIDEO-MODERATION-002 | 新增 | `test_legacy_policy_recovery_uses_immutable_video_archive` | 通过 | post-todos | 9a651697 | 1 | 4 |
 | RM-VIDEO-MODERATION-003 | 新增 | `test_nested_policy_after_acceptance_uses_original_video_input` | 通过 | post-todos | 9a651697 | 1 | 4 |
 | RM-VIDEO-MODERATION-004 | 新增 | `test_same_video_model_aliases_cannot_repeat_policy_rejection` | 通过 | post-todos | 9a651697 | 1 | 2 |
 | RM-VIDEO-MODERATION-005 | 新增 | `test_reconciliation_keeps_original_video_policy_refusal_and_request_key` | 通过 | post-todos | 9a651697 | 1 | 4 |
 | RM-VIDEO-MODERATION-006 | 新增 | `test_unchanged_video_blocks_new_intent_but_queries_accepted_sibling` | 通过 | post-todos | 9a651697 | 0 | 6 |
-| RM-NEXT-DEPENDENCIES-012 | 新增 | `test_legacy_image_releases_worker_between_original_task_queries` | 通过 | post-vision | a209bab3 | 0 | 8 |
+| RM-NEXT-DEPENDENCIES-012 | 新增 | `test_legacy_image_releases_worker_between_original_task_queries` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 8 |
 | RM-V6-STORYBOARD-TOOLS-010 | 新增 | `test_segment_storyboard_rebases_exact_revision_and_replays_without_new_request` | 通过 | post-todos | 9a651697 | 0 | 6 |
 | RM-TODOS-HANDOFF-006 | 新增 | `test_blend_keeps_script_origin_and_dialogue_without_inheriting_segment_consent` | 通过 | post-todos | 9a651697 | 0 | 10 |
 | RM-V6-STORYBOARD-TOOLS-011 | 新增 | `test_segment_revision_changed_during_compilation_cannot_publish` | 通过 | post-todos | 9a651697 | 2 | 7 |
@@ -413,6 +415,6 @@
 | RM-TODOS-INDEX-009 | 新增 | `test_semantic_recall_relevance_gate_and_exact_encoder_survive_incremental_changes` | 通过 | post-index | a209bab3 | 3 | 14 |
 | RM-TODOS-INDEX-010 | 新增 | `test_weekly_schedule_does_not_rebuild_for_an_ordinary_release` | 通过 | post-index | a209bab3 | 3 | 12 |
 | RM-TODOS-INDEX-011 | 新增 | `test_optional_embeddings_cross_instance_dedup_and_rebuild_identity` | 通过 | post-index | a209bab3 | 4 | 14 |
-| RM-NEXT-QUOTE-003 | 新增 | `test_original_character_must_bind_design_before_image_quote` | 通过 | video-estimate1 | 49110433 | 0 | 2 |
+| RM-NEXT-QUOTE-003 | 新增 | `test_original_character_must_bind_design_before_image_quote` | 通过 | sizes-post1 | b86cd583 | 0 | 2 |
 | RM-V6-MATERIAL-EXPORT-LIMIT-002 | 新增 | `test_6000_export_at_limit_and_6001_admission_rejection` | 通过 | export-bytes2 | 2c0e30dc | 2 | 14 |
 | RM-TODOS-DESIGN-REVIEW-020 | 新增 | `test_post_patch_preserves_bos_design_until_bytes_change` | 通过 | post-identity1 | 788ad5a6 | 0 | 12 |

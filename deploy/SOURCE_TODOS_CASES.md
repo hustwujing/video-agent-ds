@@ -88,7 +88,7 @@
 | 80 | 配置开关与受控并行 · 第三项、同类和越权参数拒绝 | `RM-TODOS-WORKSPACE-008` | `test_third_same_kind_disabled_and_host_field_injection_are_rejected` | todos-stage10 |
 | 81 | 配置开关与受控并行 · 两个 Worker 合并与分别释放 | `RM-TODOS-WORKSPACE-009` | `test_two_worker_completions_merge_and_release_each_original_queue_slot` | todos-stage10 |
 | 82 | 配置开关与受控并行 · 未知请求沿用原输入 | `RM-TODOS-STORYBOARD-CONVERSION-004` | `test_unknown_request_uses_original_input_and_preserves_uncertainty` | todos-stage10 |
-| 83 | 容量与资源 · 十万不同 HTTP 用户到达与资源交接 | `RM-ULTIMATE-100K-001` | `ultimate_100k_arrival_turnover` | pressure-candidate5，后续 pressure-candidate8 见容量报告 |
+| 83 | 容量与资源 · 十万不同 HTTP 用户到达与资源交接 | `RM-ULTIMATE-100K-001` | `ultimate_100k_arrival_turnover` | pressure-candidate5，后续 pressure-candidate9 见容量报告 |
 | 84 | 容量与资源 · 混合流量、取消、跨 API 续读和进程替换 | `RM-TODOS-MIXED-CAPACITY-001` | `mixed_activity_stream_cancel_exit_turnover` | mixed4 |
 
 ## 补充证据与计数边界
