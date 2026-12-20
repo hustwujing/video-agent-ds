@@ -29,6 +29,7 @@ class Client:
     def __init__(self):
         self.cookies=CookieJar();self.opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.cookies))
         self.uid=None;self.cid=None;self.last_turn_id=None;self.username=None;self.pending_result=None
+        self.flow=None
         self.rejection=None
         self.journal=None;self.deadline=time.monotonic()+CASE_SECONDS;self.cleanup_deadline=None
 
@@ -189,6 +190,8 @@ class Client:
         if self.pending_result is not None:
             self.pending_result.update(cleanup_complete=result['cleanup_complete'])
             if not result['cleanup_complete']:self.pending_result['passed']=False
+            if self.flow and result['cleanup_complete'] and not original_failure:
+                self.flow.finish_flow(self.pending_result)
             print(json.dumps(self.pending_result,ensure_ascii=False),flush=True)
         return owned_case_cleanup.report(result,original_failure=original_failure)
 
@@ -220,11 +223,15 @@ def emit(name,client,**evidence):
     events=client.events();text=public_text(events)
     result={'case':name,'passed':True,'conversation_id':client.cid,'event_count':len(events),
             'visible_chars':len(text),**evidence}
+    if client.flow:
+        rows,jobs,_=database_rows(client)
+        client.flow.record(client.cid,rows,jobs,len(text))
     client.pending_result=result;return result
 
 
-def one_turn(name,prompt,*,capture=None):
+def one_turn(name,prompt,*,capture=None,flow=None):
     client=Client().start(name)
+    client.flow=flow
     refs={}
     try:
         client.message(prompt,'req-'+db.ident()[:16])
@@ -257,11 +264,13 @@ def simple_help(*,capture=None):
     return one_turn('user_simple_help','你好，用简单的话说说你能帮我做什么。不要建立方案，不要生成任何素材。',capture=capture)
 
 
-def conflicting_requirements():return one_turn('user_conflicting_requirements','我要同一条成片必须同时是 9:16 竖屏和 16:9 横屏，既要立即拍摄又绝对不能提交任何生成。请先处理这个冲突。')
+def conflicting_requirements(*,capture=None):
+    return one_turn('user_conflicting_requirements','我要同一条成片必须同时是 9:16 竖屏和 16:9 横屏，既要立即拍摄又绝对不能提交任何生成。请先处理这个冲突。',flow=capture)
 
 
-def ambiguous_flip_flop():
+def ambiguous_flip_flop(*,capture=None):
     client=Client().start('user_ambiguous_flip_flop')
+    client.flow=capture
     try:
         for index,text in enumerate(('我想拍海水净化视频，但先别建方案，只聊思路。','继续。','算了，换成手势舞；不对，还是刚才那个；先不要执行，请说清你理解的最终意图。'),1):
             client.message(text,f'flip-{index}-{db.ident()[:12]}');client.wait_idle()
@@ -270,8 +279,9 @@ def ambiguous_flip_flop():
     finally:client.cleanup()
 
 
-def duplicate_click():
+def duplicate_click(*,capture=None):
     client=Client().start('user_duplicate_click')
+    client.flow=capture
     try:
         key='duplicate-'+db.ident()[:12];first=client.message('只回复一句简短的问候，不做其他事。',key)[1]
         second=client.message('只回复一句简短的问候，不做其他事。',key)[1]
@@ -413,8 +423,9 @@ def corrupt_video(*, capture=None):
     return result
 
 
-def wrong_type_attachment():
+def wrong_type_attachment(*,capture=None):
     client=Client().start('user_wrong_type_attachment')
+    client.flow=capture
     try:
         asset=client.upload('notes.txt','这不是视频'.encode())
         client.message('这是我的视频，请直接理解它；如果类型不对请直说。','wrong-type-'+db.ident()[:10],[asset]);client.wait_idle()
@@ -423,8 +434,9 @@ def wrong_type_attachment():
     finally:client.cleanup()
 
 
-def cancel_and_resume():
+def cancel_and_resume(*,capture=None):
     client=Client().start('user_cancel_and_resume')
+    client.flow=capture
     try:
         turn=client.message('请详细设计一个十镜头的复杂广告方案，但不要生成素材。','cancel-'+db.ident()[:12])[1]['turn_id']
         client.call('POST',f'/api/conversations/{client.cid}/turns/{turn}/cancel',expected=(200,));client.wait_idle()
@@ -435,10 +447,15 @@ def cancel_and_resume():
     finally:client.cleanup()
 
 
-def complex_plan_only():
+def complex_plan_only(*,capture=None):
     client=Client().start('user_complex_plan_only')
+    client.flow=capture
     try:
-        client.message('使用素材馆的手势控舞方案，角色用胡桃，做 9:16 竖屏。只建立拍摄方案，不要提交生图或生视频。','plan-'+db.ident()[:12]);client.wait_idle()
+        from real_catalog_reply import catalog_reply
+        client.message('使用素材馆的手势控舞方案，角色用胡桃默认造型，做 9:16 竖屏。请先给我库内角色图片多选卡，'
+                       '我点选后只建立拍摄方案，不要提交生图或生视频。','plan-'+db.ident()[:12])
+        client.wait_idle()
+        catalog_reply(client)
         _,jobs,conversation=database_rows(client)
         if not conversation.get('active_run'):
             client.message('我确认使用手势控舞和胡桃，请现在建立方案，仍然不要生成。','plan-confirm-'+db.ident()[:10]);client.wait_idle()
@@ -487,12 +504,15 @@ def main():
         from user_rejection_capture import RejectionCapture
         selector = 'user_' + (args.case or '')
         from user_corrupt_video_capture import CorruptVideoCapture
+        from director_flow_capture import DirectorCapture, ROUTES
         supported = {'simple_help', 'corrupt_video'}
-        if (args.case not in supported and selector not in rejections) or not args.output:
+        if (args.case not in supported and selector not in rejections and selector not in ROUTES) or not args.output:
             parser.error('Direct answer log capture requires a supported single case and a new --output')
         from real_edit_acceptance import log_argument
         from user_help_acceptance import HelpCapture
         capture_type = {'simple_help': HelpCapture, 'corrupt_video': CorruptVideoCapture}.get(args.case, RejectionCapture)
+        if selector in ROUTES:
+            capture_type=DirectorCapture
         capture=capture_type([log_argument(raw) for raw in args.process_log],
                             args.output.with_suffix('.process'),selector)
         capture.preflight()

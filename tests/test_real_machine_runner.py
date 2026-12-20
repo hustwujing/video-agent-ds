@@ -93,6 +93,25 @@ class RealMachineRunner(unittest.TestCase):
         suite['output']='test_first (owned.Tests) ... ok\nFAIL: test_first (owned.Tests)\n'
         self.assertIs(runner.selector_result('test_first',suite),False)
 
+    def test_interleaved_receipts_require_unique_complete_verbose_run(self):
+        output = ('test_first (__main__.A.test_first) ... {"event":"tool.start"}\nok\n'
+                  'test_next (__main__.A.test_next) ... ok\nRan 2 tests in 0.24s\n\nOK\n')
+        case = dict(passed=True, returncode=0, timed_out=False, output_complete=True, output=output,
+                    case_ids=['first','next'])
+        read = runner.interleaved_unittest_receipts
+        case['interleaved_receipts'] = read(case)
+        self.assertEqual(case['interleaved_receipts'], {'test_first':{'start_line':1,'ok_line':2}})
+        self.assertTrue(runner.selector_result('test_first',case))
+        self.assertIsNone(runner.selector_result('test_absent',case))
+        for change in (dict(returncode=1),dict(timed_out=True),dict(output_complete=False),dict(passed=False)):
+            self.assertFalse(read(dict(case, **change)))
+        for bad in (output.replace('Ran 2','Ran 3'),output.replace('test_next','test_first'),
+                    output.replace('\nok\n','\n'),output.replace('\nok\n','\nok\nok\n'),
+                    output.replace('\nok\n','\nskipped "disabled"\nok\n'),output+'OK\n'):
+            self.assertFalse(read(dict(case, output=bad)))
+        case['output'] += 'FAIL: test_first (__main__.A.test_first)\n'
+        self.assertFalse(runner.selector_result('test_first',case))
+
     def test_shared_suite_success_does_not_prove_unobserved_selector_ran(self):
         suite={'passed':True,'case_ids':['first','second'],'output':'{"case":"first","passed":true}'}
         self.assertIsNone(runner.selector_result('second',suite))

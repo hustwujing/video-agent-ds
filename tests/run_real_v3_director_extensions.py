@@ -23,8 +23,12 @@ import owned_case_cleanup
 TIMEOUT=int(os.getenv('XIAOBAI_REAL_USER_TIMEOUT','420'))
 
 
-def emit(name,**evidence):
-    value={'case':name,'passed':True,**evidence};print(json.dumps(value,ensure_ascii=False),flush=True);return value
+def emit(name,*,capture=None,**evidence):
+    value={'case':name,'passed':True,**evidence}
+    if capture:
+        capture.finish_flow(value)
+    print(json.dumps(value,ensure_ascii=False),flush=True)
+    return value
 
 
 class SeedHandoff:
@@ -348,7 +352,7 @@ def review_stages(case,jid):
     return [item['stage'] for item in rows]
 
 
-def director_native_tool_first():
+def director_native_tool_first(*,capture=None):
     client=Client().start('v3-native-tool-first')
     try:
         client.message('我想拍华强买瓜。请先检查素材馆，只告诉我有没有现成方案和大致结构；不要联网，不要建立方案，也不要提交任何生成。','native-'+db.ident()[:12])
@@ -356,11 +360,12 @@ def director_native_tool_first():
         if turns[-1]['status']!='completed' or jobs:raise RuntimeError('local catalog question created background work')
         if '华强' not in text or not any(word in text for word in ('现成','方案','8','八')):raise RuntimeError('director did not return the local blueprint summary')
         evidence=dict(conversation_id=client.cid,jobs=0,visible_chars=len(text))
-    finally:client.cleanup()
-    return emit('director_native_tool_first',**evidence)
+        if capture:capture.record(client.cid,turns,jobs,len(text))
+    finally:cleaned=client.cleanup()
+    return emit('director_native_tool_first',capture=capture,cleanup_complete=cleaned,**evidence)
 
 
-def director_extract_qc_continuation():
+def director_extract_qc_continuation(*,capture=None):
     case=None
     try:
         case=preallocate_seed_case();create_seed_case(case);case,run_id=prepare_huaqiang_case(case);recorded_handoff(case)
@@ -371,11 +376,13 @@ def director_extract_qc_continuation():
         summary,checkpoint,images=callback_receipt(case,jobs[0],images=True)
         if not summary or not checkpoint or not images:raise RuntimeError('QC result did not resume and summarize the original session')
         evidence=dict(conversation_id=case['cid'],run_id=run_id,job_kind=kinds[0],images=images,media_callback=True)
-    finally:cleanup_seed_case(case)
-    return emit('director_extract_qc_continuation',**evidence)
+        if capture:
+            capture.record(case['cid'],[r for r in turns if r['id']!=case['tid']],jobs,len(summary))
+    finally:cleaned=cleanup_seed_case(case)
+    return emit('director_extract_qc_continuation',capture=capture,cleanup_complete=cleaned,**evidence)
 
 
-def exact_reference_video_audit():
+def exact_reference_video_audit(*,capture=None):
     case=None
     try:
         case=preallocate_seed_case();create_seed_case(case);case,run_id=prepare_huaqiang_case(case)
@@ -384,7 +391,7 @@ def exact_reference_video_audit():
         if row['status']!='completed':raise RuntimeError('Original video audit terminal status: '+str(row['status']))
         # video_read always schedules a director receipt. Wait for that receipt
         # before deleting the owned test conversation and its queue projection.
-        wait_conversation(case)
+        turns,jobs=wait_conversation(case)
         report=row['result'] or {};errors=report.get('engine_errors') or []
         if (not isinstance(errors,list) or len(errors)>64 or any(not isinstance(item,str) or len(item)>2048 for item in errors)
                 or not isinstance(report.get('engine'),str) or len(report['engine'])>128):
@@ -396,8 +403,12 @@ def exact_reference_video_audit():
         repeated={stage:stages.count(stage) for stage in ('video_preparing','video_analyzing','video_inference','video_reviewing') if stages.count(stage)>1}
         if repeated:raise RuntimeError('video audit repeated a full VLM phase cycle: '+repr(repeated))
         evidence=dict(conversation_id=case['cid'],job_id=result['job_id'],engine=report['engine'],engine_errors=len(errors),stages=stages)
-    finally:cleanup_seed_case(case)
-    return emit('exact_reference_video_audit',**evidence)
+        if capture:
+            summary,_,_=callback_receipt(case,jobs[0])
+            if not summary:raise RuntimeError('Missing visible response to the original video audit')
+            capture.record(case['cid'],[r for r in turns if r['id']!=case['tid']],jobs,len(summary))
+    finally:cleaned=cleanup_seed_case(case)
+    return emit('exact_reference_video_audit',capture=capture,cleanup_complete=cleaned,**evidence)
 
 
 def director_agent_custom_work_continuation():
@@ -420,9 +431,27 @@ CASES={fn.__name__:fn for fn in (director_native_tool_first,director_extract_qc_
 
 
 def main():
-    parser=argparse.ArgumentParser();parser.add_argument('--case',choices=sorted(CASES),required=True);args=parser.parse_args()
+    parser=argparse.ArgumentParser();parser.add_argument('--case',choices=sorted(CASES),required=True)
+    parser.add_argument('--process-log',action='append',default=[])
+    parser.add_argument('--capture-dir',type=Path)
+    args=parser.parse_args()
     if os.getenv('XIAOBAI_RUN_REAL_USER_CHAOS')!='1':raise RuntimeError('Set XIAOBAI_RUN_REAL_USER_CHAOS=1 for real DSH/VLM cases')
-    with wall_deadline(1800):CASES[args.case]()
+    capture=None
+    if args.process_log or args.capture_dir:
+        from director_flow_capture import DirectorCapture, ROUTES
+        from real_edit_acceptance import log_argument
+        if not args.process_log or not args.capture_dir or args.case not in ROUTES:
+            parser.error('Director evidence requires service logs, a new capture directory and a supported case')
+        capture=DirectorCapture([log_argument(raw) for raw in args.process_log],args.capture_dir,args.case)
+        capture.preflight()
+    try:
+        with wall_deadline(1800):
+            CASES[args.case](capture=capture) if capture else CASES[args.case]()
+    finally:
+        if capture and not capture.finished:
+            try:capture.capture.finish(directory=capture.directory)
+            except Exception as error:
+                print(json.dumps({'event':'real_case.capture_failed','error_type':type(error).__name__}),flush=True)
 
 
 if __name__=='__main__':main()

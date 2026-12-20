@@ -23,6 +23,33 @@ from shared.process import kill_group
 from scripts import ultimate_session
 
 
+def interleaved_unittest_receipts(suite):
+    """Recover only unique verbose unittest completions from an intact successful suite."""
+    if (suite.get('returncode') != 0 or suite.get('timed_out') is not False
+            or suite.get('output_complete') is not True or not suite.get('passed')):
+        return {}
+    lines = suite['output'].splitlines()
+    pattern = re.compile(r'^(test_\w+) \(([\w.]+)\) \.\.\. (.*)$')
+    starts = [(n, m[1], m[3]) for n, line in enumerate(lines) if (m := pattern.fullmatch(line))
+              and m[2].endswith('.' + m[1])]
+    summaries = [(n, int(m[1])) for n, line in enumerate(lines)
+                 if (m := re.fullmatch(r'Ran (\d{1,6}) tests? in [\d.]+s', line))]
+    if (not starts or len(starts) != len({name for _,name,_ in starts}) or len(summaries) != 1
+            or summaries[0][1] != len(starts) or summaries[0][0] <= starts[-1][0]
+            or lines.count('OK') != 1 or lines.index('OK') <= summaries[0][0]):
+        return {}
+    receipts = {}
+    for index, (start, name, inline) in enumerate(starts):
+        stop = starts[index+1][0] if index+1 < len(starts) else summaries[0][0]
+        segment = [inline, *lines[start+1:stop]]
+        if (segment.count('ok') != 1 or any(line.startswith(('FAIL','ERROR','skipped ','expected failure',
+                                                           'unexpected success')) for line in segment)):
+            return {}
+        if inline != 'ok':
+            receipts[name] = {'start_line':start+1, 'ok_line':start+segment.index('ok')+1}
+    return receipts
+
+
 def selector_result(selector, suite):
     """Keep per-case truth when one case fails inside a shared unittest suite."""
     if not suite:
@@ -52,6 +79,8 @@ def selector_result(selector, suite):
         return False  # A later success cannot erase an observed failure.
     if outcomes:
         return True if all(value is True for value in outcomes) else None
+    if selector in suite.get('interleaved_receipts', {}):
+        return True
     if len(suite.get('case_ids', [])) == 1 and suite.get('output_complete', True):
         return suite.get('passed')
     return None  # No explicit evidence this selector ran in a shared suite.
@@ -172,6 +201,7 @@ def run_unit(key,unit,environment, *, timeout=21600, output_limit=1048576, proce
     row['collection']={**collector.report(), 'process_exit_code':run['returncode'], 'process_timed_out':run['timed_out'],
         'case_scopes':{case['selector']:acceptance._identities(collector.claims[case['selector']].get('identities',{}))
             for case in unit['cases'] if isinstance(collector.claims.get(case['selector']),dict)}}
+    row['interleaved_receipts']=interleaved_unittest_receipts(row)
     row['selector_outcomes']={case['selector']:selector_result(case['selector'],row) for case in unit['cases']}
     row['acceptance']={case['id']:acceptance.evaluate_collected(case,collector.claims.get(case['selector']),
         row['collection'],single_selector=len(unit['cases'])==1) for case in unit['cases']}

@@ -295,8 +295,12 @@ def discovery(flow):
 
 
 def script(flow):
-    flow.message('使用素材馆的手势控舞模板，角色胡桃，9:16，建立方案并用 ask_user 展示剧本确认卡。'
-                 '模板和角色都已明确，不需要再选。只编辑剧本，不要提交生图、生视频或合片。')
+    from real_catalog_reply import catalog_reply
+    flow.message('使用素材馆的手势控舞模板，角色胡桃默认造型，9:16。先展示库内角色图片多选卡，'
+                 '我点选后建立方案并展示剧本确认卡。只编辑剧本，不要提交生图、生视频或合片。')
+    flow.idle()
+    receipt = catalog_reply(flow.client, reply=flow.reply)
+    flow.step('confirmed_character', gate_id=receipt['id'], turn_id=receipt['turn_id'])
     first = flow.card('script')
     assert first['script_doc']['shots_outline']
     flow.step('compiled_script', gate_id=first['id'], version=first['plan_version'])
