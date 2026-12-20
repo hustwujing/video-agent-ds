@@ -18,7 +18,6 @@ from scripts.real_machine_hooks import DirectToolEvidence
 from shared import db, material_exports as exports, material_export_worker as worker
 from shared.runtime_config import value
 
-SELECTOR = 'test_3175_export_exact_batches_and_5001_admission_rejection'
 POLICY = {'agent_required': False, 'expected_errors': [
     {'code': 'export_too_large', 'phase': 'material_export',
      'injection_point': 'historical_limit_2000', 'min_count': 1, 'max_count': 1,
@@ -29,11 +28,27 @@ POLICY = {'agent_required': False, 'expected_errors': [
 ]}
 
 
+CURRENT_POLICY = {'agent_required': False, 'expected_errors': [
+    {'code': 'export_too_large', 'phase': 'material_export',
+     'injection_point': 'historical_limit_5000', 'min_count': 1, 'max_count': 1,
+     'expected_data': {'result_count': 0, 'expected_count': 5000, 'matched_count': 6000}},
+    {'code': 'export_too_large', 'phase': 'material_export',
+     'injection_point': 'limit_plus_one_6001', 'min_count': 1, 'max_count': 1,
+     'expected_data': {'result_count': 0, 'expected_count': 6000, 'matched_count': 6001}},
+]}
+
+
 class MaterialExportLimit(ExportFixture):
     def test_3175_export_exact_batches_and_5001_admission_rejection(self):
+        self.check_export(2000, 3175, 5000)
+
+    def test_6000_export_at_limit_and_6001_admission_rejection(self):
+        self.check_export(5000, 6000, 6000)
+
+    def check_export(self, old_limit, total, limit):
         previous_umask = os.umask(0o077)
         self.addCleanup(os.umask, previous_umask)
-        settings = {'XIAOBAI_LIBRARY_MAX_ITEMS': '5000',
+        settings = {'XIAOBAI_LIBRARY_MAX_ITEMS': str(limit),
                     'XIAOBAI_LIBRARY_EXPORT_MAX_BYTES': str(20*1024**3),
                     'XIAOBAI_LIBRARY_EXPORT_BATCH_SIZE': '64',
                     'XIAOBAI_LIBRARY_EXPORT_BATCH_PAUSE_MS': '500',
@@ -43,12 +58,12 @@ class MaterialExportLimit(ExportFixture):
                     'XIAOBAI_CLUSTER_LIBRARY_EXPORT_UPLOAD_SLOTS': '2',
                     'XIAOBAI_MEDIA_WORKER_COUNT': '2'}
         with patch.dict(os.environ, settings), DirectToolEvidence(
-                SELECTOR, {'execution_id': db.ident()}) as evidence:
+                self._testMethodName, {'execution_id': db.ident()}) as evidence:
             originals = {item['id']: item for item in self.items}
             def populate(target):
                 # Many distinct material versions may legitimately reference
                 # the same immutable package. Reuse five actual fixture
-                # objects; this tests item scale without 5000 redundant PUTs.
+                # objects; this tests item scale without redundant PUTs.
                 for number in range(len(originals), target):
                     source = self.items[number % len(self.items)]
                     key, slug = db.ident(), 'limit-'+str(number)
@@ -65,7 +80,7 @@ class MaterialExportLimit(ExportFixture):
                     item = {**source, 'id': key, 'row_id': ident, 'descriptor': descriptor}
                     originals[item['id']] = item
                 return len(originals)
-            evidence.call('fixture.materials', lambda: populate(3175),
+            evidence.call('fixture.materials', lambda: populate(total),
                           lambda count: {'result_category': 'owned_materials', 'result_count': count})
 
             def reject(limit, total, injection):
@@ -86,7 +101,7 @@ class MaterialExportLimit(ExportFixture):
                                 (self.other, key))
                     self.assertIsNone(cur.fetchone(), 'rejection persisted a job')
 
-            reject(2000, 3175, 'historical_limit_2000')
+            reject(old_limit, total, f'historical_limit_{old_limit}')
             submitted = evidence.call('material_export.submit', lambda: self.submit(),
                                       lambda row: {'result_category': 'queued', 'result_count': row['total']})
             job = evidence.call('material_export.claim', exports.claim,
@@ -116,10 +131,10 @@ class MaterialExportLimit(ExportFixture):
                 pauses.append(time.monotonic()-started)
             def build_and_verify():
                 # Exercise the real cross-process disk reservation, unchanged
-                # 20 GiB source budget and 5000-item directory allowance.
+                # 20 GiB source budget and per-item directory allowance.
                 with worker.workspace() as (folder, _):
                     reservation = int((folder/'.lease').read_text())
-                    self.assertEqual(reservation, 3*(20*1024**3+5000*2048+1024**2))
+                    self.assertEqual(reservation, 3*(20*1024**3+limit*2048+1024**2))
                     with patch.object(db, 'tx', observed_tx), patch.object(exports, 'source_page', page), \
                             patch.object(worker.time, 'sleep', pause):
                         worker.build(job, folder)
@@ -127,8 +142,8 @@ class MaterialExportLimit(ExportFixture):
                     seen = set()
                     with zipfile.ZipFile(folder/'materials.zip') as archive:
                         lines = archive.read('manifest.jsonl').splitlines()
-                        self.assertEqual(json.loads(lines[0])['total'], 3175)
-                        self.assertEqual(len(archive.namelist()), 3176)
+                        self.assertEqual(json.loads(lines[0])['total'], total)
+                        self.assertEqual(len(archive.namelist()), total+1)
                         for line in lines[1:]:
                             entry = json.loads(line)
                             self.assertNotIn(entry['id'], seen)
@@ -143,16 +158,18 @@ class MaterialExportLimit(ExportFixture):
                 return ref
             ref = evidence.call('material_export.build', build_and_verify,
                                 lambda result: {'result_category': 'verified_archive',
-                                                'result_count': 3175, 'actual_bytes': result['size']})
-            evidence.call('fixture.materials', lambda: populate(5001),
+                                                'result_count': total, 'actual_bytes': result['size']})
+            evidence.call('fixture.materials', lambda: populate(limit+1),
                           lambda count: {'result_category': 'owned_materials', 'result_count': count})
-            reject(5000, 5001, 'limit_plus_one_5001')
+            reject(limit, limit+1, f'limit_plus_one_{limit+1}')
             def batches():
-                self.assertEqual(sizes, [64]*49+[39, 0])
-                self.assertEqual(len(pauses), 50)
+                pages, remainder = divmod(total, 64)
+                expected = [64]*pages + ([remainder] if remainder else [])
+                self.assertEqual(sizes, expected+[0])
+                self.assertEqual(len(pauses), len(expected))
                 self.assertTrue(all(elapsed >= .5 for elapsed in pauses))
                 self.assertEqual(connections, 0)
-                return {'result_count': len(sizes), 'expected_count': 51}
+                return {'result_count': len(sizes), 'expected_count': len(expected)+1}
             def no_duplicates():
                 with db.tx() as cur:
                     cur.execute('SELECT job_key FROM material_export_jobs WHERE owner_id=%s ORDER BY id LIMIT 2', (self.uid,))
@@ -162,7 +179,7 @@ class MaterialExportLimit(ExportFixture):
                 return {'submit_count': len(rows), 'resource_count': 0}
             def identity():
                 row = exports.get(self.uid, submitted['id'])
-                self.assertEqual((row['status'], row['processed'], row['total']), ('completed', 3175, 3175))
+                self.assertEqual((row['status'], row['processed'], row['total']), ('completed', total, total))
                 self.assertEqual(db.decode(row['result_ref']), ref)
                 self.assertEqual(value('CLUSTER_LIBRARY_EXPORT_SLOTS'), 2)
                 self.assertEqual(value('CLUSTER_LIBRARY_EXPORT_UPLOAD_SLOTS'), 2)
@@ -170,7 +187,7 @@ class MaterialExportLimit(ExportFixture):
             evidence.assertion('dedicated_tools_first', batches)
             evidence.assertion('no_duplicate_side_effects', no_duplicates)
             evidence.assertion('original_identity_preserved', identity)
-            print(json.dumps({'export_limit_measurement': {'items': 3175, 'batch_size': 64,
+            print(json.dumps({'export_limit_measurement': {'items': total, 'batch_size': 64,
                 'pause_count': len(pauses), 'pause_seconds': sum(pauses),
                 'archive_bytes': ref['size'], 'peak_rss_kib_including_fixture': resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}}))
 

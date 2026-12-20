@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1335,
-  "total_cases": 1396,
+  "new_cases": 1337,
+  "total_cases": 1398,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -64834,6 +64834,121 @@
         "GenerationQuote.test_original_character_must_bind_design_before_image_quote",
         "-v"
       ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-MATERIAL-EXPORT-LIMIT-002",
+      "title": "6000 export at limit and 6001 admission rejection",
+      "origin": "new",
+      "source": "owned MySQL and actual local archive with 6000 items, old cap and 6001 item refusal",
+      "selector": "test_6000_export_at_limit_and_6001_admission_rejection",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_material_export_limit.py",
+      "impacts": [
+        "v6",
+        "observability",
+        "distributed_contract",
+        "acceptance_evidence",
+        "source_todos",
+        "materials",
+        "mysql",
+        "storage",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "MaterialExportLimit"
+      ],
+      "evidence_scope": "owned MySQL and actual local archive with 6000 items, old cap and 6001 item refusal; no production rows or cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "export_too_large",
+            "phase": "material_export",
+            "injection_point": "historical_limit_5000",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0,
+              "expected_count": 5000,
+              "matched_count": 6000
+            }
+          },
+          {
+            "code": "export_too_large",
+            "phase": "material_export",
+            "injection_point": "limit_plus_one_6001",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0,
+              "expected_count": 6000,
+              "matched_count": 6001
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-DESIGN-REVIEW-020",
+      "title": "post patch preserves bos design until bytes change",
+      "origin": "new",
+      "source": "DesignReviews",
+      "selector": "test_post_patch_preserves_bos_design_until_bytes_change",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_design_reviews.py",
+      "impacts": [
+        "source_todos",
+        "approval",
+        "provider",
+        "mysql"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "DesignReviews",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [

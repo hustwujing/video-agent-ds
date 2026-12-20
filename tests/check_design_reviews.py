@@ -92,6 +92,44 @@ class DesignReviews(OwnedRedis, unittest.TestCase):
         self.publish(actor,state,manifest)
         with self.assertRaisesRegex(ValueError,'尚待'):self.ready(actor)
 
+    @decisions(1,1,1,syncs=4)
+    def test_post_patch_preserves_bos_design_until_bytes_change(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from shared.objects import ObjectStore, digest
+
+        actor = self.actor()
+        state, manifest = self.plan(actor)
+        name = 'runs/scope_run/image_a.png'
+        with TemporaryDirectory() as folder:
+            root = Path(folder) / 'director'
+            path = root / name
+            path.parent.mkdir(parents=True)
+            path.write_bytes(b'owned-design')
+            storage = ObjectStore()
+            storage.bucket = None
+            storage.local = Path(folder) / 'objects'
+            bos = {**digest(path), 'storage': 'bos', 'prefix': 'owned'}
+            # Direct uploads and arbitrary fields cannot inherit the same reference.
+            for extra in ({'object_id': db.ident()}, {'other': True}, {'size': 1}):
+                self.assertEqual(storage._publication_ref(path, bos | extra), digest(path))
+            manifest[name] = bos
+            self.publish(actor, state, manifest)
+            self.decide(actor, self.card(actor), selected_ids=['image_a', 'image_b'])
+            state.update(plan_version=state['plan_version']+1, post_assembly={'subtitles': False})
+            for bounds in ({}, {'max_changes': 1}):
+                published = storage.snapshot(root, portable=True, previous=manifest, **bounds)
+                self.assertEqual(published[name], bos)
+                self.assertFalse(storage.local.exists())
+            self.publish(actor, state, manifest | published)
+            self.ready(actor)
+            path.write_bytes(b'other-design')
+            changed = storage.snapshot(root, portable=True, previous=manifest, max_changes=1)
+            self.assertEqual(changed[name], digest(path))
+            self.publish(actor, state, manifest | changed)
+            with self.assertRaisesRegex(ValueError, '尚待'):
+                self.ready(actor)
+
     @decisions(1,1,1,syncs=3)
     def test_disable_and_restore_does_not_revive_old_consent(self):
         actor=self.actor();state,manifest=self.plan(actor)

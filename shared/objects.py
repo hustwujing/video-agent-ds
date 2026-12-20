@@ -164,12 +164,25 @@ class ObjectStore:
             ExpiresIn=DOWNLOAD_URL_TTL,
         )
 
-    def put(self, path, *, previous=None, expected=None):
+    def _publication_ref(self, path, previous):
         ref = digest(path)
+        # A hydrated attachment stays in its original store. The exact prior
+        # entry comes from this path in the fenced workspace, never file JSON.
+        if (not self.profile and not self.prefix and isinstance(previous, dict)
+                and previous.get('storage') == 'bos'
+                and previous.keys() in ({'sha256', 'size', 'storage'}, {'sha256', 'size', 'storage', 'prefix'})
+                and type(previous['size']) is int and previous['size'] == ref['size']
+                and previous['sha256'] == ref['sha256']):
+            self.key(previous)
+            return dict(previous)
         if self.profile:
             ref["storage"] = self.profile
         if self.prefix:
             ref["prefix"] = self.prefix
+        return ref
+
+    def put(self, path, *, previous=None, expected=None):
+        ref = self._publication_ref(path, previous)
         if expected is not None and ref != expected:
             raise ValueError('Workspace snapshot changed during publication')
         if ref == previous:
@@ -327,9 +340,7 @@ class ObjectStore:
                 if path.is_symlink():raise ValueError('Symbolic links are not workspace files')
                 relative = path.relative_to(root).as_posix()
                 with content(path, relative) as source:
-                    ref = digest(source)
-                if self.profile:ref['storage'] = self.profile
-                if self.prefix:ref['prefix'] = self.prefix
+                    ref = self._publication_ref(source, previous.get(relative))
                 prepared[relative] = ref
             candidate = previous | prepared
             if len(candidate)>value('CONVERSATION_WORKSPACE_MAX_FILES'):

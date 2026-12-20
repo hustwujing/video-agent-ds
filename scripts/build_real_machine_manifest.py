@@ -46,6 +46,7 @@ QUEUE_DEFAULT_POLICY=literal_policy('tests/queue_process_hooks.py','DEFAULT_POLI
 QUEUE_POLICIES=literal_policy('tests/queue_process_hooks.py','POLICIES')
 PROVIDER_DELETION_POLICIES=literal_policy('tests/v6_provider_deletion_hooks.py','POLICIES')
 EXPORT_LIMIT_POLICY=literal_policy('tests/check_v6_material_export_limit.py','POLICY')
+CURRENT_EXPORT_LIMIT_POLICY=literal_policy('tests/check_v6_material_export_limit.py','CURRENT_POLICY')
 LIVE_EXPORT_CONTRACT_POLICY=literal_policy('tests/check_live_export_contract.py','POLICY')
 PAGINATION_EXPECTED_ERRORS=runpy.run_path(str(ROOT/'tests/v6_pagination_policy.py'))['EXPECTED_ERRORS']
 
@@ -1312,7 +1313,13 @@ def build():
         if case['suite_command']=='tests/check_provider_deletion.py':
             case['acceptance_policy'].update(PROVIDER_DELETION_POLICIES[case['selector']])
         if case['suite_command']=='tests/check_v6_material_export_limit.py':
-            case['acceptance_policy'].update(EXPORT_LIMIT_POLICY)
+            if case['selector']=='test_6000_export_at_limit_and_6001_admission_rejection':
+                case['acceptance_policy'].update(CURRENT_EXPORT_LIMIT_POLICY)
+                case['source']='owned MySQL and actual local archive with 6000 items, old cap and 6001 item refusal'
+                case['evidence_scope']=case['source']+'; no production rows or cloud availability claim'
+                case['impacts'].append('source_todos')
+            else:
+                case['acceptance_policy'].update(EXPORT_LIMIT_POLICY)
             case['impacts']=list(dict.fromkeys([*case['impacts'],'materials','mysql','storage','capacity']))
         if case['suite_command']=='tests/check_live_export_contract.py':
             case['acceptance_policy'].update(LIVE_EXPORT_CONTRACT_POLICY)
