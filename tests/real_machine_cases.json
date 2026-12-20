@@ -26154,7 +26154,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "cleanup_timeout",
+            "phase": "sandbox_cleanup",
+            "injection_point": "test_cleanup_failure_retains_before_deadline_and_releases_unknown_after",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -26197,7 +26208,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "configuration_unavailable",
+            "phase": "sandbox_cleanup",
+            "injection_point": "test_configuration_failure_cannot_hold_local_capacity_forever",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -26736,7 +26758,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "cleanup_unconfirmed",
+            "phase": "sandbox_cleanup",
+            "injection_point": "test_cleanup_releases_resource_projection_exactly_once_without_changing_failure",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -26865,7 +26898,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "inventory_timeout",
+            "phase": "sandbox_inventory",
+            "injection_point": "test_inventory_process_timeout_stays_original_request_observation",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -30595,7 +30639,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "sandbox_creation_unknown",
+            "phase": "sandbox_allocation",
+            "injection_point": "test_create_trickle_has_total_deadline_and_never_replays",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -30636,7 +30691,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "sandbox_creation_unknown",
+            "phase": "sandbox_allocation",
+            "injection_point": "test_oversized_create_receipt_keeps_unknown_identity_without_replay",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -31535,7 +31601,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "sandbox_creation_unknown",
+            "phase": "sandbox_allocation",
+            "injection_point": "test_conflicting_error_resource_identity_remains_unknown",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -31576,7 +31653,38 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "sandbox_create_invalid",
+            "phase": "sandbox_allocation",
+            "injection_point": "test_explicit_create_refusals_close_original_and_never_auto_recreate",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "failed_count": 1
+            }
+          },
+          {
+            "code": "sandbox_create_unauthorized",
+            "phase": "sandbox_allocation",
+            "injection_point": "test_explicit_create_refusals_close_original_and_never_auto_recreate",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "failed_count": 1
+            }
+          },
+          {
+            "code": "sandbox_create_rate_limited",
+            "phase": "sandbox_allocation",
+            "injection_point": "test_explicit_create_refusals_close_original_and_never_auto_recreate",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -31617,7 +31725,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "sandbox_create_rate_limited",
+            "phase": "sandbox_allocation",
+            "injection_point": "test_late_refusal_after_expiry_preserves_release_and_identity",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -31658,7 +31777,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "sandbox_create_rate_limited",
+            "phase": "sandbox_allocation",
+            "injection_point": "test_late_refusal_after_parent_lease_change_only_closes_original",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -31699,7 +31829,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "sandbox_creation_unknown",
+            "phase": "sandbox_allocation",
+            "injection_point": "test_post_create_cleanup_auth_error_is_not_creation_rejection",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -31740,7 +31881,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "sandbox_create_rate_limited",
+            "phase": "sandbox_allocation",
+            "injection_point": "test_rejected_cleanup_preserves_user_reason_and_stale_cleanup_cannot_reopen",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -31781,7 +31933,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "sandbox_create_rate_limited",
+            "phase": "sandbox_allocation",
+            "injection_point": "test_restart_after_persisted_refusal_preserves_reason_and_blocks_preparation_retry",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -31822,7 +31985,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "sandbox_creation_unknown",
+            "phase": "sandbox_allocation",
+            "injection_point": "test_unknown_create_server_error_retains_original_without_replay",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

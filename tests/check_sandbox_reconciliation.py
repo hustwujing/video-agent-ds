@@ -261,4 +261,7 @@ class SandboxReconciliation(unittest.TestCase):
         self.assertEqual(before,after)
 
 
-if __name__=='__main__':unittest.main()
+if __name__ == '__main__':
+    from background_case_capture import install
+    install(SandboxReconciliation)
+    unittest.main(verbosity=2)

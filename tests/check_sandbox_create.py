@@ -219,6 +219,8 @@ class SandboxCreate(fixtures.SandboxReconciliation):
 
 
 if __name__ == '__main__':
+    from background_case_capture import install
+    install(SandboxCreate)
     # Avoid executing inherited cases a second time in this standalone suite.
     suite = unittest.TestSuite(SandboxCreate(name) for name in SandboxCreate.__dict__ if name.startswith('test_'))
     result = unittest.TextTestRunner(verbosity=2).run(suite)

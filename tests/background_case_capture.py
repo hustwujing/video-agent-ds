@@ -28,6 +28,8 @@ REVIEWED = {
     "check_external_http_deadlines": "ExternalHTTPDeadlines",
     "check_sql_bounds_migration": "BoundsDDL",
     "check_provider_domains": "ProviderDomains",
+    "check_sandbox_reconciliation": "SandboxReconciliation",
+    "check_sandbox_create": "SandboxCreate",
     "check_activity_refresh": "ActivityRefresh"
 }
 RESTORES = {
@@ -121,6 +123,7 @@ class FaultObserver:
         self.invalid = False
         self.started = set()
         self.models = set()
+        self.sandbox_events = []
 
     def filter(self, record):
         with self.lock:
@@ -184,6 +187,8 @@ class FaultObserver:
             if not row or not row['reason']:
                 self.invalid = True
                 return True
+            if event.startswith('sandbox.') or event == 'job.result.prepared':
+                self.sandbox_events.append((event,data.get('job_id'),data.get('allocation_token'),data.get('allocation_id')))
             self.rows.append(row)
             record.msg = message
         return True
@@ -305,6 +310,9 @@ class BackgroundProfile(Profile):
                       'shared.maintenance', 'shared.admission_audit_schema', 'shared.admission'):
             self.operations[module] += 1
 
+    def verified_faults(self, observer):
+        return observer.complete()
+
     def complete(self):
         if (not self.database or self.foreign or self.active or self.methods != 1
                 or self.tools or not 0 < self.assertions <= 100000):
@@ -382,6 +390,9 @@ def install(cls):
         if (source.stem == 'check_external_reconciliation'
                 and selector == 'test_wrong_nested_terminal_cannot_close_original'):
             return original(self,result)  # Its dedicated DirectToolEvidence owns both attempts.
+        if (source.stem == 'check_sandbox_reconciliation'
+                and selector == 'test_duplicate_create_never_calls_provider_twice'):
+            return original(self,result)
         identity = dict(run_id=uuid.uuid4().hex)
         scope = dict(case=selector, **identity)
         profile = BackgroundProfile
@@ -389,6 +400,9 @@ def install(cls):
                            'check_provider_domains','check_sql_bounds_migration'):
             from external_case_capture import ExternalProfile
             profile = ExternalProfile
+        if source.stem in ('check_sandbox_create','check_sandbox_reconciliation'):
+            from sandbox_case_capture import SandboxProfile
+            profile = SandboxProfile
         proof = profile(getattr(self, selector))
         previous, count = outcome(result), result.testsRun
         with telemetry.bind(**scope):
@@ -404,7 +418,7 @@ def install(cls):
                 sys.setprofile(None)
                 threading.setprofile(None)
                 telemetry.log.removeFilter(observer)
-            matches = intact and observer.complete() and proof.complete() and threading.active_count() == 1
+            matches = intact and proof.verified_faults(observer) and proof.complete() and threading.active_count() == 1
             end = emit(dict(**scope, event='case.phase', phase='execution', outcome='completed' if matches else 'unverified',
                             result_count=proof.statements, matched_count=proof.assertions, operations=proof.operations,
                             observed_faults=len(observer.rows), restore_count=proof.restore_statements, admin_steps=proof.admin_ops,

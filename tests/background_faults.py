@@ -44,7 +44,60 @@ def unconfirmed(reason, **fields):
             dict(media_kind='video',status='unknown',outcome='unconfirmed',reason=reason,attempt=1,**fields))
 
 
+REFUSALS = {
+    400: ('SandboxException','sandbox_create_invalid','400: controlled refusal'),
+    401: ('AuthenticationException','sandbox_create_unauthorized',
+          '401: Unauthorized, please check your credentials. - controlled refusal'),
+    429: ('RateLimitException','sandbox_create_rate_limited',
+          '429: Rate limit exceeded, please try again later. - controlled refusal'),
+}
+
+
+def refused(status):
+    kind, code, reason = REFUSALS[status]
+    return [('sandbox.create.failed',code,'sandbox_allocation',
+             dict(error_type=kind,reason=reason,http_status=status,outcome='rejected')),
+            ('sandbox.creation.rejected',code,'sandbox_allocation',dict(http_status=status,error_code=code,allocation_closed=True))]
+
+
+def ambiguous(**fields):
+    return ('sandbox.create.failed','sandbox_creation_unknown','sandbox_allocation',fields)
+
+
+def cleanup(code, **fields):
+    return ('sandbox.cleanup.failed',code,'sandbox_cleanup',fields)
+
+
 CASES = {
+    'check_sandbox_create': {
+        'test_explicit_create_refusals_close_original_and_never_auto_recreate': [
+            *refused(400), *refused(401), *refused(429)],
+        'test_unknown_create_server_error_retains_original_without_replay': [
+            ambiguous(error_type='SandboxException', reason='500: controlled refusal',http_status=500,outcome='unknown')],
+        'test_post_create_cleanup_auth_error_is_not_creation_rejection': [
+            ambiguous(error_type='AuthenticationException',http_status=201,outcome='unknown',
+                      reason='401: Unauthorized, please check your credentials. - controlled cleanup authorization failure')],
+        'test_late_refusal_after_parent_lease_change_only_closes_original': refused(429),
+        'test_late_refusal_after_expiry_preserves_release_and_identity': refused(429),
+        'test_conflicting_error_resource_identity_remains_unknown': [
+            ambiguous(error_type=REFUSALS[429][0],reason=REFUSALS[429][2],http_status=429,outcome='unknown')],
+        'test_restart_after_persisted_refusal_preserves_reason_and_blocks_preparation_retry': refused(429),
+        'test_rejected_cleanup_preserves_user_reason_and_stale_cleanup_cannot_reopen': [
+            *refused(429),('job.result.prepared','sandbox_create_rate_limited','sandbox_allocation',
+            dict(status='failed',error_code='sandbox_create_rate_limited',error_phase='sandbox_allocation',
+                 reason='sandbox_create_rate_limited',side_effect_state='none',result_count=0))],
+        'test_create_trickle_has_total_deadline_and_never_replays': [ambiguous(error_type='TimeoutExpired')],
+        'test_oversized_create_receipt_keeps_unknown_identity_without_replay': [ambiguous(error_type='OutputLimitExceeded')]},
+    'check_sandbox_reconciliation': {
+        'test_cleanup_failure_retains_before_deadline_and_releases_unknown_after': [
+            cleanup('cleanup_timeout',error_type='TimeoutError',reason='bounded lookup')]*2,
+        'test_cleanup_releases_resource_projection_exactly_once_without_changing_failure': [
+            cleanup('cleanup_unconfirmed',ok=False)],
+        'test_configuration_failure_cannot_hold_local_capacity_forever': [
+            cleanup('configuration_unavailable',error_type='ValueError',reason='missing configuration')],
+        'test_inventory_process_timeout_stays_original_request_observation': [
+            ('sandbox.inventory.failed','inventory_timeout','sandbox_inventory',
+             dict(error_type='TimeoutExpired',reason="Command 'python' timed out after 0.1 seconds"))]},
     'check_external_http_deadlines': {
         'test_responses_trickled_body_cannot_extend_total_deadline': [DEADLINE],
         'test_trickled_headers_are_interrupted_without_resubmission': [DEADLINE],
