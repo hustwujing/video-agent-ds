@@ -12,7 +12,7 @@ from pathlib import Path
 import re
 
 from shared.errors import safe_reason
-from scripts import message_rejections
+from scripts import corrupt_video_evidence, message_rejections
 
 
 HASH = re.compile(r'[0-9a-f]{64}')
@@ -336,6 +336,10 @@ class ProcessCollector:
         if signals:
             # reason is a public error field; arbitrary body/message/text is never read.
             observation['reason'] = safe_reason(record.get('reason', ''))
+        if (event == 'job.result.prepared' and record.get('service') == 'media-worker'
+                and record.get('kind') == 'video_read' and record.get('error_code') == 'video_probe_failed'
+                and type(record.get('result_count')) is int and record['result_count'] == 0):
+            observation['failed_video_probe'] = True
         if event in ('http.server.end', 'admission.rejected'):
             message_rejections.observe(record, observation)
         self.observations.append(observation)
@@ -581,6 +585,9 @@ def evaluate_collected(case, evidence, collection, *, single_selector=False, for
     if (case.get('suite_command') == 'tests/run_real_user_chaos_matrix.py'
             and case.get('selector') in message_rejections.CASES):
         rejections = message_rejections.bind(case['selector'], owned.get('conversation_id'), collection['observations'])
+    if (case.get('suite_command') == 'tests/run_real_user_chaos_matrix.py'
+            and case.get('selector') == corrupt_video_evidence.SELECTOR):
+        rejections = corrupt_video_evidence.match(collection['observations'], owned.get('conversation_id'))
     for item in collection['observations']:
         if rejections:
             item = rejections.get(item['sha256'], item)

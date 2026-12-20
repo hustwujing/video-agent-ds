@@ -8,6 +8,7 @@ from pathlib import Path
 
 
 ROOT=Path(__file__).resolve().parents[1]
+CORRUPT_VIDEO = runpy.run_path(str(ROOT/'scripts/corrupt_video_evidence.py'))
 MESSAGE_REJECTIONS = runpy.run_path(str(ROOT/'scripts/message_rejections.py'))
 V6_EXPECTED_ERRORS=runpy.run_path(str(ROOT/'tests/v6_acceptance_policies.py'))['EXPECTED_ERRORS']
 V6_GUARD_ERRORS=runpy.run_path(str(ROOT/'tests/v6_final_guard_policies.py'))['EXPECTED_ERRORS']
@@ -1245,6 +1246,8 @@ def build():
         if (case['suite_command'] == 'tests/run_real_user_chaos_matrix.py'
                 and case['selector'] in MESSAGE_REJECTIONS['CASES']):
             case['acceptance_policy']['expected_errors'] = MESSAGE_REJECTIONS['rules'](case['selector'])
+        if case['id']=='RM-USER-CORRUPT-VIDEO-001':
+            case['acceptance_policy'].update(agent_required=True, expected_errors=CORRUPT_VIDEO['RULES'])
         if case['id']=='RM-SANDBOX-FAILURE-SEMANTICS-001':
             case['acceptance_policy']['expected_errors']=[{
                 'code':'model_outcome_unknown','phase':'model',

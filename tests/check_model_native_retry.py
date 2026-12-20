@@ -44,7 +44,10 @@ class NativeModelRetry(unittest.TestCase):
                     except Exception:pass  # Failure is expected; submission counts are the invariant.
                     self.assertEqual(upstream_calls,['/v1/models/deepseek/v1/messages'])
                     self.assertEqual(sum(row[-1]=='started' for row in activity),1)
-                    self.assertIn({'code':'model_outcome_unknown'},issues)
+                    expected = dict(code='model_outcome_unknown', request_sent=True, http_status=409,
+                                    transport_stage='response_headers', response_bytes=0)
+                    self.assertTrue(issues)
+                    self.assertTrue(all(row == expected for row in issues))
                 finally:
                     harness.close()
                     if process is not None:

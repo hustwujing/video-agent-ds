@@ -7265,8 +7265,29 @@
           "delivery",
           "cleanup"
         ],
-        "expected_errors": [],
-        "agent_required": false,
+        "expected_errors": [
+          {
+            "code": "subprocess_nonzero_exit",
+            "phase": "execution",
+            "injection_point": "broken_mp4",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "exit_code": 1
+            }
+          },
+          {
+            "code": "video_probe_failed",
+            "phase": "video_probe",
+            "injection_point": "broken_mp4",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
+        "agent_required": true,
         "required_reviews": [
           "process_logs",
           "tool_routing"

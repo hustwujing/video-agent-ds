@@ -374,15 +374,43 @@ def missing_attachment(*, capture=None):
     return rejection_case('user_missing_attachment', capture)
 
 
-def corrupt_video():
-    client=Client().start('user_corrupt_video')
+def corrupt_video(*, capture=None):
+    from scripts import corrupt_video_evidence as probe
+    client = Client().start(probe.SELECTOR)
+    refs = {}
     try:
-        asset=client.upload('broken.mp4',b'not-a-video\x00\x01broken')
-        client.message('请理解我上传的这个视频，如果文件有问题就明确告诉我。','broken-'+db.ident()[:12],[asset]);client.wait_idle()
-        _,jobs,_=database_rows(client);assert jobs and jobs[0]['kind']=='video_read'
-        code=((jobs[0].get('result') or {}).get('error') or {}).get('code');assert code in {'video_probe_failed','media_input_missing'},code
-        return emit('user_corrupt_video',client,job_status=jobs[0]['status'],error_code=code)
-    finally:client.cleanup()
+        asset = client.upload('broken.mp4', b'not-a-video\x00\x01broken')
+        client.message('请理解我上传的这个视频，如果文件有问题就明确告诉我。','broken-'+db.ident()[:12],[asset])
+        if capture:
+            refs['submission'] = capture.phase(client, 'submission', submit_count=1)
+        client.wait_idle()
+        turns, jobs, _ = database_rows(client)
+        if (len(jobs) != 1 or jobs[0]['kind'] != 'video_read' or jobs[0]['status'] != 'failed'
+                or ((jobs[0].get('result') or {}).get('error') or {}).get('code') != 'video_probe_failed'
+                or [t['source'] for t in turns] != ['user','media'] or turns[0]['id'] != client.last_turn_id
+                or any(t['status'] != 'completed' for t in turns)):
+            raise AssertionError('Expected one failed probe followed by a completed media continuation')
+        callback = turns[1]['id']
+        if capture:
+            refs['execution'] = capture._emit(client.cid, 'case.assertion', phase='execution',
+                operation=probe.POINT, outcome='passed', result_count=0, job_id=jobs[0]['id'],
+                origin_turn_id=client.last_turn_id, turn_id=callback)
+        text = public_text(client.events())
+        if '视频' not in text or not any(word in text for word in ('损坏','格式','无法','失败','不能','读取不了','打不开','重传','重新上传')):
+            raise AssertionError('Missing user-facing explanation of corrupt video')
+        result = emit(probe.SELECTOR, client, job_status=jobs[0]['status'], probe_code='video_probe_failed')
+        if capture:
+            client.pending_result = None
+            refs['delivery'] = capture.phase(client, 'delivery', result_count=len(text))
+    finally:
+        cleaned = client.cleanup()
+    if capture:
+        result['cleanup_complete'] = cleaned
+        if cleaned:
+            refs['cleanup'] = capture.phase(client, 'cleanup', matched_count=1)
+        capture.finish_probe(client, result, refs, callback)
+        print(json.dumps(result, ensure_ascii=False), flush=True)
+    return result
 
 
 def wrong_type_attachment():
@@ -458,11 +486,13 @@ def main():
         from scripts.message_rejections import CASES as rejections
         from user_rejection_capture import RejectionCapture
         selector = 'user_' + (args.case or '')
-        if (args.case!='simple_help' and selector not in rejections) or not args.output:
+        from user_corrupt_video_capture import CorruptVideoCapture
+        supported = {'simple_help', 'corrupt_video'}
+        if (args.case not in supported and selector not in rejections) or not args.output:
             parser.error('Direct answer log capture requires a supported single case and a new --output')
         from real_edit_acceptance import log_argument
         from user_help_acceptance import HelpCapture
-        capture_type = HelpCapture if args.case=='simple_help' else RejectionCapture
+        capture_type = {'simple_help': HelpCapture, 'corrupt_video': CorruptVideoCapture}.get(args.case, RejectionCapture)
         capture=capture_type([log_argument(raw) for raw in args.process_log],
                             args.output.with_suffix('.process'),selector)
         capture.preflight()
