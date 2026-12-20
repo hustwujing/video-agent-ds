@@ -168,8 +168,8 @@ class EditProcessEvidence(unittest.TestCase):
         callback = self.continuation()
         self.capture.snapshot = self.snapshot
         self.snapshot['original_user'] = TID
-        for phase in ('submission','delivery','cleanup'):
-            self.capture._emit(CID, 'case.assertion', phase=phase, outcome='completed')
+        self.capture.record_phases(CID, TID, callback['turn_id'])
+        self.capture._emit(CID, 'case.cleanup', phase='cleanup', outcome='completed')
         return callback
 
     def test_only_sql_seeded_case_uses_the_journal_instead_of_http(self):
@@ -200,6 +200,15 @@ class EditProcessEvidence(unittest.TestCase):
                                   (self.snapshot['jobs'][0],'turn_id',seed),(turns[0],'status','running')]:
             with patch.dict(item,{field:value}), self.assertRaises(ValueError):
                 check()
+
+    def test_reconnected_sandbox_error_cannot_pass_on_terminal_success(self):
+        self.seeded()
+        self.events['media'].append(dict(event='sandbox.step.failed', conversation_id=CID, job_id=JID,
+                                         turn_id=TID, error_code='sandbox_connection_failed', error_type='WriteError'))
+        report, _ = self.finish()
+        self.assertIn('owned_process_error_observed', report['reasons'])
+        self.assertNotIn('conflicting_original_log_identity', report['reasons'])
+        self.assertEqual(report['status'], 'failed')
 
     def test_seeded_sandbox_rejects_missing_callback(self):
         callback = self.seeded()

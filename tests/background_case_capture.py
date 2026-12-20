@@ -24,6 +24,10 @@ REVIEWED = {
     "check_admission_audit": "AdmissionAudit",
     "check_gateway_lifecycle": "GatewayLifecycle",
     "check_director_model_lifecycle": "DirectorModelLifecycle",
+    "check_external_reconciliation": "ExternalReconciliation",
+    "check_external_http_deadlines": "ExternalHTTPDeadlines",
+    "check_sql_bounds_migration": "BoundsDDL",
+    "check_provider_domains": "ProviderDomains",
     "check_activity_refresh": "ActivityRefresh"
 }
 RESTORES = {
@@ -291,7 +295,7 @@ class BackgroundProfile(Profile):
                 self.terminated.add(child.pid)
         if module == 'subprocess' and name == '_execute_child':
             self.child(frame)
-        if module == 'multiprocessing.process' and name == 'start' and len(self.spawned) < 2:
+        if module == 'multiprocessing.process' and name == 'start' and len(self.spawned) < 7:
             process = frame.f_locals['self']
             self.spawned.append((getattr(process._target, '__name__', ''), process))
         if module in WORKERS and name == 'execute':
@@ -375,9 +379,17 @@ def install(cls):
         if result is None or sys.getprofile() or threading.getprofile() or threading.active_count() != 1:
             return original(self, result)
         selector = self._testMethodName
+        if (source.stem == 'check_external_reconciliation'
+                and selector == 'test_wrong_nested_terminal_cannot_close_original'):
+            return original(self,result)  # Its dedicated DirectToolEvidence owns both attempts.
         identity = dict(run_id=uuid.uuid4().hex)
         scope = dict(case=selector, **identity)
-        proof = BackgroundProfile(getattr(self, selector))
+        profile = BackgroundProfile
+        if source.stem in ('check_external_reconciliation','check_external_http_deadlines',
+                           'check_provider_domains','check_sql_bounds_migration'):
+            from external_case_capture import ExternalProfile
+            profile = ExternalProfile
+        proof = profile(getattr(self, selector))
         previous, count = outcome(result), result.testsRun
         with telemetry.bind(**scope):
             begin = emit(dict(**scope, event='case.phase', phase='execution', outcome='started'))
@@ -406,7 +418,7 @@ def install(cls):
             logs = dict(complete=True, sources=sources, phases=['execution'],
                         phase_refs={'execution':[begin,end]}, errors=observer.errors(end))
             route = dict(complete=True, mode='not_applicable', agent_calls=proof.tools, sources=sources,
-                         absence_asserted=True, reason='Isolated SQL, activity and export fixtures without Agent execution')
+                         absence_asserted=True, reason='Isolated dependency checks without Agent execution')
             emit(dict(case=selector, passed=True, acceptance=dict(schema_version=1,
                       identities=identity, collection_scope='isolated_process',
                       process_logs=logs, tool_routing=route)))

@@ -73,4 +73,7 @@ class BoundsDDL(lab.RealMySQL):
         sql_bounds_schema.require_ready()
 
 
-if __name__=='__main__':unittest.main(verbosity=2)
+if __name__ == '__main__':
+    from background_case_capture import install
+    install(BoundsDDL)
+    unittest.main(verbosity=2)

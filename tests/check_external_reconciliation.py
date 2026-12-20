@@ -370,4 +370,15 @@ class ExternalReconciliation(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,'column drift'):migration.apply()
 
 
-if __name__=='__main__':unittest.main(verbosity=2)
+if __name__ == '__main__':
+    from background_case_capture import install
+    install(ExternalReconciliation)
+    # The real-machine manifest runs the nested direct-tool probe in its own
+    # process. A bare manual invocation still exercises every method.
+    if sys.argv[1:] == ['--ledger-only']:
+        methods = unittest.defaultTestLoader.getTestCaseNames(ExternalReconciliation)
+        methods.remove('test_wrong_nested_terminal_cannot_close_original')
+        if not methods:
+            raise RuntimeError('No reconciliation ledger cases')
+        sys.argv[1:] = ['ExternalReconciliation.' + method for method in methods]
+    unittest.main(verbosity=2)

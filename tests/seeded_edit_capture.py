@@ -59,8 +59,13 @@ class SeededEditCapture(EditCapture):
         snapshot['operation_hashes'] = [r['arguments_sha256'] for r in (seed,submitted)]
         self.snapshot = snapshot
         self.journal = journal
-        self._emit(case['cid'], 'case.seed', turn_id=user, phase='submission', outcome='completed', submit_count=1)
-        self._emit(case['cid'], 'case.callback', turn_id=turns[2]['id'], job_id=jobs[0]['id'],
+        self.record_phases(case['cid'], user, turns[2]['id'])
+
+    def record_phases(self, cid, user, callback):
+        self._emit(cid, 'case.seed', turn_id=user, phase='submission', outcome='completed', submit_count=1)
+        # The callback belongs to the new media turn. Only the actual
+        # turn.enqueued record relates its originating job to both turns.
+        self._emit(cid, 'case.callback', turn_id=callback, origin_turn_id=user,
                    phase='delivery', outcome='completed', result_count=1)
 
     def admission(self, snapshot, observations, coverage, missing):

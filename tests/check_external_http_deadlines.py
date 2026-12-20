@@ -78,4 +78,7 @@ class ExternalHTTPDeadlines(unittest.TestCase):
         self.assertEqual(self.server.requests,2)
 
 
-if __name__=='__main__':unittest.main(verbosity=2)
+if __name__ == '__main__':
+    from background_case_capture import install
+    install(ExternalHTTPDeadlines)
+    unittest.main(verbosity=2)

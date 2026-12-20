@@ -86,6 +86,9 @@ def preserve_case_ids(cases):
             args=('PreviewTools.' + case['selector'], '-v')
         if case['suite_command']=='tests/check_v6_material_export_limit.py' and args==('MaterialExportLimit',):
             args=('MaterialExportLimit.' + case['selector'], '-v')
+        if (case['suite_command']=='tests/check_external_reconciliation.py' and not args
+                and case['selector']!='test_wrong_nested_terminal_cannot_close_original'):
+            args = ('--ledger-only',)
         if (isolated := isolated_extension(case)) and not args:
             args = tuple(isolated)
         return (case['suite_command'],case['selector'],args)
@@ -1221,6 +1224,9 @@ def build():
         if case['suite_command'] == 'tests/check_video_moderation.py':
             case.update(fidelity='real_dependency_with_fault_injection',
                         evidence_scope='owned SQL, archives and controlled provider replies, no upstream generation')
+        if (case['suite_command']=='tests/check_external_reconciliation.py'
+                and case['selector']!='test_wrong_nested_terminal_cannot_close_original'):
+            case['suite_args'] = ['--ledger-only']
         if isolated := isolated_extension(case):
             case['suite_args'] = isolated
         if case['suite_command']=='tests/check_non_character_slots.py' or (

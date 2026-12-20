@@ -30,7 +30,37 @@ SANDBOX_UNKNOWN = ('sandbox.model_result','model_outcome_unknown','model_request
 DIRECTOR_REJECTION = ('director.model_result','model_rejected','model_request',
                       dict(status='rejected',error_code=None,error_phase=None,reason=None,
                            side_effect_state='none',model_completed=False))
+DEADLINE = ('vision.responses.end','vision_timeout','reference_research',
+            dict(outcome='failed',error_code='vision_timeout',error_phase='reference_research',reason='vision_timeout'))
+LOOKUP_FAILED = ('provider.reconciliation','provider_task_failed','reconciliation',
+                 dict(media_kind='video',status='failed',outcome='confirmed',reason=None,attempt=1))
+UNCERTAIN = ('provider.submit.end','UPSTREAM_ERROR','submission',
+             dict(media_kind='video',status='unknown',error_code='UPSTREAM_ERROR',
+                  reason='provider returned no submission detail'))
+
+
+def unconfirmed(reason, **fields):
+    return ('provider.reconciliation',reason,'reconciliation',
+            dict(media_kind='video',status='unknown',outcome='unconfirmed',reason=reason,attempt=1,**fields))
+
+
 CASES = {
+    'check_external_http_deadlines': {
+        'test_responses_trickled_body_cannot_extend_total_deadline': [DEADLINE],
+        'test_trickled_headers_are_interrupted_without_resubmission': [DEADLINE],
+        'test_chat_nonstream_trickle_cannot_extend_total_deadline': [
+            ('vision.end','vision_timeout','image_analysis',
+             dict(outcome='failed',error_code='vision_timeout',error_type='TimeoutError',error_phase='image_analysis',
+                  reason='vision_timeout',phase='waiting_response'))]},
+    'check_external_reconciliation': {
+        'test_404_or_wrong_identity_does_not_prove_rejection_before_deadline': [
+            unconfirmed('NOT_FOUND'), unconfirmed('provider_lookup_identity_mismatch',
+            error_code='provider_lookup_identity_mismatch',error_phase='reconciliation',side_effect_state='unknown',result_count=0)],
+        'test_installed_cli_systemd_environment_without_home_reconciles_original_task': [LOOKUP_FAILED],
+        'test_query_ignores_inherited_operator_cli_configuration': [LOOKUP_FAILED],
+        'test_original_identity_and_expiry_are_committed_before_remote_side_effect': [UNCERTAIN],
+        'test_video_default_one_hour_is_persisted_and_expiry_never_releases_early': [
+            UNCERTAIN, unconfirmed('provider_lookup_identity_missing')]},
     'check_gateway_lifecycle': {
         'test_unknown_blocks_original_and_changed_payload_without_extra_budget': [SANDBOX_UNKNOWN],
         'test_new_execution_cannot_bypass_original_unknown': [SANDBOX_UNKNOWN]},

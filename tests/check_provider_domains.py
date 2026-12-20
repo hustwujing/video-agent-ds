@@ -98,4 +98,7 @@ class ProviderDomains(unittest.TestCase):
             self.assertIsNone(cur.fetchone())
 
 
-if __name__=='__main__': unittest.main(verbosity=2)
+if __name__ == '__main__':
+    from background_case_capture import install
+    install(ProviderDomains)
+    unittest.main(verbosity=2)

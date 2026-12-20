@@ -24295,12 +24295,36 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim",
+      "suite_args": [
+        "--ledger-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "NOT_FOUND",
+            "phase": "reconciliation",
+            "injection_point": "test_404_or_wrong_identity_does_not_prove_rejection_before_deadline",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          },
+          {
+            "code": "provider_lookup_identity_mismatch",
+            "phase": "reconciliation",
+            "injection_point": "test_404_or_wrong_identity_does_not_prove_rejection_before_deadline",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -24339,6 +24363,9 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim",
+      "suite_args": [
+        "--ledger-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -24383,6 +24410,9 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim",
+      "suite_args": [
+        "--ledger-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -24427,6 +24457,9 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim",
+      "suite_args": [
+        "--ledger-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -24471,6 +24504,9 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim",
+      "suite_args": [
+        "--ledger-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -24515,6 +24551,9 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim",
+      "suite_args": [
+        "--ledger-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -24559,12 +24598,26 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim",
+      "suite_args": [
+        "--ledger-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "UPSTREAM_ERROR",
+            "phase": "submission",
+            "injection_point": "test_original_identity_and_expiry_are_committed_before_remote_side_effect",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -24603,6 +24656,9 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim",
+      "suite_args": [
+        "--ledger-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -24647,6 +24703,9 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim",
+      "suite_args": [
+        "--ledger-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -24691,6 +24750,9 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim",
+      "suite_args": [
+        "--ledger-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -24735,6 +24797,9 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim",
+      "suite_args": [
+        "--ledger-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -24779,6 +24844,9 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim",
+      "suite_args": [
+        "--ledger-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -24823,12 +24891,36 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim",
+      "suite_args": [
+        "--ledger-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "UPSTREAM_ERROR",
+            "phase": "submission",
+            "injection_point": "test_video_default_one_hour_is_persisted_and_expiry_never_releases_early",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          },
+          {
+            "code": "provider_lookup_identity_missing",
+            "phase": "reconciliation",
+            "injection_point": "test_video_default_one_hour_is_persisted_and_expiry_never_releases_early",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -24869,7 +24961,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "vision_timeout",
+            "phase": "image_analysis",
+            "injection_point": "test_chat_nonstream_trickle_cannot_extend_total_deadline",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -24951,7 +25054,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "vision_timeout",
+            "phase": "reference_research",
+            "injection_point": "test_responses_trickled_body_cannot_extend_total_deadline",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -24992,7 +25106,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "vision_timeout",
+            "phase": "reference_research",
+            "injection_point": "test_trickled_headers_are_interrupted_without_resubmission",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -31198,6 +31323,9 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim",
+      "suite_args": [
+        "--ledger-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -31242,12 +31370,26 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim",
+      "suite_args": [
+        "--ledger-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "provider_task_failed",
+            "phase": "reconciliation",
+            "injection_point": "test_installed_cli_systemd_environment_without_home_reconciles_original_task",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -31286,12 +31428,26 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim",
+      "suite_args": [
+        "--ledger-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "provider_task_failed",
+            "phase": "reconciliation",
+            "injection_point": "test_query_ignores_inherited_operator_cli_configuration",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -31330,6 +31486,9 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim",
+      "suite_args": [
+        "--ledger-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -31702,6 +31861,9 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim",
+      "suite_args": [
+        "--ledger-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -31746,6 +31908,9 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim",
+      "suite_args": [
+        "--ledger-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -31790,6 +31955,9 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim",
+      "suite_args": [
+        "--ledger-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
