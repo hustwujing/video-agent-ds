@@ -39,10 +39,55 @@ class GenerationSettings(unittest.TestCase):
             changed['credit_estimates']['video_per_sec_by_model']['paiwo-v7'] = invalid
             with self.assertRaisesRegex(ValueError, '视频'):
                 generation_models.apply(changed, settings())
+        self.assertEqual(dedicated['credit_estimates']['image_per_task_by_resolution'], {'1K':30, '2K':60})
+        self.assertEqual(other['credit_estimates']['image_per_task_by_resolution'], {})
+        for invalid in ({'1K':False}, {'1K':0}, {'2K':'30'}, {'3K':45}, []):
+            changed = deepcopy(base)
+            changed['credit_estimates']['image_per_task_by_model_and_resolution']['seedream-5.0-pro'] = invalid
+            with self.assertRaisesRegex(ValueError, '生图'):
+                generation_models.apply(changed, settings())
         for invalid in (0, -2, True, '60'):
             base['credit_estimates']['image_per_task_by_model']['seedream-5.0-pro'] = invalid
             with self.assertRaisesRegex(ValueError, '积分估算'):
                 generation_models.apply(base, settings())
+
+    def test_mixed_resolution_estimates_follow_submitted_settings_and_deduplicate_receipts(self):
+        from core import executor
+        from shared.generation_control import WaveControl
+
+        def generated(run, folder, design, *args, **kwargs):
+            key = design['design_id']
+            return {'design_id':key, 'status':'completed', 'task_id':'test-'+key, 'version':1,
+                    'model':'seedream-5.0-pro', 'result_url':'https://example.invalid/'+key}
+
+        with tempfile.TemporaryDirectory() as directory, patch.object(orchestrator, 'RUNS_ROOT', Path(directory)):
+            frozen = settings()
+            policy = loader.load_adapter_policy(frozen)
+            state = orchestrator.init_run_plan(blueprint_id='free_create', max_shots=1, generation_settings=frozen)
+            run = state['run_id']
+            for name, size in [('first','1K'), ('second','2K'), ('third','4K')]:
+                state = orchestrator.patch_run_stage(run, 'add_ref_image',
+                    {'design_id':name, 'prompt':'blue vase', 'image_resolution':size})
+            tasks = state['design_image_stage']
+            self.assertEqual(orchestrator.estimate_plan_credits(state)['design_image_credits'], 150)
+            default = deepcopy(state)
+            default['design_image_stage'][0]['uses_default_image_resolution'] = True
+            self.assertEqual(orchestrator.estimate_plan_credits(default)['design_image_credits'], 180)
+            with patch.object(executor, '_execute_single_design_image', generated), \
+                    patch.object(executor, '_validate_generation_auth_and_isolation'):
+                results, failure = executor._run_design_stage(run, Path(directory), tasks, 'design',
+                    policy, 'project', False, 2, None, 60, 'parallel', WaveControl(dry_run=True))
+            self.assertIsNone(failure)
+            self.assertEqual(len(results), 3)
+            restored = orchestrator.load_run_state(run)
+            self.assertEqual(restored['credits_spent'], 150)
+            self.assertEqual([item['takes'][0]['estimated_credits'] for item in restored['design_image_stage']],
+                             [30, 60, 60])
+            self.assertEqual(orchestrator.estimate_plan_credits(restored)['design_image_credits'], 0)
+            original = next(item for item in results if item['design_id']=='first')
+            restored = executor._merge_design_result(run, original, 60)
+            self.assertEqual(restored['credits_spent'], 150)
+            self.assertEqual(restored['design_image_stage'][0]['takes'][0]['estimated_credits'], 30)
 
     def test_supported_routes_do_not_fall_back_to_unselected_models(self):
         frozen = settings()

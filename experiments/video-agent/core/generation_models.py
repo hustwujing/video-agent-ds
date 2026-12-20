@@ -59,6 +59,15 @@ def apply(base, settings):
         if type(estimate) is not int or estimate <= 0:
             raise ValueError('生图模型的单张积分估算必须是正整数')
         rates['image_per_task'] = estimate
+    image_prices = rates.get('image_per_task_by_model_and_resolution', {})
+    if not isinstance(image_prices, dict):
+        raise ValueError('生图积分估算须按模型配置')
+    per_size = image_prices.get(image, {})
+    if not isinstance(per_size, dict) or any(
+            size not in ('1K', '2K', '4K') or type(cost) is not int or cost <= 0
+            for size, cost in per_size.items()):
+        raise ValueError('生图分辨率或单张积分估算无效')
+    rates['image_per_task_by_resolution'] = dict(per_size)
     video_rates = rates.get('video_per_sec_by_model', {}).get(video, {})
     if not isinstance(video_rates, dict):
         raise ValueError('视频模型估算须按分辨率配置')

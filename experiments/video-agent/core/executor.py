@@ -1963,7 +1963,9 @@ def _design_batch_interrupted(active, prior):
 def _run_design_stage(run_id, rdir, target_designs, phase, policy, project_id, dry_run,
                       max_concurrency, runner, img_cost, execution_mode, wave_control):
     """Refill free slots only after the parent receipt has been merged under the run lock."""
-    selected = {item['design_id'] for item in target_designs}
+    from .design_settings import estimated_credits
+    costs = {item['design_id']: estimated_credits(item, policy, img_cost) for item in target_designs}
+    selected = set(costs)
     remaining = set(selected)
     workers = max(1, min(max_concurrency, configured('GENERATION_CONCURRENCY'), len(selected)))
     completed_this_round = set()
@@ -2021,7 +2023,7 @@ def _run_design_stage(run_id, rdir, target_designs, phase, policy, project_id, d
                 results.append(result)
                 if not dry_run:
                     try:
-                        _merge_design_result(run_id, result, img_cost)
+                        _merge_design_result(run_id, result, costs[did])
                     except Exception as exc:
                         if scheduling_error is None:
                             scheduling_error = exc

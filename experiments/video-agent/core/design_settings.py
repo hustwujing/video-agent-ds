@@ -153,6 +153,19 @@ def route_params(design, route, policy, aspect_ratio, ref_urls):
     return model, params
 
 
+def estimated_credits(design, policy, fallback):
+    prices = policy.get('credit_estimates', {}).get('image_per_task_by_resolution')
+    if not prices:
+        return fallback
+    route = (design.get('adapter_routes') or {}).get('primary')
+    if not route:
+        # A plan may still lack compiled routes while it is being assembled.
+        from .generation_models import image_route
+        route = image_route(policy['generation_settings']['image']['model'])
+    size = quote_settings(design, route, policy, None)['image_resolution']
+    return prices.get(size, fallback)
+
+
 def quote_settings(design, route, policy, aspect_ratio):
     """Public settings come from the same frozen route used for submission."""
     _, params = route_params(design, route, policy, aspect_ratio, [])

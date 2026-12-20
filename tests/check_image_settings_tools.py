@@ -189,7 +189,7 @@ class ImageSettingsTools(OwnedRedis, lab.RealMySQL):
         self.assertEqual(result['quote']['domain'], 'image')
         self.assertEqual(result['quote']['aspect_ratio'], '3:4')
         self.assertEqual(result['quote']['items'], [{'id': target, 'name': '参考图',
-            'credits': read_state(tool.root, rid)['budget']['image_per_task'],
+            'credits': 30,
             'image_settings': {'aspect_ratio': '3:4', 'image_resolution': '1K', 'image_quality': None}}])
         with db.tx() as cur:
             current = generation_scope.read(cur, self.cid, rid)

@@ -1,5 +1,5 @@
 source_core	symbol	prior_by_name	mapping	target_entry
-execution/cli_adapter.py:28-33	_hook	absent	静态模块入口	experiments/video-agent/core/executor.py:2240 run_generation
+execution/cli_adapter.py:28-33	_hook	absent	静态模块入口	experiments/video-agent/core/executor.py:2242 run_generation
 execution/cli_adapter.py:36-43	_emit_progress	same	AST相同	experiments/video-agent/core/executor.py:72-79 _emit_progress
 execution/cli_adapter.py:46-97	default_updream_runner	diff	同名适配	experiments/video-agent/core/executor.py:145-193 default_updream_runner
 execution/cli_adapter.py:100-105	_resolve_runner	absent	分布式或内联入口	experiments/video-agent/core/executor.py:145 default_updream_runner
@@ -29,9 +29,9 @@ execution/recovery.py:26-35	_next_take_version	same	同名适配	experiments/vid
 execution/recovery.py:38-49	_clear_active_task	diff	同名适配	experiments/video-agent/core/executor.py:388-390 _clear_active_task
 execution/recovery.py:52-102	_persist_active_task_locked	diff	同名适配	experiments/video-agent/core/executor.py:355-377 _persist_active_task_locked
 execution/recovery.py:105-122	archive_design_take	absent	分布式或内联入口	experiments/video-agent/core/executor.py:1871 _merge_design_result | shared/generation_inputs.py:119 freeze
-execution/recovery.py:125-144	archive_video_take	absent	分布式或内联入口	experiments/video-agent/core/executor.py:2276 _run_generation_locked | experiments/video-agent/core/executor.py:207 _generation_history | experiments/video-agent/core/video_read.py:294 generation_tech_fields
+execution/recovery.py:125-144	archive_video_take	absent	分布式或内联入口	experiments/video-agent/core/executor.py:2278 _run_generation_locked | experiments/video-agent/core/executor.py:207 _generation_history | experiments/video-agent/core/video_read.py:294 generation_tech_fields
 execution/recovery.py:147-164	_run_l0_video_tech_audit	diff	分布式或内联入口	experiments/video-agent/core/video_read.py:71 run_tech_audit
-execution/recovery.py:167-184	_video_completion_fields	diff	分布式或内联入口	experiments/video-agent/core/executor.py:2276 _run_generation_locked | experiments/video-agent/core/executor.py:207 _generation_history | experiments/video-agent/core/video_read.py:294 generation_tech_fields
+execution/recovery.py:167-184	_video_completion_fields	diff	分布式或内联入口	experiments/video-agent/core/executor.py:2278 _run_generation_locked | experiments/video-agent/core/executor.py:207 _generation_history | experiments/video-agent/core/video_read.py:294 generation_tech_fields
 execution/recovery.py:187-396	_try_recover_inflight_task	diff	同名适配	experiments/video-agent/core/executor.py:393-463 _try_recover_inflight_task
 execution/route_policy.py:47-61	_resolve_op_constraints	same	同名适配	experiments/video-agent/core/executor.py:689-703 _resolve_op_constraints
 execution/route_policy.py:64-71	_resolve_ref_https_url	same	AST相同	experiments/video-agent/core/executor.py:714-721 _resolve_ref_https_url
@@ -41,14 +41,14 @@ execution/route_policy.py:154-170	_guard_character_backdrop	absent	分布式或�
 execution/route_policy.py:173-202	build_design_route_params	absent	分布式或内联入口	experiments/video-agent/core/generation_models.py:32 image_route | experiments/video-agent/core/executor.py:804 _execute_single_design_image
 execution/route_policy.py:205-228	_format_prompt_for_video_model	same	AST相同	experiments/video-agent/core/executor.py:1038-1061 _format_prompt_for_video_model
 execution/route_policy.py:231-255	resolve_video_tier_order	absent	分布式或内联入口	experiments/video-agent/core/generation_models.py:42 chain | experiments/video-agent/core/orchestrator.py:494 _resolve_video_routes
-execution/route_policy.py:258-285	resolve_video_route_duration	absent	分布式或内联入口	experiments/video-agent/core/generation_models.py:13 video_route | experiments/video-agent/core/generation_models.py:97 require_video_capability | experiments/video-agent/core/executor.py:1393 _execute_single_video_shot
-execution/route_policy.py:288-356	build_video_route_params	absent	分布式或内联入口	experiments/video-agent/core/generation_models.py:13 video_route | experiments/video-agent/core/generation_models.py:97 require_video_capability | experiments/video-agent/core/executor.py:1393 _execute_single_video_shot
-execution/runner.py:34-97	_resolve_generation_targets	same	AST相同	experiments/video-agent/core/executor.py:2055-2116 _resolve_generation_targets
-execution/runner.py:100-232	_validate_generation_auth_and_isolation	diff	同名适配	experiments/video-agent/core/executor.py:2140-2237 _validate_generation_auth_and_isolation
+execution/route_policy.py:258-285	resolve_video_route_duration	absent	分布式或内联入口	experiments/video-agent/core/generation_models.py:13 video_route | experiments/video-agent/core/generation_models.py:106 require_video_capability | experiments/video-agent/core/executor.py:1393 _execute_single_video_shot
+execution/route_policy.py:288-356	build_video_route_params	absent	分布式或内联入口	experiments/video-agent/core/generation_models.py:13 video_route | experiments/video-agent/core/generation_models.py:106 require_video_capability | experiments/video-agent/core/executor.py:1393 _execute_single_video_shot
+execution/runner.py:34-97	_resolve_generation_targets	same	AST相同	experiments/video-agent/core/executor.py:2057-2118 _resolve_generation_targets
+execution/runner.py:100-232	_validate_generation_auth_and_isolation	diff	同名适配	experiments/video-agent/core/executor.py:2142-2239 _validate_generation_auth_and_isolation
 execution/runner.py:235-282	_ensure_updream_project	absent	分布式或内联入口	experiments/video-agent/core/executor.py:627 create_updream_project | shared/provider.py:159 recorded_project
-execution/runner.py:285-315	_check_blocking_missing_assets	absent	分布式或内联入口	experiments/video-agent/core/executor.py:2140 _validate_generation_auth_and_isolation | experiments/video-agent/core/executor.py:2055 _resolve_generation_targets
-execution/runner.py:318-352	run_generation	diff	同名适配	experiments/video-agent/core/executor.py:2240-2273 run_generation
-execution/runner.py:355-513	_run_generation_locked	diff	同名适配	experiments/video-agent/core/executor.py:2276-2620 _run_generation_locked
+execution/runner.py:285-315	_check_blocking_missing_assets	absent	分布式或内联入口	experiments/video-agent/core/executor.py:2142 _validate_generation_auth_and_isolation | experiments/video-agent/core/executor.py:2057 _resolve_generation_targets
+execution/runner.py:318-352	run_generation	diff	同名适配	experiments/video-agent/core/executor.py:2242-2275 run_generation
+execution/runner.py:355-513	_run_generation_locked	diff	同名适配	experiments/video-agent/core/executor.py:2278-2622 _run_generation_locked
 execution/video_stage.py:70-267	_submission_prompt	diff	同名适配	experiments/video-agent/core/executor.py:1069-1239 _submission_prompt
 execution/video_stage.py:270-299	_prepare_video_route_wire	absent	分布式或内联入口	experiments/video-agent/core/executor.py:1069 _submission_prompt | experiments/video-agent/core/executor.py:1393 _execute_single_video_shot
 execution/video_stage.py:302-344	_backfill_inflight_policy_fingerprints	absent	分布式或内联入口	shared/video_policy.py:35 original | shared/video_policy.py:63 rejected_inputs
@@ -56,8 +56,8 @@ execution/video_stage.py:347-454	_finalize_video_download	absent	分布式或内
 execution/video_stage.py:457-494	_aggregate_video_failures	absent	分布式或内联入口	shared/video_policy.py:77 aggregate
 execution/video_stage.py:497-885	_execute_single_video_shot	diff	同名适配	experiments/video-agent/core/executor.py:1393-1859 _execute_single_video_shot
 execution/video_stage.py:888-981	_attach_continuation_tail_frame	absent	分布式或内联入口	experiments/video-agent/core/executor.py:1269 _continuation_inputs
-execution/video_stage.py:984-1021	_merge_video_result	absent	分布式或内联入口	experiments/video-agent/core/executor.py:2276 _run_generation_locked
-execution/video_stage.py:1024-1179	run_video_stage	absent	分布式或内联入口	experiments/video-agent/core/executor.py:2276 _run_generation_locked
+execution/video_stage.py:984-1021	_merge_video_result	absent	分布式或内联入口	experiments/video-agent/core/executor.py:2278 _run_generation_locked
+execution/video_stage.py:1024-1179	run_video_stage	absent	分布式或内联入口	experiments/video-agent/core/executor.py:2278 _run_generation_locked
 orchestration/audio_refs.py:25-32	_format_ref_audio_binding	same	AST相同	experiments/video-agent/core/orchestrator.py:699-706 _format_ref_audio_binding
 orchestration/audio_refs.py:35-61	_validate_prompt_audio_tags	same	AST相同	experiments/video-agent/core/orchestrator.py:774-800 _validate_prompt_audio_tags
 orchestration/audio_refs.py:64-79	_pick_character_audio_entry	same	AST相同	experiments/video-agent/core/orchestrator.py:813-828 _pick_character_audio_entry
@@ -67,15 +67,15 @@ orchestration/audio_refs.py:422-460	_collect_shot_present_pack_ids	same	AST相�
 orchestration/audio_refs.py:463-526	_candidate_packs_for_shot	diff	同名适配	experiments/video-agent/core/orchestrator.py:1420-1453 _candidate_packs_for_shot
 orchestration/audio_refs.py:529-587	_backfill_shot_audios_from_present_chars	diff	同名适配	experiments/video-agent/core/orchestrator.py:1456-1516 _backfill_shot_audios_from_present_chars
 orchestration/audio_refs.py:590-637	_sync_non_spec_audio_binding_text	same	AST相同	experiments/video-agent/core/orchestrator.py:1519-1566 _sync_non_spec_audio_binding_text
-orchestration/auth.py:36-75	estimate_plan_credits	diff	同名适配	experiments/video-agent/core/orchestrator.py:1839-1878 estimate_plan_credits
-orchestration/auth.py:78-457	_recompute_summary	diff	同名适配	experiments/video-agent/core/orchestrator.py:2918-3030 _recompute_summary
-orchestration/auth.py:491-495	_video_durations	same	AST相同	experiments/video-agent/core/orchestrator.py:6936-6940 _video_durations
-orchestration/auth.py:498-511	get_domain_generation_auth	same	AST相同	experiments/video-agent/core/orchestrator.py:6943-6956 get_domain_generation_auth
+orchestration/auth.py:36-75	estimate_plan_credits	diff	同名适配	experiments/video-agent/core/orchestrator.py:1839-1879 estimate_plan_credits
+orchestration/auth.py:78-457	_recompute_summary	diff	同名适配	experiments/video-agent/core/orchestrator.py:2919-3031 _recompute_summary
+orchestration/auth.py:491-495	_video_durations	same	AST相同	experiments/video-agent/core/orchestrator.py:6937-6941 _video_durations
+orchestration/auth.py:498-511	get_domain_generation_auth	same	AST相同	experiments/video-agent/core/orchestrator.py:6944-6957 get_domain_generation_auth
 orchestration/auth.py:514-522	_has_writer_script	absent	分布式或内联入口	experiments/video-agent/core/confirmed_dialogue.py:92 writer_shot | experiments/video-agent/core/plan_storyboards.py:114 segment_script
 orchestration/auth.py:525-526	_writer_review_pending	absent	分布式或内联入口	shared/script_confirmation.py:184 require_confirmed | shared/script_confirmation.py:191 decorate
-orchestration/auth.py:529-587	is_generation_auth_valid	diff	同名适配	experiments/video-agent/core/orchestrator.py:6959-7015 is_generation_auth_valid
-orchestration/auth.py:590-669	authorize_run_generation	diff	同名适配	experiments/video-agent/core/orchestrator.py:7018-7095 authorize_run_generation
-orchestration/auth.py:672-702	_invalidate_generation_auth_domains	same	AST相同	experiments/video-agent/core/orchestrator.py:7182-7212 _invalidate_generation_auth_domains
+orchestration/auth.py:529-587	is_generation_auth_valid	diff	同名适配	experiments/video-agent/core/orchestrator.py:6960-7016 is_generation_auth_valid
+orchestration/auth.py:590-669	authorize_run_generation	diff	同名适配	experiments/video-agent/core/orchestrator.py:7019-7096 authorize_run_generation
+orchestration/auth.py:672-702	_invalidate_generation_auth_domains	same	AST相同	experiments/video-agent/core/orchestrator.py:7183-7213 _invalidate_generation_auth_domains
 orchestration/cast_resolver.py:20-40	_canonical_primary_view	same	AST相同	experiments/video-agent/core/orchestrator.py:101-121 _canonical_primary_view
 orchestration/cast_resolver.py:43-90	_match_explicit_view_selector	same	AST相同	experiments/video-agent/core/orchestrator.py:124-171 _match_explicit_view_selector
 orchestration/cast_resolver.py:93-184	_select_locked_view	same	AST相同	experiments/video-agent/core/orchestrator.py:194-285 _select_locked_view
@@ -83,20 +83,20 @@ orchestration/cast_resolver.py:187-204	_apply_locked_variant_metadata	same	AST�
 orchestration/cast_resolver.py:207-215	_ensure_locked_view	same	AST相同	experiments/video-agent/core/orchestrator.py:308-316 _ensure_locked_view
 orchestration/cast_resolver.py:218-244	_pick_views	same	同名适配	experiments/video-agent/core/orchestrator.py:319-347 _pick_views
 orchestration/cast_resolver.py:247-302	_bound_char_summary	diff	同名适配	experiments/video-agent/core/orchestrator.py:350-414 _bound_char_summary
-orchestration/cast_resolver.py:305-328	_attach_locked_views	same	AST相同	experiments/video-agent/core/orchestrator.py:3117-3140 _attach_locked_views
-orchestration/cast_resolver.py:331-352	_make_adhoc_text_character	same	AST相同	experiments/video-agent/core/orchestrator.py:3143-3164 _make_adhoc_text_character
-orchestration/cast_resolver.py:355-421	_make_research_image_character	diff	同名适配	experiments/video-agent/core/orchestrator.py:3177-3230 _make_research_image_character
-orchestration/cast_resolver.py:424-562	_resolve_slot_character_flexible	diff	同名适配	experiments/video-agent/core/orchestrator.py:3233-3373 _resolve_slot_character_flexible
-orchestration/cast_resolver.py:565-583	_resolve_blueprint_flexible	diff	同名适配	experiments/video-agent/core/orchestrator.py:3376-3394 _resolve_blueprint_flexible
+orchestration/cast_resolver.py:305-328	_attach_locked_views	same	AST相同	experiments/video-agent/core/orchestrator.py:3118-3141 _attach_locked_views
+orchestration/cast_resolver.py:331-352	_make_adhoc_text_character	same	AST相同	experiments/video-agent/core/orchestrator.py:3144-3165 _make_adhoc_text_character
+orchestration/cast_resolver.py:355-421	_make_research_image_character	diff	同名适配	experiments/video-agent/core/orchestrator.py:3178-3231 _make_research_image_character
+orchestration/cast_resolver.py:424-562	_resolve_slot_character_flexible	diff	同名适配	experiments/video-agent/core/orchestrator.py:3234-3374 _resolve_slot_character_flexible
+orchestration/cast_resolver.py:565-583	_resolve_blueprint_flexible	diff	同名适配	experiments/video-agent/core/orchestrator.py:3377-3395 _resolve_blueprint_flexible
 orchestration/cast_resolver.py:586-618	_normalize_storyboard_slots	absent	分布式或内联入口	experiments/video-agent/core/design_bindings.py:6 resolve_slots
-orchestration/cast_resolver.py:621-739	_rename_bound_character_in_state	absent	同名适配	experiments/video-agent/core/orchestrator.py:2547-2674 _rename_bound_character_in_state
-orchestration/domain.py:16-26	_orch	absent	静态模块入口	experiments/video-agent/core/orchestrator.py:3457 init_run_plan
+orchestration/cast_resolver.py:621-739	_rename_bound_character_in_state	absent	同名适配	experiments/video-agent/core/orchestrator.py:2548-2675 _rename_bound_character_in_state
+orchestration/domain.py:16-26	_orch	absent	静态模块入口	experiments/video-agent/core/orchestrator.py:3458 init_run_plan
 orchestration/domain.py:236-237	_now_iso	same	AST相同	experiments/video-agent/core/orchestrator.py:80-81 _now_iso
 orchestration/domain.py:240-242	_duration_bounds	same	AST相同	experiments/video-agent/core/orchestrator.py:84-86 _duration_bounds
 orchestration/domain.py:245-254	_calc_duration	same	AST相同	experiments/video-agent/core/orchestrator.py:89-98 _calc_duration
 orchestration/domain.py:257-271	_clip_relative_trim_ms	same	AST相同	experiments/video-agent/core/orchestrator.py:417-431 _clip_relative_trim_ms
 orchestration/domain.py:274-277	_clean_public_title	same	AST相同	experiments/video-agent/core/orchestrator.py:440-443 _clean_public_title
-orchestration/domain.py:280-285	_script_text	diff	同名适配	experiments/video-agent/core/orchestrator.py:1890-1894 _script_text
+orchestration/domain.py:280-285	_script_text	diff	同名适配	experiments/video-agent/core/orchestrator.py:1891-1895 _script_text
 orchestration/domain.py:288-323	_substitute_slot_tokens	same	AST相同	experiments/video-agent/core/orchestrator.py:446-481 _substitute_slot_tokens
 orchestration/domain.py:326-333	_render_template_strict	same	AST相同	experiments/video-agent/core/orchestrator.py:484-491 _render_template_strict
 orchestration/domain.py:336-349	_is_concrete_ref	same	AST相同	experiments/video-agent/core/orchestrator.py:646-659 _is_concrete_ref
@@ -109,70 +109,70 @@ orchestration/domain.py:409-420	_shot_blueprint_id	same	AST相同	experiments/vi
 orchestration/domain.py:423-436	_all_run_blueprint_ids	same	AST相同	experiments/video-agent/core/orchestrator.py:1005-1018 _all_run_blueprint_ids
 orchestration/domain.py:439-448	_audio_ref_token	same	AST相同	experiments/video-agent/core/orchestrator.py:1021-1030 _audio_ref_token
 orchestration/domain.py:451-465	_image_ref_token	same	AST相同	experiments/video-agent/core/orchestrator.py:1136-1150 _image_ref_token
-orchestration/domain.py:468-486	_infer_research_visual_domain	same	AST相同	experiments/video-agent/core/orchestrator.py:2361-2379 _infer_research_visual_domain
-orchestration/domain.py:500-509	_extract_positive_style_text	absent	同名适配	experiments/video-agent/core/orchestrator.py:2396-2419 _extract_positive_style_text
-orchestration/domain.py:512-538	_resolve_run_target_visual_domain	diff	同名适配	experiments/video-agent/core/orchestrator.py:2422-2444 _resolve_run_target_visual_domain
-orchestration/domain.py:541-553	_parse_strict_bool	absent	同名适配	experiments/video-agent/core/orchestrator.py:2447-2459 _parse_strict_bool
-orchestration/domain.py:556-571	_ref_research_pack_id	absent	AST相同	experiments/video-agent/core/orchestrator.py:2462-2477 _ref_research_pack_id
-orchestration/domain.py:574-590	_is_non_character_research_ref	absent	AST相同	experiments/video-agent/core/orchestrator.py:2480-2496 _is_non_character_research_ref
-orchestration/patches/cast_ref_patches.py:35-94	handle_bind_uploads_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:8790 _apply_patch_stage_in_memory / bind_uploads
-orchestration/patches/cast_ref_patches.py:98-230	handle_character_view_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:8849 _apply_patch_stage_in_memory / character_view
-orchestration/patches/cast_ref_patches.py:234-519	handle_replace_slot_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:10154 _apply_patch_stage_in_memory / replace_slot
-orchestration/patches/registry.py:27-40	PatchContext	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:7215 _patch_run_stage_unlocked | experiments/video-agent/core/orchestrator.py:7331 _apply_patch_stage_in_memory
-orchestration/patches/registry.py:48-56	register_patch_handler	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:7215 _patch_run_stage_unlocked | experiments/video-agent/core/orchestrator.py:7331 _apply_patch_stage_in_memory
-orchestration/patches/registry.py:60-66	handle_phase_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:7350 _apply_patch_stage_in_memory / phase
-orchestration/patches/registry.py:70-80	handle_updream_project_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:7356 _apply_patch_stage_in_memory / updream_project
-orchestration/patches/registry.py:84-126	handle_budget_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:7366 _apply_patch_stage_in_memory / budget
-orchestration/patches/registry.py:130-154	handle_image_settings_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:7461 _apply_patch_stage_in_memory / image_settings
-orchestration/patches/registry.py:158-167	handle_editing_preset_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:8472 _apply_patch_stage_in_memory / editing_preset
-orchestration/patches/registry.py:171-176	handle_subtitles_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:8480 _apply_patch_stage_in_memory / subtitles
-orchestration/patches/registry.py:180-182	_WriterContent	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:1917 build_default_script_doc | shared/scriptwriters.py:81 read
-orchestration/patches/registry.py:185-211	_writer_script_content	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:1917 build_default_script_doc | shared/scriptwriters.py:81 read
-orchestration/patches/registry.py:214-298	_post_patch_finalize	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:7215 _patch_run_stage_unlocked | experiments/video-agent/core/orchestrator.py:7331 _apply_patch_stage_in_memory
-orchestration/patches/registry.py:301-325	_apply_patch_stage_in_memory	diff	同名适配	experiments/video-agent/core/orchestrator.py:7331-10399 _apply_patch_stage_in_memory
-orchestration/patches/registry.py:328-406	_patch_run_stage_unlocked	diff	同名适配	experiments/video-agent/core/orchestrator.py:7215-7297 _patch_run_stage_unlocked
-orchestration/patches/registry.py:409-412	patch_run_stage	same	AST相同	experiments/video-agent/core/orchestrator.py:6552-6555 patch_run_stage
-orchestration/patches/script_patches.py:52-62	_storyboard_cast	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:6469 _apply_script_cast | experiments/video-agent/core/orchestrator.py:6558 _patch_existing_storyboard
-orchestration/patches/script_patches.py:65-95	_sync_storyboard_shots	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:6469 _apply_script_cast | experiments/video-agent/core/orchestrator.py:6558 _patch_existing_storyboard
-orchestration/patches/script_patches.py:98-145	_apply_storyboard_cast	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:6469 _apply_script_cast | experiments/video-agent/core/orchestrator.py:6558 _patch_existing_storyboard
+orchestration/domain.py:468-486	_infer_research_visual_domain	same	AST相同	experiments/video-agent/core/orchestrator.py:2362-2380 _infer_research_visual_domain
+orchestration/domain.py:500-509	_extract_positive_style_text	absent	同名适配	experiments/video-agent/core/orchestrator.py:2397-2420 _extract_positive_style_text
+orchestration/domain.py:512-538	_resolve_run_target_visual_domain	diff	同名适配	experiments/video-agent/core/orchestrator.py:2423-2445 _resolve_run_target_visual_domain
+orchestration/domain.py:541-553	_parse_strict_bool	absent	同名适配	experiments/video-agent/core/orchestrator.py:2448-2460 _parse_strict_bool
+orchestration/domain.py:556-571	_ref_research_pack_id	absent	AST相同	experiments/video-agent/core/orchestrator.py:2463-2478 _ref_research_pack_id
+orchestration/domain.py:574-590	_is_non_character_research_ref	absent	AST相同	experiments/video-agent/core/orchestrator.py:2481-2497 _is_non_character_research_ref
+orchestration/patches/cast_ref_patches.py:35-94	handle_bind_uploads_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:8791 _apply_patch_stage_in_memory / bind_uploads
+orchestration/patches/cast_ref_patches.py:98-230	handle_character_view_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:8850 _apply_patch_stage_in_memory / character_view
+orchestration/patches/cast_ref_patches.py:234-519	handle_replace_slot_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:10155 _apply_patch_stage_in_memory / replace_slot
+orchestration/patches/registry.py:27-40	PatchContext	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:7216 _patch_run_stage_unlocked | experiments/video-agent/core/orchestrator.py:7332 _apply_patch_stage_in_memory
+orchestration/patches/registry.py:48-56	register_patch_handler	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:7216 _patch_run_stage_unlocked | experiments/video-agent/core/orchestrator.py:7332 _apply_patch_stage_in_memory
+orchestration/patches/registry.py:60-66	handle_phase_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:7351 _apply_patch_stage_in_memory / phase
+orchestration/patches/registry.py:70-80	handle_updream_project_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:7357 _apply_patch_stage_in_memory / updream_project
+orchestration/patches/registry.py:84-126	handle_budget_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:7367 _apply_patch_stage_in_memory / budget
+orchestration/patches/registry.py:130-154	handle_image_settings_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:7462 _apply_patch_stage_in_memory / image_settings
+orchestration/patches/registry.py:158-167	handle_editing_preset_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:8473 _apply_patch_stage_in_memory / editing_preset
+orchestration/patches/registry.py:171-176	handle_subtitles_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:8481 _apply_patch_stage_in_memory / subtitles
+orchestration/patches/registry.py:180-182	_WriterContent	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:1918 build_default_script_doc | shared/scriptwriters.py:81 read
+orchestration/patches/registry.py:185-211	_writer_script_content	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:1918 build_default_script_doc | shared/scriptwriters.py:81 read
+orchestration/patches/registry.py:214-298	_post_patch_finalize	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:7216 _patch_run_stage_unlocked | experiments/video-agent/core/orchestrator.py:7332 _apply_patch_stage_in_memory
+orchestration/patches/registry.py:301-325	_apply_patch_stage_in_memory	diff	同名适配	experiments/video-agent/core/orchestrator.py:7332-10400 _apply_patch_stage_in_memory
+orchestration/patches/registry.py:328-406	_patch_run_stage_unlocked	diff	同名适配	experiments/video-agent/core/orchestrator.py:7216-7298 _patch_run_stage_unlocked
+orchestration/patches/registry.py:409-412	patch_run_stage	same	AST相同	experiments/video-agent/core/orchestrator.py:6553-6556 patch_run_stage
+orchestration/patches/script_patches.py:52-62	_storyboard_cast	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:6470 _apply_script_cast | experiments/video-agent/core/orchestrator.py:6559 _patch_existing_storyboard
+orchestration/patches/script_patches.py:65-95	_sync_storyboard_shots	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:6470 _apply_script_cast | experiments/video-agent/core/orchestrator.py:6559 _patch_existing_storyboard
+orchestration/patches/script_patches.py:98-145	_apply_storyboard_cast	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:6470 _apply_script_cast | experiments/video-agent/core/orchestrator.py:6559 _patch_existing_storyboard
 orchestration/patches/script_patches.py:149-158	handle_confirm_script_patch	absent	分布式或内联入口	shared/script_confirmation.py:170 record_confirmation
-orchestration/patches/script_patches.py:162-693	handle_script_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:7963 _apply_patch_stage_in_memory / script
-orchestration/patches/shot_ops_patches.py:67-128	handle_shot_states_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:7408 _apply_patch_stage_in_memory / shot_states
-orchestration/patches/shot_ops_patches.py:132-425	handle_shot_refs_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:7662 _apply_patch_stage_in_memory / shot_refs
-orchestration/patches/shot_ops_patches.py:429-763	handle_qc_repair_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:8487 _apply_patch_stage_in_memory / qc_repair
-orchestration/patches/shot_ops_patches.py:767-845	handle_append_segment_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:8981 _apply_patch_stage_in_memory / append_segment
-orchestration/patches/shot_ops_patches.py:849-1254	handle_add_shots_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:9050 _apply_patch_stage_in_memory / add_shots
-orchestration/patches/shot_ops_patches.py:1258-1304	handle_remove_shots_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:9397 _apply_patch_stage_in_memory / remove_shots
-orchestration/patches/shot_ops_patches.py:1308-1342	handle_reorder_shots_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:9440 _apply_patch_stage_in_memory / reorder_shots
-orchestration/patches/shot_ops_patches.py:1346-1422	handle_select_take_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:9473 _apply_patch_stage_in_memory / select_take
-orchestration/patches/world_design_patches.py:42-168	handle_add_ref_image_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:7465 _apply_patch_stage_in_memory / add_ref_image
-orchestration/patches/world_design_patches.py:172-239	handle_update_ref_image_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:7585 _apply_patch_stage_in_memory / update_ref_image
-orchestration/patches/world_design_patches.py:243-253	handle_remove_ref_image_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:7652 _apply_patch_stage_in_memory / remove_ref_image
-orchestration/patches/world_design_patches.py:257-289	handle_design_outputs_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:8435 _apply_patch_stage_in_memory / design_outputs
-orchestration/patches/world_design_patches.py:293-897	handle_world_adapt_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:9553 _apply_patch_stage_in_memory / world_adapt
-orchestration/plan_blended.py:22-100	_namespace_segment_items	diff	同名适配	experiments/video-agent/core/orchestrator.py:4757-4844 _namespace_segment_items
+orchestration/patches/script_patches.py:162-693	handle_script_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:7964 _apply_patch_stage_in_memory / script
+orchestration/patches/shot_ops_patches.py:67-128	handle_shot_states_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:7409 _apply_patch_stage_in_memory / shot_states
+orchestration/patches/shot_ops_patches.py:132-425	handle_shot_refs_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:7663 _apply_patch_stage_in_memory / shot_refs
+orchestration/patches/shot_ops_patches.py:429-763	handle_qc_repair_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:8488 _apply_patch_stage_in_memory / qc_repair
+orchestration/patches/shot_ops_patches.py:767-845	handle_append_segment_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:8982 _apply_patch_stage_in_memory / append_segment
+orchestration/patches/shot_ops_patches.py:849-1254	handle_add_shots_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:9051 _apply_patch_stage_in_memory / add_shots
+orchestration/patches/shot_ops_patches.py:1258-1304	handle_remove_shots_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:9398 _apply_patch_stage_in_memory / remove_shots
+orchestration/patches/shot_ops_patches.py:1308-1342	handle_reorder_shots_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:9441 _apply_patch_stage_in_memory / reorder_shots
+orchestration/patches/shot_ops_patches.py:1346-1422	handle_select_take_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:9474 _apply_patch_stage_in_memory / select_take
+orchestration/patches/world_design_patches.py:42-168	handle_add_ref_image_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:7466 _apply_patch_stage_in_memory / add_ref_image
+orchestration/patches/world_design_patches.py:172-239	handle_update_ref_image_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:7586 _apply_patch_stage_in_memory / update_ref_image
+orchestration/patches/world_design_patches.py:243-253	handle_remove_ref_image_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:7653 _apply_patch_stage_in_memory / remove_ref_image
+orchestration/patches/world_design_patches.py:257-289	handle_design_outputs_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:8436 _apply_patch_stage_in_memory / design_outputs
+orchestration/patches/world_design_patches.py:293-897	handle_world_adapt_patch	absent	按阶段分派	experiments/video-agent/core/orchestrator.py:9554 _apply_patch_stage_in_memory / world_adapt
+orchestration/plan_blended.py:22-100	_namespace_segment_items	diff	同名适配	experiments/video-agent/core/orchestrator.py:4758-4845 _namespace_segment_items
 orchestration/plan_blended.py:103-117	_namespace_segment_script	absent	分布式或内联入口	experiments/video-agent/core/plan_storyboards.py:114 segment_script
-orchestration/plan_blended.py:120-481	_init_blended_plan	diff	同名适配	experiments/video-agent/core/orchestrator.py:4847-5220 _init_blended_plan
-orchestration/plan_blueprint_compilers.py:27-83	_BlueprintPlanContext	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:3457 init_run_plan
-orchestration/plan_blueprint_compilers.py:86-271	_compile_visual_replace_plan	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:3457 init_run_plan
-orchestration/plan_blueprint_compilers.py:274-638	_compile_rewrite_with_source_plan	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:3457 init_run_plan
-orchestration/plan_blueprint_compilers.py:641-773	_compile_rewrite_beat_only_plan	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:3457 init_run_plan
-orchestration/plan_blueprint_compilers.py:776-907	_compile_free_act_blueprint_plan	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:5371 _init_free_create_plan | experiments/video-agent/core/orchestrator.py:3457 init_run_plan
-orchestration/plan_free_create.py:42-69	_match_style_id	absent	AST相同	experiments/video-agent/core/orchestrator.py:2517-2544 _match_style_id
-orchestration/plan_free_create.py:72-153	_resolve_free_create_cast	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:5371 _init_free_create_plan | experiments/video-agent/core/orchestrator.py:3457 init_run_plan
-orchestration/plan_free_create.py:156-514	_build_free_create_shot	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:5371 _init_free_create_plan | experiments/video-agent/core/orchestrator.py:3457 init_run_plan
-orchestration/plan_free_create.py:517-531	_resolve_chain_root	absent	AST相同	experiments/video-agent/core/orchestrator.py:5329-5343 _resolve_chain_root
-orchestration/plan_free_create.py:534-556	_select_free_create_hero_shot	absent	AST相同	experiments/video-agent/core/orchestrator.py:5346-5368 _select_free_create_hero_shot
-orchestration/plan_free_create.py:559-910	_init_free_create_plan	diff	同名适配	experiments/video-agent/core/orchestrator.py:5371-6040 _init_free_create_plan
+orchestration/plan_blended.py:120-481	_init_blended_plan	diff	同名适配	experiments/video-agent/core/orchestrator.py:4848-5221 _init_blended_plan
+orchestration/plan_blueprint_compilers.py:27-83	_BlueprintPlanContext	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:3458 init_run_plan
+orchestration/plan_blueprint_compilers.py:86-271	_compile_visual_replace_plan	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:3458 init_run_plan
+orchestration/plan_blueprint_compilers.py:274-638	_compile_rewrite_with_source_plan	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:3458 init_run_plan
+orchestration/plan_blueprint_compilers.py:641-773	_compile_rewrite_beat_only_plan	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:3458 init_run_plan
+orchestration/plan_blueprint_compilers.py:776-907	_compile_free_act_blueprint_plan	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:5372 _init_free_create_plan | experiments/video-agent/core/orchestrator.py:3458 init_run_plan
+orchestration/plan_free_create.py:42-69	_match_style_id	absent	AST相同	experiments/video-agent/core/orchestrator.py:2518-2545 _match_style_id
+orchestration/plan_free_create.py:72-153	_resolve_free_create_cast	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:5372 _init_free_create_plan | experiments/video-agent/core/orchestrator.py:3458 init_run_plan
+orchestration/plan_free_create.py:156-514	_build_free_create_shot	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:5372 _init_free_create_plan | experiments/video-agent/core/orchestrator.py:3458 init_run_plan
+orchestration/plan_free_create.py:517-531	_resolve_chain_root	absent	AST相同	experiments/video-agent/core/orchestrator.py:5330-5344 _resolve_chain_root
+orchestration/plan_free_create.py:534-556	_select_free_create_hero_shot	absent	AST相同	experiments/video-agent/core/orchestrator.py:5347-5369 _select_free_create_hero_shot
+orchestration/plan_free_create.py:559-910	_init_free_create_plan	diff	同名适配	experiments/video-agent/core/orchestrator.py:5372-6041 _init_free_create_plan
 orchestration/planners.py:49-78	_resolve_storyboard_inputs	absent	分布式或内联入口	experiments/video-agent/core/plan_storyboards.py:9 load_inputs | shared/storyboards.py:88 read
-orchestration/planners.py:81-129	_resolve_custom_ref_inputs	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:3457 init_run_plan
-orchestration/planners.py:132-416	_build_blueprint_context	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:3457 init_run_plan
-orchestration/planners.py:419-446	_attach_custom_frames_to_run	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:3457 init_run_plan
-orchestration/planners.py:449-607	_finalize_blueprint_run_state	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:3457 init_run_plan
-orchestration/planners.py:610-836	init_run_plan	diff	同名适配	experiments/video-agent/core/orchestrator.py:3457-4754 init_run_plan
+orchestration/planners.py:81-129	_resolve_custom_ref_inputs	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:3458 init_run_plan
+orchestration/planners.py:132-416	_build_blueprint_context	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:3458 init_run_plan
+orchestration/planners.py:419-446	_attach_custom_frames_to_run	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:3458 init_run_plan
+orchestration/planners.py:449-607	_finalize_blueprint_run_state	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:3458 init_run_plan
+orchestration/planners.py:610-836	init_run_plan	diff	同名适配	experiments/video-agent/core/orchestrator.py:3458-4755 init_run_plan
 orchestration/ref_compiler.py:47-154	_resolve_video_routes	diff	同名适配	experiments/video-agent/core/orchestrator.py:494-597 _resolve_video_routes
 orchestration/ref_compiler.py:157-179	_resolve_prefer_route	same	AST相同	experiments/video-agent/core/orchestrator.py:621-643 _resolve_prefer_route
-orchestration/ref_compiler.py:182-210	_ensure_shot_routes_for_generate	same	AST相同	experiments/video-agent/core/orchestrator.py:7300-7328 _ensure_shot_routes_for_generate
+orchestration/ref_compiler.py:182-210	_ensure_shot_routes_for_generate	same	AST相同	experiments/video-agent/core/orchestrator.py:7301-7329 _ensure_shot_routes_for_generate
 orchestration/ref_compiler.py:213-238	_style_bridge_text	same	AST相同	experiments/video-agent/core/orchestrator.py:662-687 _style_bridge_text
 orchestration/ref_compiler.py:241-247	_format_ref_image_binding	diff	同名适配	experiments/video-agent/core/orchestrator.py:690-696 _format_ref_image_binding
 orchestration/ref_compiler.py:250-289	_align_named_image_tags	same	AST相同	experiments/video-agent/core/orchestrator.py:732-771 _align_named_image_tags
@@ -184,56 +184,56 @@ orchestration/ref_compiler.py:404-540	_build_shot_spec_for_template	same	同名�
 orchestration/ref_compiler.py:543-580	_invalidate_downstream_shots	same	AST相同	experiments/video-agent/core/orchestrator.py:1745-1782 _invalidate_downstream_shots
 orchestration/ref_compiler.py:583-628	_collect_shot_design_deps	same	AST相同	experiments/video-agent/core/orchestrator.py:1785-1830 _collect_shot_design_deps
 orchestration/ref_compiler.py:631-634	_set_shot_design_deps	same	AST相同	experiments/video-agent/core/orchestrator.py:1833-1836 _set_shot_design_deps
-orchestration/ref_compiler.py:637-962	_resolve_source_ref_specs	diff	同名适配	experiments/video-agent/core/orchestrator.py:6043-6360 _resolve_source_ref_specs
-orchestration/ref_compiler.py:965-1013	_bind_design_to_shot	same	同名适配	experiments/video-agent/core/orchestrator.py:6505-6538 _bind_design_to_shot
-orchestration/ref_compiler.py:1016-1024	_unbind_design_from_shot	same	AST相同	experiments/video-agent/core/orchestrator.py:6541-6549 _unbind_design_from_shot
-orchestration/ref_compiler.py:1027-1109	_attach_custom_uploads_to_shots	diff	同名适配	experiments/video-agent/core/orchestrator.py:5223-5305 _attach_custom_uploads_to_shots
-orchestration/ref_compiler.py:1112-1130	_slice_uploaded_clip_for_shot	same	AST相同	experiments/video-agent/core/orchestrator.py:5308-5326 _slice_uploaded_clip_for_shot
+orchestration/ref_compiler.py:637-962	_resolve_source_ref_specs	diff	同名适配	experiments/video-agent/core/orchestrator.py:6044-6361 _resolve_source_ref_specs
+orchestration/ref_compiler.py:965-1013	_bind_design_to_shot	same	同名适配	experiments/video-agent/core/orchestrator.py:6506-6539 _bind_design_to_shot
+orchestration/ref_compiler.py:1016-1024	_unbind_design_from_shot	same	AST相同	experiments/video-agent/core/orchestrator.py:6542-6550 _unbind_design_from_shot
+orchestration/ref_compiler.py:1027-1109	_attach_custom_uploads_to_shots	diff	同名适配	experiments/video-agent/core/orchestrator.py:5224-5306 _attach_custom_uploads_to_shots
+orchestration/ref_compiler.py:1112-1130	_slice_uploaded_clip_for_shot	same	AST相同	experiments/video-agent/core/orchestrator.py:5309-5327 _slice_uploaded_clip_for_shot
 orchestration/script_blueprint.py:13-80	apply_blueprint_storyboard	absent	分布式或内联入口	experiments/video-agent/core/plan_storyboards.py:51 template
-orchestration/state_store.py:17-28	run_dir_of	diff	同名适配	experiments/video-agent/core/orchestrator.py:3033-3043 run_dir_of
-orchestration/state_store.py:31-50	_is_allowed_local_ref_path	diff	同名适配	experiments/video-agent/core/orchestrator.py:3046-3048 _is_allowed_local_ref_path
-orchestration/state_store.py:54-64	_run_state_lock	same	AST相同	experiments/video-agent/core/orchestrator.py:3052-3062 _run_state_lock
-orchestration/state_store.py:67-74	save_run_state	same	同名适配	experiments/video-agent/core/orchestrator.py:3065-3069 save_run_state
-orchestration/state_store.py:77-81	load_run_state	diff	同名适配	experiments/video-agent/core/orchestrator.py:3072-3079 load_run_state
-orchestration/state_store.py:84-115	list_runs	diff	同名适配	experiments/video-agent/core/orchestrator.py:3082-3114 list_runs
-orchestration/state_store.py:118-133	_probe_local_image_dimensions	absent	同名适配	experiments/video-agent/core/orchestrator.py:2499-2514 _probe_local_image_dimensions
+orchestration/state_store.py:17-28	run_dir_of	diff	同名适配	experiments/video-agent/core/orchestrator.py:3034-3044 run_dir_of
+orchestration/state_store.py:31-50	_is_allowed_local_ref_path	diff	同名适配	experiments/video-agent/core/orchestrator.py:3047-3049 _is_allowed_local_ref_path
+orchestration/state_store.py:54-64	_run_state_lock	same	AST相同	experiments/video-agent/core/orchestrator.py:3053-3063 _run_state_lock
+orchestration/state_store.py:67-74	save_run_state	same	同名适配	experiments/video-agent/core/orchestrator.py:3066-3070 save_run_state
+orchestration/state_store.py:77-81	load_run_state	diff	同名适配	experiments/video-agent/core/orchestrator.py:3073-3080 load_run_state
+orchestration/state_store.py:84-115	list_runs	diff	同名适配	experiments/video-agent/core/orchestrator.py:3083-3115 list_runs
+orchestration/state_store.py:118-133	_probe_local_image_dimensions	absent	同名适配	experiments/video-agent/core/orchestrator.py:2500-2515 _probe_local_image_dimensions
 orchestration/state_store.py:136-149	_load_run_storyboard	absent	分布式或内联入口	experiments/video-agent/core/plan_storyboards.py:9 load_inputs | shared/storyboards.py:88 read
 orchestration/state_store.py:152-160	_require_storyboard	absent	分布式或内联入口	experiments/video-agent/core/plan_storyboards.py:9 load_inputs | shared/storyboards.py:88 read
 orchestration/timing.py:21-56	_build_shot_subtitle_entries	absent	同名适配	experiments/video-agent/core/subtitle_timing.py:50-107 _build_shot_subtitle_entries
-orchestration/timing.py:59-102	_parse_dialogue_lines	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:2135 _edit_script_dialogue | experiments/video-agent/core/confirmed_dialogue.py:99 writer_lines
+orchestration/timing.py:59-102	_parse_dialogue_lines	absent	分布式或内联入口	experiments/video-agent/core/orchestrator.py:2136 _edit_script_dialogue | experiments/video-agent/core/confirmed_dialogue.py:99 writer_lines
 orchestration/timing.py:105-120	_writer_lines	absent	分布式或内联入口	experiments/video-agent/core/confirmed_dialogue.py:99 writer_lines
 orchestration/timing.py:123-143	_rewrite_writer_cues	absent	分布式或内联入口	experiments/video-agent/core/confirmed_dialogue.py:154 rewrite_dialogue
-orchestration/timing.py:146-152	_set_writer_action	absent	同名适配	experiments/video-agent/core/orchestrator.py:2017-2021 _set_writer_action
+orchestration/timing.py:146-152	_set_writer_action	absent	同名适配	experiments/video-agent/core/orchestrator.py:2018-2022 _set_writer_action
 orchestration/timing.py:155-192	_confirm_writer_dialogue	absent	分布式或内联入口	experiments/video-agent/core/confirmed_dialogue.py:53 freeze_confirmed_shot
-orchestration/timing.py:195-233	_set_shot_dialogue	diff	同名适配	experiments/video-agent/core/orchestrator.py:2024-2057 _set_shot_dialogue
-orchestration/timing.py:236-252	_set_shot_options	same	AST相同	experiments/video-agent/core/orchestrator.py:2063-2079 _set_shot_options
-orchestration/timing.py:255-293	_set_shot_directing_fields	diff	同名适配	experiments/video-agent/core/orchestrator.py:2082-2119 _set_shot_directing_fields
-orchestration/timing.py:296-308	_set_voice_direction	diff	同名适配	experiments/video-agent/core/orchestrator.py:2122-2132 _set_voice_direction
-orchestration/timing.py:311-341	_edit_script_dialogue	diff	同名适配	experiments/video-agent/core/orchestrator.py:2135-2213 _edit_script_dialogue
-orchestration/timing.py:344-352	_shot_windows	same	AST相同	experiments/video-agent/core/orchestrator.py:2243-2251 _shot_windows
-orchestration/timing.py:355-380	_sync_shot_subtitles	absent	同名适配	experiments/video-agent/core/orchestrator.py:2216-2240 _sync_shot_subtitles
-orchestration/timing.py:383-415	_sync_edited_durations	same	同名适配	experiments/video-agent/core/orchestrator.py:2254-2280 _sync_edited_durations
-orchestration/timing.py:418-469	_refresh_shot_timing	diff	同名适配	experiments/video-agent/core/orchestrator.py:2307-2358 _refresh_shot_timing
+orchestration/timing.py:195-233	_set_shot_dialogue	diff	同名适配	experiments/video-agent/core/orchestrator.py:2025-2058 _set_shot_dialogue
+orchestration/timing.py:236-252	_set_shot_options	same	AST相同	experiments/video-agent/core/orchestrator.py:2064-2080 _set_shot_options
+orchestration/timing.py:255-293	_set_shot_directing_fields	diff	同名适配	experiments/video-agent/core/orchestrator.py:2083-2120 _set_shot_directing_fields
+orchestration/timing.py:296-308	_set_voice_direction	diff	同名适配	experiments/video-agent/core/orchestrator.py:2123-2133 _set_voice_direction
+orchestration/timing.py:311-341	_edit_script_dialogue	diff	同名适配	experiments/video-agent/core/orchestrator.py:2136-2214 _edit_script_dialogue
+orchestration/timing.py:344-352	_shot_windows	same	AST相同	experiments/video-agent/core/orchestrator.py:2244-2252 _shot_windows
+orchestration/timing.py:355-380	_sync_shot_subtitles	absent	同名适配	experiments/video-agent/core/orchestrator.py:2217-2241 _sync_shot_subtitles
+orchestration/timing.py:383-415	_sync_edited_durations	same	同名适配	experiments/video-agent/core/orchestrator.py:2255-2281 _sync_edited_durations
+orchestration/timing.py:418-469	_refresh_shot_timing	diff	同名适配	experiments/video-agent/core/orchestrator.py:2308-2359 _refresh_shot_timing
 orchestration/views.py:30-130	collect_available_voices	diff	同名适配	experiments/video-agent/core/orchestrator.py:1033-1133 collect_available_voices
 orchestration/views.py:133-144	format_shot_ref_images	same	AST相同	experiments/video-agent/core/orchestrator.py:1153-1164 format_shot_ref_images
 orchestration/views.py:147-159	format_shot_ref_videos	same	AST相同	experiments/video-agent/core/orchestrator.py:1167-1179 format_shot_ref_videos
 orchestration/views.py:162-170	format_shot_ref_audios	same	AST相同	experiments/video-agent/core/orchestrator.py:1182-1190 format_shot_ref_audios
-orchestration/views.py:173-190	_script_cast_member	same	AST相同	experiments/video-agent/core/orchestrator.py:1897-1914 _script_cast_member
-orchestration/views.py:193-259	build_default_script_doc	diff	同名适配	experiments/video-agent/core/orchestrator.py:1917-1982 build_default_script_doc
-orchestration/views.py:262-265	_init_script	same	分布式或内联入口	experiments/video-agent/core/orchestrator.py:1917 build_default_script_doc | shared/scriptwriters.py:81 read
-orchestration/views.py:268-272	_sync_script	same	AST相同	experiments/video-agent/core/orchestrator.py:1985-1989 _sync_script
-orchestration/views.py:275-362	build_working_memory	diff	同名适配	experiments/video-agent/core/orchestrator.py:7098-7179 build_working_memory
+orchestration/views.py:173-190	_script_cast_member	same	AST相同	experiments/video-agent/core/orchestrator.py:1898-1915 _script_cast_member
+orchestration/views.py:193-259	build_default_script_doc	diff	同名适配	experiments/video-agent/core/orchestrator.py:1918-1983 build_default_script_doc
+orchestration/views.py:262-265	_init_script	same	分布式或内联入口	experiments/video-agent/core/orchestrator.py:1918 build_default_script_doc | shared/scriptwriters.py:81 read
+orchestration/views.py:268-272	_sync_script	same	AST相同	experiments/video-agent/core/orchestrator.py:1986-1990 _sync_script
+orchestration/views.py:275-362	build_working_memory	diff	同名适配	experiments/video-agent/core/orchestrator.py:7099-7180 build_working_memory
 orchestration/views.py:377-391	_wm_fmt_dur	absent	分布式或内联入口	dsh-worker/working_memory.py:24 format_plan | dsh-worker/working_memory.py:83 format_tasks
 orchestration/views.py:394-404	_wm_cap_ids	absent	分布式或内联入口	dsh-worker/working_memory.py:24 format_plan | dsh-worker/working_memory.py:83 format_tasks
 orchestration/views.py:407-501	format_working_memory_compact	absent	分布式或内联入口	dsh-worker/working_memory.py:24 format_plan | dsh-worker/working_memory.py:83 format_tasks
-orchestration/views.py:526-530	_clean_short_title	same	AST相同	experiments/video-agent/core/orchestrator.py:10427-10431 _clean_short_title
-orchestration/views.py:533-549	_clean_human_sentence	same	AST相同	experiments/video-agent/core/orchestrator.py:10434-10450 _clean_human_sentence
-orchestration/views.py:552-564	_parse_prompt_sections	same	AST相同	experiments/video-agent/core/orchestrator.py:10453-10465 _parse_prompt_sections
-orchestration/views.py:567-570	_active_take	same	AST相同	experiments/video-agent/core/orchestrator.py:10468-10471 _active_take
-orchestration/views.py:573-587	audit_ref_sources	same	AST相同	experiments/video-agent/core/orchestrator.py:10495-10509 audit_ref_sources
-orchestration/views.py:590-604	_active_shot_qc	same	AST相同	experiments/video-agent/core/orchestrator.py:10512-10526 _active_shot_qc
-orchestration/views.py:607-767	_build_readable_shot	diff	同名适配	experiments/video-agent/core/orchestrator.py:10529-10675 _build_readable_shot
-orchestration/views.py:770-1055	build_ui_view	diff	同名适配	experiments/video-agent/core/orchestrator.py:10678-10962 build_ui_view
+orchestration/views.py:526-530	_clean_short_title	same	AST相同	experiments/video-agent/core/orchestrator.py:10428-10432 _clean_short_title
+orchestration/views.py:533-549	_clean_human_sentence	same	AST相同	experiments/video-agent/core/orchestrator.py:10435-10451 _clean_human_sentence
+orchestration/views.py:552-564	_parse_prompt_sections	same	AST相同	experiments/video-agent/core/orchestrator.py:10454-10466 _parse_prompt_sections
+orchestration/views.py:567-570	_active_take	same	AST相同	experiments/video-agent/core/orchestrator.py:10469-10472 _active_take
+orchestration/views.py:573-587	audit_ref_sources	same	AST相同	experiments/video-agent/core/orchestrator.py:10496-10510 audit_ref_sources
+orchestration/views.py:590-604	_active_shot_qc	same	AST相同	experiments/video-agent/core/orchestrator.py:10513-10527 _active_shot_qc
+orchestration/views.py:607-767	_build_readable_shot	diff	同名适配	experiments/video-agent/core/orchestrator.py:10530-10676 _build_readable_shot
+orchestration/views.py:770-1055	build_ui_view	diff	同名适配	experiments/video-agent/core/orchestrator.py:10679-10963 build_ui_view
 research/__init__.py:78-84	__getattr__	absent	静态模块入口	experiments/video-agent/core/web_research.py:4375 analyze_confirmed_reference
 research/analyze.py:72-143	_build_segment_keyframe_grid	absent	同名适配	experiments/video-agent/core/web_research.py:3310-3328 _build_segment_keyframe_grid
 research/analyze.py:146-180	_run_cached_local_asr	absent	分布式或内联入口	experiments/video-agent/core/video_read.py:542 transcribe_audio_local | experiments/video-agent/core/web_research.py:4375 analyze_confirmed_reference

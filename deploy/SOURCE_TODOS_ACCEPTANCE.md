@@ -1,12 +1,12 @@
 # 追源用例逐项验收记录
 
 对比小白基线 `da121b8` 和当前[清单](../tests/real_machine_cases.json)，按 ID 去重。
-追源范围 383 项，含新增 350 项与复用 33 项。373 项受控或隔离验证、9 项线上无 Mock 有通过记录。
-独立定妆业务通过、过程失败，去重合计 382 项通过。此表覆盖多个版本，未进入 1398 项全量回归。
+追源范围 383 项，含新增 350 项与复用 33 项。373 项受控或隔离验证、10 项线上无 Mock 有通过记录。
+独立定妆在工作区附件身份修复后复验通过，去重合计 383 项有通过记录。此表覆盖多个版本，未进入 1398 项全量回归。
 执行记录取本次各项最近一次列出的执行批次，首次失败和历次修复见[复核报告](SOURCE_TODOS_PARITY_REVIEW.md)。
 错误观察数包括预先声明且核验的故障注入。工具事件数按验收器观察计，不能当作付费次数。
 版本为验收器记录的 Git HEAD。提交前的隔离验证包含当时工作区候选更改，并非该 HEAD 的干净发布。
-错误数沿用外层归属于该用例的计数。独立定妆另有 1 条未归属 405，因此该行的 0 不表示没有错误。
+错误数沿用外层归属于该用例的计数。历史 paid-design4 的 405 无法归属，保留为失败。后续 paid-design5 为独立验收。
 原日志、测试凭证、产物、会话和原始输入仅保留在私有证据目录。
 
 ## 如何核对各批次
@@ -24,6 +24,7 @@
 | video-estimate1 | 720p 和 2K 报价、模型和图片规格。仅计追源范围内的 ID |
 | export-ceiling1、export-bytes2 | 按 20 和 32 GiB 两种字节预算实际本地归档 6000 项，验证 6001 项拒绝。旧 3175 项用例不计入追源 |
 | paid-design4 | 原图与确认完成，采集期间另有一条无法独立归属的 405，原过程失败保留 |
+| paid-design5 | 独立新会话在附件身份修复后完成单图、验图和确认，无后续拍摄审批，双层过程验收通过 |
 | paid-design_video1 | 独立图生视频通过，原 720p 估价偏高，后续交付用例验证新估价 |
 | paid-delivery2 | 首次因合片配置修改导致原选图确认失效。修复后新会话通过 |
 | paid-recovery1 | 两个 Media Worker 重启后核对同一原任务与交付物 |
@@ -383,7 +384,7 @@
 | RM-V6-LIVE-ANALYSIS_REFINE-001 | 新增 | `live_v6_analysis_refine` | 通过 | online-refine1 | 469e3350 | 0 | 6 |
 | RM-TODOS-ANALYSIS-WORKER-008 | 新增 | `test_original_upload_window_survives_asset_change_and_cold_worker` | 通过 | post-vision | a209bab3 | 0 | 12 |
 | RM-TODOS-HANDOFF-005 | 新增 | `test_revised_script_checks_actual_submission_and_silent_shot` | 通过 | post-todos | 9a651697 | 0 | 14 |
-| RM-V6-LIVE-DESIGN-001 | 新增 | `live_v6_design` | 业务通过，过程失败 | paid-design4 | 49110433 | 0 | 20 |
+| RM-V6-LIVE-DESIGN-001 | 新增 | `live_v6_design` | 通过 | paid-design5 | ec5ebff5 | 0 | 26 |
 | RM-V6-LIVE-DESIGN_VIDEO-001 | 新增 | `live_v6_design_video` | 通过 | paid-design_video1 | 49110433 | 0 | 28 |
 | RM-V6-LIVE-DELIVERY-001 | 新增 | `live_v6_delivery` | 通过 | paid-delivery2 | 3c3196b4 | 0 | 34 |
 | RM-V6-LIVE-RECOVERY-001 | 新增 | `live_v6_recovery` | 通过 | paid-recovery1 | 3c3196b4 | 0 | 28 |

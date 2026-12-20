@@ -36,7 +36,7 @@ from typing import Any, Iterator
 
 from shared.errors import Failure,OperationError
 from shared.settings import MAX_INPUT_FILES
-from . import design_bindings
+from . import design_bindings, design_settings
 from .confirmed_dialogue import writer_cues, writer_lines, writer_shot
 
 from shared.generation_scope import RUN_STATE_SCHEMA, SHOOTING_RULESET
@@ -1845,7 +1845,7 @@ def estimate_plan_credits(state: dict[str, Any], policy: dict[str, Any] | None =
 
     design_tasks = [d for d in state.get("design_image_stage", []) if not d.get("optional") or d.get("enabled", True)]
     design_pending = [d for d in design_tasks if d.get("status") != "completed"]
-    design_est = len(design_pending) * img_cost
+    design_est = sum(design_settings.estimated_credits(d, policy, img_cost) for d in design_pending)
 
     gen_shots = [s for s in state.get("video_shots", []) if s["shot_state"] == "generate"]
     reuse_shots = [s for s in state.get("video_shots", []) if s["shot_state"] == "reuse_clean"]
@@ -1862,6 +1862,7 @@ def estimate_plan_credits(state: dict[str, Any], policy: dict[str, Any] | None =
         "resolution": state.get("resolution", DEFAULT_VIDEO_RESOLUTION),
         "rate_per_video_sec": rate,
         "image_per_task": img_cost,
+        "image_per_task_by_resolution": dict(ce.get("image_per_task_by_resolution", {})),
         "design_image_pending": len(design_pending),
         "design_image_credits": design_est,
         "smoke_shot_id": smoke_shot["shot_id"] if smoke_shot else None,

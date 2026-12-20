@@ -283,7 +283,10 @@ CLI 监管循环处理独占连接，逐帧限制长度及总时限，复核本 
 
 生图单张积分估算按方案的冻结模型选择 adapter_overrides 的
 credit_estimates.image_per_task_by_model 正整数覆盖，未配置模型沿用
-image_per_task。新报价、执行和回收读取同一策略。历史报价和 Take 不重算。
+image_per_task。模型若配置 image_per_task_by_model_and_resolution，则逐张按
+冻结路由实际生效的 image_resolution 查正整数，只接受 1K、2K、4K。未配置大小
+沿用该模型单价。方案按未完成范围求和，报价按实际 dry-run 目标逐张求和，执行前
+按 design_id 保存对应单价。只在写入新 Take 时累加，历史报价和 Take 不重算。
 账户余额变化和任务明确计费字段分别记录，不得把本地估算作为上游扣费凭据。
 
 视频估价按冻结模型查 credit_estimates.video_per_sec_by_model，逐项覆盖

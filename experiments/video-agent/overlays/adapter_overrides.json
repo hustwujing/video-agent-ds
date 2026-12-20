@@ -6,6 +6,12 @@
     "image_per_task_by_model": {
       "seedream-5.0-pro": 60
     },
+    "image_per_task_by_model_and_resolution": {
+      "seedream-5.0-pro": {
+        "1K": 30,
+        "2K": 60
+      }
+    },
     "video_per_sec_by_model": {
       "paiwo-v7": {
         "720p": 60

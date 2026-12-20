@@ -1207,9 +1207,14 @@ class Tools:
                       "enable_audio": audio[item["shot_id"]],
                       "credits": round(seconds[item["shot_id"]] * rate)}
                      for item in videos]
-            items.extend({"id": item["design_id"], "name": "参考图", "credits": design_rate,
-                          "image_settings": item['image_settings']}
-                         for item in designs)
+            prices = budget.get('image_per_task_by_resolution', {})
+            for item in designs:
+                settings = item['image_settings']
+                cost = prices.get(settings['image_resolution'], design_rate)
+                if type(cost) is not int or cost <= 0:
+                    raise ValueError("图片分辨率费用配置无效，无法生成报价")
+                items.append({"id": item["design_id"], "name": "参考图", "credits": cost,
+                              "image_settings": settings})
             return {"estimated_credits": sum(item["credits"] for item in items), "items": items,
                     "phase": args["phase"], "resolution": state.get("resolution")}
 

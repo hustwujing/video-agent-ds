@@ -30,7 +30,7 @@
 | 22 | 确认、分镜和拍摄交接 · 旧确认卡不能覆盖新稿 | `RM-TODOS-WRITER-CONSENT-005` | `test_new_draft_rejects_stale_card_and_clears_old_confirmation` | todos-stage10 |
 | 23 | 确认、分镜和拍摄交接 · 提交时核对新台词与静默镜头 | `RM-TODOS-HANDOFF-005` | `test_revised_script_checks_actual_submission_and_silent_shot` | todos-stage10 |
 | 24 | 确认、分镜和拍摄交接 · 混编保留原稿与对白 | `RM-TODOS-HANDOFF-006` | `test_blend_keeps_script_origin_and_dialogue_without_inheriting_segment_consent` | todos-stage10 |
-| 25 | 确认、分镜和拍摄交接 · 角色确认与定妆图 | `RM-V6-LIVE-DESIGN-001` | `live_v6_design` | paid-design4，4911043，业务通过，过程失败，见 R80 |
+| 25 | 确认、分镜和拍摄交接 · 角色确认与定妆图 | `RM-V6-LIVE-DESIGN-001` | `live_v6_design` | paid-design4 过程失败，paid-design5 在 ec5ebff 复验通过，见 R80、R94 |
 | 26 | 确认、分镜和拍摄交接 · 用定妆图拍摄 V7 | `RM-V6-LIVE-DESIGN_VIDEO-001` | `live_v6_design_video` | paid-design_video1，4911043 |
 | 27 | 确认、分镜和拍摄交接 · 合片和交付 | `RM-V6-LIVE-DELIVERY-001` | `live_v6_delivery` | paid-delivery1 失败，修复后 paid-delivery2 通过，3c3196b |
 | 28 | 确认、分镜和拍摄交接 · 执行中重启恢复原任务 | `RM-V6-LIVE-RECOVERY-001` | `live_v6_recovery` | paid-recovery1，3c3196b |
@@ -88,7 +88,7 @@
 | 80 | 配置开关与受控并行 · 第三项、同类和越权参数拒绝 | `RM-TODOS-WORKSPACE-008` | `test_third_same_kind_disabled_and_host_field_injection_are_rejected` | todos-stage10 |
 | 81 | 配置开关与受控并行 · 两个 Worker 合并与分别释放 | `RM-TODOS-WORKSPACE-009` | `test_two_worker_completions_merge_and_release_each_original_queue_slot` | todos-stage10 |
 | 82 | 配置开关与受控并行 · 未知请求沿用原输入 | `RM-TODOS-STORYBOARD-CONVERSION-004` | `test_unknown_request_uses_original_input_and_preserves_uncertainty` | todos-stage10 |
-| 83 | 容量与资源 · 十万不同 HTTP 用户到达与资源交接 | `RM-ULTIMATE-100K-001` | `ultimate_100k_arrival_turnover` | pressure-candidate5，后续 pressure-candidate7 见容量报告 |
+| 83 | 容量与资源 · 十万不同 HTTP 用户到达与资源交接 | `RM-ULTIMATE-100K-001` | `ultimate_100k_arrival_turnover` | pressure-candidate5，后续 pressure-candidate8 见容量报告 |
 | 84 | 容量与资源 · 混合流量、取消、跨 API 续读和进程替换 | `RM-TODOS-MIXED-CAPACITY-001` | `mixed_activity_stream_cancel_exit_turnover` | mixed4 |
 
 ## 补充证据与计数边界
