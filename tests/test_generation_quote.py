@@ -15,6 +15,58 @@ from shared.objects import ObjectStore
 
 
 class GenerationQuote(unittest.TestCase):
+    def test_original_character_must_bind_design_before_image_quote(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {
+                'XIAOBAI_LIBRARY_SYNC_ENABLED': '0', 'XIAOBAI_S3_BUCKET': ''}):
+            root = Path(folder) / '0123456789abcdef0123456789abcdef'
+            root.mkdir()
+            store = ObjectStore()
+            store.local = Path(folder) / 'objects'
+            context = Tools({'id': 'owned', 'lease': 'fixture'}, {'id': 'turn'}, root, store=store)
+            with patch.object(orchestrator, 'RUNS_ROOT', root / 'runs'):
+                state = orchestrator.init_run_plan(blueprint_id='free_create', max_shots=1,
+                    slot_args={'lead': {'name': '蓝蓝', 'adhoc': True, 'appearance': '蓝色机器玩具'}})
+                rid = state['run_id']
+                sid = state['video_shots'][0]['shot_id']
+                context.manifest = store.snapshot(root, portable=True)
+                with self.assertRaisesRegex(ValueError, 'add_ref_image'):
+                    context.quote(rid, {'phase': 'design', 'shot_ids': [sid]})
+                spec = dict(design_id='portrait', prompt='蓝色机器玩具全身', role_tag='蓝蓝')
+                for wrong in ({'shot_id':sid}, {'shot_ids':[sid]}, {'shot_ids':[sid], 'bind_to_shots':[sid]}):
+                    with self.assertRaisesRegex(ValueError, 'bind_to_shots'):
+                        orchestrator.patch_run_stage(rid, 'add_ref_image', {**spec, **wrong})
+                bound = orchestrator.patch_run_stage(rid, 'add_ref_image', dict(spec, bind_to_shots=[sid]))
+                self.assertEqual(len(bound['design_image_stage']), 1)
+                self.assertIn('design:portrait', [r.get('stage_ref') for r in bound['video_shots'][0]['ref_images']])
+                context.manifest = store.snapshot(root, portable=True)
+                with self.assertRaisesRegex(ValueError, 'design_id'):
+                    context.quote(rid, {'phase': 'design', 'shot_ids': [sid]})
+                from scripts.real_machine_hooks import DirectToolEvidence
+                path = root / 'runs' / rid / 'run_state.json'
+                original = path.read_bytes()
+                with DirectToolEvidence(self._testMethodName, {'execution_id': root.name}) as evidence, \
+                        patch.object(context, 'cli', wraps=context.cli) as cli:
+                    quote = evidence.call('generation.quote',
+                        lambda: context.quote(rid, {'phase': 'design', 'shot_ids': ['portrait']}),
+                        lambda result: dict(result_category='image_quote', result_count=len(result['items'])))
+                    def commands():
+                        names = [call.args[0][0] for call in cli.call_args_list]
+                        self.assertEqual(names, ['run-get','run-generation'])
+                        return {'matched_count': len(names)}
+                    def dry():
+                        calls = [c for c in cli.call_args_list if c.args[0][0] == 'run-generation']
+                        self.assertEqual(len(calls), 1)
+                        self.assertIn('--dry-run', calls[0].args[0])
+                        self.assertEqual(path.read_bytes(), original)
+                        return {'submit_count': sum('--dry-run' not in c.args[0] for c in calls)}
+                    def identity():
+                        self.assertEqual([i['id'] for i in quote['items']], ['portrait'])
+                        self.assertGreater(quote['estimated_credits'], 0)
+                        return {'result_count': len(quote['items'])}
+                    evidence.assertion('dedicated_tools_first', commands)
+                    evidence.assertion('no_duplicate_side_effects', dry)
+                    evidence.assertion('original_identity_preserved', identity)
+
     def test_old_budget_snapshot_is_recomputed_without_changing_original_plan(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {
                 'XIAOBAI_LIBRARY_SYNC_ENABLED': '0', 'XIAOBAI_S3_BUCKET': ''}):

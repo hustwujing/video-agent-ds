@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1334,
-  "total_cases": 1395,
+  "new_cases": 1335,
+  "total_cases": 1396,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -64794,6 +64794,52 @@
             }
           }
         ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-NEXT-QUOTE-003",
+      "title": "original character must bind design before image quote",
+      "origin": "new",
+      "source": "GenerationQuote",
+      "selector": "test_original_character_must_bind_design_before_image_quote",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_generation_quote.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage",
+        "source_todos"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim",
+      "suite_args": [
+        "GenerationQuote.test_original_character_must_bind_design_before_image_quote",
+        "-v"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

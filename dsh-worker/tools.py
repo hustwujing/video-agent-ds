@@ -71,7 +71,7 @@ SHOT_INPUT = {"type": "object", "properties": {
     **{key: {'type': ['boolean', 'null']} for key in ('native_bgm', 'native_subtitles', 'requires_source_video')},
 }, "additionalProperties": True}
 PLAN = {"blueprint": STRING, "variant": STRING,
-        "slots": {**OBJECT, "description": "按槽位绑定已确认造型、附件或 research_img 与 name。仅核实单人纯底、高清无水印、同风格且非封面时可 direct_use_verified。"},
+        "slots": {**OBJECT, "description": "纯文字原创用 {name,adhoc:true,appearance}；其余绑定已选造型、附件或 research_img 与 name。核实单人纯底高清无水印同风格非封面才可 direct_use_verified。"},
         "topic": STRING,
         "resolution": {"type": "string", "enum": ["480p", "720p", "1080p"],
                        "description": "视频分辨率仅支持 480p、720p、1080p；省略使用计划默认值，不转换其他写法。"},
@@ -156,9 +156,9 @@ SCHEMAS = [
                 'type': 'object', 'properties': {'line_id': STRING, 'text': STRING},
                 'required': ['line_id', 'text'], 'additionalProperties': False}},
             'script_edits': OBJECT, 'video_specs': WRITER_VIDEO_SPECS}, ['action']),
-    schema("plan_init", "用 topic 立项，asset_ids 指定附件。手写用 script_doc 概要和 script_shots 分镜，不能自行确认。注入已完成分镜须成对传 storyboard_task_id、storyboard_revision，必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组。其他修改单独提交。混编各段可独立引用，顶层仅供未指定任务的自由段，全片须重新确认。",
+    schema("plan_init", "topic 立项，asset_ids 选附件。手写 script_doc 概要、script_shots 分镜，禁止自确认。注入已完成分镜须成对传 storyboard_task_id、storyboard_revision，必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组。其他修改单独提交。混编各段可独立引用，顶层仅供未指定任务的自由段，全片须重新确认。",
            PLAN),
-    schema("plan_patch", "给当前计划添加创作内容。库内 char: 变体须已选，视频比例按模型能力（如 paiwo-v7 支持 21:9），勿套用到图片。保留原画风仅免跨画风转绘，不免多外角定妆。勿自行启用 allow_raw_research_characters。引用分镜任务修订时，同时传 storyboard_task_id 与 storyboard_revision，必须使用 stage=\"script\"、payload={}；必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组，其他修改单独提交。图片设置用 stage=image_settings，payload 可选 design_ids 并填写 aspect_ratio（1:1/3:4/4:3/9:16/16:9）、image_resolution（1K/2K/4K）、image_quality（medium/high）中的至少一项；同样参数可用于 add_ref_image/update_ref_image。已完成或原任务待核对的图片不能用 image_settings 修改，变化需重新确认。手写修改时，stage=script_doc 可改标题、创作概要及 shots_outline:[{shot_id,dialogue}]，script_version 可传 run_get.script_confirmation_version 防止覆盖旧版；修改后需重新确认。绑定附件使用 stage=bind_uploads，payload.asset_ids 指定附件，payload.shot_ids 可选。用户明确确认成片声音要求后，用 stage=post_audio、payload={expect_audio:布尔值} 保存；false 允许无声成片，true 必须有声音。只改变验收要求，不修改音轨。每镜声音/字幕/原片依赖可用 script.items、shot_refs、qc_repair 设置 native_bgm/native_subtitles/requires_source_video；null 清除显式选择并恢复默认判断。",
+    schema("plan_patch", "新增定妆图 stage=add_ref_image，payload={design_id,title,role_tag:角色名,prompt,bind_to_shots:[镜头ID]}。库内 char: 变体须已选，视频比例按模型能力（如 paiwo-v7 支持 21:9），勿套用到图片。保留原画风仅免跨画风转绘，不免多外角定妆。勿自行启用 allow_raw_research_characters。引用分镜任务修订时，同时传 storyboard_task_id 与 storyboard_revision，必须使用 stage=\"script\"、payload={}；必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组，其他修改单独提交。图片设置用 stage=image_settings，payload 可选 design_ids 并填写 aspect_ratio（1:1/3:4/4:3/9:16/16:9）、image_resolution（1K/2K/4K）、image_quality（medium/high）中的至少一项；同样参数可用于 add_ref_image/update_ref_image。已完成或原任务待核对的图片不能用 image_settings 修改，变化需重新确认。手写修改时，stage=script_doc 可改标题、创作概要及 shots_outline:[{shot_id,dialogue}]，script_version 可传 run_get.script_confirmation_version 防止覆盖旧版；修改后需重新确认。绑定附件使用 stage=bind_uploads，payload.asset_ids 指定附件，payload.shot_ids 可选。用户明确确认成片声音要求后，用 stage=post_audio、payload={expect_audio:布尔值} 保存；false 允许无声成片，true 必须有声音。只改变验收要求，不修改音轨。每镜声音/字幕/原片依赖可用 script.items、shot_refs、qc_repair 设置 native_bgm/native_subtitles/requires_source_video；null 清除显式选择并恢复默认判断。",
            {**RUN, "stage": STRING, "payload": OBJECT, "script_version": STRING,
             "storyboard_task_id": STRING, "storyboard_revision": INTEGER}, ["run_id", "stage", "payload"]),
     schema("run_list", "列出本对话计划。", {}),
@@ -170,7 +170,7 @@ SCHEMAS = [
     schema("workspace_list", "读取当前对话的文件清单和字节大小。用返回的 path 指定需要读取的素材。",
            {"prefix": STRING, "after": STRING, "limit": INTEGER}),
     schema("edit_context", "读取可选素材引用及元数据，不传输文件。按 contract 把所选 input_refs 交给 run_sandbox_task；沙箱 Agent 自行编写和执行代码。", RUN),
-    schema("request_approval", "图片和视频分别确认，不得混合返修。设计图可在视频剧本确认前单独生成；视频和合片需先确认剧本。shot_ids 使用明确对象编号；phase=post 只支持整片合成，不传 shot_ids。",
+    schema("request_approval", "图、视频分开确认和返修。图可先做，shot_ids 用 design_id；视频和合片先确认剧本。post 仅整片，省略 shot_ids。",
            {**GEN, "summary": STRING}, ["run_id", "phase", "summary"]),
     schema("run_generation", "提交异步生成，必须有对应用户确认。dry_run 只预览。",
            {**GEN, "approval_id": STRING, "dry_run": BOOLEAN}, ["run_id", "phase"]),
@@ -180,7 +180,7 @@ SCHEMAS = [
                            "description": "合片分辨率仅支持 480p、720p、1080p；省略沿用原合片配置，不转换其他写法。"},
             "hook_title": STRING,
             "fallback_source": BOOLEAN,"approval_id":STRING}, ["run_id"]),
-    schema("extract_qc", "异步抽取计划镜头的代表帧和联系表，也可通过 shot_ids 指定设计图验图。用户说‘抽几帧、看看画面、做联系表’时优先使用；无需为普通抽帧启动通用沙箱。", {**RUN, "shot_ids": IDS}, ["run_id"]),
+    schema("extract_qc", "异步抽取计划镜头的代表帧和联系表，也可通过 shot_ids 指定设计图验图。抽帧、看画面和联系表优先用此工具，勿启沙箱。", {**RUN, "shot_ids": IDS}, ["run_id"]),
     schema("media_preprocess", "异步前置媒体预处理。", {**RUN, "shot_ids": IDS}, ["run_id"]),
     schema("extract_style_frame", "异步从原片或镜头提取可复用的画风参考帧。", {**RUN,"source":STRING,"timestamp_sec":NUMBER,"ratio":NUMBER,"frame_id":STRING,"label":STRING},["run_id","source"]),
     schema("video_read", "按 asset_id、workspace_list 返回的 path 或镜头 source 异步读取一个视频。",
@@ -919,7 +919,7 @@ class Tools:
             if model_settings:
                 stages.add('generation_models')
             if args["stage"] not in stages:
-                raise ValueError("计划阶段无效")
+                raise ValueError("计划阶段无效。新增定妆图用 stage=add_ref_image，payload 提供 prompt、design_id 和 bind_to_shots 镜头编号列表。")
             payload = args["payload"]
             state = read_state(self.root, run_id(selected))
             if approval_id and editing_scope['domain'] == 'video':
@@ -1138,6 +1138,13 @@ class Tools:
             copied = Path(temp) / self.root.name
             self.store.hydrate(metadata(self.manifest or {}), copied, portable=True)
             state = self.cli(["run-get", "--run-id", run_id(selected)], copied)
+            if args['phase'] == 'design':
+                known = {item['design_id'] for item in state['design_image_stage']}
+                if not known:
+                    raise ValueError('当前方案还没有定妆图。先 plan_patch 用 stage=add_ref_image，'
+                                     'payload 填 design_id、prompt 和 bind_to_shots 镜头编号列表，完成后核对剧本确认。')
+                if set(args.get('shot_ids') or []) - known:
+                    raise ValueError('定妆图报价的 shot_ids 只能填 design_image_stage 中的 design_id，不要填镜头编号或 design: 前缀。')
             raw = self.cli(["run-generation", *self.quote_args(selected, args)], copied)
             videos, designs = raw.get('video_results'), raw.get('design_results')
             limit = configured('GENERATION_SCOPE_TARGET_LIMIT')

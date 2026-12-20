@@ -34,7 +34,7 @@ def paid_rows(rows, cid):
     rows('quotes', "SELECT ref_id,turn_id,JSON_EXTRACT(payload,'$.quote') AS quote FROM conversation_events "
          "FORCE INDEX(ix_event_kind) WHERE conversation_id=%s AND kind='approval.required' AND is_deleted=0 "
          'ORDER BY seq LIMIT 5', (cid,), 4)
-    rows('links', "SELECT id,run_id,generation_domain,JSON_UNQUOTE(JSON_EXTRACT(payload,'$.approval_id')) AS approval_id "
+    rows('links', "SELECT id,run_id,generation_domain,JSON_UNQUOTE(JSON_EXTRACT(payload,'$.approval_id')) AS approval_id,JSON_EXTRACT(payload,'$.shot_ids') AS targets "
          'FROM media_jobs FORCE INDEX(uk_media_dedupe) WHERE conversation_id=%s AND is_deleted=0 LIMIT 5', (cid,), 4)
     rows('decisions', 'SELECT gate_id,request_id FROM interaction_receipts FORCE INDEX(idx_interaction_receipt_page) '
          'WHERE conversation_id=%s AND is_deleted=0 LIMIT 6', (cid,), 5)
@@ -300,7 +300,17 @@ def check_consent(receipts, report, domain):
             provider = exact([r for r in receipts['providers'] if r['job_id'] == done['job_id']], 'previous request')
             require(provider['state'] == 'completed' and provider['request_key'] == done['request_key']
                     and provider['task_id'] == done['task_id'], 'Changed original request')
-    require(len(receipts['jobs']) == len(report['attempts']) == len(receipts['links']),
+    from shared import db
+    checks = [j for j in receipts['jobs'] if j['kind'] == 'extract_qc']
+    if domain == 'image':
+        require(not checks, 'Unexpected review before image approval')
+    else:
+        check = exact(checks, 'original design QC')
+        link = exact([r for r in receipts['links'] if r['id'] == check['id']], 'QC link')
+        require(check['status'] == 'completed' and check['phase'] == 'done'
+                and link['run_id'] == report['run_id'] and not link['approval_id']
+                and db.decode(link['targets']) == [attempts[0]['target']], 'Wrong design QC target or status')
+    require(len(receipts['jobs']) == len(attempts) + len(checks) == len(receipts['links']),
             'Unplanned media activity')
     require(len(receipts['providers']) == sum(a['domain'] != 'post' for a in report['attempts']),
             'Unplanned provider activity')
@@ -373,15 +383,7 @@ def bind_stage(job, business, found, call, calls, observations, roles, bindings,
     """Worker attempts can move between services. Check order per log, identity across logs."""
     jid = job['id']
     try:
-        stage = exact([s for s in business['attempts'] if s.get('job_id') == jid], 'verified stage')
-        quote = exact([c for c in calls if c['name'] == 'request_approval'
-                       and c['turn_id'] == stage['quote_turn']], 'quotation tool')
         require(len(found) == 1, 'Duplicate enqueues')
-        decision = exact([r for r in observations if r['event'] == 'approval.decided'
-                          and r['identities'].get('approval_id') == stage['approval_id']], 'API decision')
-        require(roles.get(decision['source_id']) == 'api' and decision.get('status') == 'approved'
-                and decision['identities'].get('origin_turn_id') == stage['quote_turn'],
-                'Missing original API approval')
         events = [r for r in observations if r['identities'].get('job_id') == jid
                   and r['event'].startswith(('cli.', 'job.start', 'job.end', 'job.deferred',
                                              'provider.submit.', 'provider.wait.', 'updream.generate.'))]
@@ -402,6 +404,20 @@ def bind_stage(job, business, found, call, calls, observations, roles, bindings,
         submissions = rows('provider.submit.start') + rows('provider.submit.end')
         waits = rows('provider.wait.start') + rows('provider.wait.end')
         wire = rows('updream.generate.invoked')
+        if job['kind'] == 'extract_qc':
+            require(not (submissions or waits or wire or pauses) and len(starts) == 1
+                    and len([c for c in calls if c['name'] == 'extract_qc']) == 1, 'Unexpected QC activity')
+            bindings.append({'job_id': jid, 'call_id': call['id'], 'attempt_count': 1,
+                             'observation_refs': [r['sha256'] for r in [*found, *events]]})
+            return
+        stage = exact([s for s in business['attempts'] if s.get('job_id') == jid], 'verified stage')
+        quote = exact([c for c in calls if c['name'] == 'request_approval'
+                       and c['turn_id'] == stage['quote_turn']], 'quotation tool')
+        decision = exact([r for r in observations if r['event'] == 'approval.decided'
+                          and r['identities'].get('approval_id') == stage['approval_id']], 'API decision')
+        require(roles.get(decision['source_id']) == 'api' and decision.get('status') == 'approved'
+                and decision['identities'].get('origin_turn_id') == stage['quote_turn'],
+                'Missing original API approval')
         if stage['domain'] == 'post':
             require(not (submissions or waits or wire), 'Unexpected post generation')
         else:

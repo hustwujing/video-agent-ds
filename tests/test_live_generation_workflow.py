@@ -100,6 +100,14 @@ def fixture(kind):
             media('provider.wait.end',status='completed',**identity)
         finish()
         media('job.end',status='completed')
+    qc, owner = 'a'*32, turns[3]['id']
+    data['jobs'].append(dict(id=qc, turn_id=owner, kind='extract_qc', conversation_id=CID,
+                             status='completed', phase='done'))
+    data['links'].append(dict(id=qc, run_id=RID, approval_id=None, targets=['robot']))
+    tool(owner, 'extract_qc', qc)
+    for event, fields in [('job.start', {}), ('cli.start', {'operation':'extract-qc'}),
+                          ('cli.end', {'operation':'extract-qc','exit_code':0}), ('job.end', {'status':'completed'})]:
+        emit('media', event, owner, job_id=qc, **fields)
     data['reviews'] = [dict(target_id='robot',run_id=RID,source_job_id='7'*32,state='confirmed',
                             confirmation_gate_id=gates[-1]['id'],confirmation_revision=1,sha256='7'*64)]
     for turn in turns:
@@ -135,7 +143,20 @@ class GenerationWorkflow(unittest.TestCase):
             with self.subTest(kind=kind):
                 audit = self.process(kind)
                 self.assertEqual(audit['status'],'passed',audit['reasons'])
-                self.assertEqual(len(audit['task_call_bindings']),len(live.STAGES[kind]))
+                self.assertEqual(len(audit['task_call_bindings']),len(live.STAGES[kind])+1)
+
+    def test_design_inspection_requires_exact_non_generation_job(self):
+        data, business, _ = fixture('design')
+        for changes in ({'targets': ['other']}, {'run_id':'other'}, {'approval_id':'unexpected'}):
+            wrong = deepcopy(data)
+            wrong['links'][-1].update(changes)
+            self.assertIn('paid_receipt_or_identity_mismatch', inspect_receipts(wrong,business)[0])
+        data['links'].pop()
+        data['jobs'].pop()
+        self.assertIn('paid_receipt_or_identity_mismatch', inspect_receipts(data,business)[0])
+        def extra_submission(events):
+            events['media'].append(dict(events['media'][-1], event='provider.submit.start'))
+        self.assertIn('incomplete_original_generation_path', self.process('design',extra_submission)['reasons'])
 
     def test_original_worker_receipt_is_required(self):
         for name, field, wrong in [('approval.decided','approval_id','foreign'),('cli.end','operation','query'),

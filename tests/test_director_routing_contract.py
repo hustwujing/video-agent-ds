@@ -73,6 +73,10 @@ class DirectorRouting(unittest.TestCase):
         self.assertIn('style', props['catalog_get']['type']['enum'])
         self.assertIn('重置 page=1', props['image_search']['page']['description'])
         self.assertIn('direct_use_verified', props['plan_init']['slots']['description'])
+        self.assertIn('adhoc:true', props['plan_init']['slots']['description'])
+        self.assertRegex(guide, 'adhoc:true.*add_ref_image.*绑定镜头.*确认剧本')
+        self.assertRegex(by_name['plan_patch']['description'], 'stage=add_ref_image.*prompt.*bind_to_shots')
+        self.assertIn('shot_ids 用 design_id', by_name['request_approval']['description'])
         self.assertNotIn('model', props['director_storyboard_a2a'])
         for name, terms in {'ask_user':('cover_ref_token','默认 image/multi'),
                             'reference_discover':('character','bilibili'),

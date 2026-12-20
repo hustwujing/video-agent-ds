@@ -118,6 +118,7 @@ def add(cases,prefix,names,command,source,impacts,origin):
 
 # New scenarios in pre-existing suites also belong to the first release gate.
 SOURCE_TODOS_EXTENSIONS = {
+    ('tests/test_generation_quote.py', 'test_original_character_must_bind_design_before_image_quote'),
     ('tests/check_director_model_relay.py', 'test_count_tokens_observes_same_ephemeral_memory_without_model_reservation'),
     ('tests/check_director_model_relay.py', 'test_memory_changes_cannot_bypass_original_request_deduplication'),
     ('tests/check_director_model_relay.py', 'test_memory_validation_precedes_ledger_and_upstream'),
@@ -146,6 +147,7 @@ def isolated_extension(case):
     if (case['suite_command'], case['selector']) not in SOURCE_TODOS_EXTENSIONS:
         return None
     classes = {
+        'tests/test_generation_quote.py':'GenerationQuote',
         'tests/check_director_model_relay.py':'DirectorModelRelay',
         'tests/check_external_reconciliation.py':'ExternalReconciliation',
         'tests/check_provider_outcomes.py':'ProviderOutcomes',

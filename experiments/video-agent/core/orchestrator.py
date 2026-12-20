@@ -7463,6 +7463,8 @@ def _apply_patch_stage_in_memory(
         patch_image_settings(state, payload)
 
     elif stage in ("add_ref_image", "add_design_image"):
+        if "shot_ids" in payload or "shot_id" in payload:
+            raise ValueError("新增定妆图请用 bind_to_shots 传镜头编号列表，不能使用 shot_ids 或 shot_id。")
         policy = load_adapter_policy(state.get('generation_settings'))
         existing_dids = {d["design_id"] for d in state.get("design_image_stage", [])}
         raw_did = str(payload.get("ref_id") or payload.get("design_id") or "").strip()

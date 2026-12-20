@@ -20,7 +20,7 @@ ROUTES = {'storyboard': READ_TOOLS | {'director_storyboard_a2a', 'plan_init', 'r
 
 
 for name in STAGES:
-    ROUTES[name] = READ_TOOLS | {'plan_init','plan_patch','report_progress','request_approval','run_generation'}
+    ROUTES[name] = READ_TOOLS | {'plan_init','plan_patch','report_progress','request_approval','run_generation','extract_qc'}
 ROUTES['delivery'].add('post_assemble')
 for name in FOLLOWUP:
     ROUTES[name] = READ_TOOLS | {'reference_analyze', 'video_analysis_a2a', 'report_progress'}
@@ -246,7 +246,7 @@ class WorkflowCapture(EditCapture):
                           'observation_refs': [r['sha256'] for r in rows]})
         required = set()
         if kind in STAGES:
-            required.update({'ask_user','plan_init','request_approval','run_generation'})
+            required.update({'ask_user','plan_init','request_approval','run_generation','extract_qc'})
             if kind == 'delivery':
                 required.add('post_assemble')
         if kind in {'storyboard', 'writer_storyboard'}:
