@@ -1,6 +1,6 @@
 # V6 live material export acceptance
 
-The live selected/all entries now persist their original request identities before submission. This change affects acceptance scripts only; it does not change the export service, its retry protocol, material versions, or existing case IDs. It does not run a live export during development.
+The live selected/all entries now persist their original request identities before submission. The two Media Worker instances record structured execution stages. Ownership, retry protocol, material versions and case IDs are unchanged. It does not run a live export during development.
 
 ## Owned requests and recovery
 
@@ -28,7 +28,17 @@ The read-only production preflight observed 3175 current items at revision 3431 
 
 The live entry requires `--process-log api=PATH`, `media=PATH`, `dsh=PATH`, and `gateway=PATH`; 4–24 distinct files are allowed. The capture stores raw appended bytes, offsets, original hashes and source roles before cleanup. It records the end boundary as `before_original_fixture_cleanup`; cleanup is observed by the local component hook. All collected observations remain available, including unrelated errors requiring separate attribution. It does not label arbitrary shared-role errors as expected.
 
-The export worker and delivery worker currently lack an adequate per-job structured lifecycle. Consequently both live cases explicitly keep `process_status=needs_review` and incomplete process/tool claims. A successful archive and successful cleanup may produce `business_passed=true` and `passed=true` in the business receipt, but do **not** make the process gate pass. The exact incomplete acceptance object is retained; only the receipt's business boolean is separated from the shared hook's completeness boolean. No agent/tool-routing proof is claimed for these direct client/component operations. Completing the missing worker evidence is follow-up work, not a request for renewed user authorization.
+Each Media Worker records start and result for packing, verified transfer and host cleanup.
+The attempt identifier uses a truncated SHA-256 of the lease. Raw leases, object references and owners are excluded.
+A committed write may include a cancellation or expiry decision. Both original SQL rows and verified download bytes must pass separately.
+The acceptance process captures the three pairs per original job before cleanup and the runner independently checks the original log line hashes.
+Missing, duplicated or mixed attempts prevent a pass. Logging failures cannot invoke another finish or trigger transfer retries.
+
+A second capture preserves the original logout verification. Only these two selectors expect exactly one
+completed GET of the export list returning 401 with session_not_found. Both server IDs from that same
+response must match the API log, the original account must be archived and the job cleanup confirmed.
+Any other rejection still requires investigation. Direct component operations and the browser are checked
+through the observed tools. Only the outer runner combines the business receipt with independent process review.
 
 One new real dependency selector is provided for manifest registration:
 
@@ -54,4 +64,4 @@ PYTHONPATH=.:tests:dsh-worker:edit-worker .venv/bin/python tests/check_live_expo
 
 Run selected and all serially, each with a new exclusive output path and full private runner stdout preservation. Preserve and inspect any original failure before starting the other scope. Do not automatically rerun on timeout, unknown submission, capacity rejection, download failure or incomplete cleanup. The selected case has two export jobs and four full archive reads (Python/browser downloads plus both independent delivery checks); all has one job and two full reads. These operations read existing material packages and consume object-store/API bandwidth, but do not invoke generation models or produce new material versions.
 
-A private prepared launcher must bind the exact deployed source, actual role-log files, unique output, free-space/configuration preflight and case policy. The private preparation is not evidence that the live cases ran. Full-cloud worker process acceptance remains incomplete until original per-job evidence is available.
+A private prepared launcher must bind the exact deployed source, actual role-log files, unique output, free-space/configuration preflight and case policy. The private preparation is not evidence that the live cases ran. Record the independent verdict for each scope after the deployed check.

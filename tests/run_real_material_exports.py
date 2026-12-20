@@ -85,7 +85,6 @@ class ExportClient(Client):
 def _run(scope, output, journal, evidence):
     report={'scope':scope,'passed':False,'business_passed':False,'cleanup_complete':False,
             'fidelity':'end_to_end_no_mock','process_status':'needs_review',
-            'process_gap':'export_worker_and_transfer_job_lifecycle_not_instrumented',
             'resource_bounds':journal.state['resource_bounds']}
     client=ExportClient();username=journal.credentials['username']
     job_key=None;uid=None
@@ -116,6 +115,7 @@ def _run(scope, output, journal, evidence):
         _,replay=evidence.call('replay_confirmed_export_request', lambda:client.call('POST','/api/library/exports',body),
             lambda result:{'result_category':'http_response','result_revision':result[0]})
         assert replay['id']==job_key
+        evidence.phase('submission', 1)
         deadline=time.monotonic()+3900;states=[]
         while time.monotonic()<deadline:
             _,job=client.call('GET','/api/library/exports/'+job_key)
@@ -214,6 +214,7 @@ def _run(scope, output, journal, evidence):
             assert names.count('replay_confirmed_export_request')==1
             return {'matched_count':len(required),'submit_count':1}
         evidence.assertion('dedicated_tools_first',assert_route)
+        evidence.phase('delivery', len(journal.state['requests']))
         report['business_passed']=True
         save()
         evidence.preserve_business_logs()
@@ -222,10 +223,14 @@ def _run(scope, output, journal, evidence):
         original_error=sys.exc_info()[1]
         secondary_error=None
         try:
-            cleaned=evidence.call('cleanup_original_export_fixture', lambda:cleanup(journal,client),
+            cleaned=evidence.call('cleanup_original_export_fixture', lambda:evidence.cleanup_fixture(client),
                 lambda result:{'result_category':result['status'],'result_count':int(result['cleanup_complete'])})
             report['cleanup']=cleaned;report['cleanup_complete']=cleaned['cleanup_complete']
             report['passed']=report['business_passed'] and report['cleanup_complete']
+            if report['passed']:
+                evidence.phase('cleanup', cleaned['job_count'])
+                if evidence.worker_refs and evidence.revocation:
+                    report['process_status']='awaiting_independent_review'
         except Exception as error:
             secondary_error=error
         try:

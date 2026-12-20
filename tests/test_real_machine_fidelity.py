@@ -18,7 +18,8 @@ class RealMachineFidelity(unittest.TestCase):
         self.assertFalse(SOURCE_TODOS_EXTENSIONS - selected)
         from scripts.build_real_machine_manifest import isolated_extension
         isolated = [c for c in group if isolated_extension(c)]
-        self.assertEqual(len(isolated),10)
+        self.assertEqual(len(isolated), 11)
+        self.assertIn('RM-NEXT-QUOTE-003', {case['id'] for case in isolated})
         for case in isolated:
             self.assertEqual(case['suite_args'],isolated_extension(case))
             self.assertEqual(case['suite_args'][0].split('.')[-1],case['selector'])

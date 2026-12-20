@@ -119,4 +119,75 @@ class ExportJournal(unittest.TestCase):
         self.assertLessEqual(path.stat().st_size,1024)
 
 
+    def test_bound_export_evidence_rejects_cross_job_attempt_or_unrelated_auth(self):
+        from scripts.real_machine_acceptance import ProcessCollector, evaluate_collected, FileLogCapture
+        from scripts.real_machine_acceptance import REQUIRED_CHECKS
+        import copy
+        journal = Journal(self.folder/'real.json', 'all')
+        job = 'a'*32
+        journal.state.update(requests=[{'job_id':job}], report={'business_passed':True, 'passed':True})
+        paths = {role:self.folder/(role+'.log') for role in ('api','media','dsh','gateway')}
+        for path in paths.values():
+            path.touch()
+        collector = ProcessCollector()
+        collector.add_source('process_output')
+        outer = FileLogCapture(list(paths.values()), collector)
+        case = next(row for row in json.loads((Path(__file__).parent/'real_machine_cases.json').read_text())['cases']
+                    if row['id']=='RM-EXPORT-LIVE-002')
+        def archive(original, client, *, receipt):
+            receipt.update(request_id='b'*32, trace_id='c'*32)
+            event = dict(service='api', event='http.server.end', method='GET', route='/api/library/exports',
+                         status=401, response_complete=True, client_disconnected=False, timing_scope='http_response',
+                         error_phase='authorization', auth_rejection_reason='session_not_found', **receipt)
+            paths['api'].write_text(json.dumps(event)+'\n')
+            original.state['cleanup_complete'] = True
+            return {'cleanup_complete':True}
+        sink = io.StringIO()
+        evidence = ExportEvidence(case['selector'], journal, list(paths.items()))
+        evidence.stream = sink
+        with evidence:
+            evidence.phase('submission', 1)
+            with paths['media'].open('a') as stream:
+                for index, phase in enumerate(('pack','transfer','cleanup')):
+                    for outcome in ('started','committed'):
+                        event = dict(service='media-worker', event='material.export.stage', job_id=job, phase=phase,
+                                     call_id=str(index)*32, outcome=outcome)
+                        stream.write(json.dumps(event)+'\n')
+            for check in REQUIRED_CHECKS:
+                evidence.assertion(check, lambda:{'result_count':1})
+            evidence.phase('delivery', 1)
+            evidence.preserve_business_logs()
+            journal.state['business_passed'] = True
+            with patch('material_export_acceptance.cleanup', side_effect=archive):
+                evidence.call('cleanup_original_export_fixture', lambda:evidence.cleanup_fixture(None),
+                              lambda result:{'result_category':'done','result_count':int(result['cleanup_complete'])})
+            evidence.phase('cleanup', 1)
+        collector.feed('process_output', sink.getvalue().encode())
+        collector.finish_source('process_output')
+        outer.finish()
+        claim = collector.claims[case['selector']]
+        original = collector.report()
+        verdict = evaluate_collected(case, claim, original, single_selector=True)
+        self.assertEqual(verdict['status'], 'passed', verdict)
+        for mutation in ('attempt','job','duplicate','unrelated','incomplete','role','missing'):
+            bad = copy.deepcopy(original)
+            stages = [r for r in bad['observations'] if r['event']=='material.export.stage']
+            auth = next(r for r in bad['observations'] if r.get('export_revoked_session'))
+            if mutation=='attempt': stages[0]['identities']['call_id'] = 'e'*32
+            if mutation=='job': stages[0]['identities']['job_id'] = 'e'*32
+            if mutation=='duplicate': bad['observations'].append(auth)
+            if mutation=='unrelated': auth['identities']['request_id'] = 'e'*32
+            if mutation=='incomplete': auth.pop('export_revoked_session')
+            if mutation=='role': stages[0]['source_id'] = 'process_output'
+            if mutation=='missing': bad['observations'].remove(stages[-1])
+            self.assertNotEqual(evaluate_collected(case, claim, bad, single_selector=True)['status'],'passed', mutation)
+
+    def test_export_telemetry_failure_does_not_replay_finish(self):
+        from shared.material_export_worker import observe_stage
+        with patch('shared.telemetry.event', side_effect=OSError('log unavailable')) as event:
+            observe_stage({'job_key':'a'*32,'lease':'b'*32}, 'pack', 'committed')
+            event.assert_called_once()
+            self.assertNotIn('b'*32, str(event.call_args))
+
+
 if __name__=='__main__':unittest.main()

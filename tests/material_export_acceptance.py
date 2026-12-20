@@ -17,7 +17,7 @@ import urllib.request
 from shared import accounts, db, material_exports as exports
 from shared.runtime_config import value
 from shared.storage_budget import require_data_path
-from scripts.real_machine_acceptance import FileLogCapture, ProcessCollector
+from scripts.real_machine_acceptance import FileLogCapture, ProcessCollector, export_lifecycle, export_revocation
 from scripts.real_machine_hooks import DirectToolEvidence
 
 ID = re.compile(r'[0-9a-f]{32}')
@@ -141,7 +141,7 @@ def http_deadline(seconds):
         signal.signal(signal.SIGALRM, previous)
 
 
-def call_once(client, method, path, body=None, *, expected=(200, 201, 202), timeout=60):
+def call_once(client, method, path, body=None, *, expected=(200, 201, 202), timeout=60, receipt=None):
     """No request replay; bounded same-origin API response, no redirect."""
     from run_real_user_chaos_matrix import BASE
     if not 0 < timeout <= 60:
@@ -164,6 +164,13 @@ def call_once(client, method, path, body=None, *, expected=(200, 201, 202), time
             response = error
         with response:
             status = response.code
+            if receipt is not None:
+                header = response.headers
+                if header.get_all('X-Auth-Reason') == ['session_not_found']:
+                    for field, name in (('request_id','X-Request-ID'), ('trace_id','X-Trace-ID')):
+                        values = header.get_all(name) or []
+                        if len(values) == 1 and ID.fullmatch(values[0]):
+                            receipt[field] = values[0]
             data = response.read(2 * 1024**2 + 1)
     if len(data) > 2 * 1024**2:
         raise ValueError('API response exceeds limit')
@@ -211,7 +218,7 @@ def owned_snapshot(journal, cur, *, lock=False, archived=False):
     return jobs
 
 
-def cleanup(journal, client):
+def cleanup(journal, client, *, receipt=None):
     """Retain uncertain identities. Logout original credential, then exact SQL CAS."""
     result = {'cleanup_complete': False, 'status': 'retained', 'reason': 'business_not_verified'}
     if not journal.state['business_passed']:
@@ -249,7 +256,8 @@ def cleanup(journal, client):
         host = urlsplit(BASE).hostname
         original.cookies.set_cookie(Cookie(0, 'xiaobai_session', token, None, False, host, False, False,
                                           '/', True, False, None, True, None, None, {}))
-        status, _ = call_once(original, 'GET', '/api/library/exports?page_size=1', expected=range(100, 600))
+        status, _ = call_once(original, 'GET', '/api/library/exports?page_size=1',
+                              expected=range(100, 600), receipt=receipt)
         if status != 401:
             return {**result, 'reason': 'original_session_still_authorized', 'http_status': status}
         with db.tx() as cur:
@@ -316,7 +324,7 @@ def log_argument(raw):
 
 
 class ExportEvidence(DirectToolEvidence):
-    """Actual client/component operations; remote worker lifecycle remains missing."""
+    """Correlate the owned job and the original logout probe with captured services."""
     def __init__(self, selector, journal, logs):
         if set(role for role, _ in logs) != ROLES or not 4 <= len(logs) <= 24 or len({p for _, p in logs}) != len(logs):
             raise ValueError('All four bounded service log roles are required')
@@ -325,6 +333,10 @@ class ExportEvidence(DirectToolEvidence):
         self.remote = ProcessCollector(observation_limit=16384)
         self.remote_capture = FileLogCapture([p for _, p in logs], self.remote)
         self.capture_finished = False
+        self.logs = logs
+        self.jobs = []
+        self.worker_refs = []
+        self.revocation = None
         self.roles = {f'service_log_{i}': role for i, (role, _) in enumerate(logs)}
         if self.remote.missing:
             self.remote_capture.finish()
@@ -343,12 +355,50 @@ class ExportEvidence(DirectToolEvidence):
             raise ValueError('Export process collection exceeds limit')
         with (folder / 'collection.json').open('xb') as stream:
             stream.write(raw); stream.flush(); os.fsync(stream.fileno())
-        write_new(folder / 'scope.json', {'roles': self.roles, 'status': 'needs_review',
+        self.jobs = [request['job_id'] for request in self.journal.state['requests']]
+        media = [row for row in collection['observations'] if self.roles[row['source_id']] == 'media']
+        self.worker_refs = export_lifecycle(media, self.jobs)
+        write_new(folder / 'scope.json', {'roles': self.roles, 'stage_refs': self.worker_refs,
             'capture_end': 'before_original_fixture_cleanup',
-            'reason': 'export_worker_and_transfer_job_lifecycle_not_instrumented',
             'collection_sha256': hashlib.sha256(raw).hexdigest()})
-        if self.remote.missing:
+        if collection['missing'] or (self.journal.state.get('report', {}).get('business_passed')
+                                     and not self.worker_refs):
             raise ValueError('Original service evidence has capture gaps; retain fixture')
+
+    def cleanup_fixture(self, client):
+        if not self.journal.state['business_passed']:
+            return cleanup(self.journal, client)
+        receipt = {}
+        folder = self.journal.directory / 'cleanup-logs'
+        folder.mkdir(mode=0o700)
+        collector = ProcessCollector(observation_limit=16384)
+        capture = FileLogCapture([p for _, p in self.logs], collector)
+        try:
+            if collector.missing:
+                raise ValueError('Cannot preserve original cleanup evidence')
+            result = cleanup(self.journal, client, receipt=receipt)
+        finally:
+            capture.finish(directory=folder)
+        rows = [export_revocation(row, receipt) for row in collector.observations
+                if self.roles[row['source_id']] == 'api' and row['signals']]
+        if not collector.report()['missing'] and result['cleanup_complete'] and len(rows) == 1 and rows[0]:
+            self.revocation = rows[0]
+            self.identities.update(receipt)
+        return result
+
+    def phase(self, name, count):
+        self.phases[name] = [self._emit('case.phase', phase=name, outcome='completed', matched_count=count)]
+
+    def distributed(self, claim):
+        claim.update(collection_scope='distributed', export_jobs=self.jobs, export_stage_refs=self.worker_refs)
+        logs = claim['process_logs']
+        logs['sources'].extend({'source_id': source} for source in self.roles)
+        if self.revocation:
+            row = self.revocation
+            logs['errors'].append({'code':row['error_code'], 'phase':row['error_phase'],
+                'injection_point':row['injection_point'], 'count':1, 'reason':row['reason'], 'data':row['data'],
+                'observation_refs':[row['sha256']], 'recovery_asserted':bool(self.phases.get('cleanup')),
+                'recovery_refs':self.phases.get('cleanup', [])})
 
     def __exit__(self, kind, error, traceback):
         capture_error = None
@@ -357,11 +407,10 @@ class ExportEvidence(DirectToolEvidence):
         except Exception as failure:
             capture_error = failure
         finally:
-            self.collector.missing.add('export_worker_and_transfer_job_lifecycle_not_instrumented')
+            if not self.worker_refs or not self.revocation or not self.journal.state['cleanup_complete']:
+                self.collector.missing.add('incomplete_export_lifecycle')
             effective_kind = kind if kind is not None else (type(capture_error) if capture_error else None)
-            # The shared helper uses `passed` for evidence completeness. This live
-            # entry reports business separately: retain its exact incomplete claim,
-            # but emit the measured business verdict rather than conflating it.
+            # The suite receipt carries business status. The outer runner verifies the distributed claim.
             destination = self.stream
             self.stream = io.StringIO()
             try:
@@ -372,6 +421,7 @@ class ExportEvidence(DirectToolEvidence):
                     except ValueError:
                         record = None
                     if isinstance(record, dict) and record.get('case') == self.selector and 'acceptance' in record:
+                        self.distributed(record['acceptance'])
                         record['passed'] = self.journal.state.get('report', {}).get('passed') is True
                         line = json.dumps(record, ensure_ascii=True, separators=(',', ':')) + '\n'
                     destination.write(line)

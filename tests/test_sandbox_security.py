@@ -91,6 +91,7 @@ class SandboxSecurityTests(unittest.TestCase):
                 self.assertIn('edit_kit.report_progress',runner.POLICY)
                 self.assertIn('shutil.which', runner.POLICY)
                 self.assertIn('xxd', runner.POLICY)
+                self.assertIn('先生成并关闭交付文件，再调用回读验证', runner.POLICY)
                 if name == 'claude':
                     self.assertEqual(command[command.index('--append-system-prompt') + 1], runner.POLICY)
                     self.assertEqual(env['ANTHROPIC_API_KEY'], runner.LOCAL_MODEL_KEY)

@@ -264,3 +264,11 @@ BOSS 两阶段导出使用 tests/check_material_export_delivery.py 验证真实 
 准入／空轮询 SQL 改动使用 `tests/check_sql_roundtrips.py` 覆盖索引边界、空轮询不竞争 control 锁、丢通知后的下一轮发现、预探测与取消／续租／ready 状态变更交错以及回滚。`tests/benchmark_sql_roundtrips.py` 在隔离 MySQL 上三轮交替对照原查询；服务端语句时间含等待，不等于 CPU，持久连接微基准不能冒充十万 HTTP 用户验收。真实导出仍核对原字节、BOSS 校验和下载交接。
 
 任务领取／标量容量 SQL 改动使用 `tests/check_sql_scheduling.py` 验证四种媒体类别、两个阶段、到期租约、未来 next_at、丢通知、取消／续租／其他领取者交错及回滚。`tests/benchmark_sql_scheduling.py` 以相同队列状态回滚、持久连接交替比较两版；此微基准只证明 SQL 和锁成本，另跑十万真实 HTTP 到达、首批完成及后续放行。所有测试故障和证据边界保留在[调度 SQL 发布记录](../../deploy/SQL_SCHEDULING_COUNTS.md)。
+
+### 真实素材导出审查
+
+选中导出与全库导出分别要求两个和一个原任务。按原任务、租约摘要和原始日志逐行核对
+打包、转存和清理各自的开始与提交，结合原 SQL 终态、传输记录和下载字节判定。
+禁止以提交回执推断已交付。仅这两项自有夹具允许撤销后原凭证查询列表出现一次
+session_not_found，必须同时验证 API 原请求、追踪号、响应状态和原账号归档。
+缺失证据或未知结果禁止重提。详见[真实导出审查](../../deploy/V6_LIVE_EXPORT_ACCEPTANCE.md)。

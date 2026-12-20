@@ -25138,7 +25138,18 @@
           "delivery",
           "cleanup"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "session_not_found",
+            "phase": "authorization",
+            "injection_point": "revoked_export_session",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "status": 401
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -25198,7 +25209,18 @@
           "delivery",
           "cleanup"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "session_not_found",
+            "phase": "authorization",
+            "injection_point": "revoked_export_session",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "status": 401
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

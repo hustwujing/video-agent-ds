@@ -313,6 +313,15 @@ class ProcessCollector:
         observation['data'] = {key: record[key] for key in ('http_status', 'status_code', 'status', 'exit_code',
             'attempt', 'submit_count', 'resource_count', 'timeout_ms', 'result_count', 'result_revision',
             'matched_count', 'expected_count', 'byte_limit', 'actual_bytes', 'revision', 'model_completed', 'request_sent', 'response_bytes', 'failed_attempt', 'failed_count', 'blocked_count', 'retry_limit', 'actual_rows', 'expected_rows', 'used', 'requested', 'limit', 'object_bytes', 'maximum_bytes', 'path_exists', 'total', 'rejected_total', 'rejected_429', 'rejected_503', 'window_ms') + ADMISSION_METRICS if type(record.get(key)) in (int, bool)}
+        if event == 'material.export.stage' and record.get('service') == 'media-worker':
+            observation['export_worker'] = True
+        if (event == 'http.server.end' and record.get('service') == 'api'
+                and record.get('route') == '/api/library/exports' and record.get('method') == 'GET'
+                and record.get('status') == 401 and record.get('response_complete') is True
+                and record.get('client_disconnected') is False and record.get('timing_scope') == 'http_response'
+                and record.get('auth_rejection_reason') == 'session_not_found'
+                and record.get('error_phase') == 'authorization' and signals == ['status']):
+            observation['export_revoked_session'] = True
         if event == 'updream.generate.invoked':
             if record.get('invocation_state') in {'returned', 'timeout'}:
                 observation['invocation_state'] = record['invocation_state']
@@ -485,6 +494,43 @@ def safe_output(output):
     return '\n'.join(lines)
 
 
+def export_lifecycle(observations, jobs):
+    # Only original service records can corroborate client-side SQL and ZIP checks.
+    if (not isinstance(jobs, list) or not 1 <= len(jobs) <= 2
+            or any(not isinstance(key, str) or not re.fullmatch('[a-f0-9]{32}', key) for key in jobs)
+            or len(set(jobs)) != len(jobs)):
+        return []
+    rows = [row for row in observations if row['event'] == 'material.export.stage'
+            and row['identities'].get('job_id') in jobs]
+    if len(rows) != 6 * len(jobs):
+        return []
+    refs, attempts = [], set()
+    for job in jobs:
+        for phase in ('pack', 'transfer', 'cleanup'):
+            pair = [row for row in rows if row['identities']['job_id'] == job and row.get('phase') == phase]
+            if [row.get('outcome') for row in pair] != ['started', 'committed']:
+                return []
+            attempt = pair[0]['identities'].get('call_id')
+            if (not attempt or not re.fullmatch('[a-f0-9]{32}', attempt) or attempt in attempts
+                    or pair[0]['source_id'] != pair[1]['source_id']
+                    or any(row['signals'] or not row.get('export_worker')
+                           or not row['source_id'].startswith('service_log_')
+                           or row['identities'].get('call_id') != attempt for row in pair)):
+                return []
+            refs.extend(row['sha256'] for row in pair)
+            attempts.add(attempt)
+    return refs
+
+
+def export_revocation(item, owned):
+    if (item.get('export_revoked_session') and item['source_id'].startswith('service_log_')
+            and all(re.fullmatch('[a-f0-9]{32}', owned.get(key, ''))
+                    and item['identities'].get(key) == owned[key] for key in ('request_id','trace_id'))):
+        return {**item, 'error_code':'session_not_found', 'reason':'revoked_original_export_session',
+                'injection_point':'revoked_export_session'}
+    return None
+
+
 def evaluate_collected(case, evidence, collection, *, single_selector=False, foreign_ownership=None):
     """Require claims to bind to actual captured sources and observations."""
     result = evaluate(case, evidence)
@@ -508,7 +554,18 @@ def evaluate_collected(case, evidence, collection, *, single_selector=False, for
             missing.append('foreign_ownership_not_verified')
     observations = []
     unscoped_errors = False
+    live_export = (case.get('suite_command') == 'tests/run_real_material_exports.py'
+                   and case.get('selector') in ('live_material_export_selected', 'live_material_export_all'))
+    if live_export:
+        proof = evidence if isinstance(evidence, dict) else {}
+        jobs = proof.get('export_jobs')
+        worker_refs = export_lifecycle(collection['observations'], jobs)
+        if (not worker_refs or len(jobs) != (2 if case['selector'].endswith('_selected') else 1)
+                or worker_refs != proof.get('export_stage_refs') or proof.get('collection_scope') != 'distributed'):
+            missing.append('missing_original_export_stages')
     for item in collection['observations']:
+        if live_export:
+            item = export_revocation(item, owned) or item
         belongs = (item.get('case') == case['selector'] or
                    any(item['identities'].get(key) == value for key, value in owned.items()) or
                    single_selector and item['source_id'] == 'process_output')

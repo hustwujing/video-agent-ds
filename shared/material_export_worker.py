@@ -196,6 +196,18 @@ def child(folder, parent):
         log.warning('Export child failed: %s', type(error).__name__)
 
 
+def observe_stage(job, phase, outcome):
+    """Observe the original attempt. A committed write still needs SQL status verification."""
+    try:
+        from . import telemetry
+        attempt = hashlib.sha256(job['lease'].encode()).hexdigest()[:32]
+        telemetry.event('material.export.stage', job_id=job['job_key'], call_id=attempt,
+                        phase=phase, outcome=outcome)
+    except Exception:
+        # Observability must never trigger a second finish or another transfer.
+        return
+
+
 def execute(job, stopping):
     from .process import run
     next_heartbeat = 0.
@@ -207,6 +219,8 @@ def execute(job, stopping):
             if not exports.heartbeat(job):
                 raise exports.ExportError('导出已取消或执行已过期', 'export_stopped', 409)
             next_heartbeat = time.monotonic()+5
+    observed = 'failed'
+    observe_stage(job, 'pack', 'started')
     try:
         check()
         with workspace() as (folder, lease_fd):
@@ -223,7 +237,9 @@ def execute(job, stopping):
             if (folder / 'result.json').stat().st_size > 16384:
                 raise RuntimeError('Export result exceeds bound')
             outcome = json.loads((folder / 'result.json').read_text())
-        exports.finish(job, outcome.get('ref'), outcome.get('error'))
+        accepted = exports.finish(job, outcome.get('ref'), outcome.get('error'))
+        if accepted and outcome.get('ref') and not outcome.get('error'):
+            observed = 'committed'
         from .material_export_delivery_worker import wake
         wake.set()
     except Exception as error:
@@ -238,6 +254,8 @@ def execute(job, stopping):
             failure = exports.failure('export_unavailable', '导出暂不可用，请稍后重新创建任务；素材原件不受影响')
         log.warning('Export execution failed: %s', type(error).__name__)
         exports.finish(job, error=failure)
+    finally:
+        observe_stage(job, 'pack', observed)
 
 
 def loop(stopping):

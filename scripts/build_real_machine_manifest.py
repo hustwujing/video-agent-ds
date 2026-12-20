@@ -1321,6 +1321,10 @@ def build():
             else:
                 case['acceptance_policy'].update(EXPORT_LIMIT_POLICY)
             case['impacts']=list(dict.fromkeys([*case['impacts'],'materials','mysql','storage','capacity']))
+        if case['suite_command']=='tests/run_real_material_exports.py':
+            case['acceptance_policy']['expected_errors']=[dict(code='session_not_found',
+                phase='authorization', injection_point='revoked_export_session',
+                min_count=1, max_count=1, expected_data={'status':401})]
         if case['suite_command']=='tests/check_live_export_contract.py':
             case['acceptance_policy'].update(LIVE_EXPORT_CONTRACT_POLICY)
             case['impacts']=list(dict.fromkeys([*case['impacts'],'materials','mysql','storage','deletion']))

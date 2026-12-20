@@ -126,7 +126,7 @@ def child(folder,parent):
 
 
 def execute(job,stopping):
-    from .material_export_worker import workspace
+    from .material_export_worker import observe_stage, workspace
     from .process import run
     next_heartbeat=0.
     def check():
@@ -137,6 +137,9 @@ def execute(job,stopping):
             if not delivery.heartbeat(job):
                 raise RuntimeError('Export delivery lease lost')
             next_heartbeat=time.monotonic()+5
+    phase = 'cleanup' if job['verified'] or job['discard'] else 'transfer'
+    observed = 'failed'
+    observe_stage(job, phase, 'started')
     try:
         check()
         with workspace(reservation=1024**2) as (folder,lease_fd):
@@ -151,14 +154,18 @@ def execute(job,stopping):
                 raise RuntimeError('Export delivery subprocess interrupted')
             outcome=json.loads(path.read_text())
         if outcome.get('cleaned'):
-            delivery.finished(job)
+            if delivery.finished(job):
+                observed = 'committed'
         elif outcome.get('ref'):
-            delivery.verified(job,outcome['ref'])
+            if delivery.verified(job,outcome['ref']):
+                observed = 'committed'
         else:
             delivery.failed(job,outcome.get('error','export_delivery_failed'))
     except Exception as error:
         log.warning('Export delivery execution failed: %s',type(error).__name__)
         delivery.failed(job,'export_delivery_interrupted')
+    finally:
+        observe_stage(job, phase, observed)
 
 
 def loop(stopping):

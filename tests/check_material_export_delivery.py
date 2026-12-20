@@ -110,6 +110,22 @@ class DeliverySQL(ExportFixture):
                 self.assertTrue(delivery.finished(cleanup))
 
     def test_real_http_multipart_verify_cleanup_and_direct_links(self):
+        import json
+        from shared import telemetry
+        from scripts.real_machine_acceptance import ProcessCollector, export_lifecycle
+        with patch.object(telemetry, 'service', 'media-worker'), self.assertLogs(telemetry.log, 'INFO') as observed:
+            key = self._verified_handoff()
+        collector = ProcessCollector()
+        collector.add_source('service_log_0', 'journal')
+        for record in observed.records:
+            data = json.loads(record.getMessage())
+            if data.get('event') == 'material.export.stage':
+                self.assertNotIn('lease', data)
+                collector.feed('service_log_0', (record.getMessage() + '\n').encode())
+        collector.finish_source('service_log_0')
+        self.assertEqual(len(export_lifecycle(collector.observations, [key])), 6)
+
+    def _verified_handoff(self):
         from fastapi import FastAPI
         from fastapi.testclient import TestClient
         from api.auth import owner
@@ -136,6 +152,8 @@ class DeliverySQL(ExportFixture):
             app.dependency_overrides[owner]=lambda:self.other
             self.assertEqual(client.get('/api/library/exports/'+row['job_key']).status_code,404)
             self.assertEqual(client.get('/api/library/exports/'+row['job_key']+'/download',follow_redirects=False).status_code,404)
+
+        return row['job_key']
 
     def test_remote_same_size_corruption_never_switches_or_deletes_local(self):
         row,ref=self.packed()
