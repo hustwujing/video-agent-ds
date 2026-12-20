@@ -52,3 +52,7 @@ DeepSeek MCP 在结束通知中附带本次脚本失败摘要，Claude 和 Codex
 edit_kit.probe 保留 duration_sec，额外提供首视频轨和首音轨的 video_start_seconds、video_duration_seconds、audio_start_seconds、audio_duration_seconds。未测得返回 None。复用同一次本地 ffprobe，最多 64 条流，20 秒超时，读取元数据最多 64 KiB，错误尾最多 400 字节。相同参数覆盖所有 Media Worker，不增加供应商调用或调度槽。
 
 发布前确认没有在途任务，备份配置并核验 schema、Nginx。同步更新两个 Media Worker 与下发包。核对 helper 签名、摘要、三种 Harness 启动提示和实际云沙箱新任务。已有执行不替换脚本。回滚时待任务清空后同步还原脚本和 Worker。无表结构、配置、前端变更。首个新包上报环境前，旧包能力不作为新包实测结果。
+
+### 脚本命令和数字转换
+
+只有本次失败的输出尾段匹配唯一固定特征时才显示具体命令原因。数字转换失败按最终异常判定。命令与 Python 执行阶段不变，原有每流 2 KiB、首条加最近八条限制不变。冲突、截断或未知信息仍保留原错误和退出码，不填猜测原因。按分轨测量相同流程统一发布与回退两个 Media Worker。三种 Harness 共享新提示和安全投影。无新增配置、网络请求或表结构变更。

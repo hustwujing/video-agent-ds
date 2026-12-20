@@ -260,3 +260,7 @@ side_effect_state 为 unknown。保留原账本和下次查询位置，禁止根
 ### 沙箱分轨测量
 
 脚本出错时允许传播 video_start_seconds、video_duration_seconds、audio_start_seconds、audio_duration_seconds 的有界数值和缺失标记。保留原调用身份和失败，不输出完整探测信息、路径或元数据。
+
+### 命令错误投影
+
+script_failure.command_reason 只能是 x264_high_lossless、unknown_encoder、unknown_filter、missing_stream 或 storage_full。numeric_conversion 仅表示本次 ValueError 存在确切数字转换证据。reported_check_failure 可来自任一输出流。三者均不得作为重试、重放或扣款依据。

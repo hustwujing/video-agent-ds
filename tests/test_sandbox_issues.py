@@ -13,6 +13,48 @@ class PythonIssueBoundary(unittest.TestCase):
             self.assertNotIn('exception_type', sandbox_issues.diagnostic(value))
             self.assertEqual(sandbox_issues.public(value)['message'], 'Python 脚本执行失败')
 
+    def test_command_diagnostics_from_real_encoder_across_both_streams(self):
+        import subprocess
+        run = subprocess.run(['ffmpeg','-nostdin','-v','error','-f','lavfi','-i','color=s=64x64:d=1',
+            '-frames:v','1','-threads','1','-c:v','libx264','-profile:v','high','-crf','0','-f','null','-'],
+            timeout=10, capture_output=True, text=True)
+        self.assertNotEqual(run.returncode,0)
+        for stream in ('stderr_tail','stdout_tail'):
+            value = sandbox_issues.diagnostic(dict(sandbox_issues.classify(run.stderr,run.returncode),
+                                                  **{stream:'private-canary\nstderr tail: '+run.stderr}))
+            safe = sandbox_issues.safe_failure(value)
+            self.assertEqual(safe,dict(code='script_command_failed',command_reason='x264_high_lossless'))
+            self.assertEqual(sandbox_issues.safe_failure(safe),safe)
+            message = sandbox_issues.public(value)['message']
+            self.assertIn('High Profile',message)
+            self.assertNotIn('private',message)
+
+    def test_command_evidence_does_not_leak_or_resolve_conflicting_indicators(self):
+        for text, reason in (("Unknown encoder 'private'",'unknown_encoder'),
+                             ("No such filter: 'private'",'unknown_filter'),
+                             ("Stream map '0:a' matches no streams.",'missing_stream'),
+                             ('private: No space left on device','storage_full')):
+            value = dict(code='script_command_failed',stderr_tail=text)
+            self.assertEqual(sandbox_issues.safe_failure(value)['command_reason'],reason)
+            self.assertNotIn('private',str(sandbox_issues.public(value)))
+        check = dict(code='script_command_failed',stdout_tail='RESULT: FAILED: private')
+        self.assertEqual(sandbox_issues.safe_failure(check),dict(code=check['code'],reported_check_failure=True))
+        for detail in (dict(command_reason='private'),dict(command_reason=[]),
+                       dict(stderr_tail="Unknown encoder 'private'",stdout_tail="No such filter: 'unknown'")):
+            self.assertEqual(sandbox_issues.safe_failure(dict(code='script_command_failed',**detail)),
+                             dict(code='script_command_failed'))
+
+    def test_numeric_conversion_hides_the_untrusted_input_and_checks_final_exception(self):
+        issue = dict(code='script_python_error',exception_type='ValueError',line=6,
+                     stderr_tail="ValueError: could not convert string to float: 'private,'")
+        detail = sandbox_issues.safe_failure(issue)
+        self.assertTrue(detail['numeric_conversion'])
+        self.assertEqual(sandbox_issues.safe_failure(detail),detail)
+        self.assertIn('转换为数字',sandbox_issues.public(issue)['message'])
+        self.assertNotIn('private',str(detail))
+        issue['stderr_tail'] += '\nValueError: private'
+        self.assertNotIn('numeric_conversion',sandbox_issues.safe_failure(issue))
+
     def test_unknown_final_exception_does_not_reuse_prior_type(self):
         value = sandbox_issues.classify('TypeError: prior\nPrivateError: current', 1)
         self.assertEqual(value['code'], 'script_command_failed')

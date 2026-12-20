@@ -107,6 +107,56 @@ def classify(output, exit_code):
     return {"code": "script_command_failed", "exit_code": exit_code}
 
 
+# Only a fixed diagnosis may leave the private tail, including when a script
+# prints its captured child stderr to stdout. A secondary command failure is
+# evidence about that command, never authorization to repeat it.
+COMMAND_ERRORS = {
+    'x264_high_lossless': 'x264 的 High Profile 不支持无损编码',
+    'unknown_encoder': '媒体编码器不可用',
+    'unknown_filter': '媒体滤镜不可用',
+    'missing_stream': '指定的媒体流不存在',
+    'storage_full': '写入失败，存储空间不足',
+}
+
+
+def command_reason(value):
+    if value.get('code') != 'script_command_failed':
+        return None
+    tails = [text[-DIAGNOSTIC_TEXT_BYTES:] for key in ('stderr_tail','stdout_tail')
+             if isinstance((text := value.get(key)), str) and text[-DIAGNOSTIC_TEXT_BYTES:].strip()]
+    if not tails:
+        key = value.get('command_reason')
+        return key if isinstance(key,str) and key in COMMAND_ERRORS else None
+    matches = set()
+    for text in tails:
+        for line in text.splitlines():
+            line = line.strip()
+            if (line in {"x264 [error]: high profile doesn't support lossless",
+                         "stderr tail: x264 [error]: high profile doesn't support lossless"}
+                    and 'Error setting profile high' in text):
+                matches.add('x264_high_lossless')
+            elif re.fullmatch(r"Unknown encoder '[a-zA-Z0-9_.-]{1,80}'",line):
+                matches.add('unknown_encoder')
+            elif re.fullmatch(r"(?:\[[^]]{1,100}\] )?No such filter: '[a-zA-Z0-9_.-]{1,80}'",line):
+                matches.add('unknown_filter')
+            elif re.fullmatch(r"Stream map '[0-9:av.]{1,32}' matches no streams\.?",line):
+                matches.add('missing_stream')
+            elif line.endswith(': No space left on device'):
+                matches.add('storage_full')
+    return next(iter(matches)) if len(matches) == 1 else None
+
+
+def numeric_conversion(value):
+    if value.get('code') != 'script_python_error' or value.get('exception_type') != 'ValueError':
+        return False
+    tail = value.get('stderr_tail')
+    if not isinstance(tail, str) or not tail:
+        return value.get('numeric_conversion') is True
+    lines = tail[-DIAGNOSTIC_TEXT_BYTES:].rstrip().splitlines()
+    return bool(lines and lines[-1].startswith(('ValueError: could not convert string to float:',
+                                              'ValueError: invalid literal for int() with base ')))
+
+
 def diagnostic(value):
     """Keep a bounded technical tail; callers scrub secrets before persistence."""
     if not isinstance(value, dict):
@@ -149,6 +199,10 @@ def diagnostic(value):
                 break
             tail.append(char); used += size
         result[key] = ''.join(reversed(tail))
+    if numeric_conversion(result):
+        result['numeric_conversion'] = True
+    if reason := command_reason(result):
+        result['command_reason'] = reason
     return result
 
 
@@ -209,13 +263,16 @@ def safe_failure(value):
     if type(line) is int and 1 <= line <= 100000:
         result['line'] = line
     if code == 'script_command_failed':
-        tail = value.get('stderr_tail')
-        if isinstance(tail, str):
-            if re.search(r'(?m)^RESULT: FAILED(?:$|:)',tail[-DIAGNOSTIC_TEXT_BYTES:]):
-                result['reported_check_failure'] = True
-        elif value.get('reported_check_failure') is True:
+        if reason := command_reason(value):
+            result['command_reason'] = reason
+        tails = [text[-DIAGNOSTIC_TEXT_BYTES:] for key in ('stderr_tail','stdout_tail')
+                 if isinstance((text := value.get(key)), str) and text]
+        if (any(re.search(r'(?m)^RESULT: FAILED(?:$|:)', text) for text in tails)
+                or not tails and value.get('reported_check_failure') is True):
             result['reported_check_failure'] = True
         return result
+    if numeric_conversion(value):
+        result['numeric_conversion'] = True
     if code != 'script_python_error' or kind != 'AssertionError':
         return result
     metric, expected, actual = (value.get(k) for k in ('metric', 'expected', 'actual'))
@@ -239,8 +296,12 @@ def public(value):
     if not isinstance(code, str) or code not in MESSAGES:
         return None
     message = MESSAGES[code]
+    if reason := command_reason(value):
+        message = COMMAND_ERRORS[reason]
     if code == 'script_python_error' and isinstance(value.get('exception_type'), str):
         message = PYTHON_FAILURES.get(value.get('exception_type'), message)
+        if numeric_conversion(value):
+            message = '脚本无法将读取的文本转换为数字'
     module = value.get("module")
     if code == "script_dependency_missing" and isinstance(module, str) and re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9.]{0,63}", module):
         message += f"（{module}）"
