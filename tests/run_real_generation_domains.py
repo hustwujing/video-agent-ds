@@ -185,6 +185,9 @@ class Canary:
             plan = run_cli(['run-get', '--run-id', rid], root)
             if domain == 'video':
                 confirm_fixture_script(self.case, plan, manifest)
+                if self.name == 'image_then_video':
+                    from generation_design_consent import review
+                    review(self, manifest)
             else:
                 with db.tx() as cur:
                     row = script_confirmation.read(cur, self.case['cid'], rid)
@@ -335,7 +338,13 @@ class Canary:
     def finish(self):
         with db.tx() as cur:
             turns.assert_running(cur, self.case['cid'], self.case['tid'], self.case['lease'])
-            cur.execute("UPDATE turns SET status='completed' WHERE id=%s", (self.case['tid'],))
+            if self.name == 'image_then_video':
+                from generation_design_consent import finish_review
+                finish_review(cur, self.case, self.report['design_receipt'])
+            cur.execute("UPDATE turns SET status='completed' WHERE id=%s AND conversation_id=%s "
+                        "AND status='running' AND is_deleted=0", (self.case['tid'], self.case['cid']))
+            if cur.rowcount != 1:
+                raise RuntimeError('Original artificial director turn changed')
             materials.release(cur, 'turn', self.case['tid'])
         self.report['cleanup_complete'] = cleanup(self.case)
         if not self.report['cleanup_complete']:
