@@ -15,7 +15,7 @@ ROUTES = {
     'user_complex_plan_only': CATALOG | {'ask_user','plan_init','plan_patch','read_file'},
     'director_native_tool_first': CATALOG,
     'director_extract_qc_continuation': CATALOG | {'extract_qc'},
-    'exact_reference_video_audit': CATALOG,
+    'exact_reference_video_audit': CATALOG | {'asset_list','ask_user'},
 }
 
 

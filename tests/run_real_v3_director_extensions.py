@@ -303,9 +303,31 @@ def wait_seed_job(case,jid):
     raise TimeoutError('Original video review did not reach terminal state')
 
 
-def callback_receipt(case,job,*,images=False):
-    operation=next(item for item in case['_seed'].state['operations'] if item['operation']=='enqueue_user')
-    if job['turn_id']!=operation['receipt']['turn_id']:raise RuntimeError('Media job belongs to another original turn')
+def verify_audit_origin(case,job):
+    journal=case['_seed']
+    journal.verify(case)
+    operations=journal.state['operations']
+    if (journal.blocked or [item['operation'] for item in operations]!=
+            ['create_fixture','prepare_workspace','submit_video_read','handoff_seed']
+            or any(item['state']!='received' for item in operations)):
+        raise RuntimeError('Original audit operation sequence is incomplete or ambiguous')
+    _,workspace,submitted,handoff=operations
+    args=submitted['arguments']
+    if (not args.get('run_id') or args['run_id']!=workspace['receipt']['run_id']
+            or (args['cid'],args['lease'],args['turn_id'],args['kind'])!=
+               (case['cid'],case['lease'],case['tid'],'video_read')
+            or (job['turn_id'],job['id'],job['kind'],job['status'])!=
+               (case['tid'],submitted['receipt']['job_id'],'video_read','completed')
+            or handoff['receipt']!={'tid':case['tid'],'seed_released':True}):
+        raise RuntimeError('Video audit does not match original submission and handoff')
+
+
+def callback_receipt(case,job,*,images=False,direct_audit=False):
+    if direct_audit:
+        verify_audit_origin(case,job)
+    else:
+        operation=next(item for item in case['_seed'].state['operations'] if item['operation']=='enqueue_user')
+        if job['turn_id']!=operation['receipt']['turn_id']:raise RuntimeError('Media job belongs to another original turn')
     with db.tx() as cur:
         cur.execute('SELECT id,owner_id,source,status,origin_turn_id,'
                     "JSON_UNQUOTE(JSON_EXTRACT(payload,'$.job_id')) AS job_id "
@@ -321,10 +343,13 @@ def callback_receipt(case,job,*,images=False):
         completed=list(cur.fetchall())
         if len(completed)!=1 or completed[0]['turn_id']!=job['turn_id']:
             raise RuntimeError('Original media completion event is missing or duplicated')
-        cur.execute("SELECT seq FROM conversation_events FORCE INDEX(ix_event_turn_kind) WHERE conversation_id=%s "
+        cur.execute("SELECT CASE WHEN JSON_TYPE(JSON_EXTRACT(payload,'$.text'))='STRING' "
+                    "THEN CHAR_LENGTH(TRIM(JSON_UNQUOTE(JSON_EXTRACT(payload,'$.text')))) ELSE 0 END AS chars "
+                    "FROM conversation_events FORCE INDEX(ix_event_turn_kind) WHERE conversation_id=%s "
                     "AND turn_id=%s AND is_deleted=0 AND kind='assistant.message' AND seq>%s ORDER BY seq LIMIT 1",
                     (case['cid'],callback['id'],completed[0]['seq']))
-        summary=cur.fetchone()
+        message=cur.fetchone()
+        summary=message['chars'] if message else 0
         cur.execute('SELECT OCTET_LENGTH(checkpoint) AS checkpoint_bytes,'
                     'CASE WHEN OCTET_LENGTH(checkpoint)<=262144 THEN checkpoint ELSE NULL END AS checkpoint '
                     'FROM conversations WHERE id=%s AND owner_id=%s AND is_deleted=0 LIMIT 1',(case['cid'],case['uid']))
@@ -377,7 +402,7 @@ def director_extract_qc_continuation(*,capture=None):
         if not summary or not checkpoint or not images:raise RuntimeError('QC result did not resume and summarize the original session')
         evidence=dict(conversation_id=case['cid'],run_id=run_id,job_kind=kinds[0],images=images,media_callback=True)
         if capture:
-            capture.record(case['cid'],[r for r in turns if r['id']!=case['tid']],jobs,len(summary))
+            capture.record(case['cid'],[r for r in turns if r['id']!=case['tid']],jobs,summary)
     finally:cleaned=cleanup_seed_case(case)
     return emit('director_extract_qc_continuation',capture=capture,cleanup_complete=cleaned,**evidence)
 
@@ -404,9 +429,11 @@ def exact_reference_video_audit(*,capture=None):
         if repeated:raise RuntimeError('video audit repeated a full VLM phase cycle: '+repr(repeated))
         evidence=dict(conversation_id=case['cid'],job_id=result['job_id'],engine=report['engine'],engine_errors=len(errors),stages=stages)
         if capture:
-            summary,_,_=callback_receipt(case,jobs[0])
+            if len(jobs)!=1 or jobs[0]['id']!=result['job_id']:
+                raise RuntimeError('Expected only the original video audit job')
+            summary,_,_=callback_receipt(case,jobs[0],direct_audit=True)
             if not summary:raise RuntimeError('Missing visible response to the original video audit')
-            capture.record(case['cid'],[r for r in turns if r['id']!=case['tid']],jobs,len(summary))
+            capture.record(case['cid'],[r for r in turns if r['id']!=case['tid']],jobs,summary)
     finally:cleaned=cleanup_seed_case(case)
     return emit('exact_reference_video_audit',capture=capture,cleanup_complete=cleaned,**evidence)
 

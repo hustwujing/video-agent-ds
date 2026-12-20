@@ -197,7 +197,7 @@ class DirectorSeedEntry(unittest.TestCase):
                 if variant == 'foreign_owner': current['owner_id'] = 'f' * 32
                 if variant == 'foreign_origin': current['origin_turn_id'] = 'f' * 32
                 if variant == 'foreign_job': current['job_id'] = 'f' * 32
-                cur = Mock(); cur.fetchone.side_effect = [current, {'seq': 11}, {'checkpoint_bytes': 2, 'checkpoint': {'owned': True}}]
+                cur = Mock(); cur.fetchone.side_effect = [current, {'chars': 17}, {'checkpoint_bytes': 2, 'checkpoint': {'owned': True}}]
                 events = [{'seq': 10, 'turn_id': 'f' * 32 if variant == 'foreign_event' else job['turn_id']}]
                 if variant == 'duplicate_complete': events *= 2
                 assets = [{'id': 'e' * 32, 'media_type': 'image/png'}] * (65 if variant == 'asset_overflow' else 1)
@@ -207,7 +207,7 @@ class DirectorSeedEntry(unittest.TestCase):
                 with patch.object(entry.db, 'tx', tx):
                     if variant == 'valid':
                         summary, checkpoint, images = entry.callback_receipt(self.case, job, images=True)
-                        self.assertEqual((summary['seq'], checkpoint, images), (11, {'owned': True}, 1))
+                        self.assertEqual((summary, checkpoint, images), (17, {'owned': True}, 1))
                         self.assertEqual(cur.execute.call_args_list[0].args[1], (self.case['cid'], 'media:' + job['id']))
                         self.assertEqual(cur.execute.call_args_list[2].args[1], (self.case['cid'], callback['id'], 10))
                     else:

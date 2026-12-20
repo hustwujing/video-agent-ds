@@ -27,6 +27,31 @@ class DirectorCleanupHandoff(unittest.TestCase):
         self.case={'uid':'a'*32,'cid':'b'*32,'tid':'c'*32,'lease':'d'*32,'username':'real-material-'+'a'*12}
         self.case['_handoff']=entry.SeedHandoff(self.case)
 
+    def test_direct_audit_requires_original_receipts_and_handoff(self):
+        journal=director_seed_journal.SeedJournal()
+        case=dict(journal.original,_seed=journal)
+        job=dict(turn_id=case['tid'],id='e'*32,kind='video_read',status='completed')
+        journal.received(journal.begin('create_fixture',{}),journal.original)
+        journal.received(journal.begin('prepare_workspace',{}),dict(run_id='original'))
+        with patch.object(entry.media,'submit',return_value=dict(job_id=job['id'])):
+            entry.submit_seed_video(case,'original')
+        with self.assertRaises(RuntimeError):
+            entry.verify_audit_origin(case,job)
+        with patch.object(entry,'finish_seed'):
+            entry.recorded_handoff(case)
+        entry.verify_audit_origin(case,job)
+        for change in (dict(id='f'*32),dict(turn_id='f'*32),dict(status='failed'),dict(kind='agent_edit')):
+            with self.assertRaises(RuntimeError):
+                entry.verify_audit_origin(case,dict(job,**change))
+        ops=journal.state['operations']
+        for obj,change in ((ops[2]['arguments'],dict(cid='other')),(ops[2]['arguments'],dict(lease='other')),
+                (ops[2]['arguments'],dict(run_id='other')),(ops[2],dict(operation='enqueue_user')),
+                (ops[2],dict(state='unknown')),(ops[3]['receipt'],dict(seed_released=False)),
+                (journal.state,dict(operations=ops+[ops[2]]))):
+            with patch.dict(obj,change),self.assertRaises(RuntimeError):
+                entry.verify_audit_origin(case,job)
+        entry.db.tx.assert_not_called()
+
     def intent(self):
         self.case['_handoff'].save('handoff-intent',{k:self.case[k] for k in ('uid','cid','tid')})
 

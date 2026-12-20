@@ -19,6 +19,18 @@ class FlowTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 review(invalid)
 
+    def test_audit_callback_cannot_submit_another_review_or_generation(self):
+        def review(name):
+            rows = [dict(source_id='dsh',event='mcp.'+edge,operation=name,outcome=outcome,
+                         identities=dict(call_id='call',turn_id='turn'),line=n,sha256=str(n))
+                    for n,(edge,outcome) in enumerate([('start','started'),('end','completed')],1)]
+            return reviewed_calls(rows, {'dsh':'dsh'}, 'exact_reference_video_audit', {'turn':'completed'})
+        for name in ('asset_list','ask_user','run_get'):
+            self.assertEqual(review(name)[0]['name'],name)
+        for name in ('video_read','video_generate','agent_edit'):
+            with self.assertRaises(ValueError):
+                review(name)
+
     def test_card_is_selected_only_for_exact_default_variant(self):
         item = dict(id='one',ref_token='char:char_genshin_hutao',media=[dict(kind='image',url='./preview')])
         card = dict(id='gate',status='pending',gate_type='catalog_assets',media_modality='image',
