@@ -11,7 +11,21 @@ from browser_case_evidence import BrowserRun, write_new
 ROOT=Path(__file__).resolve().parents[1]
 
 
-def main():
+def verify_browser(capture, result, receipt):
+    from types import SimpleNamespace
+    if (result.get('turn_status') != 'completed' or result.get('reply_reloaded') is not True
+            or not result.get('session_revoked') or receipt.get('cleanup_complete') is not True):
+        raise ValueError('Missing completed browser turn, restored reply or logout')
+    owner = SimpleNamespace(cid=result['conversation_id'],last_turn_id=result['turn_id'])
+    refs = {key:capture.phase(owner,key,**fields) for key,fields in (
+        ('submission',dict(submit_count=1)), ('execution',dict(result_count=1)),
+        ('delivery',dict(result_count=result['visible_chars'])), ('cleanup',dict(matched_count=1)))}
+    capture.finish_help(owner,receipt,refs)
+    receipt.update(process_acceptance='passed' if receipt['passed'] else 'needs_review',
+                   turn_status='completed',reply_reloaded=True)
+
+
+def main(*, capture=None, output=None):
     if os.getenv('XIAOBAI_RUN_REAL_USER_CHAOS')!='1':
         raise RuntimeError('real browser flow requires explicit real-user authorization')
     evidence=BrowserRun()
@@ -47,16 +61,55 @@ def main():
         if result:
             receipt.update({key:result[key] for key in ('username','conversation_id','turn_id','visible_chars','session_revoked')})
         if failure: receipt['error_type']=type(failure).__name__
+        audit_failure=None
+        if capture and receipt['passed']:
+            try:
+                verify_browser(capture,result,receipt)
+            except Exception as error:
+                receipt.update(passed=False,process_error_type=type(error).__name__)
+                audit_failure=error
         try:
             write_new(evidence.directory/'result.json',receipt)
+            if output:
+                write_new(output,receipt)
         except BaseException as error:
             receipt['passed']=False;receipt['evidence_save_error']=type(error).__name__
-            if failure is None:
+            if failure is None and audit_failure is None:
                 print(json.dumps(receipt,ensure_ascii=False),flush=True)
                 raise
-            failure.add_note('Browser final evidence save failed: '+type(error).__name__)
+            (failure or audit_failure).add_note('Browser final evidence save failed: '+type(error).__name__)
         print(json.dumps(receipt,ensure_ascii=False),flush=True)
         owned_case_cleanup.report(cleanup,original_failure=failure is not None)
+        if audit_failure:
+            raise audit_failure
 
 
-if __name__=='__main__':main()
+def cli():
+    import argparse
+    from real_edit_acceptance import log_argument
+    from user_help_acceptance import HelpCapture
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--output',type=Path)
+    parser.add_argument('--process-log',action='append',default=[])
+    args=parser.parse_args()
+    if args.output and args.output.exists() or args.process_log and not args.output:
+        parser.error('Process capture requires a new output path')
+    audit=None
+    if args.process_log:
+        audit=HelpCapture([log_argument(item) for item in args.process_log],
+                          args.output.with_suffix('.process'),'live_browser_user_flow')
+        audit.preflight()
+    try:
+        main(capture=audit,output=args.output)
+    finally:
+        if audit and not audit.finished:
+            original=sys.exc_info()[1]
+            try:
+                audit.capture.finish(directory=audit.directory)
+            except Exception as error:
+                if original is None:
+                    raise
+                original.add_note('Process capture failed: '+type(error).__name__)
+
+
+if __name__=='__main__':cli()

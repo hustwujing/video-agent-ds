@@ -53,6 +53,23 @@ class BrowserCaseSafety(unittest.TestCase):
     def success(self):
         run=evidence.BrowserRun();result=self.node(run,SUCCESS);return run,result
 
+    def test_browser_proof_requires_terminal_receipt_and_same_reply(self):
+        from unittest.mock import Mock
+        capture=Mock()
+        result=dict(conversation_id='a'*32,turn_id='b'*32,session_revoked=True,
+                    turn_status='completed',reply_reloaded=True,visible_chars=22)
+        receipt=dict(passed=True,cleanup_complete=True)
+        for field,value in [('session_revoked',False),('turn_status','running'),('reply_reloaded',False)]:
+            with self.assertRaises(ValueError):
+                entry.verify_browser(capture,dict(result,**{field:value}),receipt)
+        with self.assertRaises(ValueError):
+            entry.verify_browser(capture,result,dict(receipt,cleanup_complete=False))
+        capture.finish_help.assert_not_called()
+        entry.verify_browser(capture,result,receipt)
+        owner,_,refs=capture.finish_help.call_args.args
+        self.assertEqual(owner.last_turn_id,result['turn_id'])
+        self.assertEqual(set(refs),{'submission','execution','delivery','cleanup'})
+
     def test_original_intent_is_private_exclusive_and_not_emitted(self):
         with patch.object(evidence,'sync',wraps=evidence.sync) as sync:
             run=evidence.BrowserRun()
@@ -220,6 +237,8 @@ fs.fsyncSync=original;assert.equal(sent,0);assert.throws(()=>j.begin('POST',j.ap
                     self.send_response(status);self.send_header('Content-Length',str(len(raw)));self.send_header('Content-Type',kind+'; charset=utf-8');self.end_headers();self.wfile.write(raw)
                 def do_GET(self):
                     if self.path=='/login.html':return self.response(200,login,'text/html')
+                    if self.path=='/api/conversations/'+'a'*32+'/turns/'+'b'*32:
+                        return self.response(200,{'status':'completed'})
                     if self.path.startswith('/api/conversations'):return self.response(200,[] if not state['cid'] else [{'id':state['cid'],'history':state['history']}])
                     self.response(200,studio,'text/html')
                 def mutation(self):

@@ -10,6 +10,7 @@ ROUTES = {
     'user_conflicting_requirements': {'ask_user','report_progress'},
     'user_ambiguous_flip_flop': CATALOG | {'ask_user'},
     'user_duplicate_click': set(),
+    'user_restart_and_resume': set(),
     'user_wrong_type_attachment': {'read_file','report_progress','ask_user'},
     'user_cancel_and_resume': set(),
     'user_complex_plan_only': CATALOG | {'ask_user','plan_init','plan_patch','read_file'},
@@ -54,6 +55,9 @@ class DirectorCapture(HelpCapture):
     def record(self, cid, turns, jobs, visible):
         if not turns or len(turns)>8 or len({r['id'] for r in turns}) != len(turns) or not visible:
             raise ValueError('Missing or excessive original turns or empty response')
+        if self.selector == 'user_restart_and_resume' and (
+                len(turns) != 2 or any(r.get('source') != 'user' for r in turns)):
+            raise ValueError('Expected two original user turns across restart')
         states = [r['status'] for r in turns]
         if self.selector == 'user_cancel_and_resume':
             if states != ['cancelled','completed']:

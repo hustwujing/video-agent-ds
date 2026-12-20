@@ -5,6 +5,22 @@ from real_catalog_reply import catalog_reply
 
 
 class FlowTests(unittest.TestCase):
+    def test_restart_requires_new_instances_and_only_the_second_reply(self):
+        from run_real_user_chaos_matrix import DSH_SERVICES, verify_resume
+        old = dict(zip(DSH_SERVICES, ('a','b','c')))
+        new = dict(zip(DSH_SERVICES, ('d','e','f')))
+        turns = [dict(id='one'),dict(id='two')]
+        first = dict(kind='assistant.message', turn_id='one', payload=dict(text='珊瑚'))
+        second = dict(first, turn_id='two')
+        verify_resume(old,new,'one','two',turns,[first,second])
+        for instances, rows, responses in (
+                (dict(new, **{DSH_SERVICES[0]:'a'}),turns,[second]),
+                (new,turns[::-1],[second]), (new,turns,[first]),
+                (new,turns,[first,dict(second,payload=dict(text='没有记住'))]),
+                (new,turns,[dict(second,kind='turn.failed')])):
+            with self.assertRaises(ValueError):
+                verify_resume(old,instances,'one','two',rows,responses)
+
     def test_tool_lifecycle_and_original_owner(self):
         def event(name, n, edge, state):
             return dict(source_id='dsh', event='mcp.'+edge, operation=name, outcome=state,

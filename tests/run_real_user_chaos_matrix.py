@@ -466,19 +466,53 @@ def complex_plan_only(*,capture=None):
     finally:client.cleanup()
 
 
-def restart_and_resume():
+DSH_SERVICES = ('updream-video-ds-dsh-worker.service', 'updream-video-ds-dsh-worker@2.service',
+                'updream-video-ds-dsh-worker@3.service')
+
+
+def director_instances():
+    import re
+    instances = {}
+    for unit in DSH_SERVICES:
+        value = subprocess.run(['systemctl','show','--property=InvocationID','--value',unit],
+                               check=True,text=True,capture_output=True,timeout=10).stdout.strip()
+        if not re.fullmatch('[a-f0-9]{32}',value) or not int(value,16) or value in instances.values():
+            raise ValueError('Missing or repeated director invocation')
+        instances[unit] = value
+    return instances
+
+
+def verify_resume(before, after, first, second, turns, events):
+    if (set(before) != set(DSH_SERVICES) or set(after) != set(before)
+            or len(set(before.values()) | set(after.values())) != 2 * len(DSH_SERVICES)):
+        raise ValueError('Director restart incomplete')
+    if not first or not second or first == second or [r['id'] for r in turns] != [first,second]:
+        raise ValueError('Unexpected original turns across director restart')
+    replies = [row for row in events if row['kind'] == 'assistant.message' and row.get('turn_id') == second]
+    if not replies or '珊瑚' not in public_text(replies):
+        raise ValueError('Missing remembered phrase in the post-restart reply')
+
+
+def restart_and_resume(*, capture=None):
     client=Client().start('user_restart_and_resume')
+    client.flow=capture
     try:
         client.message('请记住暗号是“珊瑚”，只回复收到。','restart-before-'+db.ident()[:10]);client.wait_idle()
+        first=client.last_turn_id
+        before=director_instances()
         record=client.ensure_journal().begin('SERVICE_RESTART','owned-director-services',b'')
+        record['before']=before
         client.journal.attempted(record)
-        subprocess.run(['systemctl','restart','updream-video-ds-dsh-worker.service','updream-video-ds-dsh-worker@2.service','updream-video-ds-dsh-worker@3.service'],check=True,timeout=60)
-        active=subprocess.run(['systemctl','is-active','updream-video-ds-dsh-worker.service','updream-video-ds-dsh-worker@2.service','updream-video-ds-dsh-worker@3.service'],check=True,text=True,capture_output=True,timeout=30)
+        subprocess.run(['systemctl','restart',*DSH_SERVICES],check=True,timeout=60)
+        active=subprocess.run(['systemctl','is-active',*DSH_SERVICES],check=True,text=True,capture_output=True,timeout=30)
         assert active.stdout.split().count('active')==3,active.stdout
+        record['after']=director_instances()
         client.journal.resolved(record,200,{'status':'active'})
         client.message('刚才的暗号是什么？只回复暗号，不要执行工具。','restart-after-'+db.ident()[:10]);client.wait_idle()
-        _,_,conversation=database_rows(client);assert conversation.get('checkpoint')
-        text=public_text(client.events());assert '珊瑚' in text,text
+        turns,jobs,conversation=database_rows(client)
+        if jobs or not conversation.get('checkpoint'):
+            raise ValueError('Missing checkpoint or unexpected media work')
+        verify_resume(before,record['after'],first,client.last_turn_id,turns,client.events())
         return emit('user_restart_and_resume',client,checkpoint=True)
     finally:client.cleanup()
 

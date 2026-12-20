@@ -87,17 +87,27 @@ const {BrowserJournal}=require('./browser_case_journal.cjs');
    const tab=activeTab();return tab&&!tab.busy&&!tab.queued&&tab.history.some(item=>item.kind==='assistant'&&item.text);
   },undefined,{timeout:180000});
   await flushed(3);
+  const reply=()=>page.evaluate(()=>activeTab().history.filter(item=>item.kind==='assistant'&&item.text).map(item=>item.text));
+  const original=await reply();
+  assert(original.length>0&&original.join('').trim().length>0);
   let text=await page.locator('#chat').innerText();
   assert(text.includes('你好'));assert(!/Traceback|KeyError|\/data\/|run-view|Landlock|程序执行异常/.test(text),'Unexpected internal diagnostic visible in chat');
   await page.goto(base+'?conversation='+encodeURIComponent(cid),{waitUntil:'domcontentloaded'});
   await page.waitForFunction(expected=>typeof activeTab==='function'&&activeTab()?.id===expected&&activeTab().history.some(item=>item.kind==='assistant'&&item.text),cid,{timeout:60000});
   text=await page.locator('#chat').innerText();assert(text.includes('你好'));
+  assert.deepEqual(await reply(),original,'Reload changed the original director reply');
+  const terminal=await page.evaluate(async ([id,tid])=>{
+   const response=await fetch('./api/conversations/'+id+'/turns/'+tid,{signal:AbortSignal.timeout(10000)});
+   if(!response.ok)throw Error('Original turn unavailable');
+   return (await response.json()).status;
+  },[cid,journal.state.turn_id]);
+  assert.equal(terminal,'completed');
   const deletion=await page.evaluate(async id=>{const r=await fetch('./api/conversations/'+id,{method:'DELETE'});return r.status},cid);
   assert.equal(deletion,200);await flushed(4);
   const logout=await page.evaluate(async()=>{const r=await fetch('./api/logout',{method:'POST'});return r.status});
   assert.equal(logout,200);await flushed(5);
   journal.complete(text.length);
-  console.log(JSON.stringify({case:'live_browser_user_flow',passed:true,username,conversation_id:cid,turn_id:journal.state.turn_id,nonce:journal.state.nonce,session_revoked:true,visible_chars:text.length}));
+  console.log(JSON.stringify({case:'live_browser_user_flow',passed:true,username,conversation_id:cid,turn_id:journal.state.turn_id,nonce:journal.state.nonce,session_revoked:true,turn_status:terminal,reply_reloaded:true,visible_chars:text.length}));
  }
  let timer;
  try{await Promise.race([business(),failed,new Promise((_,reject)=>{timer=setTimeout(()=>{journal.fail(active&&!active.done?active.record:null,Error('Browser total deadline'));reject(Error('Browser total deadline'))},230000)})])}
