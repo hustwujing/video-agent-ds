@@ -29,7 +29,16 @@ class GenerationSettings(unittest.TestCase):
         other = generation_models.apply(base, settings(image='gpt-image-2-6-sunburst'))
         self.assertEqual(dedicated['credit_estimates']['image_per_task'], 60)
         self.assertEqual(other['credit_estimates']['image_per_task'], 25)
+        self.assertEqual(dedicated['credit_estimates']['video_per_sec_by_resolution'],
+                         {'480p':40, '720p':60, '1080p':120})
+        alternate = generation_models.apply(base, settings(video='wan-3.0'))
+        self.assertEqual(alternate['credit_estimates']['video_per_sec_by_resolution']['720p'], 75)
         self.assertEqual(base, original)
+        for invalid in ({'720p':False}, {'720p':0}, {'bad':60}, []):
+            changed = deepcopy(base)
+            changed['credit_estimates']['video_per_sec_by_model']['paiwo-v7'] = invalid
+            with self.assertRaisesRegex(ValueError, '视频'):
+                generation_models.apply(changed, settings())
         for invalid in (0, -2, True, '60'):
             base['credit_estimates']['image_per_task_by_model']['seedream-5.0-pro'] = invalid
             with self.assertRaisesRegex(ValueError, '积分估算'):

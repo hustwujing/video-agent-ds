@@ -285,3 +285,7 @@ CLI 监管循环处理独占连接，逐帧限制长度及总时限，复核本 
 credit_estimates.image_per_task_by_model 正整数覆盖，未配置模型沿用
 image_per_task。新报价、执行和回收读取同一策略。历史报价和 Take 不重算。
 账户余额变化和任务明确计费字段分别记录，不得把本地估算作为上游扣费凭据。
+
+视频估价按冻结模型查 credit_estimates.video_per_sec_by_model，逐项覆盖
+video_per_sec_by_resolution 的同分辨率估算。未匹配的分辨率仍沿用原值。
+只接受 480p、720p、1080p 与正整数。该映射不改变实际拍摄模型、时长或参数。

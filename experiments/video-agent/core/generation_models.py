@@ -59,6 +59,13 @@ def apply(base, settings):
         if type(estimate) is not int or estimate <= 0:
             raise ValueError('生图模型的单张积分估算必须是正整数')
         rates['image_per_task'] = estimate
+    video_rates = rates.get('video_per_sec_by_model', {}).get(video, {})
+    if not isinstance(video_rates, dict):
+        raise ValueError('视频模型估算须按分辨率配置')
+    for resolution, estimate in video_rates.items():
+        if resolution not in ('480p', '720p', '1080p') or type(estimate) is not int or estimate <= 0:
+            raise ValueError('视频分辨率或每秒积分估算无效')
+        rates['video_per_sec_by_resolution'][resolution] = estimate
     result['unified_video_model'] = video
     result['generation_settings'] = settings
     for name, original in base.get('image_routes', {}).items():
