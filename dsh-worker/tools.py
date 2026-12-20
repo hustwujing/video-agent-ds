@@ -96,7 +96,7 @@ def schema(name, description, properties, required=()):
 
 
 SCHEMAS = [
-    schema('ask_user', '展示选择卡并等用户。图/视频须用真实 ref_token，禁止传 cover_ref_token；目录素材须先 catalog_get 绑定；库内角色须 catalog_assets 确认准确造型，默认 image/multi。design_review 传 run_id、image，单张也用 selection_mode=multi，ref_token=design:编号，禁用 asset:，最多12项；用户点击确认或明确跳过后才能申请视频。方案剧本确认传 run_id，编剧原稿确认传 script_task_id 和 script_version，二者不能混用，都不是付费授权。刷新须传原卡片 refresh_of 和 expected_revision。',
+    schema('ask_user', '展示选择卡并等用户。图/视频须用真实 ref_token，禁止传 cover_ref_token；目录素材须先 catalog_get 绑定；库内角色须 catalog_assets 确认准确造型，默认 image/multi。design_review 传 run_id、image，单张也用 selection_mode=multi，ref_token=design:编号，禁用 asset:，最多12项；用户点击确认或明确跳过后才能申请视频。方案剧本确认传 run_id，编剧原稿确认传 script_task_id 和 script_version，二者不能混用，都不是付费授权。换批仅更新原卡。refresh_of、expected_revision 按当前回执核对。',
            {'gate_type': {'enum': ['catalog_assets','reference_select','style_select','script_confirm','clarify_choice','design_review']},
             'title': {'type':'string','minLength':1,'maxLength':160},
             'description': {'type':'string','maxLength':2000},
@@ -241,6 +241,52 @@ def cancellation_result(status):
     else:
         guidance = "只按返回状态说明结果；取消不证明上游停止执行、未扣费或已退款，不构成重新提交的授权。"
     return {"status": status, "message": messages[status], "guidance": guidance}
+
+
+def _refresh_spec(source, request, args):
+    """Bind only the current trusted input, never an inferred latest card."""
+    spec = dict(args)
+    if source == 'interaction' and request.get('action') == 'refresh':
+        context = request
+    elif source == 'media' and 'interaction_refresh' in request:
+        context = request['interaction_refresh']
+    else:
+        return spec
+    if not isinstance(context, dict) or not isinstance(context.get('refresh_spec'), dict):
+        raise ValueError('卡片刷新上下文不完整，请重新读取原卡片')
+    original = context['refresh_spec']
+    # An empty search may need a different, text-only clarification.
+    if (source == 'media' and spec.get('gate_type') == 'clarify_choice'
+            and original.get('media_modality') in {'image', 'video'}
+            and spec.get('media_modality', 'text') == 'text'
+            and 'refresh_of' not in spec and 'expected_revision' not in spec):
+        result = request.get('result') or {}
+        if not any(result.get(key) for key in ('video_candidates', 'images', 'preview_images')):
+            return spec
+    gate, revision = context.get('id'), context.get('revision')
+    if (not isinstance(gate, str) or not re.fullmatch(r'[a-f0-9]{32}', gate)
+            or type(revision) is not int or revision < 2):
+        raise ValueError('卡片刷新编号或版本无效，请重新读取原卡片')
+    if (spec.get('refresh_of', gate) != gate or type(spec.get('expected_revision', revision)) is not int
+            or spec.get('expected_revision', revision) != revision):
+        raise ValueError('刷新编号或版本与原卡片不一致，请按当前刷新请求更新')
+    for key in ('gate_type', 'media_modality', 'selection_mode', 'run_id'):
+        if key in spec and spec[key] != original.get(key):
+            raise ValueError('刷新不能改变卡片类型或所属方案')
+    for key in ('media_modality', 'selection_mode', 'run_id', 'allow_refresh', 'allow_custom', 'allow_upload'):
+        if key in original:
+            spec.setdefault(key, original[key])
+    if source == 'media' and spec.get('gate_type') in {'reference_select', 'style_select'}:
+        groups = (request.get('result') or {}).get('research_groups', [])
+        if not isinstance(groups, list) or len(groups) > 2:
+            raise ValueError('刷新结果中的搜索组无效')
+        matches = [g['group_id'] for g in groups if g['modality'] == spec.get('media_modality')]
+        if matches:
+            if len(matches) != 1 or spec.get('research_group_id', matches[0]) != matches[0]:
+                raise ValueError('刷新必须使用本轮返回的搜索组')
+            spec['research_group_id'] = matches[0]
+    spec.update(refresh_of=gate, expected_revision=revision)
+    return spec
 
 
 class Tools:
@@ -1418,7 +1464,7 @@ class Tools:
                 from shared.errors import Failure, OperationError
                 raise OperationError(Failure('interaction_media_timeout', '选项预览准备已达到本次时限',
                     'interaction_preview', '保留当前选择，核查原预览准备结果', False, 'none'))
-        spec = dict(args)
+        spec = _refresh_spec(self.source, self.request, args)
         if spec['gate_type'] == 'catalog_assets':
             spec.setdefault('media_modality', 'image')
             spec.setdefault('selection_mode', 'multi')
