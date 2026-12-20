@@ -9,13 +9,70 @@ import unittest
 import check_real_machine_expansion as lab
 import check_post_audio_expectation as audio_fixture
 from shared import db, library_paths, turns
-from shared.errors import Cancelled
+from shared.errors import Cancelled, WorkspaceChanged, from_exception
 from shared.objects import ObjectStore
 from shared.workspace_projection import replace
 from tools import Tools
+from scripts.real_machine_hooks import DirectToolEvidence
 
 
 class PostAudioTools(lab.RealMySQL):
+    def observed(self, invoke):
+        def classify(error):
+            if isinstance(error, db.LeaseLost):
+                code = 'lease_lost'
+            elif isinstance(error, Cancelled):
+                code = 'cancelled'
+            elif isinstance(error, WorkspaceChanged):
+                failure = from_exception(error)
+                self.assertEqual((failure.phase,failure.side_effect_state),('publication','none'))
+                code = failure.code
+            elif isinstance(error, TimeoutError) and str(error)=='owned preflight interruption':
+                code = 'preflight_timeout'
+            else:
+                return {}
+            return dict(error_code=code,error_phase='publication',reason=code,side_effect_state='none',
+                        data=dict(result_count=0))
+        return self.trace.call('plan_patch',invoke,
+            lambda result: dict(result_category='tool_receipt',result_count=int(isinstance(result,dict))),
+            failure=classify,injection_point=self._testMethodName)
+
+    def tearDown(self):
+        expired = self._testMethodName.startswith('test_expired_lease')
+        expected = 2 if expired else 3
+
+        def identity():
+            with db.tx() as cur:
+                cur.execute('SELECT conversation_id,owner_id FROM turns WHERE id=%s LIMIT 1',(self.tid,))
+                row = cur.fetchone()
+            self.assertEqual((row['conversation_id'],row['owner_id']),(self.cid,self.uid))
+            self.assertEqual({(c['conversation_id'],c['turn_id']) for c in self.trace.calls},{(self.cid,self.tid)})
+            return dict(matched_count=len(self.trace.calls))
+
+        def route():
+            self.assertEqual([c['name'] for c in self.trace.calls],['plan_patch']*expected)
+            self.assertEqual(len({c['call_id'] for c in self.trace.calls}),expected)
+            self.assertEqual(sum(c['outcome']=='failed' for c in self.trace.calls),
+                             2 if expired or self._testMethodName.startswith('test_changed_workspace') else 1)
+            return dict(result_count=len(self.trace.calls),expected_count=expected)
+
+        def unique():
+            with db.tx() as cur:
+                cur.execute('SELECT call_key FROM tool_receipts WHERE turn_id=%s LIMIT 2',(self.tid,))
+                effects = len(cur.fetchall())
+                cur.execute('SELECT id FROM media_jobs WHERE conversation_id=%s LIMIT 1',(self.cid,))
+                self.assertIsNone(cur.fetchone())
+            self.assertEqual(effects,0 if expired else 1)
+            with db.tx() as cur:
+                cur.execute('SELECT pk_id FROM provider_attempts WHERE conversation_id=%s LIMIT 1',(self.cid,))
+                paid = cur.fetchall()
+            self.assertEqual(len(paid),0)
+            return dict(result_count=effects,submit_count=len(paid))
+
+        self.trace.assertion('original_identity_preserved',identity)
+        self.trace.assertion('dedicated_tools_first',route)
+        self.trace.assertion('no_duplicate_side_effects',unique)
+
     def setUp(self):
         self.media_fixture = audio_fixture.PostAudioExpectation()
         self.media_fixture.setUp()
@@ -24,6 +81,9 @@ class PostAudioTools(lab.RealMySQL):
         self.run = self.media_fixture.run
         self.uid, self.cid, self.tid, self.lease = self.conversation(lease=True)
         self.raw_turn(self.uid, self.cid, self.tid, status='running')
+        if isinstance(self, PostAudioTools):
+            self.trace = self.enterContext(DirectToolEvidence(self._testMethodName,
+                {'conversation_id':self.cid, 'turn_id':self.tid}))
         previous = {key: os.environ.get(key) for key in ('XIAOBAI_S3_BUCKET', 'XIAOBAI_LIBRARY_SYNC_ENABLED')}
         def restore():
             for key, value in previous.items():
@@ -49,8 +109,8 @@ class PostAudioTools(lab.RealMySQL):
 
     def apply(self, tool, expect_audio):
         with library_paths.bound(self.folder / 'templates'):
-            return tool.plan('plan_patch', self.run, {
-                'run_id': self.run, 'stage': 'post_audio', 'payload': {'expect_audio': expect_audio}})
+            return self.observed(lambda: tool.plan('plan_patch', self.run, {
+                'run_id': self.run, 'stage': 'post_audio', 'payload': {'expect_audio': expect_audio}}))
 
     def workspace(self):
         with db.tx() as cur:

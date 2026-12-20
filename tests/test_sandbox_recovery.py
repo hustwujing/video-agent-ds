@@ -137,6 +137,35 @@ class SandboxRecovery(unittest.TestCase):
         self.assertEqual(runtime.call('plan_init',{'topic':'second'}),{'ok':True})
         self.assertFalse(runtime.suppress_assistant)
 
+    def test_workspace_conflict_does_not_spend_corrections_or_replay(self):
+        from shared.errors import WorkspaceChanged, from_exception
+        runtime = Tools({'id':'c'*32,'lease':'l'*32},{'id':'t'*32},ROOT)
+        runtime._call = Mock(side_effect=WorkspaceChanged('工作区已更新'))
+        with self.assertRaises(WorkspaceChanged) as caught:
+            runtime.call('plan_patch', {'stage':'post_audio'})
+        first = from_exception(caught.exception)
+        self.assertEqual((first.code,first.phase,first.side_effect_state),('workspace_changed','publication','none'))
+        self.assertFalse(runtime.tool_correction_failures)
+        self.assertFalse(runtime.suppress_assistant)
+        with self.assertRaises(OperationError) as duplicate:
+            runtime.call('plan_patch', {'stage':'post_audio'})
+        second = duplicate.exception.failure
+        self.assertEqual((second.code,second.phase),(first.code,first.phase))
+        self.assertFalse(second.retryable)
+        runtime._call.assert_called_once()
+        self.assertEqual(from_exception(ValueError('工作区已更新')).phase,'input_validation')
+
+    def test_same_request_does_not_retain_arbitrary_failure_fields(self):
+        runtime = Tools({'id':'c'*32,'lease':'l'*32},{'id':'t'*32},ROOT)
+        runtime._call = Mock(side_effect=OperationError(Failure('x'*65536,'private','untrusted phase')))
+        with self.assertRaises(OperationError):
+            runtime.call('plan_patch', {})
+        with self.assertRaises(OperationError) as duplicate:
+            runtime.call('plan_patch', {})
+        self.assertEqual(duplicate.exception.failure.phase,'execution')
+        self.assertEqual(list(runtime.failed_tool_calls['plan_patch'].values()),[('execution_failed','execution')])
+        runtime._call.assert_called_once()
+
     def test_schema_value_errors_share_bounded_correction_policy(self):
         runtime = Tools({'id': 'c' * 32, 'lease': 'l' * 32}, {'id': 't' * 32}, ROOT)
         args = {'instruction': '核对环境并报告', 'title': 'check', 'result_mode': 'text', 'expected_artifacts': []}

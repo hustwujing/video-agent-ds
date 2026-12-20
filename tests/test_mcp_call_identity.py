@@ -59,6 +59,7 @@ class CallIdentity(unittest.TestCase):
         self.assertEqual({row['call_id'] for row in rows}, {'trusted-original'})
         self.assertEqual(rows[-1]['outcome'], 'unknown')
         self.assertEqual(rows[-1]['error_phase'], 'reconciliation')
+        self.assertEqual(rows[-1]['result_count'],0)
         self.assertEqual(rows[-1]['side_effect_state'], 'unknown')
 
 

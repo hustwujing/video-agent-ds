@@ -59,6 +59,7 @@ class SandboxSecurityTests(unittest.TestCase):
             self.assertIn('setpts=PTS-STARTPTS', prompt)
             self.assertIn('asetpts=PTS-STARTPTS', prompt)
             self.assertIn('color_range', prompt)
+            self.assertIn('segment_filters',prompt)
             self.assertIn('decoded_video_frames', prompt)
             self.assertIn('ffprobe -of json', prompt)
         for kind, value in calls:
@@ -99,6 +100,7 @@ class SandboxSecurityTests(unittest.TestCase):
                 self.assertIn('audio_duration_seconds', runner.POLICY)
                 self.assertIn('setpts=PTS-STARTPTS', runner.POLICY)
                 self.assertIn('color_range', runner.POLICY)
+                self.assertIn('segment_filters',runner.POLICY)
                 self.assertIn('xxd', runner.POLICY)
                 self.assertIn('先生成并关闭交付文件，再调用回读验证', runner.POLICY)
                 if name == 'claude':

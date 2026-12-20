@@ -7,25 +7,20 @@ import check_real_machine_expansion as lab
 import check_source_plan_tools as plans
 from shared import db, library_paths, media
 from shared.workspace import read_state
+from shared.errors import MediaPlanBusy
 from v6_research_hooks import OwnedRedis, research_evidence
 
 
 EXPECTED_ERRORS = {
     'test_queued_and_running_pair_rejects_plan_changes_before_cli': [{
-        'code': 'invalid_input', 'phase': 'input_validation',
-        'injection_point': 'test_queued_and_running_pair_rejects_plan_changes_before_cli',
-        'min_count': 8, 'max_count': 8, 'expected_data_by_event': {
-            'tool.end': {'result_count': 0},
-            'tool.correction.allowed': {'failed_attempt': 1, 'retry_limit': 5},
-        },
+        'code':'media_plan_busy', 'phase':'publication',
+        'injection_point':'test_queued_and_running_pair_rejects_plan_changes_before_cli',
+        'min_count':4, 'max_count':4, 'expected_data':{'result_count':0}
     }],
     'test_pair_arriving_after_actual_compilation_blocks_publish_and_cold_retry_uses_original': [{
-        'code': 'invalid_input', 'phase': 'input_validation',
-        'injection_point': 'test_pair_arriving_after_actual_compilation_blocks_publish_and_cold_retry_uses_original',
-        'min_count': 2, 'max_count': 2, 'expected_data_by_event': {
-            'tool.end': {'result_count': 0},
-            'tool.correction.allowed': {'failed_attempt': 1, 'retry_limit': 5},
-        },
+        'code':'media_plan_busy', 'phase':'publication',
+        'injection_point':'test_pair_arriving_after_actual_compilation_blocks_publish_and_cold_retry_uses_original',
+        'min_count':1, 'max_count':1, 'expected_data':{'result_count':0}
     }],
 }
 
@@ -116,7 +111,7 @@ class MediaPlanFencing(OwnedRedis, lab.RealMySQL):
                 ):
                     tool = self.tool(state + '-' + name)
                     with patch.object(tool, 'cli', side_effect=AssertionError('active media must block CLI')):
-                        with self.assertRaisesRegex(ValueError, '请等当前媒体任务结束'):
+                        with self.assertRaisesRegex(MediaPlanBusy, '请等当前媒体任务结束'):
                             tool.call(name, args)
                 self.assert_original(before, jobs)
         self.cancel_pair(jobs)
@@ -138,8 +133,9 @@ class MediaPlanFencing(OwnedRedis, lab.RealMySQL):
         args = {'run_id': self.run, 'stage': 'post_audio', 'payload': {'expect_audio': False}}
         with library_paths.bound(self.folder / 'templates'):
             losing = self.tool('compiled-before-pair', arrived)
-            with self.assertRaisesRegex(ValueError, '工作区已更新'):
+            with self.assertRaisesRegex(MediaPlanBusy, '请等当前媒体任务结束'):
                 losing.call('plan_patch', args)
+            self.assertFalse(losing.tool_correction_failures)
             self.assertEqual(len(jobs), 2)
             self.assert_original(before, jobs)
             self.cancel_pair(jobs)

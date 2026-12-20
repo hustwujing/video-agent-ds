@@ -176,6 +176,42 @@ def _still_image_container(source: str) -> bool:
                 for offset in (8, *range(16, len(header), 4))))
 
 
+def segment_filters(intervals: list[tuple[float, float]]) -> str:
+    """Build -filter_complex for a single synced, zero-based video with audio.
+
+    Supply 1..8 (start, end) pairs in seconds, in desired order. Choose
+    frame-aligned cuts inside the source. Output labels [cutv] and [cuta]
+    must both be mapped or filtered. No encoding, speed changes or padding.
+    Verify the saved tracks, frame count and content after encoding.
+    """
+    if type(intervals) not in (list, tuple) or not 1 <= len(intervals) <= 8:
+        raise ValueError("Expected one to eight source intervals")
+    cuts = []
+    for pair in intervals:
+        if type(pair) not in (list, tuple) or len(pair) != 2:
+            raise ValueError("Expected a start and end time")
+        if not all(type(t) in (int, float) and 0 <= t <= 86400 for t in pair):
+            raise ValueError("Use finite source seconds between 0 and 86400")
+        start, end = (round(t * 1000000) for t in pair)
+        if start >= end:
+            raise ValueError("Each interval must span at least one microsecond")
+        cuts.append(f"start={start}us:end={end}us")
+    graph = []
+    size = len(cuts)
+    for stream, prefix in (("v",""), ("a","a")):
+        if size > 1:
+            labels = "".join(f"[{stream}in{i}]" for i in range(size))
+            graph.append(f"[0:{stream}:0]{prefix}split={size}{labels}")
+        for i, bounds in enumerate(cuts):
+            source = f"[{stream}in{i}]" if size > 1 else f"[0:{stream}:0]"
+            target = f"[{stream}out{i}]" if size > 1 else f"[cut{stream}]"
+            graph.append(f"{source}{prefix}trim={bounds},{prefix}setpts=PTS-STARTPTS{target}")
+    if size > 1:
+        pairs = "".join(f"[vout{i}][aout{i}]" for i in range(size))
+        graph.append(f"{pairs}concat=n={size}:v=1:a=1[cutv][cuta]")
+    return ";".join(graph)
+
+
 def run_ffmpeg(
     args: list[str],
     *,
@@ -657,6 +693,7 @@ def api_reference() -> dict[str, Any]:
         ],
         "examples": {
             "report_progress": "edit_kit.report_progress('正在核对素材尺寸，随后调整排版。')",
+            "reorder_video": "graph = edit_kit.segment_filters(intervals) + ';[cutv]scale=640:-2[v]'; args = ['-i', str(src), '-filter_complex', graph, '-map', '[v]', '-map', '[cuta]', str(target)]",
             "verify_media": "info = edit_kit.probe(target, count_frames=True); frames = info['decoded_video_frames']; audio_seconds = info['audio_duration_seconds']",
             "select_input": "ctx = edit_kit.load_context(); src = edit_kit.require_input(ref=ctx['inputs'][0]['input_ref'])",
             "render_text_png": "card = edit_kit.render_text_png(output_png=edit_kit.work_dir() / 'title.png', width=720, height=1280, text='示例标题', font_size=48, primary_hex='#FFFFFF', stroke_hex='#000000', stroke_width=4, y_position='top')",

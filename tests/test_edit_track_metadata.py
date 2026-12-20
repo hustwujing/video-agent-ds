@@ -16,6 +16,35 @@ def helper():
 
 
 class TrackMetadata(unittest.TestCase):
+    def test_segment_filters_use_paired_cuts_and_keep_exact_audio_order(self):
+        from real_video_edit import samples, verify
+        kit = helper()
+        self.assertIn('segment_filters',kit.api_reference()['functions'])
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / 'source.mp4'
+            source.write_bytes(samples()['source.mp4'])
+            for index, cuts in enumerate(([(4,6),(0,2)],[(4,5),(5,6),(0,2)],[(0,1.5)])):
+                graph = kit.segment_filters(cuts)
+                graph += ';[cutv]scale=320:180,drawbox=x=8:y=8:w=24:h=16:color=white:t=fill[v]'
+                path = Path(folder) / f'edited-{index}.mp4'
+                kit.run_ffmpeg(['-i',source,'-filter_complex_threads','1','-filter_complex',graph,
+                                '-map','[v]','-map','[cuta]','-c:v','libx264','-threads','1','-bf','0',
+                                '-pix_fmt','yuv420p','-c:a','aac',path],timeout=15)
+                info = kit.probe(path,count_frames=True)
+                duration = sum(end-start for start,end in cuts)
+                self.assertEqual(info['decoded_video_frames'],12*duration)
+                self.assertEqual(info['video_duration_seconds'],duration)
+                self.assertEqual(info['audio_duration_seconds'],duration)
+                if len(cuts)>1:
+                    self.assertEqual(verify(path.read_bytes())['audio_order_hz'],[880,440])
+
+    def test_segment_filters_reject_unbounded_or_invalid_intervals(self):
+        kit = helper()
+        for cases in ([],[(0,1)]*9,iter([(0,1)]),[('0;movie',1)],[(1,0)],[(2,2)],[(0,1e-9)],
+                      [(0,float('nan'))],[(0,float('inf'))],[(0,10**400)],[(False,1)],[(0,1,2)]):
+            with self.assertRaises(ValueError):
+                kit.segment_filters(cases)
+
     def test_container_duration_cannot_hide_short_audio_or_delay(self):
         kit = helper()
         with tempfile.TemporaryDirectory() as folder:

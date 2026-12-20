@@ -8,6 +8,7 @@ import re
 from urllib.parse import quote
 
 from . import db, turns
+from .errors import WorkspaceChanged
 from .materials import inherit, release
 
 
@@ -180,7 +181,7 @@ def create(cur, cid, tid, lease, spec, *, workspace, resolved=None):
     turns.assert_running(cur, cid, tid, lease)
     conversation = db.fence(cur, cid, lease)
     if db.fingerprint(db.decode(conversation['workspace']) or {}) != workspace:
-        raise ValueError('工作区已更新，请重新读取后展示卡片')
+        raise WorkspaceChanged('工作区已更新，请重新读取后展示卡片')
     if content.get('script_task_id'):
         from .script_confirmation import current_writer
         current_writer(cur, cid, content)

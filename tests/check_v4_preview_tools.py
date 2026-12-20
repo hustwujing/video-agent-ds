@@ -11,7 +11,9 @@ from unittest.mock import patch
 import check_real_machine_expansion as lab
 import check_post_audio_tools as fixture
 from test_v4_image_search import png
-from shared import db, library_paths
+from shared import db, library_paths, telemetry
+from shared.errors import OperationError
+from scripts.real_machine_hooks import DirectToolEvidence
 
 
 class PreviewTools(lab.RealMySQL):
@@ -19,6 +21,11 @@ class PreviewTools(lab.RealMySQL):
 
     def setUp(self):
         fixture.PostAudioTools.setUp(self)
+        if self._testMethodName != 'test_inventory_keeps_frozen_previews_after_card_archival':
+            self.trace = self.enterContext(DirectToolEvidence(
+                self._testMethodName, {'conversation_id':self.cid, 'turn_id':self.tid}))
+            self.cards = []
+            self.transfers = []
         self.templates = self.folder / 'templates'
         from check_catalog_selection import CatalogSelection
         CatalogSelection.material(self,(self.cid,self.uid,self.tid,self.lease),'char_test')
@@ -48,6 +55,87 @@ class PreviewTools(lab.RealMySQL):
             {'style_id':'style_test','name':'测试画风','prompt_desc':'平涂', 'preview_local':'style.png'},
             {'style_id':'style_no_preview','name':'文字画风','prompt_desc':'没有预览'}]}))
 
+    def ask(self, invoke):
+        def summarize(card):
+            if '__mcp_error__' in card:
+                self.assertEqual(card['__mcp_error__']['code'],'invalid_input')
+                return dict(result_category='rejected',result_count=0)
+            self.assertEqual(card['status'],'pending')
+            self.assertEqual(len(card['options']),1)
+            self.cards.append((card['id'],card['revision']))
+            return dict(result_category='preview_card',result_count=len(card['options']),
+                        resource_count=len(card['options'][0]['media']),result_revision=card['revision'])
+
+        def classify(error):
+            if isinstance(error, OperationError):
+                failure = error.failure
+                return dict(error_code=failure.code,error_phase=failure.phase,
+                            reason=failure.code,side_effect_state=failure.side_effect_state)
+            if isinstance(error, ValueError) and '没有可展示' in str(error):
+                return dict(error_code='preview_missing',error_phase='media_resolution',
+                            reason='style_has_no_preview',side_effect_state='none')
+            return {}
+
+        return self.trace.call('ask_user',invoke,summarize,failure=classify,injection_point=self._testMethodName)
+
+    def dispatched(self, invoke):
+        result = self.ask(invoke)
+        call = self.trace.calls[-1]
+        rows = [row for row in self.trace.collector.observations
+                if row['identities'].get('call_id')==call['id'] and row['event'].startswith('mcp.')]
+        self.assertEqual([row['event'] for row in rows],['mcp.start','mcp.end'])
+        self.assertEqual({row['operation'] for row in rows},{'ask_user'})
+        error = result.get('__mcp_error__')
+        self.assertEqual(rows[-1]['outcome'],'failed' if error else 'completed')
+        if error:
+            self.assertEqual(rows[-1]['error_code'],error['code'])
+            self.assertEqual(rows[-1]['data']['result_count'],0)
+        call['observation_refs'].extend(row['sha256'] for row in rows)
+        return result
+
+    def tearDown(self):
+        if not hasattr(self,'trace'):
+            return
+        selector = self._testMethodName
+        denied = selector in {'test_missing_style_preview_does_not_create_broken_card',
+                              'test_style_cannot_escape_the_selected_shared_package'}
+        corrected = selector in {'test_declared_option_fields_correct_bad_input_then_deliver_real_preview',
+                                 'test_missing_media_token_is_correctable_without_lookup_or_card_write',
+                                 'test_current_run_frame_cannot_resolve_another_scratch_frame'}
+        media = 0 if denied else (2 if selector=='test_blueprint_demo_and_cover_have_real_http_bytes' else 1)
+
+        def route():
+            expected = ['ask_user'] * (1+int(corrected))
+            expected += ['preview.get','preview.head','preview.range','preview.revision','preview.foreign'] * media
+            self.assertEqual([row['name'] for row in self.trace.calls],expected)
+            return dict(result_count=len(self.trace.calls),expected_count=len(expected))
+
+        def unique():
+            with db.tx() as cur:
+                cur.execute('SELECT gate_id,turn_id,revision FROM interaction_gates WHERE conversation_id=%s LIMIT 2',
+                            (self.cid,))
+                gates = cur.fetchall()
+                cur.execute('SELECT pk_id FROM provider_attempts WHERE conversation_id=%s LIMIT 1',(self.cid,))
+                paid = cur.fetchall()
+            self.assertEqual(len(gates),int(not denied))
+            self.assertEqual([(g['gate_id'],g['revision']) for g in gates], self.cards)
+            self.assertTrue(all(g['turn_id']==self.tid for g in gates))
+            self.assertEqual(len(paid),0)
+            return dict(resource_count=len(gates),submit_count=len(paid))
+
+        def identity():
+            self.assertEqual([entry[:2] for entry in self.transfers],self.cards*media)
+            self.assertEqual([entry[2] for entry in self.transfers],list(range(media)))
+            self.assertTrue(all(entry[3] > 0 for entry in self.transfers))
+            with db.tx() as cur:
+                cur.execute('SELECT conversation_id FROM turns WHERE id=%s LIMIT 1',(self.tid,))
+                self.assertEqual(cur.fetchone()['conversation_id'],self.cid)
+            return dict(matched_count=len(self.transfers),actual_bytes=sum(item[3] for item in self.transfers))
+
+        self.trace.assertion('dedicated_tools_first',route)
+        self.trace.assertion('no_duplicate_side_effects',unique)
+        self.trace.assertion('original_identity_preserved',identity)
+
     def card(self, token, modality='image', **extra):
         if token.startswith('research_img:'):
             from shared.research_selection import record_completion
@@ -55,9 +143,9 @@ class PreviewTools(lab.RealMySQL):
                 record_completion(cur,{'id':db.ident(),'conversation_id':self.cid,'turn_id':self.tid,
                     'kind':'image_search','payload':{'task_type':'character_art'}},{'images':[{'ref_token':token}]})
         with library_paths.bound(self.templates):
-            return self.tool(db.ident()).ask_user({'gate_type':'catalog_assets' if token.startswith('char:') else 'reference_select',
+            return self.ask(lambda: self.tool(db.ident()).ask_user({'gate_type':'catalog_assets' if token.startswith('char:') else 'reference_select',
                 'selection_mode':'multi' if token.startswith('char:') else 'single','title':'选择参考',
-                'media_modality':modality, 'options':[{'id':'a','label':'参考一','ref_token':token}], **extra})
+                'media_modality':modality, 'options':[{'id':'a','label':'参考一','ref_token':token}], **extra}))
 
     def publish_workspace(self):
         from shared.workspace_projection import replace
@@ -76,17 +164,32 @@ class PreviewTools(lab.RealMySQL):
         app.dependency_overrides[owner] = lambda: self.uid
         path = card['options'][0]['media'][index]['url'].removeprefix('./')
         with patch('api.studio.ObjectStore', return_value=self.store), TestClient(app) as client:
-            result = client.get('/' + path)
+            def transfer(name, invoke):
+                def summarize(reply):
+                    summary = dict(result_category='preview_response',http_status=reply.status_code,
+                                   actual_bytes=len(reply.content))
+                    if reply.status_code in (409,404):
+                        summary['failure'] = dict(error_code='preview_revision_conflict' if reply.status_code==409
+                                                  else 'preview_not_found',error_phase='preview_read',
+                                                  side_effect_state='none',reason='preview_request_rejected')
+                    return summary
+                return self.trace.call('preview.'+name,invoke,summarize,injection_point=self._testMethodName)
+
+            result = transfer('get',lambda: client.get('/'+path))
             self.assertEqual(result.status_code, 200, result.text[:200] if result.status_code != 200 else '')
             self.assertEqual(result.content, expected)
             self.assertTrue(result.headers['content-type'].startswith(media_type))
-            head = client.head('/' + path)
+            head = transfer('head',lambda: client.head('/'+path))
             self.assertEqual(head.status_code, 200)
             self.assertEqual(int(head.headers['content-length']), len(expected))
-            self.assertEqual(client.get('/' + path, headers={'Range':'bytes=0-15'}).content, expected[:16])
-            self.assertEqual(client.get('/' + path.replace('revision=1','revision=2')).status_code, 409)
+            partial = transfer('range',lambda: client.get('/'+path,headers={'Range':'bytes=0-15'}))
+            self.assertEqual((partial.status_code,partial.content),(206,expected[:16]))
+            stale = transfer('revision',lambda: client.get('/'+path.replace('revision=1','revision=2')))
+            self.assertEqual(stale.status_code,409)
             app.dependency_overrides[owner] = lambda: db.ident()
-            self.assertEqual(client.get('/' + path).status_code, 404)
+            foreign = transfer('foreign',lambda: client.get('/'+path))
+            self.assertEqual(foreign.status_code,404)
+            self.transfers.append((card['id'],card['revision'],index,len(result.content)))
 
     def test_character_frozen_preview_survives_original_file_change(self):
         original = self.art.read_bytes(); card = self.card('char:char_test')
@@ -106,8 +209,8 @@ class PreviewTools(lab.RealMySQL):
         tool = self.tool('corrected-card')
         spec = {'gate_type': 'catalog_assets', 'selection_mode':'multi', 'title': '选择参考', 'media_modality': 'image',
                 'options': [{'id': 'choice_1', 'title': '参考一', 'ref_token': 'char:char_test'}]}
-        with library_paths.bound(self.templates), patch('mcp.obs.event') as logged:
-            error = call_tool(tool, {'name': 'ask_user', 'arguments': spec})['__mcp_error__']
+        with library_paths.bound(self.templates), patch('mcp.obs.event',wraps=telemetry.event) as logged:
+            error = self.dispatched(lambda: call_tool(tool, {'name': 'ask_user', 'arguments': spec}))['__mcp_error__']
             self.assertEqual((error['code'], error['side_effect_state']), ('invalid_input', 'none'))
             self.assertIn('options[0]', error['message'])
             self.assertIn('label', error['message'])
@@ -120,7 +223,7 @@ class PreviewTools(lab.RealMySQL):
                 cur.execute('SELECT id FROM interaction_gates WHERE conversation_id=%s LIMIT 1', (self.cid,))
                 self.assertIsNone(cur.fetchone())
             spec['options'][0]['label'] = spec['options'][0].pop('title')
-            card = call_tool(tool, {'name': 'ask_user', 'arguments': spec})
+            card = self.dispatched(lambda: call_tool(tool, {'name': 'ask_user', 'arguments': spec}))
         self.verify_bytes(card, self.art.read_bytes())
         with db.tx() as cur:
             cur.execute('SELECT pk_id FROM provider_attempts WHERE conversation_id=%s LIMIT 1', (self.cid,))
@@ -134,7 +237,7 @@ class PreviewTools(lab.RealMySQL):
         before = fixture.PostAudioTools.workspace(self)
         # A real dispatcher rejects before any CLI invocation or SQL card write.
         with library_paths.bound(self.templates):
-            failure = call_tool(tool, {'name': 'ask_user', 'arguments': spec})['__mcp_error__']
+            failure = self.dispatched(lambda: call_tool(tool, {'name': 'ask_user', 'arguments': spec}))['__mcp_error__']
             self.assertEqual(failure['code'], 'invalid_input')
             self.assertEqual(failure['side_effect_state'], 'none')
             self.assertIn('options[0].ref_token', failure['message'])
@@ -143,7 +246,7 @@ class PreviewTools(lab.RealMySQL):
                 cur.execute('SELECT id FROM interaction_gates WHERE conversation_id=%s LIMIT 1', (self.cid,))
                 self.assertIsNone(cur.fetchone())
             spec['options'][0]['ref_token'] = 'char:char_test'
-            card = call_tool(tool, {'name': 'ask_user', 'arguments': spec})
+            card = self.dispatched(lambda: call_tool(tool, {'name': 'ask_user', 'arguments': spec}))
         self.verify_bytes(card, self.art.read_bytes())
 
     def test_inventory_keeps_frozen_previews_after_card_archival(self):

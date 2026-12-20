@@ -11,7 +11,7 @@ from unittest.mock import patch
 import redis
 from scripts.real_machine_hooks import DirectToolEvidence
 from shared import db, interactions, media, research_selection as research
-from shared.errors import Cancelled, OperationError, safe_reason
+from shared.errors import Cancelled, OperationError, safe_reason, from_exception
 
 
 class OwnedRedis:
@@ -57,7 +57,9 @@ def research_evidence(expected):
                         def failure(error):
                             if isinstance(error,OperationError):code,phase=error.failure.code,error.failure.phase
                             elif isinstance(error,Cancelled):code,phase='cancelled','cancellation'
-                            elif isinstance(error,ValueError):code,phase='invalid_input','input_validation'
+                            elif isinstance(error,ValueError):
+                                failure = from_exception(error)
+                                code,phase = failure.code,failure.phase
                             elif isinstance(error,db.LeaseLost):code,phase='lease_lost','ownership'
                             elif isinstance(error,RuntimeError) and 'owned_finish_rollback' in str(error):code,phase='injected_finish_rollback','persistence'
                             elif isinstance(error,RuntimeError) and 'preservation failed' in str(error):code,phase='migration_preservation_failed','migration_verification'

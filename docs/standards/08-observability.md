@@ -268,3 +268,5 @@ script_failure.command_reason 只能是 x264_high_lossless、unknown_encoder、u
 新下发的 edit_kit.probe 支持显式 count_frames=True。默认只取元数据，按需启用单线程解码计数，返回 decoded_video_frames、pixel_format、audio_sample_rate 与各轨起止所需字段。未知计数为 None，不拿标称帧率或容器时长估算。沿用单进程 20 秒、64 流、64 KiB 元数据读取上限。超时失败不得降级成验收通过。三种 Harness 按同一提示读取具名字段，额外包级核验使用 JSON，避免把附加数据的空列强转成数字。
 
 CLI 的权限和未分类执行失败事件必须沿用抛给上层的 Failure，记录错误码、阶段、退出码、重试和副作用状态。导演原生失败沿用 execution 和 unknown，单列有界原生码及私有诊断写入条数。CLI 私有证据写入失败记录 diagnostic_write_failed 和 diagnostics，不替换业务错误、不授权重试。媒体断言只保留允许的数值指标，枚举按字段分别校验，不接受任意元数据。
+
+MCP 失败终态的 result_count=0 仅表示未向调用方交付工具结果。是否已产生外部副作用仍以 side_effect_state 和原回执为准。验收须分别核对当前调用下的 mcp.start、mcp.end、纠正记录与业务返回。

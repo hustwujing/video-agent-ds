@@ -10,7 +10,7 @@ from pathlib import Path
 from shared import db, edit_runtime, sandbox_agents, turns, telemetry as obs
 from shared.runtime_config import value as configured
 from shared.business import MEDIA, checked_id, options, run_cli, run_id
-from shared.errors import Failure, OperationError, from_exception, safe_reason
+from shared.errors import Failure, OperationError, MediaPlanBusy, WorkspaceChanged, from_exception, safe_reason
 from shared.documents import DOCUMENT_TYPES, parse
 from shared.discovery_contract import IMAGE_TASK_TYPES, TASK_TYPES, MAX_RESULTS, MAX_REFERENCE_RESULTS, MAX_PAGE, MAX_SITES, MAX_EXCLUSIONS, MAX_EXCLUDE_KEYWORDS, MAX_KEYWORD_LENGTH
 from shared.interactions import MAX_OPTIONS, OPTION_SCHEMA
@@ -351,7 +351,15 @@ class Tools:
                 False, blocked.side_effect_state,
             ))
         fingerprint=db.fingerprint([name,args])
-        if fingerprint in self.failed_tool_calls.get(name,set()):
+        rejected = self.failed_tool_calls.get(name, {})
+        if fingerprint in rejected:
+            original = rejected[fingerprint]
+            if original:
+                code, phase = original
+                obs.event('tool.retry.blocked',operation=name,error_code=code,error_phase=phase,
+                          reason='same_arguments',side_effect_state='none',retry_limit=0)
+                raise OperationError(Failure(code,'相同请求此前未能完成',phase,
+                    '先核对原失败原因和最新工作区，不要原样重复调用'))
             obs.event('tool.correction.blocked',operation=name,error_code='tool_same_input_rejected',
                       error_phase='input_validation',reason='same_arguments',retry_limit=0)
             raise OperationError(Failure('tool_same_input_rejected','相同参数已经校验失败','input_validation',
@@ -373,7 +381,7 @@ class Tools:
             elif failure.code in TURN_BLOCKING_ERRORS:self.blocked_tools[name]=failure
             elif (failure.code in CORRECTABLE_TOOL_ERRORS and failure.phase=='input_validation'
                   and failure.side_effect_state=='none'):
-                self.failed_tool_calls.setdefault(name,set()).add(fingerprint)
+                self.failed_tool_calls.setdefault(name,{})[fingerprint] = None
                 count=self.tool_correction_failures.get(name,0)+1;self.tool_correction_failures[name]=count
                 limit=configured('DSH_TOOL_CORRECTION_RETRIES')
                 obs.event('tool.correction.allowed' if count<=limit else 'tool.correction.blocked',operation=name,
@@ -390,7 +398,13 @@ class Tools:
                 else:self.blocked_tools[name]=Failure('tool_transient_retry_exhausted','本轮临时错误重试次数已用完',
                     failure.phase,'稍后继续原任务，不要创建新的外部任务')
             elif not failure.retryable:
-                self.failed_tool_calls.setdefault(name,set()).add(fingerprint)
+                # Keep only bounded machine identifiers for the lifetime of this turn.
+                original = None
+                if failure.phase != 'input_validation':
+                    fields = (failure.code, failure.phase)
+                    original = (fields if all(isinstance(s,str) and re.fullmatch(r'[a-z][a-z0-9_]{0,63}',s)
+                                              for s in fields) else ('execution_failed','execution'))
+                self.failed_tool_calls.setdefault(name,{})[fingerprint] = original
             raise
 
     def _call(self, name, args, *, user_script_edit=False):
@@ -822,7 +836,7 @@ class Tools:
         with db.tx() as cur:
             current = db.fence(cur, self.cid, self.lease)
             if active_media(cur, self.cid):
-                raise ValueError("请等当前媒体任务结束后再修改计划")
+                raise MediaPlanBusy("请等当前媒体任务结束后再修改计划")
             key = db.fingerprint([name, args] + ([approval_id] if approval_id else []))
             cur.execute("SELECT result FROM tool_receipts WHERE turn_id=%s AND call_key=%s AND is_deleted=0", (self.turn, key))
             receipt = cur.fetchone()
@@ -990,8 +1004,10 @@ class Tools:
         with db.tx() as cur:
             turns.assert_running(cur, self.cid, self.turn, self.lease)
             current = db.fence(cur, self.cid, self.lease)
-            if (db.decode(current["workspace"]) or {}) != self.manifest or active_media(cur, self.cid):
-                raise ValueError("工作区已更新，请重新读取计划后再修改")
+            if (db.decode(current["workspace"]) or {}) != self.manifest:
+                raise WorkspaceChanged("工作区已更新，请重新读取计划后再修改")
+            if active_media(cur, self.cid):
+                raise MediaPlanBusy("请等当前媒体任务结束后再修改计划")
             if approval_id:
                 self.editable_approval(cur, selected, approval_id)
             if model_settings:
@@ -1297,9 +1313,9 @@ class Tools:
                 require_reviewed(cur,self.cid,selected)
             current_workspace = db.fingerprint(db.decode(row['workspace']))
             if checked_workspace is not None and current_workspace != checked_workspace:
-                raise ValueError('工作区已更新，请重新读取方案并核对后期音频后再请求确认')
+                raise WorkspaceChanged('工作区已更新，请重新读取方案并核对后期音频后再请求确认')
             if current_workspace!=db.fingerprint(self.manifest):
-                raise ValueError('报价期间工作区已更新，请重新读取方案')
+                raise WorkspaceChanged('报价期间工作区已更新，请重新读取方案')
             generation_scope.require_current(cur,self.cid,selected,frozen)
             scope=frozen
             dedupe=db.fingerprint([self.turn,selected,args['phase'],scope])

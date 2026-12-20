@@ -21,6 +21,14 @@ class Failure:
         return value
 
 
+class MediaPlanBusy(ValueError):
+    """An active media job prevents plan changes."""
+
+
+class WorkspaceChanged(ValueError):
+    """The checked workspace was replaced before the pending publication."""
+
+
 class OperationError(RuntimeError):
     def __init__(self, failure):
         super().__init__(failure.message)
@@ -126,6 +134,12 @@ def from_exception(error, phase="execution"):
         return Failure("media_input_missing", "任务需要的文件不存在", phase, "检查素材是否已上传")
     if isinstance(error, TimeoutError):
         return Failure("operation_timeout", "当前步骤等待超时", phase, "使用排查编号检查任务状态")
+    if isinstance(error, MediaPlanBusy):
+        return Failure('media_plan_busy','请等当前媒体任务结束后再修改计划','publication',
+                       '查询原任务状态，完成后重新读取计划')
+    if isinstance(error, WorkspaceChanged):
+        return Failure('workspace_changed', safe_reason(str(error)) or '工作区已更新', 'publication',
+                       '重新读取最新工作区并核对版本，不要原样重复提交')
     if isinstance(error, ValueError):
         return Failure("invalid_input", safe_reason(str(error)) or "参数无效", "input_validation", "检查输入参数")
     return Failure("execution_failed", "执行服务遇到异常", phase, "使用排查编号查看日志")

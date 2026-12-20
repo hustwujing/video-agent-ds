@@ -11396,7 +11396,28 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "lease_lost",
+            "phase": "publication",
+            "injection_point": "test_expired_lease_or_cancel_after_cli_cannot_publish_plan",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          },
+          {
+            "code": "cancelled",
+            "phase": "publication",
+            "injection_point": "test_expired_lease_or_cancel_after_cli_cannot_publish_plan",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -11435,7 +11456,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "workspace_changed",
+            "phase": "publication",
+            "injection_point": "test_multi_worker_race_and_receipt_replay_preserve_one_committed_version",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -12449,7 +12481,28 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "workspace_changed",
+            "phase": "publication",
+            "injection_point": "test_changed_workspace_and_failed_preflight_never_publish",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          },
+          {
+            "code": "preflight_timeout",
+            "phase": "publication",
+            "injection_point": "test_changed_workspace_and_failed_preflight_never_publish",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -12488,7 +12541,28 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "lease_lost",
+            "phase": "publication",
+            "injection_point": "test_expired_lease_and_cancellation_after_preflight_never_publish",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          },
+          {
+            "code": "cancelled",
+            "phase": "publication",
+            "injection_point": "test_expired_lease_and_cancellation_after_preflight_never_publish",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -18079,7 +18153,28 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "preview_revision_conflict",
+            "phase": "preview_read",
+            "injection_point": "test_blueprint_demo_and_cover_have_real_http_bytes",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "http_status": 409
+            }
+          },
+          {
+            "code": "preview_not_found",
+            "phase": "preview_read",
+            "injection_point": "test_blueprint_demo_and_cover_have_real_http_bytes",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "http_status": 404
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -18120,7 +18215,28 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "preview_revision_conflict",
+            "phase": "preview_read",
+            "injection_point": "test_character_frozen_preview_survives_original_file_change",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "http_status": 409
+            }
+          },
+          {
+            "code": "preview_not_found",
+            "phase": "preview_read",
+            "injection_point": "test_character_frozen_preview_survives_original_file_change",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "http_status": 404
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -18161,7 +18277,48 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "subprocess_nonzero_exit",
+            "phase": "execution",
+            "injection_point": "test_current_run_frame_cannot_resolve_another_scratch_frame",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "exit_code": 1
+            }
+          },
+          {
+            "code": "invalid_input",
+            "phase": "input_validation",
+            "injection_point": "test_current_run_frame_cannot_resolve_another_scratch_frame",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          },
+          {
+            "code": "preview_revision_conflict",
+            "phase": "preview_read",
+            "injection_point": "test_current_run_frame_cannot_resolve_another_scratch_frame",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "http_status": 409
+            }
+          },
+          {
+            "code": "preview_not_found",
+            "phase": "preview_read",
+            "injection_point": "test_current_run_frame_cannot_resolve_another_scratch_frame",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "http_status": 404
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -18248,7 +18405,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "preview_missing",
+            "phase": "media_resolution",
+            "injection_point": "test_missing_style_preview_does_not_create_broken_card",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -18289,7 +18457,28 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "preview_revision_conflict",
+            "phase": "preview_read",
+            "injection_point": "test_research_image_uses_immutable_workspace_object",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "http_status": 409
+            }
+          },
+          {
+            "code": "preview_not_found",
+            "phase": "preview_read",
+            "injection_point": "test_research_image_uses_immutable_workspace_object",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "http_status": 404
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -18330,7 +18519,28 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "subprocess_nonzero_exit",
+            "phase": "execution",
+            "injection_point": "test_style_cannot_escape_the_selected_shared_package",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "exit_code": 1
+            }
+          },
+          {
+            "code": "invalid_input",
+            "phase": "input_validation",
+            "injection_point": "test_style_cannot_escape_the_selected_shared_package",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -18371,7 +18581,28 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "preview_revision_conflict",
+            "phase": "preview_read",
+            "injection_point": "test_style_preview_comes_from_bound_shared_assets",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "http_status": 409
+            }
+          },
+          {
+            "code": "preview_not_found",
+            "phase": "preview_read",
+            "injection_point": "test_style_preview_comes_from_bound_shared_assets",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "http_status": 404
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -18412,7 +18643,28 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "preview_revision_conflict",
+            "phase": "preview_read",
+            "injection_point": "test_upload_reference_survives_metadata_only_worker_restore",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "http_status": 409
+            }
+          },
+          {
+            "code": "preview_not_found",
+            "phase": "preview_read",
+            "injection_point": "test_upload_reference_survives_metadata_only_worker_restore",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "http_status": 404
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -19681,7 +19933,44 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "invalid_input",
+            "phase": "input_validation",
+            "injection_point": "test_declared_option_fields_correct_bad_input_then_deliver_real_preview",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "tool.correction.allowed": {
+                "failed_attempt": 1,
+                "retry_limit": 5
+              },
+              "mcp.end": {
+                "result_count": 0
+              }
+            }
+          },
+          {
+            "code": "preview_revision_conflict",
+            "phase": "preview_read",
+            "injection_point": "test_declared_option_fields_correct_bad_input_then_deliver_real_preview",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "http_status": 409
+            }
+          },
+          {
+            "code": "preview_not_found",
+            "phase": "preview_read",
+            "injection_point": "test_declared_option_fields_correct_bad_input_then_deliver_real_preview",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "http_status": 404
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -19722,7 +20011,44 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "invalid_input",
+            "phase": "input_validation",
+            "injection_point": "test_missing_media_token_is_correctable_without_lookup_or_card_write",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "tool.correction.allowed": {
+                "failed_attempt": 1,
+                "retry_limit": 5
+              },
+              "mcp.end": {
+                "result_count": 0
+              }
+            }
+          },
+          {
+            "code": "preview_revision_conflict",
+            "phase": "preview_read",
+            "injection_point": "test_missing_media_token_is_correctable_without_lookup_or_card_write",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "http_status": 409
+            }
+          },
+          {
+            "code": "preview_not_found",
+            "phase": "preview_read",
+            "injection_point": "test_missing_media_token_is_correctable_without_lookup_or_card_write",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "http_status": 404
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -62194,19 +62520,13 @@
         ],
         "expected_errors": [
           {
-            "code": "invalid_input",
-            "phase": "input_validation",
+            "code": "media_plan_busy",
+            "phase": "publication",
             "injection_point": "test_pair_arriving_after_actual_compilation_blocks_publish_and_cold_retry_uses_original",
-            "min_count": 2,
-            "max_count": 2,
-            "expected_data_by_event": {
-              "tool.end": {
-                "result_count": 0
-              },
-              "tool.correction.allowed": {
-                "failed_attempt": 1,
-                "retry_limit": 5
-              }
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
             }
           }
         ],
@@ -62255,19 +62575,13 @@
         ],
         "expected_errors": [
           {
-            "code": "invalid_input",
-            "phase": "input_validation",
+            "code": "media_plan_busy",
+            "phase": "publication",
             "injection_point": "test_queued_and_running_pair_rejects_plan_changes_before_cli",
-            "min_count": 8,
-            "max_count": 8,
-            "expected_data_by_event": {
-              "tool.end": {
-                "result_count": 0
-              },
-              "tool.correction.allowed": {
-                "failed_attempt": 1,
-                "retry_limit": 5
-              }
+            "min_count": 4,
+            "max_count": 4,
+            "expected_data": {
+              "result_count": 0
             }
           }
         ],

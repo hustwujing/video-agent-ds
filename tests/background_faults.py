@@ -280,6 +280,38 @@ def mcp_rules(selector):
 
 
 def rules(suite, selector):
+    if suite == 'check_v4_preview_tools':
+        def exact(code,phase,count,**fields):
+            return dict(code=code,phase=phase,injection_point=selector,min_count=count,max_count=count,**fields)
+        if selector == 'test_missing_style_preview_does_not_create_broken_card':
+            return [exact('preview_missing','media_resolution',1,expected_data=dict(result_count=0))]
+        if selector == 'test_inventory_keeps_frozen_previews_after_card_archival':
+            return []
+        faults = []
+        if selector in {'test_current_run_frame_cannot_resolve_another_scratch_frame',
+                        'test_style_cannot_escape_the_selected_shared_package'}:
+            faults.extend([exact('subprocess_nonzero_exit','execution',1,expected_data=dict(exit_code=1)),
+                           exact('invalid_input','input_validation',1,expected_data=dict(result_count=0))])
+            if selector == 'test_style_cannot_escape_the_selected_shared_package':
+                return faults
+        if selector in {'test_declared_option_fields_correct_bad_input_then_deliver_real_preview',
+                        'test_missing_media_token_is_correctable_without_lookup_or_card_write'}:
+            faults.append(exact('invalid_input','input_validation',2,expected_data_by_event={
+                'tool.correction.allowed':dict(failed_attempt=1,retry_limit=5),'mcp.end':dict(result_count=0)}))
+        reads = 2 if selector=='test_blueprint_demo_and_cover_have_real_http_bytes' else 1
+        return faults + [exact(code,'preview_read',reads,expected_data=dict(http_status=status))
+                         for code,status in [('preview_revision_conflict',409),('preview_not_found',404)]]
+
+    if suite in {'check_post_audio_approval','check_post_audio_tools'}:
+        rejected = {
+            'test_expired_lease_and_cancellation_after_preflight_never_publish':['lease_lost','cancelled'],
+            'test_expired_lease_or_cancel_after_cli_cannot_publish_plan':['lease_lost','cancelled'],
+            'test_changed_workspace_and_failed_preflight_never_publish':['workspace_changed','preflight_timeout'],
+            'test_multi_worker_race_and_receipt_replay_preserve_one_committed_version':['workspace_changed'],
+        }.get(selector,[])
+        return [dict(code=code,phase='publication',injection_point=selector,min_count=1,max_count=1,
+                     expected_data=dict(result_count=0)) for code in rejected]
+
     if suite == 'check_director_failure_evidence':
         written = {
             'test_info_mode_saves_only_sanitized_error_metadata':1,
