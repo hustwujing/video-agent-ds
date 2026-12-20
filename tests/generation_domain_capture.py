@@ -9,6 +9,19 @@ from shared.settings import DATA
 from v6_video_acceptance import MediaPoolProof, VideoAudit
 
 
+def complete_lifecycle(rows):
+    # A deferred job gives up the worker. Reclaiming it for another poll
+    # emits a fresh start without creating a second provider request.
+    lifecycle = [(r['event'], r.get('phase'), r.get('status')) for r in rows
+                 if r['event'] in ('job.start', 'job.deferred', 'job.end')]
+    if (len(lifecycle) < 2 or lifecycle[0][:2] != ('job.start', 'queued')
+            or lifecycle[-1][::2] != ('job.end', 'completed') or len(lifecycle) % 2):
+        return False
+    return all(lifecycle[i][:2] == ('job.deferred', 'await_provider')
+               and lifecycle[i + 1][:2] == ('job.start', 'await_provider')
+               for i in range(1, len(lifecycle) - 1, 2))
+
+
 def verified_jobs(jobs, rows, conversation):
     if not 1 <= len(jobs) <= 2:
         return False
@@ -25,7 +38,7 @@ def verified_jobs(jobs, rows, conversation):
             return False
         local = [r for r in owned if r['identities'].get('job_id') == job['job_id']]
         events = Counter(r['event'] for r in local)
-        if (events['job.start'] != 1 or events['job.end'] != 1
+        if (not complete_lifecycle(local)
                 or events['provider.submit.start'] != len(receipts)
                 or events['provider.submit.end'] != len(receipts)):
             return False
@@ -35,7 +48,17 @@ def verified_jobs(jobs, rows, conversation):
             if not task or task in tasks:
                 return False
             tasks.add(task)
-            if sum(r['identities'].get('provider_job_id') == task for r in accepted) != 1:
+            matches = [r for r in accepted if r['identities'].get('provider_job_id') == task]
+            if len(matches) != 1:
+                return False
+            key = matches[0]['identities'].get('request_key')
+            if not key:
+                return False
+            original = [r for r in local if r['identities'].get('request_key') == key]
+            if (sum(r['event'] == 'provider.submit.start' for r in original) != 1
+                    or sum(r['event'] == 'provider.submit.end' for r in original) != 1
+                    or sum(r['event'] == 'provider.wait.end' and r.get('status') == 'completed'
+                           and r['identities'].get('provider_job_id') == task for r in original) != 1):
                 return False
     return all(len({j[key] for j in jobs}) == len(jobs) for key in ('approval_id', 'job_id'))
 

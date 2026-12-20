@@ -21,8 +21,24 @@ class DomainCaptureTest(unittest.TestCase):
                         provider_receipts=[dict(media_kind='image', item_id='parent', state='completed', task_id='task')])
         self.rows = [dict(event=event, identities=dict(conversation_id='cid', job_id='job'))
                      for event in ('job.start', 'provider.submit.start', 'provider.submit.end', 'job.end')]
+        self.rows[0].update(phase='queued')
+        self.rows[-1].update(status='completed')
+        self.rows[1]['identities']['request_key'] = 'key'
+        self.rows[2]['identities']['request_key'] = 'key'
         self.rows[2].update(status='accepted')
         self.rows[2]['identities']['provider_job_id'] = 'task'
+
+        self.rows.insert(3, dict(event='provider.wait.end', status='completed',
+                                 identities=dict(self.rows[2]['identities'])))
+
+    def test_worker_resume_is_not_a_second_submission(self):
+        ids = self.rows[0]['identities']
+        pair = [dict(event=event, phase='await_provider', identities=ids)
+                for event in ('job.deferred', 'job.start')]
+        for extra, expected in ((pair * 5, True), (pair[:1], False), (pair[1:], False),
+                                (pair[::-1], False), (pair + self.rows[1:3], False)):
+            observed = self.rows[:3] + extra + self.rows[3:]
+            self.assertEqual(verified_jobs([self.job], observed, 'cid'), expected)
 
     def test_exact_identity_and_cleanup_boundary(self):
         self.assertTrue(verified_jobs([self.job], self.rows, 'cid'))
@@ -52,8 +68,8 @@ class DomainCaptureTest(unittest.TestCase):
                 def generate(domain, phase, max_credits):
                     report['jobs'].append(self.job)
                     with log.open('a') as stream:
-                        for item in self.rows[:3 if omit else 4]:
-                            stream.write(json.dumps(dict(event=item['event'], status=item.get('status'),
+                        for item in self.rows[:-1] if omit else self.rows:
+                            stream.write(json.dumps(dict(event=item['event'], phase=item.get('phase'), status=item.get('status'),
                                                          **item['identities'])) + '\n')
 
                 flow = SimpleNamespace(output=Path(directory) / 'report.json', case=dict(cid='cid', tid='tid'),
