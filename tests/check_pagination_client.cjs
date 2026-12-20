@@ -1,9 +1,10 @@
+const contract=require('./browser_contract_trace.cjs').frontend(__filename,['history', 'files', 'uploads'],[]);
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox']});
  try{
-  const page=await browser.newPage();const calls=[];
+  const page=contract.page(await browser.newPage());const calls=[];
   const result=(items,p=1,more=true)=>({items,page_size:1,has_more:more,next_cursor:more?'page-2':null});
   const event=(seq,kind,turn,text)=>({seq,kind,turn_id:turn,payload:kind==='turn.queued'?{source:'user',text,_turn_status:'completed'}:{text,_turn_status:'completed'}});
   await page.route('**/api/**',route=>{
@@ -59,7 +60,7 @@ const assert=require('node:assert/strict');
   assert(size<=50,'event stream retained unlimited history');
   console.log('PASS: direct old conversation, one initial page, history windows preserve live cursor, conversation/run/file/catalog/preset pages replace prior rows, search resets page, bounded history cache');
 
-  const library=await browser.newPage();
+  const library=contract.page(await browser.newPage());
   await library.route('**/api/library/**',route=>{
    const url=new URL(route.request().url()),path=url.pathname,p=url.searchParams.has('cursor')?2:1,ref=url.searchParams.has('references_cursor')?2:1,indexer=url.searchParams.has('indexers_cursor')?2:1;
    let json={};
@@ -94,6 +95,7 @@ const assert=require('node:assert/strict');
   await library.waitForFunction(()=>document.querySelector('#sync-content').textContent.includes('node2'));
   await library.locator('[data-sync-part="references"][data-sync-page="2"]').click();
   await library.waitForFunction(()=>document.querySelector('#sync-content').textContent.includes('2（1 项）'));
+  contract.verify();
   console.log('PASS: material files/history and upload records page independently; sync nodes and revision references page without changing cluster totals');
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1});

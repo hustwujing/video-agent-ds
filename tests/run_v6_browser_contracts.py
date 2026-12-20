@@ -28,6 +28,7 @@ from scripts.process_evidence_files import RawEvidence
 OUTPUT_LIMIT = 256 * 1024
 TIMEOUT = 120
 SPECS = {
+    'image_video_post_exact_scope_double_submit_and_stale_confirmation': ('check_media_scope_client.cjs', 2, 50),
     'chat_video_duration': ('check_chat_video_duration.cjs', 0, 50),
     'library_upload_wait': ('check_library_upload_wait.cjs', 5, 30),
     'chat_file_previews': ('check_chat_file_previews.cjs', 0, 120),
@@ -43,6 +44,8 @@ SPECS = {
     'take_history_original_inputs': ('check_take_history_client.cjs', 0, 50),
 }
 POLICIES = {
+    'image_video_post_exact_scope_double_submit_and_stale_confirmation': {
+        'schema_version': 1, 'agent_required': False, 'log_phases': ['execution'], 'expected_errors': []},
     'video_settings_original_request_and_requote': {
         'schema_version': 1, 'agent_required': False, 'log_phases': ['execution'], 'expected_errors': [{
             'code': 'fixture_settings_transport_aborted', 'phase': 'browser_transport',
@@ -225,6 +228,11 @@ def verify_check(name, checks, summary, selector):
         assert str(uuid.UUID(row['request_id'])) == row['request_id']
         assert row['draft_restore_checked'] is True and row['no_paid_confirmation'] is True
         assert row['mixed_values_checked'] is True and row['mobile_checked'] is True
+    elif selector == 'image_video_post_exact_scope_double_submit_and_stale_confirmation':
+        assert row['conversation_id'] == 'a' * 32
+        assert row['approval_paths'] == [
+            '/api/conversations/' + 'a' * 32 + '/approvals/' + gate * 32 + '/approved' for gate in ('1', '2')]
+        assert row['stale_card_retained'] is True and summary['owned_server_closed'] is True
     elif selector == 'take_history_original_inputs':
         assert row['conversation_id'] == 'a' * 32 and row['version_checks'] == 4
         assert row['reload_checked'] is True and row['missing_not_fabricated'] is True and row['mobile_checked'] is True

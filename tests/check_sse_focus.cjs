@@ -1,3 +1,4 @@
+const contract=require('./browser_contract_trace.cjs').frontend(__filename,['events'],[]);
 const assert=require('node:assert/strict');
 const http=require('node:http');
 const fs=require('node:fs');
@@ -26,7 +27,7 @@ const server=http.createServer((req,res)=>{
  const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.svg':'image/svg+xml'};res.writeHead(200,{'Content-Type':types[path.extname(file)]||'application/octet-stream'});fs.createReadStream(file).pipe(res);
 });
 (async()=>{let browser;try{
- await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox']});const page=await browser.newPage();
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox']});const page=contract.page(await browser.newPage());
  await page.goto('http://127.0.0.1:'+server.address().port+'/');await page.waitForFunction(()=>S.sseConnected,{timeout:10000});
  await page.evaluate(()=>window.dispatchEvent(new Event('focus')));await page.waitForTimeout(3500);
  
@@ -40,5 +41,6 @@ const server=http.createServer((req,res)=>{
  const retryAt=await page.evaluate(()=>activeTab().sseRetryAt);
  await page.evaluate(async()=>{await refreshForeground();await refreshForeground();});
  assert.equal(await page.evaluate(()=>activeTab().sseRetryAt),retryAt,'focus shortened error backoff');assert.equal(opens,2);
+ contract.verify();
  console.log('PASS: one real Chromium page preserves healthy SSE on focus, quick hide/show waits for release, error backoff remains; delayed-release HTTP fixture, not production load');
  }finally{if(browser)await browser.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}})().catch(e=>{console.error(e);process.exitCode=1;});

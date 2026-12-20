@@ -93,6 +93,9 @@ def preserve_case_ids(cases):
             args = ('--relay-only',)
         if (isolated := isolated_extension(case)) and not args:
             args = tuple(isolated)
+        if (case['suite_command']=='tests/check_media_scope_client.cjs' and not args
+                and case['selector']=='image_video_post_exact_scope_double_submit_and_stale_confirmation'):
+            return ('tests/run_v6_browser_contracts.py', case['selector'], (case['selector'],))
         return (case['suite_command'],case['selector'],args)
     old={identity(case):case for case in previous}
     current={identity(case):case for case in cases}
@@ -916,9 +919,10 @@ def build():
             if prefix in {'PROMPT', 'DEPENDENCIES', 'PLAN-TOOLS'}:
                 case['impacts'] = [*case['impacts'], 'source_todos']
     add(cases,'RM-NEXT-BROWSER',['image_video_post_exact_scope_double_submit_and_stale_confirmation'],
-        'tests/check_media_scope_client.cjs','Chromium scoped confirmation cards',
+        'tests/run_v6_browser_contracts.py','Chromium scoped confirmation cards',
         ['next_generation','browser','approval','user_visible'],'new')
-    cases[-1].update(fidelity='browser_contract',evidence_scope='actual Chromium, intercepted HTTP fixtures; backend verified separately')
+    cases[-1].update(suite_args=[cases[-1]['selector']], fidelity='browser_contract',
+                     evidence_scope='actual Chromium, intercepted HTTP fixtures; backend verified separately')
     for name in ('image','image_then_video','video','image_repair','video_repair','duration_audio',
                  'image_parallel_chain','native_bgm','native_subtitles','retimed_video'):
         add(cases,'RM-NEXT-PAID',['generation_domain_'+name],'tests/run_real_generation_domains.py',

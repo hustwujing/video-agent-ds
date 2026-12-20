@@ -21745,7 +21745,7 @@
       "source": "Chromium scoped confirmation cards",
       "selector": "image_video_post_exact_scope_double_submit_and_stale_confirmation",
       "fidelity": "browser_contract",
-      "suite_command": "tests/check_media_scope_client.cjs",
+      "suite_command": "tests/run_v6_browser_contracts.py",
       "impacts": [
         "next_generation",
         "browser",
@@ -21761,6 +21761,9 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "image_video_post_exact_scope_double_submit_and_stale_confirmation"
       ],
       "evidence_scope": "actual Chromium, intercepted HTTP fixtures; backend verified separately",
       "acceptance_policy": {

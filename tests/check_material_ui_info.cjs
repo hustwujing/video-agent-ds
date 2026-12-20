@@ -1,6 +1,7 @@
+const contract=require('./browser_contract_trace.cjs').frontend(__filename,['uploads', 'items'],['POST uploads']);
 const {chromium}=require('playwright');const assert=require('node:assert/strict');
 (async()=>{const b=await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox']});try{
- const p=await b.newPage(),requests=[],errors=[];p.on('pageerror',e=>errors.push(e.message));
+ const p=contract.page(await b.newPage()),requests=[],errors=[];p.on('pageerror',e=>errors.push(e.message));
  const base={kind:'character',title:'旧素材',description:'',tags:[],file_count:1,size_bytes:80,can_manage:true,readiness:'ready',preview_url:null,created_by_name:'tongxi',last_uploaded_by:'vijay',created_at:'2026-12-09T02:00:00Z',updated_at:'2026-12-09T03:00:00Z',metadata:{schema_version:'template.character/v2',preloaded_audio:[{audio_id:'voice-1'}],supports_dub_reshoot:true}};
  await p.route('**/api/library/**',async route=>{const u=new URL(route.request().url());requests.push(u);let json;
   if(u.pathname.endsWith('/uploads')&&route.request().method()==='POST')json={id:'new',title:'新素材',entity_id:'char_new_upload'};
@@ -22,5 +23,6 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  await p.getByRole('button',{name:'上传记录',exact:true}).click();await p.locator('.record-error').waitFor();assert.equal(await p.locator('#upload-records .example-links').first().locator('a').count(),5);await p.locator('[data-record-page="2"]').click();await p.getByText('page-two.zip',{exact:true}).waitFor();assert(requests.some(u=>u.pathname.endsWith('/uploads')&&u.searchParams.get('cursor')));await p.locator('[data-close=upload-records]').click();
  await p.setViewportSize({width:390,height:844});await p.getByRole('button',{name:'上传记录',exact:true}).click();await p.locator('.record-error').waitFor();await p.locator('#record-query').fill('rare');await p.locator('[data-record-search]').click();await p.getByText('本段暂未找到匹配记录，可以继续查找。',{exact:true}).waitFor();const continuation=p.getByRole('button',{name:'继续查找',exact:true});await continuation.scrollIntoViewIfNeeded();await continuation.click();await p.getByText('page-two.zip',{exact:true}).waitFor();assert(requests.some(u=>u.pathname.endsWith('/uploads')&&u.searchParams.get('cursor')==='scan2'));await p.locator('[data-close=upload-records]').click();await p.setViewportSize({width:1280,height:720});
  await p.evaluate(()=>{state.page=7;state.kind='blueprint';state.readiness='placeholder';state.q='old-filter'});await p.locator('#open-upload').click();await p.locator('#zip-file').setInputFiles({name:'new.zip',mimeType:'application/zip',buffer:Buffer.from('zip fixture')});await p.getByText('新素材',{exact:true}).waitFor();assert.equal(await p.locator('#search').inputValue(),'');assert(await p.evaluate(()=>state.page===1&&state.kind===''&&state.readiness===''));assert.deepEqual(errors,[]);
+ contract.verify();
  console.log('PASS: creator/update provenance, 3 distinct DSH rows, paged failures with example downloads, successful upload resets filters and focuses new item');
 }finally{await b.close()}})().catch(e=>{console.error(e);process.exitCode=1});

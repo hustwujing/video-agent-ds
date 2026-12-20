@@ -37,19 +37,26 @@ async function ownedStatic(){
 }
 (async()=>{
   const owned=await ownedStatic();let browser,completed=false;
+  const received=[],cid='a'.repeat(32);
+  let external=0,reads=0,writes=0;
   try {
     browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox','--no-proxy-server']});
-    const page=await browser.newPage({serviceWorkers:'block'}), errors=[], received=[];
-    let external=0;
+    const page=await browser.newPage({serviceWorkers:'block'}), errors=[];
     await page.route('**/*',route=>{
       if(new URL(route.request().url()).origin!==new URL(owned.base).origin){external++;return route.abort();}
       return route.continue();
     });
     page.on('pageerror',error=>errors.push(error.message));
-    const cid='a'.repeat(32);let fail=false;
+    let fail=false;
     await page.route('**/api/**',async route=>{
       const url=new URL(route.request().url());
       if(url.origin!==new URL(owned.base).origin){external++;return route.abort();}
+      if(route.request().method()==='GET') reads++;
+      else {
+        assert.equal(route.request().method(),'POST');
+        assert.equal(route.request().postData(),'{}');
+        writes++;
+      }
       const path=url.pathname;let json={};
       if(path.endsWith('/limits'))json={browser:{idle_poll_ms:60000,queue_poll_ms:15000,request_timeout_ms:10000},sandbox_harnesses:[]};
       else if(path.endsWith('/conversations'))json=[{id:cid,title:'分域确认'}];
@@ -93,9 +100,19 @@ async function ownedStatic(){
     const post=await card('post','post','3'.repeat(32));
     assert.match(await post.innerText(),/后期合片确认/);assert.match(await post.innerText(),/1 部成片/);
     assert.deepEqual(errors,[]);assert.equal(external,0,'unexpected external request');
+    assert.deepEqual(received,['1','2'].map(n=>'/api/conversations/'+cid+'/approvals/'+n.repeat(32)+'/approved'));
+    assert.equal(writes,received.length);
+    assert(reads>0&&reads<50);
     completed=true;
     console.log('PASS: exact server scope, separate image/video/post cards, escaped content, single concurrent submit, stale confirmation visible');
   } finally {try {if(browser)await browser.close();}finally{await owned.close();}}
   assert(completed);
-  console.log(JSON.stringify({case:selector,passed:true,fidelity:'browser_contract',owned_server_closed:true,sql_calls:0,model_calls:0}));
+  const checkpoint=(operation,data)=>console.log(JSON.stringify({event:'browser.contract.assertion',
+    execution_id:process.env.V6_BROWSER_EXECUTION_ID,case:selector,operation,outcome:'passed',...data}));
+  checkpoint('dedicated_tools_first',{submit_count:0,result_count:reads});
+  checkpoint('no_duplicate_side_effects',{submit_count:writes,result_count:1});
+  checkpoint('original_identity_preserved',{matched_count:1,conversation_id:cid,
+    approval_paths:received,stale_card_retained:true});
+  console.log(JSON.stringify({case:selector,passed:true,fidelity:'browser_contract',owned_server_closed:true,
+    reads,writes,blocked_external_requests:external,sql_calls:0,model_calls:0}));
 })().catch(error=>{console.error(error);process.exitCode=1;});

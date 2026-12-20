@@ -1,10 +1,11 @@
+const contract=require('./browser_contract_trace.cjs').frontend(__filename,['activity'],[]);
 const assert=require('node:assert/strict');
 const {chromium}=require('playwright');
 
 (async()=>{
   const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox']});
   try {
-    const page=await browser.newPage();
+    const page=contract.page(await browser.newPage());
     let pending=false,failure=false,running=false,streamFailure=false,reads=0,streams=0;
     const errors=[];page.on('pageerror',e=>errors.push(e.message));
     const policy={state:'refreshing',retry_after_ms:1000,retry_limit:3,retry_fallback_ms:30000};
@@ -96,6 +97,7 @@ const {chromium}=require('playwright');
     await page.evaluate(()=>{Object.defineProperty(navigator,'onLine',{configurable:true,get:()=>true});connectLiveSse();});
     await page.waitForFunction(()=>activeTab().liveStatusOk && !activeTab().liveSyncError);
     assert.deepEqual(errors,[]);
+    contract.verify();
     console.log('PASS: activity contention preserves state, bounds retries across restarts, pauses hidden tabs, exposes exact errors and recovers SSE');
   }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

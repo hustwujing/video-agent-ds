@@ -19,15 +19,5 @@ done
 export TEST_BASE="http://127.0.0.1:$port/"
 export NODE_PATH=${NODE_PATH:-/data3/wujing02/updream-video-agent-ds/.data/browser-test/node_modules}
 export CHROME_PATH=${CHROME_PATH:-/data3/wujing02/sandbox-harness-platform-parallel-ali/.data/playwright-browsers/chromium_headless_shell-1234/chrome-headless-shell-linux64/chrome-headless-shell}
-# Each REAL_CASE line follows that case's actual assertions in the original script.
-# Preserve every original line, and publish only the five exact case identities.
-node "$root/tests/run_real_machine_browser_cases.cjs" | while IFS= read -r line || [[ -n "$line" ]]; do
-  printf '%s\n' "$line"
-  if [[ "$line" =~ ^REAL_CASE\ ([a-z_]+)\ PASS$ ]]; then
-    selector=${BASH_REMATCH[1]}
-    case "$selector" in
-      complex_background_return|invalid_material_guidance|mixed_media_preview|combined_cursor_exhaustion|dependency_recovery_banner)
-        printf '{"case":"%s","passed":true,"business_evidence":"actual_browser_assertion_checkpoint"}\n' "$selector" ;;
-    esac
-  fi
-done
+# Only the original browser emits acceptance, after executing the assertions.
+node "$root/tests/run_real_machine_browser_cases.cjs"

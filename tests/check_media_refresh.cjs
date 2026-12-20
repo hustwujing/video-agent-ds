@@ -1,3 +1,4 @@
+const contract=require('./browser_contract_trace.cjs').frontend(__filename,['history'],[]);
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
@@ -5,7 +6,7 @@ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox']});
  try{
-  const page=await browser.newPage();let imageRequests=0,failRequests=0,release;
+  const page=contract.page(await browser.newPage());let imageRequests=0,failRequests=0,release;
   const pending=new Promise(resolve=>release=resolve);
   await page.route('**/api/**',async route=>{
    const u=new URL(route.request().url());let json=[];
@@ -84,6 +85,7 @@ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
   const video=page.locator('#entry-video video');await video.evaluate(async v=>{v.muted=true;v.loop=true;await v.play();window.savedVideo=v});
   await page.evaluate(()=>{for(let i=0;i<20;i++){activeTab().history.at(-1).title='样片 '+i;renderChatStream()}});
   assert(await page.evaluate(()=>document.querySelector('#entry-video video')===savedVideo&&!savedVideo.paused),'refresh reset video playback');
+  contract.verify();
   console.log('PASS: progress refresh preserves scroll; 20 pending-image refreshes preserve nodes/requests, manual retry is bounded, video playback stays connected');
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -1,9 +1,10 @@
+const contract=require('./browser_contract_trace.cjs').frontend(__filename,['conversations'],[]);
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox']});
  try{
-  const page=await browser.newPage();let failed=false;
+  const page=contract.page(await browser.newPage());let failed=false;
   await page.route('**/api/**',route=>{
    const path=new URL(route.request().url()).pathname;
    if(failed && (path.endsWith('/conversations')||path.endsWith('/view')))
@@ -42,6 +43,7 @@ const assert=require('node:assert/strict');
    return polls;
   });
   assert.equal(calls,2);
+  contract.verify();
   console.log('PASS: failed list/plan refresh is visible, existing content remains, recovery clears hint, accepted action survives 503 polling');
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1});

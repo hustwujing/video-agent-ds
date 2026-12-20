@@ -54,6 +54,26 @@ class BrowserContractRunner(unittest.TestCase):
                 with self.subTest(selector=selector, key=key), self.assertRaises(AssertionError):
                     verify_check('original_identity_preserved',bad,summary,selector)
 
+    def test_confirmation_requires_two_distinct_owned_paths_and_retained_stale_card(self):
+        selector = 'image_video_post_exact_scope_double_submit_and_stale_confirmation'
+        rows = sample()
+        for row in rows:
+            row['case'] = selector
+        paths = ['/api/conversations/' + 'a'*32 + '/approvals/' + n*32 + '/approved' for n in '12']
+        rows[1]['submit_count'] = 2
+        rows[2].update(conversation_id='a'*32, approval_paths=paths, stale_card_retained=True)
+        rows[-1].update(writes=2, owned_server_closed=True)
+        checks, summary = read_transcript(encode(rows), selector, EXECUTION)
+        for name in checks:
+            verify_check(name, checks, summary, selector)
+        name = 'original_identity_preserved'
+        for change in (dict(approval_paths=paths[::-1]), dict(approval_paths=paths[:1]*2),
+                       dict(stale_card_retained=False), dict(conversation_id='b'*32)):
+            invalid = copy.deepcopy(checks)
+            invalid[name].update(change)
+            with self.subTest(change=change), self.assertRaises(AssertionError):
+                verify_check(name, invalid, summary, selector)
+
     def test_preview_original_scope_cannot_be_replaced_by_active_conversation(self):
         rows=sample()
         for row in rows:row['case']='library_preview_scope'

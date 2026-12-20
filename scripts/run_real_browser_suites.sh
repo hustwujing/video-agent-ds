@@ -25,11 +25,5 @@ mkdir "$run_dir/.data"
 ln -s "$root/frontend" "$run_dir/frontend"
 ln -s "$(realpath -e -- "$sample_source")" "$run_dir/.data/sample.mp4"
 for test in check_pagination_client.cjs check_material_ui_info.cjs check_media_refresh.cjs check_waiting_client.cjs check_live_client.cjs check_activity_wait_client.cjs check_auth_notice_client.cjs check_sse_focus.cjs check_bootstrap_wait.cjs check_overload_client.cjs check_frontend_unavailable.cjs; do
-  if (cd -- "$run_dir" && node "$root/tests/$test"); then
-    printf '{"case":"%s","passed":true,"business_evidence":"actual_named_browser_process_exit"}\n' "$test"
-  else
-    result=$?
-    printf '{"case":"%s","passed":false,"business_evidence":"actual_named_browser_process_exit"}\n' "$test"
-    exit "$result"
-  fi
+  (cd -- "$run_dir" && node "$root/tests/$test")
 done

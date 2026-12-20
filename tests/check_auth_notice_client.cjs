@@ -1,3 +1,4 @@
+const contract=require('./browser_contract_trace.cjs').frontend(__filename,['exports'],[]);
 const assert=require('node:assert/strict');
 const {chromium}=require('playwright');
 (async()=>{
@@ -6,7 +7,7 @@ const {chromium}=require('playwright');
   const ref='1234567890abcdef1234567890abcdef';
   const messages={session_missing:'未携带登录凭证',session_invalid:'登录凭证格式异常',session_expired:'登录已过期',session_revoked:'登录凭证已撤销',session_not_found:'登录凭证已失效'};
   for(const [code,message] of Object.entries(messages)){
-   const page=await browser.newPage();
+   const page=contract.page(await browser.newPage());
    await page.route('**/api/**',route=>route.fulfill({status:401,headers:{'X-Trace-Id':ref},json:{error:{code,message,reference:ref}}}));
    await page.goto(process.env.TEST_BASE+'?conversation=owned-auth');
    await page.waitForURL('**/login.html?**');
@@ -16,7 +17,7 @@ const {chromium}=require('playwright');
    assert.equal(new URL(page.url()).searchParams.get('conversation'),'owned-auth');
    await page.close();
   }
-  const page=await browser.newPage();
+  const page=contract.page(await browser.newPage());
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/api/library/**',route=>route.fulfill({status:401,json:{error:{code:'session_expired',reference:ref}}}));
   await page.goto(process.env.TEST_BASE+'library.html');
@@ -52,6 +53,7 @@ const {chromium}=require('playwright');
   await page.evaluate(async()=>responseError(new Response(JSON.stringify({detail:'账号或密码有误'}),{status:401}),{redirectUnauthorized:false}));
   assert.equal(page.url(),before);
   assert.deepEqual(errors,[]);
+  contract.verify();
   console.log('PASS auth reasons: Studio/library redirects, reference, conversation, safe text, service failure, login rejection');
  } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1});

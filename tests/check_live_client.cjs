@@ -1,10 +1,11 @@
+const contract=require('./browser_contract_trace.cjs').frontend(__filename,['history', 'messages'],['POST messages']);
 const assert = require('node:assert/strict');
 const {chromium} = require('playwright');
 
 (async () => {
   const browser = await chromium.launch({executablePath: process.env.CHROME_PATH, args:['--no-sandbox']});
   try {
-    const page = await browser.newPage();
+    const page = contract.page(await browser.newPage());
     let phase = 'idle', streams = 0, listReads=0, historyReads=0, foregroundEvents=[], historyState=null, activityFails=false, activityReads=0, submissions=0;
     const errors=[];
     page.on('pageerror', error => errors.push(error.message));
@@ -308,6 +309,7 @@ const {chromium} = require('playwright');
     assert.deepEqual(accepted,{delivery:'queued',acknowledged:true,id:'storage-accepted'},'local cleanup changed an accepted message into failure');
     assert.equal(submissions,1,'cache failure resubmitted a user message');
     assert.deepEqual(errors,[]);
+    contract.verify();
     console.log('PASS: SSE lifecycle, generic activity, snapshot reload, stable timers, stale revision/sequence rejection, terminal state, foreground refresh, same-conversation queue explanation and accepted-message cache failure');
   } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

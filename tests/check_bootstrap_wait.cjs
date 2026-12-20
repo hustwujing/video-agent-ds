@@ -1,9 +1,10 @@
+const contract=require('./browser_contract_trace.cjs').frontend(__filename,['conversations'],[]);
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox']});
  try{
-  const page=await browser.newPage();await page.clock.install();let busy=true,lists=0;const errors=[];
+  const page=contract.page(await browser.newPage());await page.clock.install();let busy=true,lists=0;const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/api/**',route=>{
    const path=new URL(route.request().url()).pathname;
@@ -31,6 +32,7 @@ const assert=require('node:assert/strict');
   assert.equal(await page.evaluate(()=>S.inputText),'高峰期输入草稿','entry draft did not carry into the composer');
   await page.waitForFunction(()=>document.querySelector('#entry-wait').hidden);
   assert.deepEqual(errors,[]);
+  contract.verify();
   console.log('PASS: initial 503 shows waiting, has styled film animation, preserves the editable note, respects retry time and recovers without duplicate setup');
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1});

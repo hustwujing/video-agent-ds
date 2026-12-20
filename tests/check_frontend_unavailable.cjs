@@ -1,9 +1,10 @@
+const contract=require('./browser_contract_trace.cjs').frontend(__filename,['limits'],[]);
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 (async()=>{
   const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox']});
   try {
-    const page=await browser.newPage();
+    const page=contract.page(await browser.newPage());
     const errors=[];page.on('pageerror',error=>errors.push(error.message));
     await page.goto(process.env.TEST_BASE);
     assert.equal(await page.evaluate(()=>typeof AgentSettingsUI.mount),'function');
@@ -28,6 +29,7 @@ const assert=require('node:assert/strict');
     const styled=await page.locator('#homepage').evaluate(element=>getComputedStyle(element).fontFamily);
     assert(!styled.includes('Times New Roman'),styled);
     assert.deepEqual(errors,[]);
+    contract.verify();
     console.log('PASS: API outage leaves homepage styled, input usable and failure feedback visible');
   } finally {await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1;});

@@ -4,6 +4,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
 const http=require('node:http');
+const {begin}=require('./browser_contract_trace.cjs');
 (async()=>{
  const root=path.resolve(__dirname,'../frontend');
  const server=http.createServer((request,response)=>{
@@ -18,6 +19,29 @@ const http=require('node:http');
   const page=await browser.newPage({viewport:{width:1440,height:1050},hasTouch:true}),errors=[];page.setDefaultTimeout(20000);
   page.on('pageerror',error=>errors.push(String(error)));
   const a='a'.repeat(32),b='b'.repeat(32),owner='f'.repeat(32);let jobs=[],posts=[],rejectFirst=true,cancellations=0,reads=0,delayList=false,detailReads=0,rejectList=false;
+  function verify(finish, submissions, expectedJobs, canceled, details) {
+   finish({
+    route(){
+      assert(reads>0&&reads<120);
+      assert.equal(detailReads,details);
+      assert.deepEqual(errors,[]);
+      return reads+detailReads;
+    },
+    unique(){
+      assert.equal(posts.length,submissions);
+      assert.equal(cancellations,canceled);
+      assert.equal(jobs.length,expectedJobs);
+      assert.equal(new Set(posts.map(post=>post.request_id)).size,expectedJobs);
+      return jobs.length;
+    },
+    identity(){
+      assert.deepEqual(posts[0],posts[1]);
+      assert.deepEqual(posts[1].item_ids,[a,b]);
+      assert.deepEqual(jobs.map(job=>job.request),posts.slice(1).reverse().map(post=>post.request_id));
+      return posts.length;
+    }
+   });
+  }
   const material=(id,kind,title)=>({id,kind,title,description:'完整保留原始文件和版本',tags:['示例'],readiness:'ready',file_count:6,size_bytes:20480,preview_url:null});
   await page.route('**/api/**',async route=>{
    const request=route.request(),url=new URL(request.url()),pathname=url.pathname;
@@ -41,12 +65,14 @@ const http=require('node:http');
    return route.fulfill({status:404,json:{detail:'not found'}});
   });
   const base='http://export.insecure.test:'+server.address().port;
+  const finish1=begin('cross_page_selection_idempotent_waiting','chromium.material_exports');
   await page.goto(base+'/library.html');await page.locator('[data-export-id="'+a+'"]').check();
   assert.equal(await page.locator('#detail[open]').count(),0,'select opened item detail');
   await page.locator('[data-page="2"]').click();await page.locator('[data-export-id="'+b+'"]').check();
   assert.match(await page.locator('#export-selection-count').textContent(),/2 份/);
   assert.equal(await page.evaluate(()=>isSecureContext),false);
   assert.equal(await page.evaluate(()=>typeof crypto.randomUUID),'undefined');
+  const finish0=begin('ordinary_http_submit_and_visible_local_failure','chromium.material_exports');
   await page.locator('#export-selected').click();
   await page.evaluate(()=>{window.savedExportRandom=crypto.getRandomValues;crypto.getRandomValues=()=>{throw Error('controlled unavailable random')}});
   await page.locator('#export-confirm-submit').click();
@@ -58,9 +84,10 @@ const http=require('node:http');
   await page.waitForTimeout(1800);assert.equal(posts.length,1,'retry ignored Retry-After');
   await page.locator('[data-job-id]').waitFor({timeout:12000});assert.equal(posts.length,2);assert.deepEqual(posts[0],posts[1]);assert.deepEqual(posts[1].item_ids,[a,b]);
   assert.match(posts[0].request_id,/^[a-f0-9]{32}$/);
-  console.log(JSON.stringify({case:'ordinary_http_submit_and_visible_local_failure',passed:true}));
+  verify(finish0,2,1,0,0);
   assert.equal(await page.locator('#export-center [data-download]:visible').count(),0);
-  console.log(JSON.stringify({case:'cross_page_selection_idempotent_waiting',passed:true}));
+  verify(finish1,2,1,0,0);
+  const finish2=begin('task_center_progress_reload_download_and_stable_dom','chromium.material_exports');
   jobs[0]={...jobs[0],status:'running',phase:'packing',processed:1,byte_count:10240};
   const autoStart=Date.now();
   await page.locator('[data-progress]').filter({hasText:'1 / 2'}).waitFor({timeout:3000});assert(Date.now()-autoStart<3000,'progress did not refresh automatically');
@@ -72,7 +99,8 @@ const http=require('node:http');
   assert.equal(await page.locator('#export-center [data-download]').getAttribute('href'),'./api/library/exports/'+jobs[0].id+'/download');
   await page.reload();await page.locator('#open-export-center').click();await page.locator('#export-center [data-download]:visible').waitFor();
   const before=reads;await page.locator('[data-close="export-center"]').click();await page.waitForTimeout(1000);assert.equal(reads,before);
-  console.log(JSON.stringify({case:'task_center_progress_reload_download_and_stable_dom',passed:true}));
+  verify(finish2,2,1,0,0);
+  const finish3=begin('boss_direct_link_and_expired_signature_refresh','chromium.material_exports');
   jobs[0]={...jobs[0],download_url:'https://boss.example.test/owned.zip?expired=1',download_expires_at:Math.floor(Date.now()/1000)-1};
   await page.route('https://boss.example.test/**',route=>route.fulfill({status:200,headers:{'Content-Disposition':'attachment; filename="owned.zip"'},contentType:'application/zip',body:Buffer.from('PK-owned-test')}));
   await page.locator('#open-export-center').click();
@@ -80,8 +108,9 @@ const http=require('node:http');
   const downloadEvent=page.waitForEvent('download');await page.locator('#export-center [data-download]').click();
   const download=await downloadEvent;assert.match(download.url(),/fresh=1/);assert.equal(detailReads,1);
   assert.match(await page.locator('#export-center [data-download]').getAttribute('href'),/^https:\/\/boss[.]example[.]test/);
-  console.log(JSON.stringify({case:'boss_direct_link_and_expired_signature_refresh',passed:true}));
+  verify(finish3,2,1,0,1);
   await page.locator('[data-close="export-center"]').click();
+  const finish4=begin('all_library_cancel_failure_pagination_and_mobile','chromium.material_exports');
   await page.locator('#export-all').click();delayList=true;await page.locator('#export-confirm-submit').click();
   await page.locator('[data-title]').filter({hasText:'全库素材导出'}).waitFor();assert.equal(posts.at(-1).scope,'all');assert.deepEqual(posts.at(-1).item_ids,[]);
   page.once('dialog',dialog=>dialog.accept());await page.locator('[data-cancel]:visible').click();
@@ -93,7 +122,8 @@ const http=require('node:http');
   await page.setViewportSize({width:390,height:844});assert(await page.locator('#export-center').evaluate(element=>element.getBoundingClientRect().width<=window.innerWidth));
   await page.screenshot({path:process.env.EXPORT_MOBILE_SCREENSHOT||path.resolve(__dirname,'../.data/export-center-mobile.png'),fullPage:true});
   await page.locator('#export-next').click();await page.locator('.export-empty').waitFor();await page.locator('#export-prev').click();await page.locator('[data-job-id]').first().waitFor();
-  assert.deepEqual(errors,[]);console.log(JSON.stringify({case:'all_library_cancel_failure_pagination_and_mobile',passed:true}));
+  assert.deepEqual(errors,[]);verify(finish4,3,2,1,1);
+  const finish5=begin('one_second_polling_pauses_and_failure_backoff','chromium.material_exports');
   jobs[0]={...jobs[0],status:'queued',phase:'queued',error:null,completed_at:null};
   await page.locator('#export-refresh').click();await page.locator('[data-progress]').filter({hasText:'等待开始打包'}).waitFor();
   const activeReads=reads;await page.waitForTimeout(2400);assert(reads>=activeReads+2&&reads<=activeReads+3,'polling was not approximately once per second');
@@ -110,7 +140,8 @@ const http=require('node:http');
   await page.waitForTimeout(2400);assert.equal(reads,failedReads,'failure/focus bypassed backoff');
   await page.locator('#export-refresh').click();await page.locator('#export-refresh').waitFor({state:'visible'});
   await page.locator('[data-close="export-center"]').click();const closedReads=reads;await page.waitForTimeout(1600);assert.equal(reads,closedReads,'closed center kept polling');
-  assert.deepEqual(errors,[]);console.log(JSON.stringify({case:'one_second_polling_pauses_and_failure_backoff',passed:true}));
+  assert.deepEqual(errors,[]);verify(finish5,3,2,1,1);
+  const finish6=begin('mobile_confirmation_visible_actions_and_scroll','chromium.material_exports');
   for(const viewport of [{width:320,height:568},{width:390,height:844},{width:667,height:280},{width:320,height:260}]){
    await page.setViewportSize(viewport);await page.locator('#export-all').click();
    const geometry=await page.locator('#export-confirm').evaluate(dialog=>{
@@ -129,7 +160,7 @@ const http=require('node:http');
    await page.waitForTimeout(200);assert.equal(posts.length,submitted+1,'touch submission did not send POST');
    await page.locator('[data-close="export-center"]').click();
   }
-  assert.deepEqual(errors,[]);console.log(JSON.stringify({case:'mobile_confirmation_visible_actions_and_scroll',passed:true}));
+  assert.deepEqual(errors,[]);verify(finish6,7,6,1,1);
 
 
  }finally{await browser.close();await new Promise(resolve=>server.close(resolve))}
