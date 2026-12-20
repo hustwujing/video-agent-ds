@@ -13,7 +13,7 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from run_real_v6_video_acceptance import (load_journal, main, pending_child, require_original_lookup,
+from run_real_v6_video_acceptance import (load_journal, main, original_video_take, pending_child, require_original_lookup,
                                          save_lookup_receipt, workflow_class)
 from v6_video_acceptance import (SELECTORS, VideoAudit, MediaPoolProof, continuation_binding, digest,
                                 frozen_parameters, media_file, original_receipt, wire_evidence)
@@ -231,6 +231,16 @@ class VideoAcceptanceContract(unittest.TestCase):
                 self.verify_receipt([{**self.receipt, key: value}])
         with self.assertRaisesRegex(ValueError, 'Exactly one'):
             self.verify_receipt([self.receipt, self.receipt])
+
+    def test_full_selected_take_keeps_frozen_metadata_and_rejects_ambiguity(self):
+        take = dict(self.take, local_path='owned.mp4', generation_input_ref={'sha256':'a'*64},
+                    submitted_prompt='original', model='test')
+        shot = dict(status='completed', active_take_index=0, takes=[take], shot_id='shot_01')
+        self.assertIs(original_video_take(shot), take)
+        for changed in (dict(shot, takes=[take,take]),dict(shot,active_take_index=1),
+                        dict(shot,status='pending'),dict(shot,takes=[dict(take,task_id=None)])):
+            with self.assertRaises(ValueError):
+                original_video_take(changed)
 
     def test_wire_digest_uses_the_original_frozen_cli_file(self):
         from functools import partial

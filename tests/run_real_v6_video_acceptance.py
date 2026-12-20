@@ -25,6 +25,15 @@ def load_journal(path):
     return result
 
 
+def original_video_take(shot):
+    from shared.video_continuation import selected_take
+    identity = selected_take(shot)
+    require(len(shot['takes']) == 1, 'Exact test shot must have one original Take')
+    take = shot['takes'][shot['active_take_index']]
+    require(all(take.get(key) == value for key, value in identity.items()), 'Selected Take identity changed')
+    return take
+
+
 def pending_child(saved, state, parent_shot):
     """Only the exact never-submitted second target of the original two-shot case."""
     targets, jobs = saved.get('planned_targets'), saved.get('jobs')
@@ -310,8 +319,7 @@ def workflow_class():
                 if getattr(self, 'observation_only', False):
                     self.report['observation']['stage'] = 'original_artifact_verification'
                 shot = next(row for row in state['video_shots'] if row['shot_id'] == sid)
-                take = selected_take(shot)
-                require(len(shot['takes']) == 1, 'Exact test shot must have one original Take')
+                take = original_video_take(shot)
                 key = provider.request_key(jid, 'video', sid, 'primary')
                 row = original_receipt(rows, job_id=jid, cid=self.case['cid'], shot_id=sid, request_key=key, take=take)
                 receipt = db.decode(row['receipt']) or {}
