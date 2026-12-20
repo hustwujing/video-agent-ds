@@ -31,6 +31,7 @@ class Client:
         self.uid=None;self.cid=None;self.last_turn_id=None;self.username=None;self.pending_result=None
         self.flow=None
         self.rejection=None
+        self.last_response_ids=None
         self.journal=None;self.deadline=time.monotonic()+CASE_SECONDS;self.cleanup_deadline=None
 
     def remaining(self):
@@ -91,6 +92,8 @@ class Client:
                     self.rejection={'trace':response_headers.get('X-Trace-ID'),
                                     'request':response_headers.get('X-Request-ID'),
                                     'retry':response_headers.get('Retry-After'),'status':status}
+                self.last_response_ids=dict(trace_id=response_headers.get('X-Trace-ID'),
+                                            request_id=response_headers.get('X-Request-ID'))
                 return status,payload
         except BaseException as error:
             if record and self.journal.blocked:self.journal.unknown(record,error)

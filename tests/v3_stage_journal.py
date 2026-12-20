@@ -64,6 +64,7 @@ class StageJournal:
             raise ValueError('Evidence parent must be owned and private')
         sync_directory(self.output.parent.parent)
         self.blocked = False
+        self.audit = None
         self.report = {'status': 'running', 'passed': False, 'original_identity': original,
                        'limits': limits, 'stages': [], 'operations': [], 'cleanup_complete': False,
                        'replay': 'forbidden; interrupted identities require independent reconciliation',
@@ -106,7 +107,12 @@ class StageJournal:
         if self.report['stages'] and not self.report['stages'][-1].get('business_passed'):
             raise RuntimeError('Previous stage did not complete')
         self.report['stages'].append({'case': selector, 'status': 'running', 'business_passed': False})
+        if self.audit:
+            self.report['stages'][-1]['scope'] = self.audit.begin(selector)
         self.save()
+
+    def observed(self, name, action):
+        return self.audit.observe(name, action) if self.audit else action()
 
     def record(self, selector, **evidence):
         row = self.report['stages'][-1]
@@ -123,7 +129,10 @@ class StageJournal:
         self.report['operations'].append(entry)
         self.save()  # Must finish before the first SQL/remote side effect.
         try:
-            result = call()
+            if self.audit and operation == 'media_submit':
+                result = self.audit.observe('media.submit', call, tid=original['tid'])
+            else:
+                result = call()
             receipt = summarize(result)
         except BaseException as error:
             entry.update(status='unknown', error_type=type(error).__name__)
@@ -160,6 +169,19 @@ class StageJournal:
         complete = (error is None and cleanup_error is None and self.report['cleanup_complete']
                     and len(self.report['stages']) == len(SELECTORS)
                     and all(row['business_passed'] for row in self.report['stages']))
+        claims = {}
+        if self.audit:
+            try:
+                with wall_deadline(60):
+                    claims = self.audit.close(self.report, complete)
+                if complete:
+                    if tuple(claims) != SELECTORS:
+                        raise ValueError('Missing original stage proofs')
+                    self.report['process_acceptance'] = 'submitted for independent runner verification'
+            except BaseException as caught:
+                cleanup_error = cleanup_error or caught
+                complete = False
+                self.report['process_error_type'] = type(caught).__name__
         self.report.update(status='passed' if complete else 'failed', passed=bool(complete))
         try:
             self.save()
@@ -170,6 +192,7 @@ class StageJournal:
             print(json.dumps({'case': row['case'], 'passed': bool(complete and not cleanup_error),
                               'business_passed': row['business_passed'],
                               'cleanup_complete': self.report['cleanup_complete'],
+                              **({'acceptance': claims[row['case']]} if claims and complete and not cleanup_error else {}),
                               **row.get('evidence', {})}, ensure_ascii=False), flush=True)
         if error and cleanup_error:
             error.add_note('Stage cleanup/evidence also failed: ' + type(cleanup_error).__name__)

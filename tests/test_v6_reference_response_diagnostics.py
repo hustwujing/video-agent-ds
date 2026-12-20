@@ -23,6 +23,11 @@ EXPECTED_ERRORS = [{
     'injection_point': 'owned_malformed_reference_http', 'reason': 'invalid_response',
     'min_count': 13, 'max_count': 13,
     'expected_data_by_event': {'reference.search_outcome': {'retry_limit': 0}},
+}, {
+    'code': 'reference_source_unavailable', 'phase': 'reference_metadata',
+    'injection_point': 'owned_search_verification_http', 'reason': 'verification_required',
+    'min_count': 2, 'max_count': 2,
+    'expected_data_by_event': {'reference.search_outcome': {'retry_limit': 0}},
 }]
 
 CHILD = '''import json, sys
@@ -36,7 +41,7 @@ def fetch(url, headers, timeout, maximum):
         return response.status, dict(response.headers), read_body(response, maximum, 2), url
 @observe
 def run():
-    rows = _bilibili_search_json(fetch, sys.argv[1], {}, 'video_search')
+    rows = _bilibili_search_json(fetch, sys.argv[1], {}, sys.argv[2])
     return {'status': 'no_reliable_result', 'candidates': rows}
 print(json.dumps(run()))
 '''
@@ -47,6 +52,39 @@ class ReferenceResponseDiagnostics(unittest.TestCase):
         self.http = http_cases.BilibiliSearchOutcomes()
         self.addCleanup(self.http.doCleanups)
         self.http.setUp()
+
+    def test_request_scoped_challenge_stops_only_subsequent_source_searches(self):
+        from core import media_crawler
+        from shared.discovery_diagnostics import observe
+        @observe
+        def search():
+            self.assertFalse(media_crawler.search_bilibili_articles('first',http_fetcher=self.http.fetch))
+            self.assertFalse(media_crawler.search_bilibili_articles('second',http_fetcher=self.http.fetch))
+            self.assertFalse(media_crawler.search_bilibili_videos('third',http_fetcher=self.http.fetch))
+            return dict(status='candidates_need_confirmation',candidates=['other'])
+        self.http.replies['/type'] = 200, {'code':0,'data':{'v_voucher':'PRIVATE'}}
+        with self.assertLogs('xiaobai.events',level='INFO') as logs:
+            result = search()
+        self.assertEqual(self.http.counts['/type'],1)
+        self.assertEqual(result['warning_count'],1)
+        self.assertEqual(result['candidates'],['other'])
+        self.assertNotIn('PRIVATE',str(logs.output)+str(result))
+        self.http.replies['/type'] = 200, {'code':0,'data':{'result':[]}}
+        self.assertFalse(self.http.discover()['partial_result'])
+        self.assertEqual(self.http.counts['/type'],2)
+
+    def test_verification_marker_is_not_a_success_or_a_catch_all(self):
+        for marker in [None, 1, '', '   ', {}, []]:
+            self.http.replies['/type'] = 200, {'code': 0, 'data': {'v_voucher': marker}}
+            with self.assertLogs('xiaobai.events', level='INFO'):
+                result = self.http.discover(articles=True)
+            self.assertEqual(result['warnings'][0]['reason'], 'invalid_response')
+        for payload in ({'result': []}, {'result': [],'v_voucher': 'PRIVATE'}):
+            self.http.replies['/type'] = 200, {'code': 0, 'data': payload}
+            self.assertFalse(self.http.discover()['partial_result'])
+        self.http.replies['/type'] = 200, {'code': -352, 'data': {'v_voucher': 'PRIVATE'}}
+        with self.assertLogs('xiaobai.events', level='INFO'):
+            self.assertEqual(self.http.discover()['warnings'][0]['reason'],'api_rejected')
 
     def test_real_response_failures_survive_cli_and_host(self):
         malformed = [
@@ -65,15 +103,20 @@ class ReferenceResponseDiagnostics(unittest.TestCase):
             (gzip.compress(b'PRIVATE' * 700000), 'decompress', 'ValueError', {}),
         ]
         valid = {'code': 0, 'data': {'result': []}}
+        challenges = [({'code':0,'data':{'v_voucher':'PRIVATE'}}, 'result', None,
+                       {'result_type':'missing'}, stage) for stage in ('article_search','video_search')]
         observed = []
         with DirectToolEvidence(self._testMethodName, {'job_id': 'owned-reference-host'}) as evidence:
-            for value, phase, error_type, expected in [(valid, None, None, {}), *malformed, (valid, None, None, {})]:
+            empty = (valid, None, None, {}, 'video_search')
+            failures = [(*entry,'video_search') for entry in malformed]
+            for value, phase, error_type, expected, stage in [empty, *failures, *challenges, empty]:
                 with self.subTest(phase=phase, error_type=error_type, expected=expected):
                     self.http.replies['/type'] = 200, value
                     self.http.content_type = 'text/html' if expected.get('body_kind') == 'html' else 'application/json'
+                    challenge = phase == 'result' and error_type is None
                     def invoke():
                         child = subprocess.run([sys.executable, '-c', CHILD,
-                            f'http://127.0.0.1:{self.http.server.server_port}/type'], cwd=ROOT,
+                            f'http://127.0.0.1:{self.http.server.server_port}/type', stage], cwd=ROOT,
                             env={**os.environ, 'PYTHONPATH': str(ROOT / 'experiments/video-agent') + os.pathsep + str(ROOT),
                                  'XIAOBAI_DATA': self.http.temp.name, 'XIAOBAI_SERVICE': 'edit-cli',
                                  'XIAOBAI_LOG_LEVEL': 'INFO'}, timeout=15, check=True,
@@ -85,7 +128,15 @@ class ReferenceResponseDiagnostics(unittest.TestCase):
                         if phase:
                             original = outcomes[0]['response_diagnostic']
                             self.assertEqual(original['parse_phase'], phase)
-                            self.assertEqual(original['exception_type'], error_type)
+                            if challenge:
+                                self.assertNotIn('exception_type',original)
+                                self.assertEqual(outcomes[0]['stage'],stage)
+                                self.assertEqual(outcomes[0]['reason'],'verification_required')
+                                self.assertEqual(result['warnings'][0]['reason'],'verification_required')
+                                self.assertIn('B 站要求额外验证',result['user_message'])
+                                self.assertEqual(outcomes[0]['retry_limit'],0)
+                            else:
+                                self.assertEqual(original['exception_type'],error_type)
                             self.assertEqual(original['response_status'], 200)
                             self.assertEqual(original['content_type'], self.http.content_type)
                             raw = value if isinstance(value, bytes) else json.dumps(value).encode()
@@ -110,21 +161,24 @@ class ReferenceResponseDiagnostics(unittest.TestCase):
                         return result
                     evidence.call('reference.cli', invoke,
                         lambda result: {'result_category': result['status'], 'result_count': len(result['candidates'])},
-                        injection_point='owned_malformed_reference_http' if phase else None)
+                        injection_point='owned_search_verification_http' if challenge else
+                                        'owned_malformed_reference_http' if phase else None)
 
             def verify_calls():
-                self.assertEqual([call['name'] for call in evidence.calls], ['reference.cli'] * 15)
-                self.assertEqual(dict(self.http.counts), {'/type': 15})
-                return {'submit_count': 15, 'expected_count': 15}
+                self.assertEqual([call['name'] for call in evidence.calls], ['reference.cli'] * 17)
+                self.assertEqual(dict(self.http.counts), {'/type': 17})
+                return {'submit_count': 17, 'expected_count': 17}
 
             def verify_host():
                 faults = [row for row in evidence.collector.observations if row['signals']]
-                self.assertEqual(len(faults), 13)
-                for row in faults:
+                self.assertEqual(len(faults), 15)
+                for index,row in enumerate(faults):
                     self.assertEqual(row['identities']['job_id'], 'owned-reference-host')
-                    self.assertEqual(row['injection_point'], 'owned_malformed_reference_http')
-                self.assertEqual(sum(len(rows) for rows in observed), 13)
-                return {'matched_count': 13, 'expected_count': 13}
+                    self.assertEqual(row['injection_point'], 'owned_malformed_reference_http' if index<13
+                                     else 'owned_search_verification_http')
+                    self.assertEqual(row['reason'],'invalid_response' if index<13 else 'verification_required')
+                self.assertEqual(sum(len(rows) for rows in observed), 15)
+                return {'matched_count': 15, 'expected_count': 15}
 
             evidence.assertion('dedicated_tools_first', verify_calls)
             evidence.assertion('no_duplicate_side_effects', verify_calls)

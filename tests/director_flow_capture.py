@@ -11,6 +11,8 @@ ROUTES = {
     'user_ambiguous_flip_flop': CATALOG | {'ask_user'},
     'user_duplicate_click': set(),
     'user_restart_and_resume': set(),
+    'live_v4_script': CATALOG | {'ask_user','plan_init','read_file'},
+    'live_v4_discovery': {'ask_user','image_search','read_file','report_progress','asset_list'},
     'user_wrong_type_attachment': {'read_file','report_progress','ask_user'},
     'user_cancel_and_resume': set(),
     'user_complex_plan_only': CATALOG | {'ask_user','plan_init','plan_patch','read_file'},
@@ -66,6 +68,8 @@ class DirectorCapture(HelpCapture):
             raise ValueError('Incomplete original director work')
         kinds = {'director_extract_qc_continuation':'extract_qc','exact_reference_video_audit':'video_read'}
         expected = [kinds[self.selector]] if self.selector in kinds else []
+        if self.selector=='live_v4_discovery':
+            expected=['image_search','image_search']
         if [r['kind'] for r in jobs] != expected or any(r['status'] != 'completed' for r in jobs):
             raise ValueError('Unexpected media work in real director scenario')
         self.turns = {r['id']:r['status'] for r in turns}
@@ -107,7 +111,9 @@ class DirectorCapture(HelpCapture):
                 raise ValueError('Director lifecycle does not match SQL')
             starts = [r['identities'].get('model_request_id') for r in director if r['event']=='model.http.start']
             ends = [r for r in director if r['event']=='model.http.end']
-            if (not all(starts) or len(set(starts))!=len(starts) or state=='completed' and not starts
+            local_patch = self.selector=='live_v4_script' and tid==self.script_edit
+            if (not all(starts) or len(set(starts))!=len(starts) or (state=='completed' and not starts and not local_patch)
+                    or (local_patch and starts)
                     or starts != [r['identities'].get('model_request_id') for r in ends]
                     or state=='completed' and any(r.get('outcome')!='completed' for r in ends)):
                 raise ValueError('Model request receipts incomplete')
@@ -131,6 +137,10 @@ class DirectorCapture(HelpCapture):
                               phase_refs={k:[v] for k,v in self.refs.items()}, errors=[]),
             tool_routing=dict(complete=True, sources=sources, **route))
         policy = dict(schema_version=1, log_phases=PHASES, agent_required=False, expected_errors=[])
-        gate = evaluate_collected(dict(selector=self.selector, acceptance_policy=policy), claim, collection)
+        case = dict(selector=self.selector, acceptance_policy=policy)
+        if self.selector in ('live_v4_script','live_v4_discovery'):
+            self.review_claim(rows,calls,claim,policy,case)
+        gate = evaluate_collected(case, claim, collection)
+        self.gate_status = gate['status']
         _save(self.directory / 'review.json', dict(gate=gate, claim=claim))
         result.update(acceptance=runner_claim(claim), passed=gate['status']=='passed')

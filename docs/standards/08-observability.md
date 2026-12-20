@@ -272,3 +272,7 @@ CLI 的权限和未分类执行失败事件必须沿用抛给上层的 Failure�
 MCP 失败终态的 result_count=0 仅表示未向调用方交付工具结果。是否已产生外部副作用仍以 side_effect_state 和原回执为准。验收须分别核对当前调用下的 mcp.start、mcp.end、纠正记录与业务返回。
 
 director.append.unknown 记录子输入和父轮次、错误码、阶段、零重试及未知副作用。区分运输异常 append_transport_failed 和无效回执 invalid_append_receipt，不记录回执正文。turn.end 的 failed_count 按最终状态计算。原模型请求继续独立留痕。
+
+### 搜索验证的诊断边界
+
+检索子进程和 Media Worker 保留 reference.search_outcome，原因 verification_required 仅限视频或专栏搜索。必须核对原阶段、HTTP 状态、固定字段类型与响应摘要。禁止记录验证值、上游正文和请求地址。线上仍按异常审查。受控故障注入限两个明确的测试步骤。

@@ -6399,7 +6399,7 @@
           "cleanup"
         ],
         "expected_errors": [],
-        "agent_required": false,
+        "agent_required": true,
         "required_reviews": [
           "process_logs",
           "tool_routing"
@@ -6450,7 +6450,7 @@
           "cleanup"
         ],
         "expected_errors": [],
-        "agent_required": false,
+        "agent_required": true,
         "required_reviews": [
           "process_logs",
           "tool_routing"
@@ -6889,7 +6889,7 @@
           "cleanup"
         ],
         "expected_errors": [],
-        "agent_required": false,
+        "agent_required": true,
         "required_reviews": [
           "process_logs",
           "tool_routing"
@@ -19784,8 +19784,19 @@
           "delivery",
           "cleanup"
         ],
-        "expected_errors": [],
-        "agent_required": false,
+        "expected_errors": [
+          {
+            "code": "session_missing",
+            "phase": "authorization",
+            "injection_point": "anonymous_card_preview",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "status": 401
+            }
+          }
+        ],
+        "agent_required": true,
         "required_reviews": [
           "process_logs",
           "tool_routing"
@@ -19841,8 +19852,19 @@
           "delivery",
           "cleanup"
         ],
-        "expected_errors": [],
-        "agent_required": false,
+        "expected_errors": [
+          {
+            "code": "interaction_http_conflict",
+            "phase": "interaction_response",
+            "injection_point": "superseded_script_card",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "status": 409
+            }
+          }
+        ],
+        "agent_required": true,
         "required_reviews": [
           "process_logs",
           "tool_routing"
@@ -50062,7 +50084,7 @@
       "suite_args": [
         "ReferenceResponseDiagnostics.test_real_response_failures_survive_cli_and_host"
       ],
-      "evidence_scope": "13 injected malformed responses and two valid empty reads over local HTTP and real CLI processes; no public upstream or paid requests",
+      "evidence_scope": "13 malformed responses, two search verification challenges and two valid empty reads over local HTTP and real CLI processes; no public upstream or paid requests",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -50076,6 +50098,19 @@
             "reason": "invalid_response",
             "min_count": 13,
             "max_count": 13,
+            "expected_data_by_event": {
+              "reference.search_outcome": {
+                "retry_limit": 0
+              }
+            }
+          },
+          {
+            "code": "reference_source_unavailable",
+            "phase": "reference_metadata",
+            "injection_point": "owned_search_verification_http",
+            "reason": "verification_required",
+            "min_count": 2,
+            "max_count": 2,
             "expected_data_by_event": {
               "reference.search_outcome": {
                 "retry_limit": 0

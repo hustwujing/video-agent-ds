@@ -1127,7 +1127,7 @@ def build():
         suite_args=['ReferenceResponseDiagnostics.'+selector],
         asserts=['partial_result_preserved','bounded_response_diagnostics','original_identity_preserved',
                  'process_log_review','tool_path_review','no_unexplained_errors','no_duplicate_side_effects'],
-        evidence_scope='13 injected malformed responses and two valid empty reads over local HTTP and real CLI processes; no public upstream or paid requests')
+        evidence_scope='13 malformed responses, two search verification challenges and two valid empty reads over local HTTP and real CLI processes; no public upstream or paid requests')
     selector='test_original_completion_persists_notice_and_history_preserves_it'
     add(cases,'RM-V6-SEARCH-ERROR-PUBLICATION',[selector],
         'tests/test_v6_search_error_publication.py',
@@ -1314,6 +1314,8 @@ def build():
             case['acceptance_policy'].update(V6_WORKFLOW_POLICY)
         if case['suite_command']=='tests/run_real_v6_video_acceptance.py':
             case['acceptance_policy'].update(V6_VIDEO_POLICY)
+        if case['selector'] in ('adapter_agent_report_real','paid_edit_change_mind','paid_edit_restart_mid_execution'):
+            case['acceptance_policy']['agent_required'] = True
         if case['selector']=='director_agent_custom_work_continuation':
             case['acceptance_policy']['agent_required'] = True
             case['acceptance_policy']['log_phases'].append('verification')
@@ -1387,6 +1389,9 @@ def build():
             else:
                 case['acceptance_policy'].update(EXPORT_LIMIT_POLICY)
             case['impacts']=list(dict.fromkeys([*case['impacts'],'materials','mysql','storage','capacity']))
+        if case['suite_command']=='tests/run_real_v4_workflows.py':
+            policies=runpy.run_path(str(ROOT/'scripts/v4_live_denials.py'))['POLICIES']
+            case['acceptance_policy'].update(agent_required=True,expected_errors=[policies[case['selector']]])
         if case['suite_command']=='tests/run_real_material_exports.py':
             case['acceptance_policy']['expected_errors']=[dict(code='session_not_found',
                 phase='authorization', injection_point='revoked_export_session',

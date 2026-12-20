@@ -47,7 +47,7 @@ import urllib.parse
 import urllib.request
 import uuid
 import zlib
-from shared.discovery_diagnostics import ReferenceSourceError, record
+from shared.discovery_diagnostics import ReferenceSourceError, bilibili_search_blocked, record
 from shared.reference_response import ResponseDiagnostic
 from shared.http_read import decode_body, read_body
 from functools import lru_cache
@@ -552,6 +552,12 @@ def _bilibili_search_json(fetch, url, headers, stage):
             _bilibili_source_failure(stage, 'api_rejected', api_code=code, diagnostic=diagnostic)
             return []
         diagnostic.phase('result')
+        payload = data.get('data')
+        if (isinstance(payload, dict) and len(payload) == 1
+                and isinstance(payload.get('v_voucher'), str) and payload['v_voucher'].strip()):
+            # A verification challenge is neither an empty page nor a retry grant.
+            _bilibili_source_failure(stage, 'verification_required', diagnostic=diagnostic)
+            return []
         items = data['data']['result']
         if not isinstance(items, list):
             raise ValueError('Invalid API result list')
@@ -682,7 +688,7 @@ def search_bilibili_videos(
     page = integer(page, 'page', 1, MAX_PAGE)
 
     kw = str(keyword or "").strip()
-    if not kw:
+    if not kw or bilibili_search_blocked():
         return []
     fetch = http_fetcher or (lambda u, h, t, m: http_get_bytes(u, h, t, m, allow_trusted_cdn=True))
     buvid3, img_key, sub_key = _get_bilibili_wbi_context(http_fetcher=http_fetcher, use_cache=(http_fetcher is None))
@@ -750,7 +756,7 @@ def search_bilibili_articles(
     page = integer(page, 'page', 1, MAX_PAGE)
 
     kw = str(keyword or "").strip()
-    if not kw:
+    if not kw or bilibili_search_blocked():
         return []
     fetch = http_fetcher or (lambda u, h, t, m: http_get_bytes(u, h, t, m, allow_trusted_cdn=True))
     buvid3, img_key, sub_key = _get_bilibili_wbi_context(http_fetcher=http_fetcher, use_cache=(http_fetcher is None))

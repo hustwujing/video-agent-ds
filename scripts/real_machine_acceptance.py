@@ -14,7 +14,7 @@ import re
 from shared.errors import safe_reason
 from shared.error_diagnostics import observed_boundary
 from shared.sandbox_issues import runner_failure, safe_failure
-from scripts import corrupt_video_evidence, message_rejections
+from scripts import corrupt_video_evidence, message_rejections, v4_live_denials
 
 
 HASH = re.compile(r'[0-9a-f]{64}')
@@ -354,6 +354,7 @@ class ProcessCollector:
             observation['failed_video_probe'] = True
         if event in ('http.server.end', 'admission.rejected'):
             message_rejections.observe(record, observation)
+            v4_live_denials.observe(record, observation)
         self.observations.append(observation)
         self._queue_observe(record, observation)
 
@@ -594,6 +595,9 @@ def evaluate_collected(case, evidence, collection, *, single_selector=False, for
                 if len(probes) != 1:
                     missing.append('missing_original_host_cleanup_probe')
     rejections = {}
+    if case.get('suite_command')=='tests/run_real_v4_workflows.py' and isinstance(evidence,dict):
+        rejections = v4_live_denials.bind(case.get('selector'),owned.get('conversation_id'),
+                                          evidence.get('denied_requests'),collection['observations'])
     if (case.get('suite_command') == 'tests/run_real_user_chaos_matrix.py'
             and case.get('selector') in message_rejections.CASES):
         rejections = message_rejections.bind(case['selector'], owned.get('conversation_id'), collection['observations'])

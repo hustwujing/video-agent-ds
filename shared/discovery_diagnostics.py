@@ -26,7 +26,8 @@ _MESSAGES = {
 class ReferenceSourceError(RuntimeError):
     """Fixed, public read-only source failure; never carries upstream text."""
     STAGES = frozenset({'bootstrap', 'nav', 'video_search', 'article_search', 'detail'})
-    REASONS = frozenset({'http_non200', 'api_rejected', 'invalid_response', 'transport_error', 'missing_keys'})
+    REASONS = frozenset({'http_non200', 'api_rejected', 'invalid_response', 'transport_error', 'missing_keys',
+                         'verification_required'})
 
     def __init__(self, stage, reason, *, status=None, api_code=None, diagnostic=None):
         if stage not in self.STAGES or reason not in self.REASONS:
@@ -38,7 +39,15 @@ class ReferenceSourceError(RuntimeError):
         self.stage, self.reason, self.status, self.api_code = stage, reason, status, api_code
         self.data = {key: value for key, value in (('http_status', status), ('api_code', api_code)) if value is not None}
         self.diagnostic = safe_response_diagnostic(diagnostic)
-        if status == 429:
+        if reason == 'verification_required':
+            proof = self.diagnostic
+            if (stage not in ('article_search', 'video_search') or status is not None or api_code is not None
+                    or proof.get('parse_phase') != 'result' or proof.get('response_status') != 200
+                    or proof.get('code_type') != 'integer' or proof.get('data_type') != 'object'
+                    or proof.get('result_type') != 'missing' or not proof.get('response_sha256')):
+                raise ValueError('Invalid reference search challenge')
+            self.public_message = 'B 站要求额外验证，本次未能获取该来源的搜索结果'
+        elif status == 429:
             self.public_message = '参考网站暂时限制了访问频率'
         elif status in (401, 403, 412) or reason == 'api_rejected':
             self.public_message = '参考网站暂时拒绝了访问请求'
@@ -71,6 +80,7 @@ class _Diagnostics:
         self.lock = Lock()
         self.records = {}
         self.count = 0
+        self.search_verification_required = False
 
     def add(self, code, source, error):
         if code not in _MESSAGES:
@@ -80,6 +90,8 @@ class _Diagnostics:
         first = False
         with self.lock:
             self.count += 1
+            if isinstance(error, ReferenceSourceError) and error.reason == 'verification_required':
+                self.search_verification_required = True
             if key not in self.records and len(self.records) < MAX_WARNINGS:
                 self.records[key] = {'count': 0, 'error_type': type(error).__name__[:64] if error else ''}
                 if isinstance(error, ReferenceSourceError):
@@ -98,6 +110,15 @@ class _Diagnostics:
     def snapshot(self):
         with self.lock:
             return self.count, [(code, source, dict(value)) for (code, source), value in self.records.items()]
+
+
+def bilibili_search_blocked():
+    # Only subsequent lookups sharing this request. No cross-user cache or retry.
+    current = _current.get()
+    if current is None:
+        return False
+    with current.lock:
+        return current.search_verification_required
 
 
 def record(code, source, error=None):

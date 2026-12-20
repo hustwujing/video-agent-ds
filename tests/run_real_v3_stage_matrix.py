@@ -145,6 +145,7 @@ def discovery_evidence(result):
         return {'partial_result': False, 'warnings': []}
     messages = {
         'discovery_source_unavailable': {'部分检索来源未能返回可用结果', '参考网站暂时限制了访问频率',
+            'B 站要求额外验证，本次未能获取该来源的搜索结果',
             '参考网站暂时拒绝了访问请求', '参考网站暂时无法提供服务', '暂时无法读取部分参考来源'},
         'discovery_image_unavailable': {'部分参考图片未能下载或通过校验'},
         'discovery_filter_unavailable': {'图片智能筛选未完成，保留原候选顺序'},
@@ -174,14 +175,27 @@ def discovery_evidence(result):
             'warnings': [{key: item[key] for key in fields} for item in warnings]}
 
 
+def analysis_request(asset_id):
+    from shared import video_analysis
+    request = dict(asset_id=asset_id,user_confirmed=True,creative_goal='拆解手势舞镜头',max_shots=4)
+    video_analysis.validate(dict(action='create',**request))
+    return request
+
+
 def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output',type=Path,help='New report in an owned private DATA directory; existing files are refused')
+    parser.add_argument('--process-log',action='append',default=[],type=Path)
     args=parser.parse_args(argv)
     require_enabled()
     uid,cid,tid,lease=(db.ident() for _ in range(4))
     original={'uid':uid,'cid':cid,'tid':tid,'lease':lease,'username':'real-material-'+uid[:12]}
     journal=StageJournal(args.output,original,stage_limits())
+    from v3_stage_capture import StageCapture, measurements, reported
+    if args.process_log:
+        journal.audit=StageCapture(args.process_log,journal.output)
+    def cli(command,*pos,**options):
+        return journal.observed(command[0],lambda:run_cli(command,*pos,**options))
     print(json.dumps({'event':'stage_matrix.evidence','output':str(journal.output)}),flush=True)
     case=None;results=[];current='adapter_catalog_real';error=None
     deadline=wall_deadline();deadline.__enter__()
@@ -189,10 +203,10 @@ def main(argv=None):
         journal.start(current)
         items=select_items((('shared','platform'),('shared','shared_assets'),('blueprint','bp_gesture_control_dance'),('character','char_dafeiyu')))
         case=journal.invoke('create_fixture',original,lambda:create_case(items,original_identity=original),lambda result:dict(result))
-        catalog=search('手指舞',['blueprint'],{},5,0)
+        catalog=journal.observed('catalog.search',lambda:search('手指舞',['blueprint'],{},5,0))
         candidates=catalog['results']
         assert 1<=len(candidates)<=5 and any(row['id']=='bp_gesture_control_dance' for row in candidates), 'Expected template missing from bounded search results'
-        detail,item_id,item_version=get_located('blueprint','bp_gesture_control_dance');assert len(detail['slots'])==3
+        detail,item_id,item_version=journal.observed('catalog.get_located',lambda:get_located('blueprint','bp_gesture_control_dance'));assert len(detail['slots'])==3
         results.append(journal.record(current,top=candidates[0]['id'],matched_ids=[row['id'] for row in candidates],item_id=item_id,item_version=item_version))
 
         current='adapter_plan_real'
@@ -200,36 +214,37 @@ def main(argv=None):
         store=ObjectStore()
         with tempfile.TemporaryDirectory(dir=DATA/'tmp') as folder,library_paths.pinned_task('turn',case['tid'],case['cid']):
             workspace=Path(folder)/case['cid'];workspace.mkdir()
-            plan=run_cli(['plan-init','--blueprint','bp_gesture_control_dance','--variant','gesture_7s',
+            plan=cli(['plan-init','--blueprint','bp_gesture_control_dance','--variant','gesture_7s',
                 '--slots-json','{"Slot_Dancer":"char_dafeiyu"}','--aspect-ratio','9:16','--enable-audio','false',
                 '--conversation-id',case['cid'],'--hook-title','V3 全阶段真机'],workspace)
             assert plan['schema_version']=='video_agent.run_state/v6' and not plan['missing_gaps'];run_id=plan['run_id']
-            plan=run_cli(['plan-patch','--run-id',run_id,'--stage','shot_states','--payload-json','{"shot_states":{"shot_02":"skip"}}'],workspace)
+            plan=cli(['plan-patch','--run-id',run_id,'--stage','shot_states','--payload-json','{"shot_states":{"shot_02":"skip"}}'],workspace)
             assert next(shot for shot in plan['video_shots'] if shot['shot_id']=='shot_02')['shot_state']=='skip'
             results.append(journal.record('adapter_plan_real',run_id=run_id,shots=len(plan['video_shots'])))
 
             current='adapter_preprocess_real'
             journal.start(current)
-            prep=run_cli(['media-preprocess','--run-id',run_id,'--shots','shot_01','--dry-run'],workspace)
+            prep=cli(['media-preprocess','--run-id',run_id,'--shots','shot_01','--dry-run'],workspace)
             results.append(journal.record('adapter_preprocess_real',keys=sorted(prep)[:10]))
             current='adapter_style_frame_real'
             journal.start(current)
-            frame=run_cli(['extract-style-frame','--run-id',run_id,'--source','shot_01','--timestamp-sec','0.5','--frame-id','real_stage_frame'],workspace)
+            frame=cli(['extract-style-frame','--run-id',run_id,'--source','shot_01','--timestamp-sec','0.5','--frame-id','real_stage_frame'],workspace)
             assert Path(frame['local_path']).is_file();results.append(journal.record('adapter_style_frame_real',frame_id=frame['frame_id']))
             current='adapter_post_assemble_real'
             journal.start(current)
-            post=run_cli(['post-assemble','--run-id',run_id,'--resolution','480p','--fallback-source'],workspace,editing=True,timeout=600)
+            post=cli(['post-assemble','--run-id',run_id,'--resolution','480p','--fallback-source'],workspace,editing=True,timeout=600)
             output=Path(post.get('output_video') or post.get('video_path') or post.get('mp4_path'));assert output.is_file()
-            run_cli(['plan-patch','--run-id',run_id,'--stage','subtitles','--payload-json',
+            cli(['plan-patch','--run-id',run_id,'--stage','subtitles','--payload-json',
                 '{"hook_title":"不同题材竖屏验证","subtitles":[{"shot_id":"shot_01","start_ms":200,"end_ms":1800,"text":"这是一条通用字幕"}]}'],workspace)
-            vertical=run_cli(['post-assemble','--run-id',run_id,'--editing-preset','edit_douyin_hook_frame','--resolution','480p','--fallback-source'],workspace,editing=True,timeout=600)
+            vertical=cli(['post-assemble','--run-id',run_id,'--editing-preset','edit_douyin_hook_frame','--resolution','480p','--fallback-source'],workspace,editing=True,timeout=600)
             assert 'douyin_hook_banner' in vertical['burned_overlays'] and any(item=='libass' or item.startswith('png_subtitles(') for item in vertical['burned_overlays'])
             results.append(journal.record('adapter_post_assemble_real',bytes=output.stat().st_size,vertical_overlays=vertical['burned_overlays']))
             source=next(shot for shot in plan['video_shots'] if shot['shot_id']=='shot_01')['source_clip_local'];source_path=Path(source);assert source_path.is_file()
             source_ref=journal.invoke('attach_source', {'cid':case['cid'],'path':str(source_path),'bytes':source_path.stat().st_size},
                                       lambda:ObjectStore.attachments().put(source_path),lambda ref:{'object_fingerprint':db.fingerprint(ref)})
-            current_plan=run_cli(['run-get','--run-id',run_id],workspace)
+            current_plan=cli(['run-get','--run-id',run_id],workspace)
             prepared_script=script_confirmation.prepare(current_plan)
+            measured=measurements(output)
             manifest=journal.invoke('snapshot_workspace',{'cid':case['cid'],'run_id':run_id},
                                     lambda:store.snapshot(workspace,portable=True),lambda result:{'manifest_fingerprint':db.fingerprint(result),'entries':len(result)})
             selected_output=output.resolve().relative_to(workspace.resolve()).as_posix()
@@ -249,7 +264,7 @@ def main(argv=None):
             return conversation
         conversation=journal.invoke('publish_workspace', {**case,'run_id':run_id,'asset_id':asset_id,'manifest_fingerprint':db.fingerprint(manifest)},
                                     publish_workspace,lambda result:{'conversation_id':result['id']})
-        with library_paths.pinned_conversation(case['cid']):view=pinned_view(conversation,case['cid'],run_id)
+        with library_paths.pinned_conversation(case['cid']):view=journal.observed('pinned_view',lambda:pinned_view(conversation,case['cid'],run_id))
         assert view['run_id']==run_id and view['readable_shots']
         assert view['script_confirmed'] is False and view['script_confirmation_version']==prepared_script['content_hash']
         results.append(journal.record('adapter_run_view_real',artifacts=len(view['artifacts']),script_confirmed=False))
@@ -269,17 +284,22 @@ def main(argv=None):
         current='adapter_reference_analyze_real'
         journal.start(current)
         new_turn(case,'确认分析我上传的视频',journal)
-        analyze_jid,analysis=submit_and_wait(case,'reference_analyze','',{'asset_id':asset_id,'user_confirmed':True,'creative_goal':'拆解手势舞镜头','max_shots':4,'title':'真实参考分析'},journal)
+        analyze_jid,analysis=submit_and_wait(case,'reference_analyze','',analysis_request(asset_id),journal)
         results.append(journal.record('adapter_reference_analyze_real',job_id=analyze_jid,result_keys=sorted(analysis)[:12]))
 
         current='adapter_agent_report_real'
         journal.start(current)
         new_turn(case,'请核验指定视频的尺寸和文件字节数，返回实测报告',journal)
         edit_jid,edit_result=submit_and_wait(case,'agent_edit',run_id,{
-            'instruction':'核验所选视频的尺寸和文件字节数，返回实测报告。由沙箱 Agent 自行选择工具和实现。',
+            'instruction':'请实测所选视频的像素宽高和文件字节数，自行选择工具。完成后在 edit_kit.finish_task 的 summary 中仅填写“{宽}x{高}, {大小}字节”。将花括号连同其中的内容替换为实测十进制整数，不加千位分隔符。',
             'title':'实际环境报告','input_mode':'selected','result_mode':'text','expected_artifacts':[],
             'input_refs':[{'ref':'workspace:'+selected_output,'role':'source'}]},journal)
-        wait_cleanup(case,edit_jid);results.append(journal.record('adapter_agent_report_real',job_id=edit_jid,execution=bool(edit_result.get('execution'))))
+        wait_cleanup(case,edit_jid)
+        if journal.audit:
+            journal.audit.record_sql(case['cid'])
+        if not reported(edit_result,measured):
+            raise ValueError('Original sandbox report differs from FFprobe or file length')
+        results.append(journal.record('adapter_agent_report_real',job_id=edit_jid,verified=True,**measured))
     except BaseException as caught:
         error=caught
         raise

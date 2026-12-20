@@ -34,8 +34,9 @@ class Workflow:
             raise ValueError('V4 evidence parent must be owned and private')
         self.client = Client()
         self.failed = False
+        self.capture = None
         self.report = {'case': name, 'passed': False, 'business_passed': False, 'steps': [], 'requests': [],
-                       'cleanup_complete': False, 'process_acceptance': 'needs_review; requires original process logs',
+                       'cleanup_complete': False, 'denied_requests': [], 'process_acceptance': 'needs_review; requires original process logs',
                        'limits': {'case_seconds': 1800, 'api_response_bytes': 2*1024*1024,
                                   'preview_bytes': 8*1024*1024, 'report_bytes': 256*1024,
                                   'workflow_submissions': 32, 'steps': 24},
@@ -213,6 +214,9 @@ class Workflow:
                 content = response.read(8*1024*1024 + 1)
                 if len(content) > 8*1024*1024:
                     raise ValueError('Preview exceeds eight MiB')
+                if self.capture and not authenticated:
+                    self.report['denied_requests'].append(dict(trace_id=response.headers.get('X-Trace-ID'),
+                                                               request_id=response.headers.get('X-Request-ID')))
                 return response.status, content, {key: response.headers.get(key) for key in ('Content-Length','Content-Type','Content-Range')}
 
     def preview(self, card):
@@ -274,6 +278,21 @@ class Workflow:
                 self.report.update(cleanup='retained_for_reconciliation', cleanup_error_type=type(caught).__name__)
         self.report['passed'] = bool(error is None and secondary is None and self.report['business_passed']
                                      and self.report['cleanup_complete'])
+        if self.capture:
+            try:
+                if self.report['passed']:
+                    self.capture.record_workflow(self.report)
+                    self.capture.finish_flow(self.report)
+                    self.report['process_acceptance']=self.capture.gate_status
+            except BaseException as caught:
+                secondary=secondary or caught
+                self.report.update(passed=False,process_error_type=type(caught).__name__)
+            finally:
+                if not self.capture.finished:
+                    try:
+                        self.capture.capture.finish(directory=self.capture.directory)
+                    except BaseException as caught:
+                        secondary=secondary or caught
         try:
             self.save()
         except BaseException as caught:
@@ -282,12 +301,15 @@ class Workflow:
                           'business_passed': self.report['business_passed'],
                           'cleanup_complete': self.report['cleanup_complete'],
                           'error_type': type(error or secondary).__name__ if error or secondary else None,
-                          'output': str(self.output)}, ensure_ascii=False), flush=True)
+                          'output': str(self.output), **{k:self.report[k] for k in ('acceptance','conversation_id')
+                                                         if k in self.report}}, ensure_ascii=False), flush=True)
         if error and secondary:
             error.add_note('V4 final evidence/cleanup also failed: ' + type(secondary).__name__)
         elif secondary:
             raise secondary
         elif error is None and not self.report['passed']:
+            if self.report['cleanup_complete']:
+                raise RuntimeError('V4 process evidence did not pass; original cleanup complete')
             raise RuntimeError('Original V4 cleanup did not complete; retained for reconciliation')
 
 
@@ -337,6 +359,8 @@ def script(flow):
     assert updated['plan_version'] != first['plan_version']
     flow.call('POST', flow.path + '/interactions/' + first['id'] + '/responses',
               {'request_id': db.ident(), 'revision': first['revision'], 'action': 'confirm'}, expected=(409,))
+    if flow.capture:
+        flow.report['denied_requests'].append(flow.client.last_response_ids)
     flow.step('edit_invalidates_original', turn_id=edited['turn_id'], version=updated['plan_version'])
     request, receipt = flow.reply(updated, 'confirm')
     assert flow.call('POST', flow.path + '/interactions/' + updated['id'] + '/responses', request, expected=(202,)) == receipt
@@ -356,12 +380,19 @@ def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument('--case', choices=['discovery', 'script'], required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--process-log',action='append',default=[])
     args = parser.parse_args(argv)
     if os.getenv('XIAOBAI_RUN_REAL_V4') != '1':
         raise RuntimeError('Set XIAOBAI_RUN_REAL_V4=1 only for authorized post-deployment canaries')
     if args.output.exists():
         raise RuntimeError('Evidence already exists; reconcile that run before starting another')
     flow = Workflow('live_v4_' + args.case, args.output)
+    if args.process_log:
+        from real_edit_acceptance import log_argument
+        from v4_workflow_capture import V4Capture
+        flow.capture=V4Capture([log_argument(item) for item in args.process_log],
+                               args.output.with_suffix('.process'),flow.report['case'])
+        flow.capture.preflight()
     error = None
     try:
         with wall_deadline(min(1800, flow.client.remaining())):

@@ -50,7 +50,9 @@ def wait_accepted(jid,budget,timeout=180):
     deadline=time.monotonic()+timeout
     while time.monotonic()<deadline:
         rows=attempts(jid,budget)
-        if any(row['state'] in {'accepted','completed'} and row['task_id'] for row in rows):return rows
+        if any(row['state']=='completed' for row in rows):
+            raise ValueError('Original task already completed before cancellation')
+        if len(rows)==1 and rows[0]['state']=='accepted' and rows[0]['task_id']:return rows
         time.sleep(1)
     raise TimeoutError('Provider did not accept the paid canary')
 
@@ -196,7 +198,7 @@ def update_original_sandbox(cur,case,follow,jid):
     cur.execute("INSERT INTO turns(id,conversation_id,owner_id,dedupe_key,source,payload,status,root_turn_id,root_queued_at) "
                 "VALUES(%s,%s,%s,%s,'user',%s,'running',%s,UNIX_TIMESTAMP(NOW(6))*1000)",
                 (follow,case['cid'],case['uid'],follow,db.encode({'text':'改变想法：不要第一版，改成第二版文字方案'}),follow))
-    reply=sandbox_agents.update(cur,case['cid'],follow,jid,'改变想法：停止原来的表述，最终只回复“第二版剪辑计划已完成”。',[],extra={'result_mode':'text','input_refs':[]})
+    reply=sandbox_agents.update(cur,case['cid'],follow,jid,'改变想法：停止原来的表述，用 edit_kit.finish_task 完成任务，summary 仅填“第二版剪辑计划已完成”。',[],extra={'result_mode':'text','input_refs':[]})
     if reply['status']!='accepted':raise RuntimeError('Mid-edit update was not accepted')
     cur.execute("UPDATE turns FORCE INDEX (uk_turn_id) SET status='completed' WHERE id=%s AND conversation_id=%s "
                 "AND owner_id=%s AND status='running' AND cancel_requested IS NULL AND is_deleted=0",
@@ -220,17 +222,23 @@ def sandbox_case(selector,*,restart=False,update=False,budget):
     case=None
     try:
         items=select_items((('shared','platform'),('shared','shared_assets')));case=budget.create_case(items)
-        spec={'protocol_version':2,'title':'中途控制真机剪辑','instruction':'先使用 shell 执行 sleep 45，再回复“第一版剪辑计划已完成”。',
+        spec={'protocol_version':2,'title':'中途控制真机剪辑','instruction':'先使用 shell 执行 sleep 45，再用 edit_kit.finish_task 完成任务，summary 仅填“第一版剪辑计划已完成”。',
               'input_mode':'none','input_refs':[],'result_mode':'text','expected_artifacts':[],'harness':'deepseek'}
         attempt=budget.begin_sandbox(case,spec)
-        result=media.submit(case['cid'],case['lease'],case['tid'],'agent_edit','',spec);jid=result['job_id']
+        def dispatch():
+            return media.submit(case['cid'],case['lease'],case['tid'],'agent_edit','',spec)
+        result=budget.audit.submit(case,'media.submit',dispatch) if budget.audit else dispatch()
+        jid=result['job_id']
         budget.submitted(attempt,result)
         complete_seed(case)
         started=wait_sandbox(jid);revision=None
         attempt['sandbox_id']=started['sandbox_id'];budget.save()
+        if budget.audit:
+            attempt['active_tool']=budget.audit.running_tool(case,jid)
+            budget.save()
         if update:
             follow=db.ident()
-            attempt['update_intent']={'turn_id':follow,'job_id':jid,'original_owner':{key:case[key] for key in ('cid','uid','tid','lease')},'instruction_sha256':db.fingerprint('改变想法：停止原来的表述，最终只回复“第二版剪辑计划已完成”。'),'input_refs':[],'result_mode':'text'}
+            attempt['update_intent']={'turn_id':follow,'job_id':jid,'original_owner':{key:case[key] for key in ('cid','uid','tid','lease')},'instruction_sha256':db.fingerprint('改变想法：停止原来的表述，用 edit_kit.finish_task 完成任务，summary 仅填“第二版剪辑计划已完成”。'),'input_refs':[],'result_mode':'text'}
             budget.save()
             with db.tx() as cur:
                 reply=update_original_sandbox(cur,case,follow,jid)
@@ -245,8 +253,16 @@ def sandbox_case(selector,*,restart=False,update=False,budget):
             allocations=len(allocation_rows(cur,jid))
         if update and revisions['execution_revision']!=revisions['revision']:raise RuntimeError('Updated edit revision was not executed')
         budget.settle_sandbox(jid,revisions)
+        task=(final.get('result') or {}).get('task_result') or {}
+        expected='第二版剪辑计划已完成' if update else '第一版剪辑计划已完成'
+        text_verified=task.get('status')=='completed' and expected==(task.get('summary') or '').strip().rstrip('。')
+        if budget.audit:
+            from real_edit_acceptance import sql_snapshot
+            budget.audit.snapshot=sql_snapshot(case['cid'])
+            if not text_verified:
+                raise ValueError('Missing expected original text delivery for this revision')
         return {'case':selector,'passed':True,'job_id':jid,'sandbox_id':started['sandbox_id'],'updates':revisions,
-                'allocation_attempts':allocations,'requested_revision':revision}
+                'allocation_attempts':allocations,'requested_revision':revision,'text_verified':text_verified}
     finally:budget.cleanup(case)
 
 
@@ -264,6 +280,7 @@ def main():
     parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path)
     parser.add_argument('--max-credits',type=credit_limit,required=True)
     parser.add_argument('--total-timeout',type=total_timeout)
+    parser.add_argument('--process-log',action='append',type=Path,default=[])
     parser.add_argument('--timeout',type=bounded_timeout,default=os.getenv('XIAOBAI_REAL_PROVIDER_TIMEOUT','2400'))
     parser.add_argument('--allow-service-restart',action='store_true',help='Only in the separately authorized exclusive restart window')
     parser.add_argument('--case',action='append',default=[]);args=parser.parse_args();require_enabled()
@@ -291,7 +308,8 @@ def main():
     try:
         with budget.deadline(args.total_timeout or sum(invocation_seconds(name,args.timeout) for name,_ in cases)):
             for selector,run in cases:
-                result=run();budget.result(result);print(json.dumps(result,ensure_ascii=False),flush=True)
+                from legacy_shoot_capture import run_verified
+                run_verified(budget,selector,args.process_log,run)
             budget.finish()
     except BaseException as error:
         budget.failure(error);raise

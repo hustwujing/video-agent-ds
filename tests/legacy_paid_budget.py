@@ -122,6 +122,7 @@ class PaidInvocation:
                                          'blocked': False, 'refund_policy': 'never_automatically_release'},
                        'scope': 'original generation quote credits; not a dollar cap or model/sandbox cost quote'}
         self.current = None
+        self.audit = None
         self.save(first=True)
         print(json.dumps({'event': 'legacy_paid.evidence', 'output': str(self.output)}), flush=True)
 

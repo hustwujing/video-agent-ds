@@ -2,7 +2,9 @@
 
 对比小白基线 `da121b8` 和当前[清单](../tests/real_machine_cases.json)，按 ID 去重。
 追源范围 383 项，含新增 350 项与复用 33 项。373 项受控或隔离验证、10 项线上无 Mock 有通过记录。
-独立定妆在工作区附件身份修复后复验通过，去重合计 383 项有通过记录。此表覆盖多个版本，未进入 1398 项全量回归。
+独立定妆在工作区附件身份修复后复验通过，去重合计 383 项有通过记录。
+全量回归已覆盖全部 383 项，逐项严格通过，最后三列为 2026-12-20 17 时 39 分核查记录。
+原专项和全量各自跨多个版本，完整 1,398 项清单仍在验收。
 执行记录取本次各项最近一次列出的执行批次，首次失败和历次修复见[复核报告](SOURCE_TODOS_PARITY_REVIEW.md)。
 错误观察数包括预先声明且核验的故障注入。工具事件数按验收器观察计，不能当作付费次数。
 版本为验收器记录的 Git HEAD。提交前的隔离验证包含当时工作区候选更改，并非该 HEAD 的干净发布。
@@ -33,388 +35,388 @@
 
 ## 稳定 ID 与执行入口
 
-| ID | 来源 | 选择器 | 结果 | 批次 | 版本 | 错误观察数 | 工具事件数 |
-| --- | --- | --- | --- | --- | --- | ---: | ---: |
-| RM-V4-PREVIEW-004 | 复用 | `test_inventory_keeps_frozen_previews_after_card_archival` | 通过 | post-vision | a209bab3 | 0 | 2 |
-| RM-NEXT-DEPENDENCIES-001 | 复用 | `test_explicit_dependency_orders_execution_without_image_reference` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 4 |
-| RM-NEXT-DEPENDENCIES-002 | 复用 | `test_external_unfinished_dependency_cannot_expand_paid_scope` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 2 |
-| RM-NEXT-DEPENDENCIES-003 | 复用 | `test_failed_parent_keeps_successful_sibling_and_blocks_child` | 通过 | sizes-dependencies1 | b86cd583 | 1 | 2 |
-| RM-NEXT-DEPENDENCIES-004 | 复用 | `test_siblings_overlap_and_dependent_uses_committed_parent` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 4 |
-| RM-NEXT-DEPENDENCIES-005 | 复用 | `test_unknown_parent_keeps_original_ledger_and_blocks_child` | 通过 | sizes-dependencies1 | b86cd583 | 2 | 4 |
-| RM-NEXT-PLAN-TOOLS-001 | 复用 | `test_declared_options_reject_string_boolean_without_publishing_workspace` | 通过 | post-todos | 9a651697 | 3 | 3 |
-| RM-NEXT-PLAN-TOOLS-002 | 复用 | `test_missing_source_is_rejected_before_paid_card_and_visible_in_read_view` | 通过 | post-todos | 9a651697 | 2 | 12 |
-| RM-NEXT-PLAN-TOOLS-003 | 复用 | `test_native_audio_and_subtitle_edits_invalidate_exact_sql_paid_scope` | 通过 | post-todos | 9a651697 | 2 | 17 |
-| RM-NEXT-PROMPT-001 | 复用 | `test_cover_replacement_uses_actual_identity_only_in_target_shot` | 通过 | post-vision | a209bab3 | 0 | 2 |
-| RM-NEXT-PROMPT-002 | 复用 | `test_dialogue_defaults_ignore_compiler_prose_topic_and_scene` | 通过 | post-vision | a209bab3 | 0 | 18 |
-| RM-NEXT-PROMPT-003 | 复用 | `test_duration_edits_update_script_subtitles_and_post_timeline` | 通过 | post-vision | a209bab3 | 0 | 2 |
-| RM-NEXT-PROMPT-004 | 复用 | `test_multiple_sources_and_scene_do_not_replace_characters` | 通过 | post-vision | a209bab3 | 0 | 2 |
-| RM-NEXT-PROMPT-005 | 复用 | `test_native_options_follow_edits_and_resets` | 通过 | post-vision | a209bab3 | 0 | 2 |
-| RM-NEXT-PROMPT-006 | 复用 | `test_pure_bgm_shot_enables_audio_without_backfilling_character_speech` | 通过 | post-vision | a209bab3 | 0 | 6 |
-| RM-NEXT-PROMPT-007 | 复用 | `test_scene_and_sheet_guidance_is_not_duplicated` | 通过 | post-vision | a209bab3 | 0 | 2 |
-| RM-NEXT-PROMPT-008 | 复用 | `test_source_video_policy_and_legacy_prompts` | 通过 | post-vision | a209bab3 | 0 | 12 |
-| RM-NEXT-PROMPT-009 | 复用 | `test_text_role_and_catalog_collision` | 通过 | post-vision | a209bab3 | 0 | 6 |
-| RM-NEXT-PROMPT-010 | 复用 | `test_timeout_keeps_evidence_and_leaves_unknown_fields_unset` | 通过 | post-vision | a209bab3 | 0 | 2 |
-| RM-NEXT-PROMPT-011 | 复用 | `test_visible_cast_and_offscreen_voices` | 通过 | post-vision | a209bab3 | 0 | 4 |
-| RM-NEXT-DEPENDENCIES-006 | 复用 | `test_repair_waits_for_new_parent_take_and_preserves_old_take` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 4 |
-| RM-V6-GENERATION-CANCELLATION-001 | 复用 | `test_cancel_snapshot_uses_indexed_bounded_queries_and_is_reused` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 2 |
-| RM-V6-GENERATION-CANCELLATION-002 | 复用 | `test_cancelled_image_dependency_stays_closed_after_lease_takeover` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 4 |
-| RM-V6-GENERATION-CANCELLATION-003 | 复用 | `test_image_dependency_late_completion_cannot_reopen_cancelled_dag` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 2 |
-| RM-V6-GENERATION-CANCELLATION-004 | 复用 | `test_original_recovery_cannot_create_a_missing_attempt` | 通过 | sizes-dependencies1 | b86cd583 | 2 | 2 |
-| RM-V6-L0-001 | 复用 | `test_black_frozen_output_is_a_technical_blocker` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-V6-L0-002 | 复用 | `test_l0_observations_do_not_invalidate_authorized_generation_inputs` | 通过 | post-todos | 9a651697 | 0 | 6 |
-| RM-V6-L0-003 | 复用 | `test_required_dialogue_missing_is_reported_but_does_not_regenerate` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-V6-L0-004 | 复用 | `test_silent_intent_passes_technical_check_without_semantic_claim_or_model` | 通过 | post-todos | 9a651697 | 0 | 4 |
-| RM-V6-L0-005 | 复用 | `test_unavailable_and_partial_checks_are_never_reported_as_pass` | 通过 | post-todos | 9a651697 | 2 | 4 |
-| RM-NEXT-PLAN-TOOLS-004 | 复用 | `test_45_second_quote_and_exact_authorization_follow_compiled_duration` | 通过 | post-todos | 9a651697 | 3 | 11 |
-| RM-NEXT-PLAN-TOOLS-005 | 复用 | `test_resolution_choices_compile_with_actual_cli_and_preserve_plan_value` | 通过 | post-todos | 9a651697 | 0 | 6 |
-| RM-NEXT-PLAN-TOOLS-006 | 复用 | `test_resolution_rejection_precedes_io_and_allows_only_corrected_parameters` | 通过 | post-todos | 9a651697 | 42 | 65 |
-| RM-NEXT-PLAN-TOOLS-007 | 新增 | `test_plan_init_clears_writer_focus_only_after_successful_publication` | 通过 | post-todos | 9a651697 | 2 | 5 |
-| RM-DIRECTOR-RELAY-028 | 新增 | `test_count_tokens_observes_same_ephemeral_memory_without_model_reservation` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-DIRECTOR-RELAY-029 | 新增 | `test_memory_changes_cannot_bypass_original_request_deduplication` | 通过 | post-todos | 9a651697 | 1 | 4 |
-| RM-DIRECTOR-RELAY-030 | 新增 | `test_memory_validation_precedes_ledger_and_upstream` | 通过 | post-todos | 9a651697 | 2 | 6 |
-| RM-V6-STORYBOARD-LIFECYCLE-017 | 新增 | `test_frozen_model_survives_default_change_but_removal_blocks_new_calls` | 通过 | post-todos | 9a651697 | 1 | 14 |
-| RM-V6-STORYBOARD-STORAGE-006 | 新增 | `test_catalog_encoder_uses_its_own_bound_and_keeps_storyboard_limit` | 通过 | post-todos | 9a651697 | 4 | 8 |
-| RM-TODOS-SETTINGS-001 | 新增 | `test_conversation_deletion_archives_settings_but_retains_personal_profile` | 通过 | post-todos | 9a651697 | 0 | 4 |
-| RM-TODOS-SETTINGS-002 | 新增 | `test_duplicate_profile_requests_create_one_identity` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-SETTINGS-003 | 新增 | `test_exact_receipts_survive_flags_and_reject_changed_payload` | 通过 | post-todos | 9a651697 | 0 | 4 |
-| RM-TODOS-SETTINGS-004 | 新增 | `test_first_install_seeds_exact_roles_and_requires_maintenance` | 通过 | post-todos | 9a651697 | 1 | 4 |
-| RM-TODOS-SETTINGS-005 | 新增 | `test_keyset_pagination_is_bounded_and_owner_scoped` | 通过 | post-todos | 9a651697 | 0 | 6 |
-| RM-TODOS-SETTINGS-006 | 新增 | `test_migration_rerun_preserves_existing_settings_and_rejects_drift` | 通过 | post-todos | 9a651697 | 1 | 10 |
-| RM-TODOS-SETTINGS-007 | 新增 | `test_owner_boundaries_and_explicit_global_admin` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-SETTINGS-008 | 新增 | `test_policy_revision_and_account_deletion` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-SETTINGS-009 | 新增 | `test_receipt_failure_rolls_back_entire_mutation` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-SETTINGS-010 | 新增 | `test_two_connections_cas_only_one_winner` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-SETTINGS-011 | 新增 | `test_version_snapshot_archive_and_retained_quota` | 通过 | post-todos | 9a651697 | 0 | 8 |
-| RM-TODOS-SETTINGS-API-001 | 新增 | `test_admin_policy_cas_global_prompt_and_frozen_selection` | 通过 | post-todos | 9a651697 | 0 | 20 |
-| RM-TODOS-SETTINGS-API-002 | 新增 | `test_auth_owner_validation_and_no_object_locator_exposure` | 通过 | post-todos | 9a651697 | 0 | 16 |
-| RM-TODOS-SETTINGS-API-003 | 新增 | `test_builtin_preview_can_be_saved_as_personal_without_modifying_builtin` | 通过 | post-todos | 9a651697 | 0 | 12 |
-| RM-TODOS-SETTINGS-API-004 | 新增 | `test_builtin_selection_is_exact_owner_scoped_and_read_only` | 通过 | post-todos | 9a651697 | 0 | 34 |
-| RM-TODOS-SETTINGS-API-005 | 新增 | `test_duplicate_write_and_full_quota_never_transfer_again` | 通过 | post-todos | 9a651697 | 0 | 14 |
-| RM-TODOS-SETTINGS-API-006 | 新增 | `test_transfer_budget_returns_retry_and_releases_after_failure` | 通过 | post-todos | 9a651697 | 1 | 8 |
-| RM-TODOS-ENCODER-CACHE-001 | 新增 | `test_collection_lookup_uses_unique_index_with_history` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-ENCODER-CACHE-002 | 新增 | `test_concurrent_cold_load_transfers_once_and_other_requests_leave_promptly` | 通过 | post-todos | 9a651697 | 1 | 6 |
-| RM-TODOS-ENCODER-CACHE-003 | 新增 | `test_corrupt_object_never_publishes_and_expired_request_does_not_load` | 通过 | post-todos | 9a651697 | 2 | 4 |
-| RM-TODOS-ENCODER-CACHE-004 | 新增 | `test_failure_backoff_keeps_old_encoder_and_recovery_uses_exact_new_object` | 通过 | post-todos | 9a651697 | 2 | 12 |
-| RM-TODOS-ENCODER-CACHE-005 | 新增 | `test_reference_bounds_reject_before_transfer_and_do_not_return_other_collection` | 通过 | post-todos | 9a651697 | 5 | 10 |
-| RM-TODOS-CATALOG-CONSENT-001 | 新增 | `test_actual_click_migration_preserves_historical_plan_without_added_origin_fields` | 通过 | post-todos | 9a651697 | 0 | 8 |
-| RM-TODOS-CATALOG-CONSENT-002 | 新增 | `test_actual_click_only_grants_exact_variants_and_original_material_version` | 通过 | post-todos | 9a651697 | 0 | 4 |
-| RM-TODOS-CATALOG-CONSENT-003 | 新增 | `test_click_rollback_does_not_grant_consent` | 通过 | post-todos | 9a651697 | 0 | 4 |
-| RM-TODOS-CATALOG-CONSENT-004 | 新增 | `test_decline_keeps_previous_confirmed_variant_but_not_new_one` | 通过 | post-todos | 9a651697 | 0 | 8 |
-| RM-TODOS-CATALOG-CONSENT-005 | 新增 | `test_get_search_and_default_selection_are_not_consent` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-CATALOG-CONSENT-006 | 新增 | `test_interrupted_migration_keeps_startup_blocked` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-CATALOG-CONSENT-007 | 新增 | `test_migration_missing_original_refs_requires_reconfirmation` | 通过 | post-todos | 9a651697 | 0 | 6 |
-| RM-TODOS-CATALOG-CONSENT-008 | 新增 | `test_migration_uses_original_released_card_refs_and_is_repeatable` | 通过 | post-todos | 9a651697 | 0 | 8 |
-| RM-TODOS-CATALOG-CONSENT-009 | 新增 | `test_pending_memory_and_exact_queries_ignore_large_unrelated_history` | 通过 | post-todos | 9a651697 | 0 | 4 |
-| RM-TODOS-CATALOG-CONSENT-010 | 新增 | `test_simultaneous_different_choices_grant_only_winner` | 通过 | post-todos | 9a651697 | 1 | 6 |
-| RM-TODOS-CATALOG-CONSENT-011 | 新增 | `test_stale_revision_foreign_owner_and_lost_lease_cannot_confirm` | 通过 | post-todos | 9a651697 | 3 | 8 |
-| RM-TODOS-CATALOG-CONSENT-012 | 新增 | `test_unused_pending_does_not_block_confirmed_cast` | 通过 | post-todos | 9a651697 | 0 | 4 |
-| RM-TODOS-CATALOG-CONSENT-013 | 新增 | `test_wrong_card_kind_or_mode_and_missing_binding_fail_closed` | 通过 | post-todos | 9a651697 | 3 | 6 |
-| RM-TODOS-CATALOG-TOOLS-001 | 新增 | `test_alias_resolution_cannot_publish_without_actual_click` | 通过 | post-todos | 9a651697 | 2 | 7 |
-| RM-TODOS-CATALOG-TOOLS-002 | 新增 | `test_automatic_visual_style_requires_selected_variant_not_default` | 通过 | post-todos | 9a651697 | 2 | 11 |
-| RM-TODOS-CATALOG-TOOLS-003 | 新增 | `test_catalog_manifest_cannot_impersonate_an_upload_by_raw_flags` | 通过 | post-todos | 9a651697 | 2 | 3 |
-| RM-TODOS-CATALOG-TOOLS-004 | 新增 | `test_confirmed_writer_uses_exact_cast_and_one_original_model_request` | 通过 | post-todos | 9a651697 | 0 | 6 |
-| RM-TODOS-CATALOG-TOOLS-005 | 新增 | `test_historical_plan_edits_and_removal_need_no_invented_origin_or_consent` | 通过 | post-todos | 9a651697 | 2 | 15 |
-| RM-TODOS-CATALOG-TOOLS-006 | 新增 | `test_missing_cli_adoption_receipt_cannot_publish_even_for_nonbinding_patch` | 通过 | post-todos | 9a651697 | 2 | 3 |
-| RM-TODOS-CATALOG-TOOLS-007 | 新增 | `test_per_shot_variant_switch_requires_exact_second_click` | 通过 | post-todos | 9a651697 | 2 | 11 |
-| RM-TODOS-CATALOG-TOOLS-008 | 新增 | `test_reused_locked_variant_is_checked_instead_of_unselected_default` | 通过 | post-todos | 9a651697 | 0 | 10 |
-| RM-TODOS-CATALOG-TOOLS-009 | 新增 | `test_role_tag_and_variant_precedence_check_actual_compiler_selection` | 通过 | post-todos | 9a651697 | 4 | 16 |
-| RM-TODOS-CATALOG-TOOLS-010 | 新增 | `test_subtitles_and_nonbinding_batch_do_not_require_reconfirming_existing_cast` | 通过 | post-todos | 9a651697 | 2 | 11 |
-| RM-TODOS-CATALOG-TOOLS-011 | 新增 | `test_uploaded_character_is_not_misclassified_as_a_catalog_package` | 通过 | post-todos | 9a651697 | 0 | 6 |
-| RM-TODOS-CATALOG-TOOLS-012 | 新增 | `test_writer_rejects_unconfirmed_library_cast_before_intent_and_cli` | 通过 | post-todos | 9a651697 | 2 | 3 |
-| RM-TODOS-CATALOG-SLOTS-001 | 新增 | `test_absent_and_null_slot_lists_are_empty` | 通过 | post-todos | 9a651697 | 0 | 8 |
-| RM-TODOS-CATALOG-SLOTS-002 | 新增 | `test_browse_restores_actor_and_environment_without_mixing_current_version` | 通过 | post-todos | 9a651697 | 0 | 4 |
-| RM-TODOS-CATALOG-SLOTS-003 | 新增 | `test_empty_query_only_and_index_only_rows_do_not_hydrate_metadata` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-CATALOG-SLOTS-004 | 新增 | `test_missing_exact_version_never_falls_back_to_new_version` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-CATALOG-SLOTS-005 | 新增 | `test_page_and_document_budgets_fail_before_body_query` | 通过 | post-todos | 9a651697 | 0 | 4 |
-| RM-TODOS-CATALOG-SLOTS-006 | 新增 | `test_slot_reads_use_exact_unique_version_keys` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-CHILD-PROGRESS-001 | 新增 | `test_cancel_and_replaced_request_do_not_emit_late_progress` | 通过 | post-todos | 9a651697 | 1 | 4 |
-| RM-TODOS-CHILD-PROGRESS-002 | 新增 | `test_flood_is_coalesced_and_step_event_cap_is_enforced` | 通过 | post-todos | 9a651697 | 0 | 4 |
-| RM-TODOS-CHILD-PROGRESS-003 | 新增 | `test_progress_write_failure_is_not_retried_or_a_model_retry_signal` | 通过 | post-todos | 9a651697 | 1 | 2 |
-| RM-TODOS-DESIGN-TOOLS-001 | 新增 | `test_actual_approval_tool_blocks_until_user_reviews_and_keeps_fee_separate` | 通过 | post-identity1 | 788ad5a6 | 2 | 13 |
-| RM-TODOS-DESIGN-TOOLS-002 | 新增 | `test_actual_response_api_accepts_only_owned_exact_skip_and_replays_request` | 通过 | post-identity1 | 788ad5a6 | 0 | 2 |
-| RM-TODOS-DESIGN-TOOLS-003 | 新增 | `test_actual_tool_and_http_preview_return_exact_original_bytes` | 通过 | post-identity1 | 788ad5a6 | 0 | 2 |
-| RM-TODOS-DESIGN-REVIEW-001 | 新增 | `test_concurrent_partial_clicks_only_confirm_winning_selection` | 通过 | post-identity1 | 788ad5a6 | 1 | 8 |
-| RM-TODOS-DESIGN-REVIEW-002 | 新增 | `test_default_check_and_partial_click_are_not_whole_run_consent` | 通过 | post-identity1 | 788ad5a6 | 0 | 10 |
-| RM-TODOS-DESIGN-REVIEW-003 | 新增 | `test_disable_and_restore_does_not_revive_old_consent` | 通过 | post-identity1 | 788ad5a6 | 0 | 10 |
-| RM-TODOS-DESIGN-REVIEW-004 | 新增 | `test_explicit_skip_is_distinct_from_decline_and_other_card_cannot_skip` | 通过 | post-identity1 | 788ad5a6 | 1 | 16 |
-| RM-TODOS-DESIGN-REVIEW-005 | 新增 | `test_foreign_owner_old_revision_expired_card_and_lost_lease_rejected` | 通过 | post-identity1 | 788ad5a6 | 4 | 12 |
-| RM-TODOS-DESIGN-REVIEW-006 | 新增 | `test_inflight_image_blocks_even_when_previous_images_reviewed` | 通过 | post-identity1 | 788ad5a6 | 0 | 6 |
-| RM-TODOS-DESIGN-REVIEW-007 | 新增 | `test_new_generation_identity_requires_review_even_with_identical_bytes` | 通过 | post-identity1 | 788ad5a6 | 0 | 16 |
-| RM-TODOS-DESIGN-REVIEW-008 | 新增 | `test_new_input_or_output_rejects_old_card_and_unchanged_publish_keeps_consent` | 通过 | post-identity1 | 788ad5a6 | 1 | 16 |
-| RM-TODOS-DESIGN-REVIEW-009 | 新增 | `test_new_publication_cannot_reuse_concurrent_earlier_input_consent` | 通过 | post-identity1 | 788ad5a6 | 0 | 6 |
-| RM-TODOS-DESIGN-REVIEW-010 | 新增 | `test_non_confirmation_input_has_no_review_queries` | 通过 | post-identity1 | 788ad5a6 | 0 | 6 |
-| RM-TODOS-DESIGN-REVIEW-011 | 新增 | `test_offline_rebuild_preserves_original_objects_and_does_not_invent_consent` | 通过 | post-identity1 | 788ad5a6 | 0 | 6 |
-| RM-TODOS-DESIGN-REVIEW-012 | 新增 | `test_old_user_request_cannot_confirm_regenerated_or_later_completed_image` | 通过 | post-identity1 | 788ad5a6 | 0 | 10 |
-| RM-TODOS-DESIGN-REVIEW-013 | 新增 | `test_publication_and_click_rollback_preserve_original_pending_state` | 通过 | post-identity1 | 788ad5a6 | 0 | 10 |
-| RM-TODOS-DESIGN-REVIEW-014 | 新增 | `test_real_media_submit_checks_review_before_consuming_paid_approval` | 通过 | post-identity1 | 788ad5a6 | 1 | 12 |
-| RM-TODOS-DESIGN-REVIEW-015 | 新增 | `test_real_user_citation_only_confirms_selected_images_and_closes_matching_card` | 通过 | post-identity1 | 788ad5a6 | 0 | 8 |
-| RM-TODOS-DESIGN-REVIEW-016 | 新增 | `test_tool_result_quoted_instruction_and_revision_feedback_do_not_confirm` | 通过 | post-identity1 | 788ad5a6 | 0 | 8 |
-| RM-TODOS-DESIGN-REVIEW-017 | 新增 | `test_unarchived_images_remain_pending_and_cannot_use_forged_preview` | 通过 | post-identity1 | 788ad5a6 | 0 | 4 |
-| RM-TODOS-DESIGN-REVIEW-018 | 新增 | `test_user_confirmation_uses_current_run_and_does_not_touch_other_owner` | 通过 | post-identity1 | 788ad5a6 | 0 | 8 |
-| RM-TODOS-DESIGN-REVIEW-019 | 新增 | `test_user_enqueue_rollback_and_admission_rejection_leave_reviews_pending` | 通过 | post-identity1 | 788ad5a6 | 0 | 4 |
-| RM-TODOS-PERMISSIONS-001 | 新增 | `test_history_scan_and_projection_bytes_are_bounded` | 通过 | post-vision | a209bab3 | 0 | 2 |
-| RM-TODOS-PERMISSIONS-002 | 新增 | `test_rollback_and_foreign_run_are_not_observed` | 通过 | post-vision | a209bab3 | 0 | 4 |
-| RM-TODOS-PERMISSIONS-003 | 新增 | `test_snapshot_observes_pending_approved_consumed_and_never_regrants` | 通过 | post-vision | a209bab3 | 0 | 6 |
-| RM-TODOS-GENERATION-SETTINGS-001 | 新增 | `test_mutated_frozen_settings_and_missing_model_never_reach_provider` | 通过 | post-todos | 9a651697 | 2 | 4 |
-| RM-TODOS-GENERATION-SETTINGS-002 | 新增 | `test_removed_model_blocks_fresh_call_but_original_receipt_is_still_read` | 通过 | post-todos | 9a651697 | 2 | 8 |
-| RM-TODOS-GENERATION-TOOLS-001 | 新增 | `test_explicit_refresh_changes_scope_and_invalidates_original_paid_authorization` | 通过 | post-todos | 9a651697 | 0 | 4 |
-| RM-TODOS-GENERATION-TOOLS-002 | 新增 | `test_selection_reaches_compiler_and_restart_without_rewriting_existing_plan` | 通过 | post-todos | 9a651697 | 0 | 4 |
-| RM-TODOS-GENERATION-TOOLS-003 | 新增 | `test_settings_change_during_refresh_prevents_publication` | 通过 | post-todos | 9a651697 | 1 | 6 |
-| RM-TODOS-WORKSPACE-001 | 新增 | `test_cancel_and_stale_lease_cannot_affect_sibling_result` | 通过 | post-todos | 9a651697 | 1 | 14 |
-| RM-TODOS-WORKSPACE-002 | 新增 | `test_conflict_retains_original_result_and_manifest_without_overwriting_peer` | 通过 | post-todos | 9a651697 | 1 | 12 |
-| RM-TODOS-WORKSPACE-003 | 新增 | `test_deleted_parent_cannot_bypass_retained_manifest_budget` | 通过 | post-todos | 9a651697 | 0 | 10 |
-| RM-TODOS-WORKSPACE-004 | 新增 | `test_deleted_parent_retains_original_results_without_publishing_or_rewriting_candidate` | 通过 | post-todos | 9a651697 | 0 | 12 |
-| RM-TODOS-WORKSPACE-005 | 新增 | `test_director_same_batch_pair_keeps_original_yield_and_blocks_third` | 通过 | post-todos | 9a651697 | 0 | 8 |
-| RM-TODOS-WORKSPACE-006 | 新增 | `test_duplicate_analysis_and_discovery_never_reset_active_candidate` | 通过 | post-todos | 9a651697 | 0 | 10 |
-| RM-TODOS-WORKSPACE-007 | 新增 | `test_projection_failure_rolls_back_job_queue_workspace_and_receipt` | 通过 | post-todos | 9a651697 | 1 | 12 |
-| RM-TODOS-WORKSPACE-008 | 新增 | `test_third_same_kind_disabled_and_host_field_injection_are_rejected` | 通过 | post-todos | 9a651697 | 4 | 18 |
-| RM-TODOS-WORKSPACE-009 | 新增 | `test_two_worker_completions_merge_and_release_each_original_queue_slot` | 通过 | post-todos | 9a651697 | 0 | 12 |
-| RM-TODOS-WORKSPACE-CONVERSION-001 | 新增 | `test_even_archived_original_request_evidence_prevents_guessing_a_base` | 通过 | post-todos | 9a651697 | 1 | 2 |
-| RM-TODOS-WORKSPACE-CONVERSION-002 | 新增 | `test_existing_scope_must_match_original_job_and_hash` | 通过 | post-todos | 9a651697 | 1 | 4 |
-| RM-TODOS-WORKSPACE-CONVERSION-003 | 新增 | `test_maintenance_required_and_repeat_preserves_every_original_fact` | 通过 | post-todos | 9a651697 | 1 | 6 |
-| RM-TODOS-WORKSPACE-CONVERSION-004 | 新增 | `test_queued_legacy_analysis_requires_drain_even_without_model_attempts` | 通过 | post-todos | 9a651697 | 1 | 2 |
-| RM-TODOS-WORKSPACE-CONVERSION-005 | 新增 | `test_started_legacy_job_blocks_before_any_queued_conversion` | 通过 | post-todos | 9a651697 | 1 | 2 |
-| RM-TODOS-REFERENCE-DISPATCH-001 | 新增 | `test_actual_click_restores_across_noninteraction_turn_and_accepts_only_selected_ref` | 通过 | post-vision | a209bab3 | 1 | 10 |
-| RM-TODOS-REFERENCE-DISPATCH-002 | 新增 | `test_actual_unknown_finish_and_rediscovery_do_not_restore_pending` | 通过 | post-vision | a209bab3 | 1 | 8 |
-| RM-TODOS-REFERENCE-DISPATCH-003 | 新增 | `test_click_and_media_admission_roll_back_their_projection` | 通过 | post-vision | a209bab3 | 1 | 10 |
-| RM-TODOS-REFERENCE-DISPATCH-004 | 新增 | `test_duplicate_concurrent_admission_keeps_one_original_and_two_selected_remain_usable` | 通过 | post-vision | a209bab3 | 0 | 10 |
-| RM-TODOS-REFERENCE-DISPATCH-005 | 新增 | `test_malformed_exact_click_fails_closed_before_ready` | 通过 | post-vision | a209bab3 | 1 | 6 |
-| RM-TODOS-REFERENCE-DISPATCH-006 | 新增 | `test_migration_interruption_stays_unready_and_resume_cannot_create_second_attempt` | 通过 | post-vision | a209bab3 | 1 | 10 |
-| RM-TODOS-REFERENCE-DISPATCH-007 | 新增 | `test_missing_original_receipt_or_deleted_parent_never_backfills_authority` | 通过 | post-vision | a209bab3 | 0 | 8 |
-| RM-TODOS-REFERENCE-DISPATCH-008 | 新增 | `test_offline_backfill_preserves_cancelled_attempt_exact_clicks_and_all_original_columns` | 通过 | post-vision | a209bab3 | 1 | 12 |
-| RM-TODOS-REFERENCE-DISPATCH-009 | 新增 | `test_offline_url_conversion_ignores_no_candidate_and_rejects_mismatched_provenance` | 通过 | post-vision | a209bab3 | 1 | 6 |
-| RM-TODOS-REFERENCE-DISPATCH-010 | 新增 | `test_offline_url_conversion_preserves_decisions_requests_and_exact_original_times` | 通过 | post-vision | a209bab3 | 0 | 18 |
-| RM-TODOS-REFERENCE-DISPATCH-011 | 新增 | `test_pending_read_skips_history_and_returns_bounded_page` | 通过 | post-vision | a209bab3 | 0 | 4 |
-| RM-TODOS-REFERENCE-DISPATCH-012 | 新增 | `test_reselection_never_resurrects_completed_or_unknown_or_cancelled_attempt` | 通过 | post-vision | a209bab3 | 0 | 6 |
-| RM-TODOS-REFERENCE-DISPATCH-013 | 新增 | `test_supplied_url_needs_no_search_decision_but_original_direct_continuation_is_required` | 通过 | post-vision | a209bab3 | 1 | 4 |
-| RM-TODOS-REFERENCE-DISPATCH-014 | 新增 | `test_url_card_confirmation_survives_across_turns_without_promoting_a_tool_boolean` | 通过 | post-vision | a209bab3 | 1 | 8 |
-| RM-TODOS-REFERENCE-DISPATCH-015 | 新增 | `test_url_without_original_direct_authority_does_not_inherit_a_media_continuation` | 通过 | post-vision | a209bab3 | 1 | 2 |
-| RM-TODOS-REFERENCE-DISPATCH-016 | 新增 | `test_withdrawal_run_focus_owner_and_expiry_boundaries` | 通过 | post-vision | a209bab3 | 4 | 12 |
-| RM-TODOS-REFERENCE-PROGRESS-001 | 新增 | `test_real_pipe_flood_is_coalesced_before_sql_and_cannot_publish_completion` | 通过 | post-vision | a209bab3 | 0 | 6 |
-| RM-TODOS-REFERENCE-PROGRESS-002 | 新增 | `test_upload_analysis_stage_reaches_sql_and_old_lease_or_cancel_cannot_write` | 通过 | post-vision | a209bab3 | 1 | 6 |
-| RM-TODOS-RUNTIME-STREAMS-001 | 新增 | `test_actual_sdk_start_interruption_reclaims_pipe_without_a_reader` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-RUNTIME-STREAMS-002 | 新增 | `test_close_does_not_close_a_pipe_owned_by_a_live_reader` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-RUNTIME-STREAMS-003 | 新增 | `test_native_restarts_close_all_pipes_and_reader_threads` | 通过 | post-todos | 9a651697 | 0 | 8 |
-| RM-TODOS-RUNTIME-STREAMS-004 | 新增 | `test_reader_exception_closes_its_original_pipe_without_swallowing_error` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-HANDOFF-001 | 新增 | `test_exact_handoff_inherits_only_creative_consent_and_edits_invalidate` | 通过 | post-todos | 9a651697 | 0 | 10 |
-| RM-TODOS-HANDOFF-002 | 新增 | `test_new_visual_content_requires_review` | 通过 | post-todos | 9a651697 | 0 | 10 |
-| RM-TODOS-HANDOFF-003 | 新增 | `test_source_revision_change_between_storyboard_and_plan_is_rejected` | 通过 | post-todos | 9a651697 | 2 | 13 |
-| RM-TODOS-HANDOFF-004 | 新增 | `test_unconfirmed_or_disabled_cannot_inherit` | 通过 | post-todos | 9a651697 | 0 | 12 |
-| RM-TODOS-WRITER-LIFECYCLE-001 | 新增 | `test_budget_and_event_failure_rollback_task_and_operation` | 通过 | post-todos | 9a651697 | 2 | 16 |
-| RM-TODOS-WRITER-LIFECYCLE-002 | 新增 | `test_cancel_expiry_and_cross_conversation_never_reserve` | 通过 | post-todos | 9a651697 | 3 | 12 |
-| RM-TODOS-WRITER-LIFECYCLE-003 | 新增 | `test_concurrent_answers_cas_and_clarification_has_no_artifact_version` | 通过 | post-todos | 9a651697 | 1 | 22 |
-| RM-TODOS-WRITER-LIFECYCLE-004 | 新增 | `test_frozen_settings_survive_configuration_change_and_new_prepare_race` | 通过 | post-todos | 9a651697 | 1 | 16 |
-| RM-TODOS-WRITER-LIFECYCLE-005 | 新增 | `test_late_result_requires_current_parent_and_exact_original_version` | 通过 | post-todos | 9a651697 | 4 | 28 |
-| RM-TODOS-WRITER-LIFECYCLE-006 | 新增 | `test_local_edit_consumes_no_model_budget_and_invalid_publish_rolls_back` | 通过 | post-todos | 9a651697 | 1 | 18 |
-| RM-TODOS-WRITER-LIFECYCLE-007 | 新增 | `test_takeover_keeps_checkpoint_and_global_model_completed_fact` | 通过 | post-todos | 9a651697 | 2 | 18 |
-| RM-TODOS-WRITER-LIFECYCLE-008 | 新增 | `test_two_connections_accept_identical_create_once` | 通过 | post-todos | 9a651697 | 1 | 16 |
-| RM-TODOS-WRITER-LIFECYCLE-009 | 新增 | `test_unknown_blocks_new_revision_and_late_failure_cannot_weaken_fact` | 通过 | post-todos | 9a651697 | 1 | 16 |
-| RM-TODOS-WRITER-TOOLS-001 | 新增 | `test_builtin_profile_reaches_real_cli_and_cold_restore_keeps_original_input` | 通过 | post-todos | 9a651697 | 0 | 6 |
-| RM-TODOS-WRITER-TOOLS-002 | 新增 | `test_create_replay_edit_and_read_original_with_single_model_request` | 通过 | post-todos | 9a651697 | 0 | 10 |
-| RM-TODOS-WRITER-TOOLS-003 | 新增 | `test_invalid_completed_response_retains_original_error_without_replay` | 通过 | post-todos | 9a651697 | 6 | 8 |
-| RM-TODOS-WRITER-TOOLS-004 | 新增 | `test_model_capacity_rejection_records_no_send_and_no_automatic_retry` | 通过 | post-todos | 9a651697 | 3 | 4 |
-| RM-TODOS-WRITER-TOOLS-005 | 新增 | `test_storage_failure_recovers_original_response_in_same_tool_without_second_model` | 通过 | post-todos | 9a651697 | 3 | 5 |
-| RM-TODOS-WRITER-TOOLS-006 | 新增 | `test_stream_progress_uses_original_operation_and_replay_emits_nothing` | 通过 | post-todos | 9a651697 | 0 | 4 |
-| RM-TODOS-WRITER-TOOLS-007 | 新增 | `test_user_cannot_supply_private_context_or_override_model_and_script_converts_locally` | 通过 | post-todos | 9a651697 | 6 | 10 |
-| RM-TODOS-MIGRATION-001 | 新增 | `test_all_tables_first_install_and_idempotent_rerun_preserve_original_columns` | 通过 | post-todos | 9a651697 | 1 | 6 |
-| RM-TODOS-MIGRATION-002 | 新增 | `test_approval_index_upgrade_rejects_other_drift_before_new_tables` | 通过 | post-todos | 9a651697 | 1 | 2 |
-| RM-TODOS-MIGRATION-003 | 新增 | `test_exact_legacy_approval_index_upgrade_preserves_rows_and_repeats` | 通过 | post-todos | 9a651697 | 0 | 4 |
-| RM-TODOS-MIGRATION-004 | 新增 | `test_exact_old_storyboard_schema_accepts_only_the_known_added_column` | 通过 | post-todos | 9a651697 | 0 | 4 |
-| RM-TODOS-MIGRATION-005 | 新增 | `test_exact_url_group_state_description_upgrade_preserves_original_rows_and_repeats` | 通过 | post-todos | 9a651697 | 0 | 4 |
-| RM-TODOS-MIGRATION-006 | 新增 | `test_old_index_build_drift_blocks_all_ddl` | 通过 | post-todos | 9a651697 | 1 | 2 |
-| RM-TODOS-MIGRATION-007 | 新增 | `test_old_material_build_receipts_and_shared_cursors_survive_encoder_column` | 通过 | post-todos | 9a651697 | 0 | 4 |
-| RM-TODOS-MIGRATION-008 | 新增 | `test_old_storyboard_unknown_drift_blocks_all_persistent_changes` | 通过 | post-todos | 9a651697 | 1 | 2 |
-| RM-TODOS-MIGRATION-009 | 新增 | `test_rerun_keeps_original_writer_receipts_and_settings` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-MIGRATION-010 | 新增 | `test_url_group_state_change_rejects_other_drift_before_any_persistent_ddl` | 通过 | post-todos | 9a651697 | 1 | 2 |
-| RM-TODOS-MIGRATION-011 | 新增 | `test_writer_drift_preflight_precedes_missing_settings_ddl` | 通过 | post-todos | 9a651697 | 1 | 2 |
-| RM-TODOS-STORYBOARD-CONVERSION-001 | 新增 | `test_facts_original_objects_and_prompt_retained_idempotently` | 通过 | post-todos | 9a651697 | 0 | 4 |
-| RM-TODOS-STORYBOARD-CONVERSION-002 | 新增 | `test_inconsistent_model_and_missing_evidence_fail_before_row_changes` | 通过 | post-todos | 9a651697 | 1 | 2 |
-| RM-TODOS-STORYBOARD-CONVERSION-003 | 新增 | `test_maintenance_required_and_missing_operation_rolls_back` | 通过 | post-todos | 9a651697 | 1 | 2 |
-| RM-TODOS-STORYBOARD-CONVERSION-004 | 新增 | `test_unknown_request_uses_original_input_and_preserves_uncertainty` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-STORYBOARD-CONVERSION-005 | 新增 | `test_upload_failure_does_not_publish_partial_conversion_and_can_rerun` | 通过 | post-todos | 9a651697 | 1 | 4 |
-| RM-TODOS-ANALYSIS-LIFECYCLE-001 | 新增 | `test_archive_recovery_does_not_requeue_unknown_cancelled_or_exhausted` | 通过 | post-vision | a209bab3 | 0 | 6 |
-| RM-TODOS-ANALYSIS-LIFECYCLE-002 | 新增 | `test_archive_recovery_is_original_running_job_and_cannot_create_model_calls` | 通过 | post-vision | a209bab3 | 2 | 14 |
-| RM-TODOS-ANALYSIS-LIFECYCLE-003 | 新增 | `test_cancel_retains_original_artifact_without_advancing_task` | 通过 | post-vision | a209bab3 | 0 | 6 |
-| RM-TODOS-ANALYSIS-LIFECYCLE-004 | 新增 | `test_concurrent_original_step_submits_once_and_recovery_reuses_response` | 通过 | post-vision | a209bab3 | 2 | 12 |
-| RM-TODOS-ANALYSIS-LIFECYCLE-005 | 新增 | `test_create_query_refine_freeze_source_and_keep_every_revision` | 通过 | post-vision | a209bab3 | 1 | 18 |
-| RM-TODOS-ANALYSIS-LIFECYCLE-006 | 新增 | `test_missing_archival_cannot_publish_completed` | 通过 | post-vision | a209bab3 | 1 | 6 |
-| RM-TODOS-ANALYSIS-LIFECYCLE-007 | 新增 | `test_removed_model_keeps_original_read_but_blocks_next_segment` | 通过 | post-vision | a209bab3 | 1 | 10 |
-| RM-TODOS-ANALYSIS-LIFECYCLE-008 | 新增 | `test_slot_and_attempt_rollback_together_before_any_remote_request` | 通过 | post-vision | a209bab3 | 1 | 8 |
-| RM-TODOS-ANALYSIS-LIFECYCLE-009 | 新增 | `test_unknown_blocks_changed_step_and_new_operation` | 通过 | post-vision | a209bab3 | 2 | 10 |
-| RM-TODOS-ANALYSIS-WORKER-001 | 新增 | `test_actual_cli_metadata_only_source_returns_persisted_input_required` | 通过 | post-vision | a209bab3 | 0 | 6 |
-| RM-TODOS-ANALYSIS-WORKER-002 | 新增 | `test_actual_uploaded_video_preparation_publishes_original_analysis_progress_without_model` | 通过 | post-vision | a209bab3 | 0 | 4 |
-| RM-TODOS-ANALYSIS-WORKER-003 | 新增 | `test_missing_media_archive_retry_reuses_frozen_clarification_with_no_model` | 通过 | post-vision | a209bab3 | 0 | 8 |
-| RM-TODOS-ANALYSIS-WORKER-004 | 新增 | `test_missing_media_cancel_and_late_preparation_do_not_publish_as_completed` | 通过 | post-vision | a209bab3 | 0 | 6 |
-| RM-TODOS-ANALYSIS-WORKER-005 | 新增 | `test_missing_media_is_frozen_and_requires_input_without_model_or_artifact` | 通过 | post-vision | a209bab3 | 10 | 32 |
-| RM-TODOS-ANALYSIS-WORKER-006 | 新增 | `test_query_loads_only_original_artifact_and_archives_exact_reply` | 通过 | post-vision | a209bab3 | 0 | 12 |
-| RM-TODOS-ANALYSIS-WORKER-007 | 新增 | `test_restart_restores_frozen_bytes_without_reading_new_asset_or_external_source` | 通过 | post-vision | a209bab3 | 0 | 4 |
-| RM-TODOS-MEMORY-001 | 新增 | `test_actual_http_requests_refresh_between_steps_and_preserve_duplicate_fence` | 通过 | post-todos | 9a651697 | 1 | 8 |
-| RM-TODOS-MEMORY-002 | 新增 | `test_analysis_background_changes_unknown_and_terminal_cancel` | 通过 | post-todos | 9a651697 | 0 | 12 |
-| RM-TODOS-MEMORY-003 | 新增 | `test_analysis_input_required_survives_active_plan_and_worker_restart` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-MEMORY-004 | 新增 | `test_cancelled_turn_cannot_refresh_cached_or_new_context` | 通过 | post-todos | 9a651697 | 1 | 4 |
-| RM-TODOS-MEMORY-005 | 新增 | `test_concurrent_checks_merge_object_download_and_appended_input_shares_cache` | 通过 | post-todos | 9a651697 | 0 | 10 |
-| RM-TODOS-MEMORY-006 | 新增 | `test_context_failure_creates_no_model_intent_or_upstream_request` | 通过 | post-todos | 9a651697 | 3 | 2 |
-| RM-TODOS-MEMORY-007 | 新增 | `test_corrupt_object_clears_summary_and_does_not_poison_future_recovery` | 通过 | post-todos | 9a651697 | 2 | 6 |
-| RM-TODOS-MEMORY-008 | 新增 | `test_deleted_conversation_rejects_focus_and_archives_pointer_without_touching_other_owner` | 通过 | post-todos | 9a651697 | 1 | 2 |
-| RM-TODOS-MEMORY-009 | 新增 | `test_expired_lease_and_foreign_input_fail_before_object_read` | 通过 | post-todos | 9a651697 | 2 | 6 |
-| RM-TODOS-MEMORY-010 | 新增 | `test_explicit_writer_focus_survives_restart_and_clear_does_not_resurrect_history` | 通过 | post-todos | 9a651697 | 0 | 8 |
-| RM-TODOS-MEMORY-011 | 新增 | `test_first_request_and_restart_restore_without_any_run_get` | 通过 | post-todos | 9a651697 | 0 | 6 |
-| RM-TODOS-MEMORY-012 | 新增 | `test_invalid_writer_focus_cannot_replace_original_pointer` | 通过 | post-todos | 9a651697 | 3 | 8 |
-| RM-TODOS-MEMORY-013 | 新增 | `test_missing_plan_and_unselected_run_clear_previous_summary` | 通过 | post-todos | 9a651697 | 0 | 8 |
-| RM-TODOS-MEMORY-014 | 新增 | `test_pending_groups_cards_expiry_commit_rollback_and_owner_isolation` | 通过 | post-todos | 9a651697 | 0 | 6 |
-| RM-TODOS-MEMORY-015 | 新增 | `test_snapshot_sees_one_commit_even_when_other_worker_publishes_between_queries` | 通过 | post-todos | 9a651697 | 0 | 4 |
-| RM-TODOS-MEMORY-016 | 新增 | `test_sql_receipt_and_running_phase_refresh_without_redownloading_plan` | 通过 | post-todos | 9a651697 | 0 | 4 |
-| RM-TODOS-MEMORY-017 | 新增 | `test_sql_reference_reads_use_unique_keys_and_return_only_one_reference` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-MEMORY-018 | 新增 | `test_switch_between_existing_runs_with_unchanged_workspace` | 通过 | post-todos | 9a651697 | 0 | 6 |
-| RM-TODOS-MEMORY-019 | 新增 | `test_task_reads_remain_indexed_and_bounded_with_history_and_lowered_admission` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-MEMORY-020 | 新增 | `test_unchanged_reference_uses_cache_and_never_reads_unpublished_cli_file` | 通过 | post-todos | 9a651697 | 0 | 6 |
-| RM-TODOS-MEMORY-021 | 新增 | `test_writer_tail_without_plan_cache_confirmation_and_changed_session` | 通过 | post-todos | 9a651697 | 0 | 10 |
-| RM-TODOS-MEMORY-022 | 新增 | `test_writer_wrong_object_identity_blocks_model_and_clears_cache` | 通过 | post-todos | 9a651697 | 1 | 6 |
-| RM-TODOS-WRITER-CONSENT-001 | 新增 | `test_confirm_is_exact_idempotent_owner_bound_and_never_paid_authorization` | 通过 | post-todos | 9a651697 | 1 | 10 |
-| RM-TODOS-WRITER-CONSENT-002 | 新增 | `test_confirmation_and_continuation_rollback_atomically` | 通过 | post-todos | 9a651697 | 1 | 8 |
-| RM-TODOS-WRITER-CONSENT-003 | 新增 | `test_inline_edit_queues_original_line_ids_and_host_creates_unconfirmed_next_card` | 通过 | post-todos | 9a651697 | 2 | 12 |
-| RM-TODOS-WRITER-CONSENT-004 | 新增 | `test_invalid_structural_edit_does_not_reserve_an_operation` | 通过 | post-todos | 9a651697 | 3 | 5 |
-| RM-TODOS-WRITER-CONSENT-005 | 新增 | `test_new_draft_rejects_stale_card_and_clears_old_confirmation` | 通过 | post-todos | 9a651697 | 1 | 14 |
-| RM-TODOS-WRITER-CONSENT-006 | 新增 | `test_structural_edit_receipt_and_real_host_continuation_preserve_original` | 通过 | post-todos | 9a651697 | 0 | 12 |
-| RM-TODOS-WRITER-PAGES-001 | 新增 | `test_deleted_conversation_preserves_writer_versions_receipts_and_full_page_bytes` | 通过 | post-todos | 9a651697 | 1 | 8 |
-| RM-TODOS-WRITER-PAGES-002 | 新增 | `test_http_owner_revision_range_capacity_corruption_and_history` | 通过 | post-todos | 9a651697 | 1 | 6 |
-| RM-TODOS-WRITER-PAGES-003 | 新增 | `test_real_tool_freezes_full_pages_without_embedding_artifact_or_storage_identity` | 通过 | post-todos | 9a651697 | 1 | 16 |
-| RM-TODOS-TRAINING-PROCESS-001 | 新增 | `test_limits_are_armed_and_parent_death_kills_original_child` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-TRAINING-PROCESS-002 | 新增 | `test_real_training_emits_valid_frozen_model_and_no_corpus` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-TRAINING-PROCESS-003 | 新增 | `test_spool_initialization_failure_closes_original_sqlite_connection` | 通过 | post-todos | 9a651697 | 1 | 2 |
-| RM-TODOS-TRAINING-PROCESS-004 | 新增 | `test_wall_clock_and_lease_cancellation_reap_blocked_training` | 通过 | post-todos | 9a651697 | 2 | 4 |
-| RM-TODOS-STREAM-SOCKET-001 | 新增 | `test_disabled_stream_still_parses_the_one_actual_response` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-STREAM-SOCKET-002 | 新增 | `test_known_truncation_and_bad_content_preserve_completed_fact` | 通过 | post-todos | 9a651697 | 8 | 6 |
-| RM-TODOS-STREAM-SOCKET-003 | 新增 | `test_real_stream_split_bytes_finishes_once_without_private_reasoning` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-STREAM-SOCKET-004 | 新增 | `test_trickle_cannot_extend_total_deadline_and_does_not_resubmit` | 通过 | post-todos | 9a651697 | 3 | 2 |
-| RM-TODOS-STREAM-SOCKET-005 | 新增 | `test_truncated_eof_and_cancel_keep_original_unknown` | 通过 | post-todos | 9a651697 | 6 | 4 |
-| RM-TODOS-PLAN-UPLOADS-001 | 新增 | `test_authorized_workspace_copy_keeps_original_index_identity` | 通过 | post-todos | 9a651697 | 0 | 4 |
-| RM-TODOS-PLAN-UPLOADS-002 | 新增 | `test_cancelled_transfer_reaps_process_and_leaves_no_partial_input` | 通过 | post-todos | 9a651697 | 2 | 4 |
-| RM-TODOS-PLAN-UPLOADS-003 | 新增 | `test_corrupt_object_preserves_original_local_file_and_index` | 通过 | post-todos | 9a651697 | 2 | 4 |
-| RM-TODOS-PLAN-UPLOADS-004 | 新增 | `test_index_and_reference_bounds_reject_without_download` | 通过 | post-todos | 9a651697 | 3 | 6 |
-| RM-TODOS-PLAN-UPLOADS-005 | 新增 | `test_missing_workspace_path_digest_and_duplicate_proofs_fail_before_transfer` | 通过 | post-todos | 9a651697 | 6 | 12 |
-| RM-TODOS-PLAN-UPLOADS-006 | 新增 | `test_paths_and_multi_image_input_select_only_exact_index_objects` | 通过 | post-todos | 9a651697 | 0 | 4 |
-| RM-TODOS-PLAN-UPLOADS-007 | 新增 | `test_real_object_restores_original_and_replaces_incorrect_local_copy` | 通过 | post-todos | 9a651697 | 0 | 4 |
-| RM-TODOS-PLAN-UPLOADS-008 | 新增 | `test_slow_transfer_uses_one_batch_deadline_without_retry` | 通过 | post-todos | 9a651697 | 2 | 4 |
-| RM-TODOS-CLEAN-CHECKOUT-001 | 新增 | `test_clean_checkout_still_rejects_broken_adapter_policy` | 通过 | post-todos | 9a651697 | 1 | 2 |
-| RM-TODOS-CLEAN-CHECKOUT-002 | 新增 | `test_clean_checkout_still_rejects_broken_shared_asset_contract` | 通过 | post-todos | 9a651697 | 1 | 2 |
-| RM-TODOS-CLEAN-CHECKOUT-003 | 新增 | `test_clean_checkout_validates_shared_assets_without_local_index_or_media` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-CLEAN-CHECKOUT-004 | 新增 | `test_existing_local_packs_are_not_mistaken_for_clean_checkout` | 通过 | post-todos | 9a651697 | 1 | 2 |
-| RM-TODOS-ANALYSIS-PREPARATION-001 | 新增 | `test_frozen_preparation_keeps_full_asr_and_absolute_original_evidence` | 通过 | post-vision | a209bab3 | 0 | 4 |
-| RM-TODOS-ANALYSIS-PREPARATION-002 | 新增 | `test_preparation_crops_uploaded_window_before_any_model` | 通过 | post-vision | a209bab3 | 1 | 4 |
-| RM-TODOS-SNAPSHOT-BOUNDS-001 | 新增 | `test_changed_after_preflight_is_refused_before_storage_write` | 通过 | post-identity1 | 788ad5a6 | 1 | 2 |
-| RM-TODOS-SNAPSHOT-BOUNDS-002 | 新增 | `test_changed_files_rejected_before_any_upload` | 通过 | post-identity1 | 788ad5a6 | 1 | 2 |
-| RM-TODOS-SNAPSHOT-BOUNDS-003 | 新增 | `test_checkpoint_does_not_reset_original_write_budget` | 通过 | post-identity1 | 788ad5a6 | 1 | 2 |
-| RM-TODOS-SNAPSHOT-BOUNDS-004 | 新增 | `test_empty_directories_and_hidden_files_cannot_bypass_enumeration_bound` | 通过 | post-identity1 | 788ad5a6 | 2 | 4 |
-| RM-TODOS-SNAPSHOT-BOUNDS-005 | 新增 | `test_many_unchanged_inputs_do_not_consume_single_change_budget` | 通过 | post-identity1 | 788ad5a6 | 0 | 2 |
-| RM-TODOS-SNAPSHOT-BOUNDS-006 | 新增 | `test_over_budget_files_are_rejected_before_the_first_upload` | 通过 | post-identity1 | 788ad5a6 | 1 | 2 |
-| RM-TODOS-SNAPSHOT-BOUNDS-007 | 新增 | `test_portable_json_uses_published_bytes_for_change_count` | 通过 | post-identity1 | 788ad5a6 | 0 | 4 |
-| RM-TODOS-SNAPSHOT-BOUNDS-008 | 新增 | `test_symbolic_link_is_rejected_without_uploading_prior_files` | 通过 | post-identity1 | 788ad5a6 | 1 | 2 |
-| RM-TODOS-SNAPSHOT-BOUNDS-009 | 新增 | `test_valid_snapshot_is_sorted_bounded_and_does_not_publish_control_files` | 通过 | post-identity1 | 788ad5a6 | 0 | 2 |
-| RM-TODOS-BROWSER-001 | 新增 | `child_progress_revision_history` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-BROWSER-002 | 新增 | `agent_settings_builtin_drafts` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-MEDIA-PLAN-FENCING-001 | 新增 | `test_pair_arriving_after_actual_compilation_blocks_publish_and_cold_retry_uses_original` | 通过 | post-todos | 9a651697 | 2 | 13 |
-| RM-TODOS-MEDIA-PLAN-FENCING-002 | 新增 | `test_queued_and_running_pair_rejects_plan_changes_before_cli` | 通过 | post-todos | 9a651697 | 8 | 28 |
-| RM-TODOS-IMAGE-SETTINGS-001 | 新增 | `test_exact_image_scope_requote_and_wire_settings_survive_cold_worker` | 通过 | sizes-post1 | b86cd583 | 1 | 8 |
-| RM-TODOS-IMAGE-SETTINGS-002 | 新增 | `test_existing_api_reuses_request_id_and_rejects_owner_or_body_changes` | 通过 | sizes-post1 | b86cd583 | 1 | 10 |
-| RM-TODOS-IMAGE-SETTINGS-003 | 新增 | `test_expired_lease_and_cancel_after_compile_keep_original_plan` | 通过 | sizes-post1 | b86cd583 | 2 | 8 |
-| RM-TODOS-IMAGE-SETTINGS-004 | 新增 | `test_invalid_settings_and_late_consent_change_cannot_publish` | 通过 | sizes-post1 | b86cd583 | 5 | 12 |
-| RM-TODOS-IMAGE-SETTINGS-005 | 新增 | `test_legacy_pending_normalized_once_before_quote_preserves_original_takes` | 通过 | sizes-post1 | b86cd583 | 0 | 8 |
-| RM-TODOS-BROWSER-003 | 新增 | `image_settings_original_request_and_requote` | 通过 | post-todos | 9a651697 | 1 | 2 |
-| RM-V6-STORYBOARD-STORAGE-007 | 新增 | `test_director_memory_child_file_limit_matches_configured_archive_limit` | 通过 | post-todos | 9a651697 | 0 | 4 |
-| RM-TODOS-TAKE-INPUTS-001 | 新增 | `test_cancel_after_upload_cannot_create_intent` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-TAKE-INPUTS-002 | 新增 | `test_completed_input_survives_parameter_edit_and_cold_collection` | 通过 | post-todos | 9a651697 | 0 | 6 |
-| RM-TODOS-TAKE-INPUTS-003 | 新增 | `test_concurrent_freezes_submit_once_and_keep_winning_input` | 通过 | post-todos | 9a651697 | 0 | 6 |
-| RM-TODOS-TAKE-INPUTS-004 | 新增 | `test_corrupt_input_keeps_completed_fact_and_soft_deleted_reference` | 通过 | post-todos | 9a651697 | 3 | 8 |
-| RM-TODOS-TAKE-INPUTS-005 | 新增 | `test_historical_missing_input_is_explicit_and_never_uses_current_plan` | 通过 | post-todos | 9a651697 | 0 | 4 |
-| RM-TODOS-TAKE-INPUTS-006 | 新增 | `test_invalid_input_and_storage_failure_leave_no_paid_intent` | 通过 | post-todos | 9a651697 | 3 | 4 |
-| RM-TODOS-TAKE-INPUTS-007 | 新增 | `test_lease_expiry_after_upload_cannot_create_intent` | 通过 | post-todos | 9a651697 | 1 | 2 |
-| RM-TODOS-TAKE-INPUTS-008 | 新增 | `test_unknown_never_reads_changed_input_or_resubmits` | 通过 | post-todos | 9a651697 | 1 | 4 |
-| RM-TODOS-BROWSER-004 | 新增 | `take_history_original_inputs` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-TAKE-INPUTS-009 | 新增 | `test_executor_recovers_original_video_and_inputs_after_plan_edit` | 通过 | post-todos | 9a651697 | 0 | 4 |
-| RM-TODOS-IMAGE-SETTINGS-006 | 新增 | `test_video_rejects_target_injection_and_invalid_values_before_compile` | 通过 | sizes-post1 | b86cd583 | 4 | 12 |
-| RM-TODOS-IMAGE-SETTINGS-007 | 新增 | `test_video_resolution_requotes_without_approval_or_new_job` | 通过 | sizes-post1 | b86cd583 | 0 | 6 |
-| RM-TODOS-IMAGE-SETTINGS-008 | 新增 | `test_video_settings_change_only_selected_shot_and_require_creative_consent` | 通过 | sizes-post1 | b86cd583 | 0 | 6 |
-| RM-TODOS-BROWSER-005 | 新增 | `video_settings_original_request_and_requote` | 通过 | post-todos | 9a651697 | 1 | 2 |
-| RM-V6-GENERATION-CANCELLATION-005 | 新增 | `test_state_capacity_drains_original_without_cancellation_or_new_sibling` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 4 |
-| RM-TODOS-TAKE-INPUTS-010 | 新增 | `test_poll_ignores_conflicting_nested_receipts_and_preserves_original` | 通过 | post-todos | 9a651697 | 0 | 8 |
-| RM-TODOS-IMAGE-SETTINGS-009 | 新增 | `test_missing_reference_blocks_approval_after_settings_resolution` | 通过 | sizes-post1 | b86cd583 | 2 | 4 |
-| RM-EXTERNAL-RECONCILIATION-021 | 新增 | `test_wrong_nested_terminal_cannot_close_original` | 通过 | post-todos | 9a651697 | 2 | 4 |
-| RM-PROVIDER-OUTCOME-008 | 新增 | `test_untrusted_conflicting_acceptance_never_polls_or_replays` | 通过 | post-todos | 9a651697 | 3 | 12 |
-| RM-TODOS-MIGRATION-012 | 新增 | `test_full_offline_migration_backup_replay_and_rerun_keep_original_requests` | 通过 | post-todos | 9a651697 | 0 | 10 |
-| RM-TODOS-SUBTITLES-001 | 新增 | `test_absolute_relative_and_explicit_full_shot_windows_override_beats` | 通过 | post-todos | 9a651697 | 0 | 6 |
-| RM-TODOS-SUBTITLES-002 | 新增 | `test_empty_override_does_not_reintroduce_fallback_captions` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-SUBTITLES-003 | 新增 | `test_matching_asr_wins_without_replacing_script` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-SUBTITLES-004 | 新增 | `test_multi_turn_explicit_and_fallback_reach_srt_ass_and_video` | 通过 | post-todos | 9a651697 | 0 | 4 |
-| RM-TODOS-SUBTITLES-005 | 新增 | `test_sparse_beat_scales_to_rendered_shot_and_preserves_silent_tail` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-SUBTITLES-006 | 新增 | `test_cctv_timestamp_and_dialogue_share_one_output` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-SUBTITLES-007 | 新增 | `test_chinese_banner_and_wrapped_subtitles_are_visible_in_actual_frames` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-SUBTITLES-008 | 新增 | `test_same_path_wrong_digest_uses_beats_without_old_voice` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-EDIT-KIT-009 | 新增 | `test_center_middle_and_one_rounded_plate_for_multilingual_lines` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-EDIT-KIT-010 | 新增 | `test_latin_only_font_allows_latin_and_rejects_missing_glyphs_before_any_output` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-EDIT-KIT-011 | 新增 | `test_width_aware_wrap_keeps_short_latin_lines_and_splits_long_tokens` | 通过 | post-todos | 9a651697 | 0 | 2 |
-| RM-TODOS-ANALYSIS-PREPARATION-003 | 新增 | `test_dash_windows_with_separate_audio_preserve_requested_frames` | 通过 | post-vision | a209bab3 | 0 | 6 |
-| RM-TODOS-ANALYSIS-PREPARATION-004 | 新增 | `test_external_fractional_windows_are_cropped_and_cached_independently` | 通过 | post-vision | a209bab3 | 0 | 12 |
-| RM-TODOS-ANALYSIS-PREPARATION-005 | 新增 | `test_unavailable_window_leaves_no_cache_or_gallery_substitution` | 通过 | post-vision | a209bab3 | 0 | 2 |
-| RM-TODOS-ANALYSIS-PREPARATION-006 | 新增 | `test_uploaded_subsecond_windows_do_not_extend_or_overwrite_previous_media` | 通过 | post-vision | a209bab3 | 0 | 4 |
-| RM-TODOS-CHARACTER-ADAPTATION-001 | 新增 | `test_direct_character_reference_and_scene_are_distinct` | 通过 | post-vision | a209bab3 | 0 | 2 |
-| RM-TODOS-CHARACTER-ADAPTATION-002 | 新增 | `test_explicit_direct_choice_keeps_independent_style_requirement` | 通过 | post-vision | a209bab3 | 0 | 6 |
-| RM-TODOS-CHARACTER-ADAPTATION-003 | 新增 | `test_external_mixed_cast_still_needs_per_shot_design` | 通过 | post-vision | a209bab3 | 0 | 8 |
-| RM-TODOS-CHARACTER-ADAPTATION-004 | 新增 | `test_preupgrade_batch_only_queries_accepted_original_and_blocks_new_shot` | 通过 | post-vision | a209bab3 | 0 | 4 |
-| RM-TODOS-CHARACTER-ADAPTATION-005 | 新增 | `test_quote_and_execution_recompute_only_selected_shots` | 通过 | post-vision | a209bab3 | 0 | 4 |
-| RM-TODOS-CHARACTER-ADAPTATION-006 | 新增 | `test_reference_preset_requires_unconstrained_compatible_cast` | 通过 | post-vision | a209bab3 | 0 | 6 |
-| RM-TODOS-CHARACTER-ADAPTATION-007 | 新增 | `test_single_verified_character_does_not_exempt_covers_or_small_images` | 通过 | post-vision | a209bab3 | 0 | 8 |
-| RM-TODOS-CHARACTER-ADAPTATION-008 | 新增 | `test_storyboard_and_plan_choose_independent_or_chain_root` | 通过 | post-vision | a209bab3 | 0 | 8 |
-| RM-TODOS-CHARACTER-ADAPTATION-009 | 新增 | `test_target_style_preserves_negation_mixed_and_custom_briefs` | 通过 | post-vision | a209bab3 | 0 | 8 |
-| RM-TODOS-CHARACTER-ADAPTATION-010 | 新增 | `test_catalog_rename_preserves_dry_voice_through_script_and_view` | 通过 | post-vision | a209bab3 | 0 | 8 |
-| RM-TODOS-ANALYSIS-PREPARATION-007 | 新增 | `test_long_refinement_keeps_every_window_focus_and_model_bounds` | 通过 | post-vision | a209bab3 | 0 | 4 |
-| RM-TODOS-CHARACTER-DISCOVERY-001 | 新增 | `test_automatic_filter_and_single_backfill_stop_after_two_rejections` | 通过 | post-vision | a209bab3 | 0 | 2 |
-| RM-TODOS-CHARACTER-DISCOVERY-002 | 新增 | `test_competing_names_are_filtered_before_registration_and_card` | 通过 | post-vision | a209bab3 | 0 | 2 |
-| RM-TODOS-CHARACTER-DISCOVERY-003 | 新增 | `test_untrusted_gallery_uses_one_sheet_and_preserves_reference_identity` | 通过 | post-vision | a209bab3 | 0 | 2 |
-| RM-V6-L0-006 | 新增 | `test_route_sound_without_dialogue_requires_audio_and_preserves_original_take` | 通过 | post-todos | 9a651697 | 0 | 6 |
-| RM-NEXT-DEPENDENCIES-007 | 新增 | `test_repair_child_starts_after_new_parent_commit_while_unrelated_sibling_waits` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 4 |
-| RM-NEXT-DEPENDENCIES-008 | 新增 | `test_media_reclaim_runs_child_while_sibling_remains_pending` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 18 |
-| RM-NEXT-DEPENDENCIES-009 | 新增 | `test_media_reclaim_uses_only_new_repair_take_while_sibling_remains_pending` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 18 |
-| RM-TODOS-CHARACTER-ADAPTATION-011 | 新增 | `test_new_shots_keep_scene_and_only_visible_global_designs` | 通过 | post-vision | a209bab3 | 0 | 16 |
-| RM-TODOS-CHARACTER-ADAPTATION-012 | 新增 | `test_script_visibility_detaches_and_restores_locked_character_design` | 通过 | post-vision | a209bab3 | 0 | 16 |
-| RM-NEXT-DEPENDENCIES-010 | 新增 | `test_self_repair_uses_previous_take_but_child_requires_new_take` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 4 |
-| RM-V6-LIVE-WRITER-001 | 新增 | `live_v6_writer` | 通过 | online-writer1 | 91ea9239 | 0 | 4 |
-| RM-V6-LIVE-WRITER_REVISION-001 | 新增 | `live_v6_writer_revision` | 通过 | online-revision1 | 91ea9239 | 0 | 10 |
-| RM-V6-LIVE-WRITER_STORYBOARD-001 | 新增 | `live_v6_writer_storyboard` | 通过 | online-board2 | 379d9c8c | 0 | 20 |
-| RM-V6-LIVE-ANALYSIS-001 | 新增 | `live_v6_analysis` | 通过 | online-analysis2 | 469e3350 | 0 | 4 |
-| RM-V6-LIVE-ANALYSIS_QUERY-001 | 新增 | `live_v6_analysis_query` | 通过 | online-query1 | 469e3350 | 0 | 6 |
-| RM-V6-LIVE-ANALYSIS_REFINE-001 | 新增 | `live_v6_analysis_refine` | 通过 | online-refine1 | 469e3350 | 0 | 6 |
-| RM-TODOS-ANALYSIS-WORKER-008 | 新增 | `test_original_upload_window_survives_asset_change_and_cold_worker` | 通过 | post-vision | a209bab3 | 0 | 12 |
-| RM-TODOS-HANDOFF-005 | 新增 | `test_revised_script_checks_actual_submission_and_silent_shot` | 通过 | post-todos | 9a651697 | 0 | 14 |
-| RM-V6-LIVE-DESIGN-001 | 新增 | `live_v6_design` | 通过 | paid-design5 | ec5ebff5 | 0 | 26 |
-| RM-V6-LIVE-DESIGN_VIDEO-001 | 新增 | `live_v6_design_video` | 通过 | paid-design_video1 | 49110433 | 0 | 28 |
-| RM-V6-LIVE-DELIVERY-001 | 新增 | `live_v6_delivery` | 通过 | paid-delivery2 | 3c3196b4 | 0 | 34 |
-| RM-V6-LIVE-RECOVERY-001 | 新增 | `live_v6_recovery` | 通过 | paid-recovery1 | 3c3196b4 | 0 | 28 |
-| RM-NEXT-DEPENDENCIES-011 | 新增 | `test_terminal_error_survives_pause_and_reclaim_with_slow_failed_sibling` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 8 |
-| RM-VIDEO-MODERATION-001 | 新增 | `test_ambiguous_policy_metadata_never_releases_video_request` | 通过 | post-todos | 9a651697 | 1 | 2 |
-| RM-VIDEO-MODERATION-002 | 新增 | `test_legacy_policy_recovery_uses_immutable_video_archive` | 通过 | post-todos | 9a651697 | 1 | 4 |
-| RM-VIDEO-MODERATION-003 | 新增 | `test_nested_policy_after_acceptance_uses_original_video_input` | 通过 | post-todos | 9a651697 | 1 | 4 |
-| RM-VIDEO-MODERATION-004 | 新增 | `test_same_video_model_aliases_cannot_repeat_policy_rejection` | 通过 | post-todos | 9a651697 | 1 | 2 |
-| RM-VIDEO-MODERATION-005 | 新增 | `test_reconciliation_keeps_original_video_policy_refusal_and_request_key` | 通过 | post-todos | 9a651697 | 1 | 4 |
-| RM-VIDEO-MODERATION-006 | 新增 | `test_unchanged_video_blocks_new_intent_but_queries_accepted_sibling` | 通过 | post-todos | 9a651697 | 0 | 6 |
-| RM-NEXT-DEPENDENCIES-012 | 新增 | `test_legacy_image_releases_worker_between_original_task_queries` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 8 |
-| RM-V6-STORYBOARD-TOOLS-010 | 新增 | `test_segment_storyboard_rebases_exact_revision_and_replays_without_new_request` | 通过 | post-todos | 9a651697 | 0 | 6 |
-| RM-TODOS-HANDOFF-006 | 新增 | `test_blend_keeps_script_origin_and_dialogue_without_inheriting_segment_consent` | 通过 | post-todos | 9a651697 | 0 | 10 |
-| RM-V6-STORYBOARD-TOOLS-011 | 新增 | `test_segment_revision_changed_during_compilation_cannot_publish` | 通过 | post-todos | 9a651697 | 2 | 7 |
-| RM-TODOS-CHARACTER-ADAPTATION-013 | 新增 | `test_confirmed_image_handoff_checks_actual_shot_binding` | 通过 | post-vision | a209bab3 | 0 | 2 |
-| RM-TODOS-CHARACTER-ADAPTATION-014 | 新增 | `test_storyboard_cast_aliases_preserve_declared_order_empty_shot_and_original_pack` | 通过 | post-vision | a209bab3 | 0 | 8 |
-| RM-TODOS-MIXED-CAPACITY-001 | 新增 | `mixed_activity_stream_cancel_exit_turnover` | 通过 | post-mix | a209bab3 | 0 | 62 |
-| RM-TODOS-INDEX-001 | 新增 | `test_add_modify_delete_recreate_and_late_old_writes` | 通过 | post-index | a209bab3 | 3 | 18 |
-| RM-TODOS-INDEX-002 | 新增 | `test_bounded_batches_persist_shared_cursor_and_only_confirm_complete_revision` | 通过 | post-index | a209bab3 | 3 | 16 |
-| RM-TODOS-INDEX-003 | 新增 | `test_cursor_not_advanced_on_unknown_write_and_takeover_replays_idempotently` | 通过 | post-index | a209bab3 | 5 | 18 |
-| RM-TODOS-INDEX-004 | 新增 | `test_full_snapshot_position_switch_then_catch_up_and_release_old` | 通过 | post-index | a209bab3 | 3 | 22 |
-| RM-TODOS-INDEX-005 | 新增 | `test_lease_loss_after_remote_write_cannot_advance_shared_cursor` | 通过 | post-index | a209bab3 | 4 | 16 |
-| RM-TODOS-INDEX-006 | 新增 | `test_payload_budget_rejects_before_body_fetch_and_preserves_active_cursor` | 通过 | post-index | a209bab3 | 3 | 12 |
-| RM-TODOS-INDEX-007 | 新增 | `test_published_corpus_quality_through_real_shared_search` | 通过 | post-index | a209bab3 | 3 | 12 |
-| RM-TODOS-INDEX-008 | 新增 | `test_real_browse_restores_exact_template_slots_outside_milvus_payload` | 通过 | post-index | a209bab3 | 3 | 12 |
-| RM-TODOS-INDEX-009 | 新增 | `test_semantic_recall_relevance_gate_and_exact_encoder_survive_incremental_changes` | 通过 | post-index | a209bab3 | 3 | 14 |
-| RM-TODOS-INDEX-010 | 新增 | `test_weekly_schedule_does_not_rebuild_for_an_ordinary_release` | 通过 | post-index | a209bab3 | 3 | 12 |
-| RM-TODOS-INDEX-011 | 新增 | `test_optional_embeddings_cross_instance_dedup_and_rebuild_identity` | 通过 | post-index | a209bab3 | 4 | 14 |
-| RM-NEXT-QUOTE-003 | 新增 | `test_original_character_must_bind_design_before_image_quote` | 通过 | sizes-post1 | b86cd583 | 0 | 2 |
-| RM-V6-MATERIAL-EXPORT-LIMIT-002 | 新增 | `test_6000_export_at_limit_and_6001_admission_rejection` | 通过 | export-bytes2 | 2c0e30dc | 2 | 14 |
-| RM-TODOS-DESIGN-REVIEW-020 | 新增 | `test_post_patch_preserves_bos_design_until_bytes_change` | 通过 | post-identity1 | 788ad5a6 | 0 | 12 |
+| ID | 来源 | 选择器 | 结果 | 批次 | 版本 | 错误观察数 | 工具事件数 | 全量批次 | 全量版本 | 全量结果 |
+| --- | --- | --- | --- | --- | --- | ---: | ---: | --- | --- | --- |
+| RM-V4-PREVIEW-004 | 复用 | `test_inventory_keeps_frozen_previews_after_card_archival` | 通过 | post-vision | a209bab3 | 0 | 2 | c057.0 | 93c36c40 | 严格通过 |
+| RM-NEXT-DEPENDENCIES-001 | 复用 | `test_explicit_dependency_orders_execution_without_image_reference` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 4 | s073.3 | 64bb227c | 严格通过 |
+| RM-NEXT-DEPENDENCIES-002 | 复用 | `test_external_unfinished_dependency_cannot_expand_paid_scope` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 2 | s073.3 | 64bb227c | 严格通过 |
+| RM-NEXT-DEPENDENCIES-003 | 复用 | `test_failed_parent_keeps_successful_sibling_and_blocks_child` | 通过 | sizes-dependencies1 | b86cd583 | 1 | 2 | s073.3 | 64bb227c | 严格通过 |
+| RM-NEXT-DEPENDENCIES-004 | 复用 | `test_siblings_overlap_and_dependent_uses_committed_parent` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 4 | s073.3 | 64bb227c | 严格通过 |
+| RM-NEXT-DEPENDENCIES-005 | 复用 | `test_unknown_parent_keeps_original_ledger_and_blocks_child` | 通过 | sizes-dependencies1 | b86cd583 | 2 | 4 | s073.3 | 64bb227c | 严格通过 |
+| RM-NEXT-PLAN-TOOLS-001 | 复用 | `test_declared_options_reject_string_boolean_without_publishing_workspace` | 通过 | post-todos | 9a651697 | 3 | 3 | prooffenceC003.1 | 80c710ad | 严格通过 |
+| RM-NEXT-PLAN-TOOLS-002 | 复用 | `test_missing_source_is_rejected_before_paid_card_and_visible_in_read_view` | 通过 | post-todos | 9a651697 | 2 | 12 | prooffenceC003.1 | 80c710ad | 严格通过 |
+| RM-NEXT-PLAN-TOOLS-003 | 复用 | `test_native_audio_and_subtitle_edits_invalidate_exact_sql_paid_scope` | 通过 | post-todos | 9a651697 | 2 | 17 | prooffenceC003.1 | 80c710ad | 严格通过 |
+| RM-NEXT-PROMPT-001 | 复用 | `test_cover_replacement_uses_actual_identity_only_in_target_shot` | 通过 | post-vision | a209bab3 | 0 | 2 | s073.0 | 64bb227c | 严格通过 |
+| RM-NEXT-PROMPT-002 | 复用 | `test_dialogue_defaults_ignore_compiler_prose_topic_and_scene` | 通过 | post-vision | a209bab3 | 0 | 18 | s073.0 | 64bb227c | 严格通过 |
+| RM-NEXT-PROMPT-003 | 复用 | `test_duration_edits_update_script_subtitles_and_post_timeline` | 通过 | post-vision | a209bab3 | 0 | 2 | s073.0 | 64bb227c | 严格通过 |
+| RM-NEXT-PROMPT-004 | 复用 | `test_multiple_sources_and_scene_do_not_replace_characters` | 通过 | post-vision | a209bab3 | 0 | 2 | s073.0 | 64bb227c | 严格通过 |
+| RM-NEXT-PROMPT-005 | 复用 | `test_native_options_follow_edits_and_resets` | 通过 | post-vision | a209bab3 | 0 | 2 | s073.0 | 64bb227c | 严格通过 |
+| RM-NEXT-PROMPT-006 | 复用 | `test_pure_bgm_shot_enables_audio_without_backfilling_character_speech` | 通过 | post-vision | a209bab3 | 0 | 6 | s073.0 | 64bb227c | 严格通过 |
+| RM-NEXT-PROMPT-007 | 复用 | `test_scene_and_sheet_guidance_is_not_duplicated` | 通过 | post-vision | a209bab3 | 0 | 2 | s073.0 | 64bb227c | 严格通过 |
+| RM-NEXT-PROMPT-008 | 复用 | `test_source_video_policy_and_legacy_prompts` | 通过 | post-vision | a209bab3 | 0 | 12 | s073.0 | 64bb227c | 严格通过 |
+| RM-NEXT-PROMPT-009 | 复用 | `test_text_role_and_catalog_collision` | 通过 | post-vision | a209bab3 | 0 | 6 | s073.0 | 64bb227c | 严格通过 |
+| RM-NEXT-PROMPT-010 | 复用 | `test_timeout_keeps_evidence_and_leaves_unknown_fields_unset` | 通过 | post-vision | a209bab3 | 0 | 2 | s073.0 | 64bb227c | 严格通过 |
+| RM-NEXT-PROMPT-011 | 复用 | `test_visible_cast_and_offscreen_voices` | 通过 | post-vision | a209bab3 | 0 | 4 | s073.0 | 64bb227c | 严格通过 |
+| RM-NEXT-DEPENDENCIES-006 | 复用 | `test_repair_waits_for_new_parent_take_and_preserves_old_take` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 4 | s073.3 | 64bb227c | 严格通过 |
+| RM-V6-GENERATION-CANCELLATION-001 | 复用 | `test_cancel_snapshot_uses_indexed_bounded_queries_and_is_reused` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 2 | t113.3 | 7a5be30c | 严格通过 |
+| RM-V6-GENERATION-CANCELLATION-002 | 复用 | `test_cancelled_image_dependency_stays_closed_after_lease_takeover` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 4 | t113.3 | 7a5be30c | 严格通过 |
+| RM-V6-GENERATION-CANCELLATION-003 | 复用 | `test_image_dependency_late_completion_cannot_reopen_cancelled_dag` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 2 | t113.3 | 7a5be30c | 严格通过 |
+| RM-V6-GENERATION-CANCELLATION-004 | 复用 | `test_original_recovery_cannot_create_a_missing_attempt` | 通过 | sizes-dependencies1 | b86cd583 | 2 | 2 | t113.3 | 7a5be30c | 严格通过 |
+| RM-V6-L0-001 | 复用 | `test_black_frozen_output_is_a_technical_blocker` | 通过 | post-todos | 9a651697 | 0 | 2 | t113.1 | 7a5be30c | 严格通过 |
+| RM-V6-L0-002 | 复用 | `test_l0_observations_do_not_invalidate_authorized_generation_inputs` | 通过 | post-todos | 9a651697 | 0 | 6 | t113.1 | 7a5be30c | 严格通过 |
+| RM-V6-L0-003 | 复用 | `test_required_dialogue_missing_is_reported_but_does_not_regenerate` | 通过 | post-todos | 9a651697 | 0 | 2 | t113.1 | 7a5be30c | 严格通过 |
+| RM-V6-L0-004 | 复用 | `test_silent_intent_passes_technical_check_without_semantic_claim_or_model` | 通过 | post-todos | 9a651697 | 0 | 4 | t113.1 | 7a5be30c | 严格通过 |
+| RM-V6-L0-005 | 复用 | `test_unavailable_and_partial_checks_are_never_reported_as_pass` | 通过 | post-todos | 9a651697 | 2 | 4 | t113.1 | 7a5be30c | 严格通过 |
+| RM-NEXT-PLAN-TOOLS-004 | 复用 | `test_45_second_quote_and_exact_authorization_follow_compiled_duration` | 通过 | post-todos | 9a651697 | 3 | 11 | prooffenceC003.1 | 80c710ad | 严格通过 |
+| RM-NEXT-PLAN-TOOLS-005 | 复用 | `test_resolution_choices_compile_with_actual_cli_and_preserve_plan_value` | 通过 | post-todos | 9a651697 | 0 | 6 | prooffenceC003.1 | 80c710ad | 严格通过 |
+| RM-NEXT-PLAN-TOOLS-006 | 复用 | `test_resolution_rejection_precedes_io_and_allows_only_corrected_parameters` | 通过 | post-todos | 9a651697 | 42 | 65 | prooffenceC003.1 | 80c710ad | 严格通过 |
+| RM-NEXT-PLAN-TOOLS-007 | 新增 | `test_plan_init_clears_writer_focus_only_after_successful_publication` | 通过 | post-todos | 9a651697 | 2 | 5 | prooffenceC003.1 | 80c710ad | 严格通过 |
+| RM-DIRECTOR-RELAY-028 | 新增 | `test_count_tokens_observes_same_ephemeral_memory_without_model_reservation` | 通过 | post-todos | 9a651697 | 0 | 2 | v153.0 | 381f890a | 严格通过 |
+| RM-DIRECTOR-RELAY-029 | 新增 | `test_memory_changes_cannot_bypass_original_request_deduplication` | 通过 | post-todos | 9a651697 | 1 | 4 | v153.1 | 381f890a | 严格通过 |
+| RM-DIRECTOR-RELAY-030 | 新增 | `test_memory_validation_precedes_ledger_and_upstream` | 通过 | post-todos | 9a651697 | 2 | 6 | v155.1 | 381f890a | 严格通过 |
+| RM-V6-STORYBOARD-LIFECYCLE-017 | 新增 | `test_frozen_model_survives_default_change_but_removal_blocks_new_calls` | 通过 | post-todos | 9a651697 | 1 | 14 | v155.0 | 381f890a | 严格通过 |
+| RM-V6-STORYBOARD-STORAGE-006 | 新增 | `test_catalog_encoder_uses_its_own_bound_and_keeps_storyboard_limit` | 通过 | post-todos | 9a651697 | 4 | 8 | v157.0 | 381f890a | 严格通过 |
+| RM-TODOS-SETTINGS-001 | 新增 | `test_conversation_deletion_archives_settings_but_retains_personal_profile` | 通过 | post-todos | 9a651697 | 0 | 4 | v157.1 | 381f890a | 严格通过 |
+| RM-TODOS-SETTINGS-002 | 新增 | `test_duplicate_profile_requests_create_one_identity` | 通过 | post-todos | 9a651697 | 0 | 2 | v157.1 | 381f890a | 严格通过 |
+| RM-TODOS-SETTINGS-003 | 新增 | `test_exact_receipts_survive_flags_and_reject_changed_payload` | 通过 | post-todos | 9a651697 | 0 | 4 | v157.1 | 381f890a | 严格通过 |
+| RM-TODOS-SETTINGS-004 | 新增 | `test_first_install_seeds_exact_roles_and_requires_maintenance` | 通过 | post-todos | 9a651697 | 1 | 4 | v157.1 | 381f890a | 严格通过 |
+| RM-TODOS-SETTINGS-005 | 新增 | `test_keyset_pagination_is_bounded_and_owner_scoped` | 通过 | post-todos | 9a651697 | 0 | 6 | v157.1 | 381f890a | 严格通过 |
+| RM-TODOS-SETTINGS-006 | 新增 | `test_migration_rerun_preserves_existing_settings_and_rejects_drift` | 通过 | post-todos | 9a651697 | 1 | 10 | v157.1 | 381f890a | 严格通过 |
+| RM-TODOS-SETTINGS-007 | 新增 | `test_owner_boundaries_and_explicit_global_admin` | 通过 | post-todos | 9a651697 | 0 | 2 | v157.1 | 381f890a | 严格通过 |
+| RM-TODOS-SETTINGS-008 | 新增 | `test_policy_revision_and_account_deletion` | 通过 | post-todos | 9a651697 | 0 | 2 | v157.1 | 381f890a | 严格通过 |
+| RM-TODOS-SETTINGS-009 | 新增 | `test_receipt_failure_rolls_back_entire_mutation` | 通过 | post-todos | 9a651697 | 0 | 2 | v157.1 | 381f890a | 严格通过 |
+| RM-TODOS-SETTINGS-010 | 新增 | `test_two_connections_cas_only_one_winner` | 通过 | post-todos | 9a651697 | 0 | 2 | v157.1 | 381f890a | 严格通过 |
+| RM-TODOS-SETTINGS-011 | 新增 | `test_version_snapshot_archive_and_retained_quota` | 通过 | post-todos | 9a651697 | 0 | 8 | v157.1 | 381f890a | 严格通过 |
+| RM-TODOS-SETTINGS-API-001 | 新增 | `test_admin_policy_cas_global_prompt_and_frozen_selection` | 通过 | post-todos | 9a651697 | 0 | 20 | v159.1 | 381f890a | 严格通过 |
+| RM-TODOS-SETTINGS-API-002 | 新增 | `test_auth_owner_validation_and_no_object_locator_exposure` | 通过 | post-todos | 9a651697 | 0 | 16 | v159.1 | 381f890a | 严格通过 |
+| RM-TODOS-SETTINGS-API-003 | 新增 | `test_builtin_preview_can_be_saved_as_personal_without_modifying_builtin` | 通过 | post-todos | 9a651697 | 0 | 12 | v159.1 | 381f890a | 严格通过 |
+| RM-TODOS-SETTINGS-API-004 | 新增 | `test_builtin_selection_is_exact_owner_scoped_and_read_only` | 通过 | post-todos | 9a651697 | 0 | 34 | v159.1 | 381f890a | 严格通过 |
+| RM-TODOS-SETTINGS-API-005 | 新增 | `test_duplicate_write_and_full_quota_never_transfer_again` | 通过 | post-todos | 9a651697 | 0 | 14 | v159.1 | 381f890a | 严格通过 |
+| RM-TODOS-SETTINGS-API-006 | 新增 | `test_transfer_budget_returns_retry_and_releases_after_failure` | 通过 | post-todos | 9a651697 | 1 | 8 | v159.1 | 381f890a | 严格通过 |
+| RM-TODOS-ENCODER-CACHE-001 | 新增 | `test_collection_lookup_uses_unique_index_with_history` | 通过 | post-todos | 9a651697 | 0 | 2 | v159.0 | 381f890a | 严格通过 |
+| RM-TODOS-ENCODER-CACHE-002 | 新增 | `test_concurrent_cold_load_transfers_once_and_other_requests_leave_promptly` | 通过 | post-todos | 9a651697 | 1 | 6 | v159.0 | 381f890a | 严格通过 |
+| RM-TODOS-ENCODER-CACHE-003 | 新增 | `test_corrupt_object_never_publishes_and_expired_request_does_not_load` | 通过 | post-todos | 9a651697 | 2 | 4 | v159.0 | 381f890a | 严格通过 |
+| RM-TODOS-ENCODER-CACHE-004 | 新增 | `test_failure_backoff_keeps_old_encoder_and_recovery_uses_exact_new_object` | 通过 | post-todos | 9a651697 | 2 | 12 | v159.0 | 381f890a | 严格通过 |
+| RM-TODOS-ENCODER-CACHE-005 | 新增 | `test_reference_bounds_reject_before_transfer_and_do_not_return_other_collection` | 通过 | post-todos | 9a651697 | 5 | 10 | v159.0 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-CONSENT-001 | 新增 | `test_actual_click_migration_preserves_historical_plan_without_added_origin_fields` | 通过 | post-todos | 9a651697 | 0 | 8 | v161.0 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-CONSENT-002 | 新增 | `test_actual_click_only_grants_exact_variants_and_original_material_version` | 通过 | post-todos | 9a651697 | 0 | 4 | v161.0 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-CONSENT-003 | 新增 | `test_click_rollback_does_not_grant_consent` | 通过 | post-todos | 9a651697 | 0 | 4 | v161.0 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-CONSENT-004 | 新增 | `test_decline_keeps_previous_confirmed_variant_but_not_new_one` | 通过 | post-todos | 9a651697 | 0 | 8 | v161.0 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-CONSENT-005 | 新增 | `test_get_search_and_default_selection_are_not_consent` | 通过 | post-todos | 9a651697 | 0 | 2 | v161.0 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-CONSENT-006 | 新增 | `test_interrupted_migration_keeps_startup_blocked` | 通过 | post-todos | 9a651697 | 0 | 2 | v161.0 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-CONSENT-007 | 新增 | `test_migration_missing_original_refs_requires_reconfirmation` | 通过 | post-todos | 9a651697 | 0 | 6 | v161.0 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-CONSENT-008 | 新增 | `test_migration_uses_original_released_card_refs_and_is_repeatable` | 通过 | post-todos | 9a651697 | 0 | 8 | v161.0 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-CONSENT-009 | 新增 | `test_pending_memory_and_exact_queries_ignore_large_unrelated_history` | 通过 | post-todos | 9a651697 | 0 | 4 | v161.0 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-CONSENT-010 | 新增 | `test_simultaneous_different_choices_grant_only_winner` | 通过 | post-todos | 9a651697 | 1 | 6 | v161.0 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-CONSENT-011 | 新增 | `test_stale_revision_foreign_owner_and_lost_lease_cannot_confirm` | 通过 | post-todos | 9a651697 | 3 | 8 | v161.0 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-CONSENT-012 | 新增 | `test_unused_pending_does_not_block_confirmed_cast` | 通过 | post-todos | 9a651697 | 0 | 4 | v161.0 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-CONSENT-013 | 新增 | `test_wrong_card_kind_or_mode_and_missing_binding_fail_closed` | 通过 | post-todos | 9a651697 | 3 | 6 | v161.0 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-TOOLS-001 | 新增 | `test_alias_resolution_cannot_publish_without_actual_click` | 通过 | post-todos | 9a651697 | 2 | 7 | v161.1 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-TOOLS-002 | 新增 | `test_automatic_visual_style_requires_selected_variant_not_default` | 通过 | post-todos | 9a651697 | 2 | 11 | v161.1 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-TOOLS-003 | 新增 | `test_catalog_manifest_cannot_impersonate_an_upload_by_raw_flags` | 通过 | post-todos | 9a651697 | 2 | 3 | v161.1 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-TOOLS-004 | 新增 | `test_confirmed_writer_uses_exact_cast_and_one_original_model_request` | 通过 | post-todos | 9a651697 | 0 | 6 | v161.1 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-TOOLS-005 | 新增 | `test_historical_plan_edits_and_removal_need_no_invented_origin_or_consent` | 通过 | post-todos | 9a651697 | 2 | 15 | v161.1 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-TOOLS-006 | 新增 | `test_missing_cli_adoption_receipt_cannot_publish_even_for_nonbinding_patch` | 通过 | post-todos | 9a651697 | 2 | 3 | v161.1 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-TOOLS-007 | 新增 | `test_per_shot_variant_switch_requires_exact_second_click` | 通过 | post-todos | 9a651697 | 2 | 11 | v161.1 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-TOOLS-008 | 新增 | `test_reused_locked_variant_is_checked_instead_of_unselected_default` | 通过 | post-todos | 9a651697 | 0 | 10 | v161.1 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-TOOLS-009 | 新增 | `test_role_tag_and_variant_precedence_check_actual_compiler_selection` | 通过 | post-todos | 9a651697 | 4 | 16 | v161.1 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-TOOLS-010 | 新增 | `test_subtitles_and_nonbinding_batch_do_not_require_reconfirming_existing_cast` | 通过 | post-todos | 9a651697 | 2 | 11 | v161.1 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-TOOLS-011 | 新增 | `test_uploaded_character_is_not_misclassified_as_a_catalog_package` | 通过 | post-todos | 9a651697 | 0 | 6 | v161.1 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-TOOLS-012 | 新增 | `test_writer_rejects_unconfirmed_library_cast_before_intent_and_cli` | 通过 | post-todos | 9a651697 | 2 | 3 | v161.1 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-SLOTS-001 | 新增 | `test_absent_and_null_slot_lists_are_empty` | 通过 | post-todos | 9a651697 | 0 | 8 | v163.0 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-SLOTS-002 | 新增 | `test_browse_restores_actor_and_environment_without_mixing_current_version` | 通过 | post-todos | 9a651697 | 0 | 4 | v163.0 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-SLOTS-003 | 新增 | `test_empty_query_only_and_index_only_rows_do_not_hydrate_metadata` | 通过 | post-todos | 9a651697 | 0 | 2 | v163.0 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-SLOTS-004 | 新增 | `test_missing_exact_version_never_falls_back_to_new_version` | 通过 | post-todos | 9a651697 | 0 | 2 | v163.0 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-SLOTS-005 | 新增 | `test_page_and_document_budgets_fail_before_body_query` | 通过 | post-todos | 9a651697 | 0 | 4 | v163.0 | 381f890a | 严格通过 |
+| RM-TODOS-CATALOG-SLOTS-006 | 新增 | `test_slot_reads_use_exact_unique_version_keys` | 通过 | post-todos | 9a651697 | 0 | 2 | v163.0 | 381f890a | 严格通过 |
+| RM-TODOS-CHILD-PROGRESS-001 | 新增 | `test_cancel_and_replaced_request_do_not_emit_late_progress` | 通过 | post-todos | 9a651697 | 1 | 4 | v163.1 | 381f890a | 严格通过 |
+| RM-TODOS-CHILD-PROGRESS-002 | 新增 | `test_flood_is_coalesced_and_step_event_cap_is_enforced` | 通过 | post-todos | 9a651697 | 0 | 4 | v163.1 | 381f890a | 严格通过 |
+| RM-TODOS-CHILD-PROGRESS-003 | 新增 | `test_progress_write_failure_is_not_retried_or_a_model_retry_signal` | 通过 | post-todos | 9a651697 | 1 | 2 | v163.1 | 381f890a | 严格通过 |
+| RM-TODOS-DESIGN-TOOLS-001 | 新增 | `test_actual_approval_tool_blocks_until_user_reviews_and_keeps_fee_separate` | 通过 | post-identity1 | 788ad5a6 | 2 | 13 | v165.0 | 381f890a | 严格通过 |
+| RM-TODOS-DESIGN-TOOLS-002 | 新增 | `test_actual_response_api_accepts_only_owned_exact_skip_and_replays_request` | 通过 | post-identity1 | 788ad5a6 | 0 | 2 | v165.0 | 381f890a | 严格通过 |
+| RM-TODOS-DESIGN-TOOLS-003 | 新增 | `test_actual_tool_and_http_preview_return_exact_original_bytes` | 通过 | post-identity1 | 788ad5a6 | 0 | 2 | v165.0 | 381f890a | 严格通过 |
+| RM-TODOS-DESIGN-REVIEW-001 | 新增 | `test_concurrent_partial_clicks_only_confirm_winning_selection` | 通过 | post-identity1 | 788ad5a6 | 1 | 8 | v165.1 | 381f890a | 严格通过 |
+| RM-TODOS-DESIGN-REVIEW-002 | 新增 | `test_default_check_and_partial_click_are_not_whole_run_consent` | 通过 | post-identity1 | 788ad5a6 | 0 | 10 | v165.1 | 381f890a | 严格通过 |
+| RM-TODOS-DESIGN-REVIEW-003 | 新增 | `test_disable_and_restore_does_not_revive_old_consent` | 通过 | post-identity1 | 788ad5a6 | 0 | 10 | v165.1 | 381f890a | 严格通过 |
+| RM-TODOS-DESIGN-REVIEW-004 | 新增 | `test_explicit_skip_is_distinct_from_decline_and_other_card_cannot_skip` | 通过 | post-identity1 | 788ad5a6 | 1 | 16 | v165.1 | 381f890a | 严格通过 |
+| RM-TODOS-DESIGN-REVIEW-005 | 新增 | `test_foreign_owner_old_revision_expired_card_and_lost_lease_rejected` | 通过 | post-identity1 | 788ad5a6 | 4 | 12 | v165.1 | 381f890a | 严格通过 |
+| RM-TODOS-DESIGN-REVIEW-006 | 新增 | `test_inflight_image_blocks_even_when_previous_images_reviewed` | 通过 | post-identity1 | 788ad5a6 | 0 | 6 | v165.1 | 381f890a | 严格通过 |
+| RM-TODOS-DESIGN-REVIEW-007 | 新增 | `test_new_generation_identity_requires_review_even_with_identical_bytes` | 通过 | post-identity1 | 788ad5a6 | 0 | 16 | v165.1 | 381f890a | 严格通过 |
+| RM-TODOS-DESIGN-REVIEW-008 | 新增 | `test_new_input_or_output_rejects_old_card_and_unchanged_publish_keeps_consent` | 通过 | post-identity1 | 788ad5a6 | 1 | 16 | v165.1 | 381f890a | 严格通过 |
+| RM-TODOS-DESIGN-REVIEW-009 | 新增 | `test_new_publication_cannot_reuse_concurrent_earlier_input_consent` | 通过 | post-identity1 | 788ad5a6 | 0 | 6 | v165.1 | 381f890a | 严格通过 |
+| RM-TODOS-DESIGN-REVIEW-010 | 新增 | `test_non_confirmation_input_has_no_review_queries` | 通过 | post-identity1 | 788ad5a6 | 0 | 6 | v165.1 | 381f890a | 严格通过 |
+| RM-TODOS-DESIGN-REVIEW-011 | 新增 | `test_offline_rebuild_preserves_original_objects_and_does_not_invent_consent` | 通过 | post-identity1 | 788ad5a6 | 0 | 6 | v165.1 | 381f890a | 严格通过 |
+| RM-TODOS-DESIGN-REVIEW-012 | 新增 | `test_old_user_request_cannot_confirm_regenerated_or_later_completed_image` | 通过 | post-identity1 | 788ad5a6 | 0 | 10 | v165.1 | 381f890a | 严格通过 |
+| RM-TODOS-DESIGN-REVIEW-013 | 新增 | `test_publication_and_click_rollback_preserve_original_pending_state` | 通过 | post-identity1 | 788ad5a6 | 0 | 10 | v165.1 | 381f890a | 严格通过 |
+| RM-TODOS-DESIGN-REVIEW-014 | 新增 | `test_real_media_submit_checks_review_before_consuming_paid_approval` | 通过 | post-identity1 | 788ad5a6 | 1 | 12 | v165.1 | 381f890a | 严格通过 |
+| RM-TODOS-DESIGN-REVIEW-015 | 新增 | `test_real_user_citation_only_confirms_selected_images_and_closes_matching_card` | 通过 | post-identity1 | 788ad5a6 | 0 | 8 | v165.1 | 381f890a | 严格通过 |
+| RM-TODOS-DESIGN-REVIEW-016 | 新增 | `test_tool_result_quoted_instruction_and_revision_feedback_do_not_confirm` | 通过 | post-identity1 | 788ad5a6 | 0 | 8 | v165.1 | 381f890a | 严格通过 |
+| RM-TODOS-DESIGN-REVIEW-017 | 新增 | `test_unarchived_images_remain_pending_and_cannot_use_forged_preview` | 通过 | post-identity1 | 788ad5a6 | 0 | 4 | v165.1 | 381f890a | 严格通过 |
+| RM-TODOS-DESIGN-REVIEW-018 | 新增 | `test_user_confirmation_uses_current_run_and_does_not_touch_other_owner` | 通过 | post-identity1 | 788ad5a6 | 0 | 8 | v165.1 | 381f890a | 严格通过 |
+| RM-TODOS-DESIGN-REVIEW-019 | 新增 | `test_user_enqueue_rollback_and_admission_rejection_leave_reviews_pending` | 通过 | post-identity1 | 788ad5a6 | 0 | 4 | v165.1 | 381f890a | 严格通过 |
+| RM-TODOS-PERMISSIONS-001 | 新增 | `test_history_scan_and_projection_bytes_are_bounded` | 通过 | post-vision | a209bab3 | 0 | 2 | w167.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-PERMISSIONS-002 | 新增 | `test_rollback_and_foreign_run_are_not_observed` | 通过 | post-vision | a209bab3 | 0 | 4 | w167.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-PERMISSIONS-003 | 新增 | `test_snapshot_observes_pending_approved_consumed_and_never_regrants` | 通过 | post-vision | a209bab3 | 0 | 6 | w167.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-GENERATION-SETTINGS-001 | 新增 | `test_mutated_frozen_settings_and_missing_model_never_reach_provider` | 通过 | post-todos | 9a651697 | 2 | 4 | w167.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-GENERATION-SETTINGS-002 | 新增 | `test_removed_model_blocks_fresh_call_but_original_receipt_is_still_read` | 通过 | post-todos | 9a651697 | 2 | 8 | w167.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-GENERATION-TOOLS-001 | 新增 | `test_explicit_refresh_changes_scope_and_invalidates_original_paid_authorization` | 通过 | post-todos | 9a651697 | 0 | 4 | w167.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-GENERATION-TOOLS-002 | 新增 | `test_selection_reaches_compiler_and_restart_without_rewriting_existing_plan` | 通过 | post-todos | 9a651697 | 0 | 4 | w167.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-GENERATION-TOOLS-003 | 新增 | `test_settings_change_during_refresh_prevents_publication` | 通过 | post-todos | 9a651697 | 1 | 6 | w167.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-WORKSPACE-001 | 新增 | `test_cancel_and_stale_lease_cannot_affect_sibling_result` | 通过 | post-todos | 9a651697 | 1 | 14 | w167.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-WORKSPACE-002 | 新增 | `test_conflict_retains_original_result_and_manifest_without_overwriting_peer` | 通过 | post-todos | 9a651697 | 1 | 12 | w167.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-WORKSPACE-003 | 新增 | `test_deleted_parent_cannot_bypass_retained_manifest_budget` | 通过 | post-todos | 9a651697 | 0 | 10 | w167.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-WORKSPACE-004 | 新增 | `test_deleted_parent_retains_original_results_without_publishing_or_rewriting_candidate` | 通过 | post-todos | 9a651697 | 0 | 12 | w167.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-WORKSPACE-005 | 新增 | `test_director_same_batch_pair_keeps_original_yield_and_blocks_third` | 通过 | post-todos | 9a651697 | 0 | 8 | w167.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-WORKSPACE-006 | 新增 | `test_duplicate_analysis_and_discovery_never_reset_active_candidate` | 通过 | post-todos | 9a651697 | 0 | 10 | w167.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-WORKSPACE-007 | 新增 | `test_projection_failure_rolls_back_job_queue_workspace_and_receipt` | 通过 | post-todos | 9a651697 | 1 | 12 | w167.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-WORKSPACE-008 | 新增 | `test_third_same_kind_disabled_and_host_field_injection_are_rejected` | 通过 | post-todos | 9a651697 | 4 | 18 | w167.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-WORKSPACE-009 | 新增 | `test_two_worker_completions_merge_and_release_each_original_queue_slot` | 通过 | post-todos | 9a651697 | 0 | 12 | w167.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-WORKSPACE-CONVERSION-001 | 新增 | `test_even_archived_original_request_evidence_prevents_guessing_a_base` | 通过 | post-todos | 9a651697 | 1 | 2 | w171.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-WORKSPACE-CONVERSION-002 | 新增 | `test_existing_scope_must_match_original_job_and_hash` | 通过 | post-todos | 9a651697 | 1 | 4 | w171.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-WORKSPACE-CONVERSION-003 | 新增 | `test_maintenance_required_and_repeat_preserves_every_original_fact` | 通过 | post-todos | 9a651697 | 1 | 6 | w171.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-WORKSPACE-CONVERSION-004 | 新增 | `test_queued_legacy_analysis_requires_drain_even_without_model_attempts` | 通过 | post-todos | 9a651697 | 1 | 2 | w171.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-WORKSPACE-CONVERSION-005 | 新增 | `test_started_legacy_job_blocks_before_any_queued_conversion` | 通过 | post-todos | 9a651697 | 1 | 2 | w171.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-REFERENCE-DISPATCH-001 | 新增 | `test_actual_click_restores_across_noninteraction_turn_and_accepts_only_selected_ref` | 通过 | post-vision | a209bab3 | 1 | 10 | w171.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-REFERENCE-DISPATCH-002 | 新增 | `test_actual_unknown_finish_and_rediscovery_do_not_restore_pending` | 通过 | post-vision | a209bab3 | 1 | 8 | w171.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-REFERENCE-DISPATCH-003 | 新增 | `test_click_and_media_admission_roll_back_their_projection` | 通过 | post-vision | a209bab3 | 1 | 10 | w171.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-REFERENCE-DISPATCH-004 | 新增 | `test_duplicate_concurrent_admission_keeps_one_original_and_two_selected_remain_usable` | 通过 | post-vision | a209bab3 | 0 | 10 | w171.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-REFERENCE-DISPATCH-005 | 新增 | `test_malformed_exact_click_fails_closed_before_ready` | 通过 | post-vision | a209bab3 | 1 | 6 | w171.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-REFERENCE-DISPATCH-006 | 新增 | `test_migration_interruption_stays_unready_and_resume_cannot_create_second_attempt` | 通过 | post-vision | a209bab3 | 1 | 10 | w171.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-REFERENCE-DISPATCH-007 | 新增 | `test_missing_original_receipt_or_deleted_parent_never_backfills_authority` | 通过 | post-vision | a209bab3 | 0 | 8 | w171.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-REFERENCE-DISPATCH-008 | 新增 | `test_offline_backfill_preserves_cancelled_attempt_exact_clicks_and_all_original_columns` | 通过 | post-vision | a209bab3 | 1 | 12 | w171.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-REFERENCE-DISPATCH-009 | 新增 | `test_offline_url_conversion_ignores_no_candidate_and_rejects_mismatched_provenance` | 通过 | post-vision | a209bab3 | 1 | 6 | w171.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-REFERENCE-DISPATCH-010 | 新增 | `test_offline_url_conversion_preserves_decisions_requests_and_exact_original_times` | 通过 | post-vision | a209bab3 | 0 | 18 | w171.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-REFERENCE-DISPATCH-011 | 新增 | `test_pending_read_skips_history_and_returns_bounded_page` | 通过 | post-vision | a209bab3 | 0 | 4 | w171.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-REFERENCE-DISPATCH-012 | 新增 | `test_reselection_never_resurrects_completed_or_unknown_or_cancelled_attempt` | 通过 | post-vision | a209bab3 | 0 | 6 | w171.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-REFERENCE-DISPATCH-013 | 新增 | `test_supplied_url_needs_no_search_decision_but_original_direct_continuation_is_required` | 通过 | post-vision | a209bab3 | 1 | 4 | w171.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-REFERENCE-DISPATCH-014 | 新增 | `test_url_card_confirmation_survives_across_turns_without_promoting_a_tool_boolean` | 通过 | post-vision | a209bab3 | 1 | 8 | w171.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-REFERENCE-DISPATCH-015 | 新增 | `test_url_without_original_direct_authority_does_not_inherit_a_media_continuation` | 通过 | post-vision | a209bab3 | 1 | 2 | w171.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-REFERENCE-DISPATCH-016 | 新增 | `test_withdrawal_run_focus_owner_and_expiry_boundaries` | 通过 | post-vision | a209bab3 | 4 | 12 | w171.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-REFERENCE-PROGRESS-001 | 新增 | `test_real_pipe_flood_is_coalesced_before_sql_and_cannot_publish_completion` | 通过 | post-vision | a209bab3 | 0 | 6 | w171.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-REFERENCE-PROGRESS-002 | 新增 | `test_upload_analysis_stage_reaches_sql_and_old_lease_or_cancel_cannot_write` | 通过 | post-vision | a209bab3 | 1 | 6 | w171.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-RUNTIME-STREAMS-001 | 新增 | `test_actual_sdk_start_interruption_reclaims_pipe_without_a_reader` | 通过 | post-todos | 9a651697 | 0 | 2 | w171.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-RUNTIME-STREAMS-002 | 新增 | `test_close_does_not_close_a_pipe_owned_by_a_live_reader` | 通过 | post-todos | 9a651697 | 0 | 2 | w171.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-RUNTIME-STREAMS-003 | 新增 | `test_native_restarts_close_all_pipes_and_reader_threads` | 通过 | post-todos | 9a651697 | 0 | 8 | w171.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-RUNTIME-STREAMS-004 | 新增 | `test_reader_exception_closes_its_original_pipe_without_swallowing_error` | 通过 | post-todos | 9a651697 | 0 | 2 | w171.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-HANDOFF-001 | 新增 | `test_exact_handoff_inherits_only_creative_consent_and_edits_invalidate` | 通过 | post-todos | 9a651697 | 0 | 10 | slotsB009.2 | 4ec22d4f | 严格通过 |
+| RM-TODOS-HANDOFF-002 | 新增 | `test_new_visual_content_requires_review` | 通过 | post-todos | 9a651697 | 0 | 10 | slotsB009.2 | 4ec22d4f | 严格通过 |
+| RM-TODOS-HANDOFF-003 | 新增 | `test_source_revision_change_between_storyboard_and_plan_is_rejected` | 通过 | post-todos | 9a651697 | 2 | 13 | slotsB009.2 | 4ec22d4f | 严格通过 |
+| RM-TODOS-HANDOFF-004 | 新增 | `test_unconfirmed_or_disabled_cannot_inherit` | 通过 | post-todos | 9a651697 | 0 | 12 | slotsB009.2 | 4ec22d4f | 严格通过 |
+| RM-TODOS-WRITER-LIFECYCLE-001 | 新增 | `test_budget_and_event_failure_rollback_task_and_operation` | 通过 | post-todos | 9a651697 | 2 | 16 | proofwriterA000.0 | a0ba386d | 严格通过 |
+| RM-TODOS-WRITER-LIFECYCLE-002 | 新增 | `test_cancel_expiry_and_cross_conversation_never_reserve` | 通过 | post-todos | 9a651697 | 3 | 12 | proofwriterA000.0 | a0ba386d | 严格通过 |
+| RM-TODOS-WRITER-LIFECYCLE-003 | 新增 | `test_concurrent_answers_cas_and_clarification_has_no_artifact_version` | 通过 | post-todos | 9a651697 | 1 | 22 | proofwriterA000.0 | a0ba386d | 严格通过 |
+| RM-TODOS-WRITER-LIFECYCLE-004 | 新增 | `test_frozen_settings_survive_configuration_change_and_new_prepare_race` | 通过 | post-todos | 9a651697 | 1 | 16 | proofwriterA000.0 | a0ba386d | 严格通过 |
+| RM-TODOS-WRITER-LIFECYCLE-005 | 新增 | `test_late_result_requires_current_parent_and_exact_original_version` | 通过 | post-todos | 9a651697 | 4 | 28 | proofwriterA000.0 | a0ba386d | 严格通过 |
+| RM-TODOS-WRITER-LIFECYCLE-006 | 新增 | `test_local_edit_consumes_no_model_budget_and_invalid_publish_rolls_back` | 通过 | post-todos | 9a651697 | 1 | 18 | proofwriterA000.0 | a0ba386d | 严格通过 |
+| RM-TODOS-WRITER-LIFECYCLE-007 | 新增 | `test_takeover_keeps_checkpoint_and_global_model_completed_fact` | 通过 | post-todos | 9a651697 | 2 | 18 | proofwriterA000.0 | a0ba386d | 严格通过 |
+| RM-TODOS-WRITER-LIFECYCLE-008 | 新增 | `test_two_connections_accept_identical_create_once` | 通过 | post-todos | 9a651697 | 1 | 16 | proofwriterA000.0 | a0ba386d | 严格通过 |
+| RM-TODOS-WRITER-LIFECYCLE-009 | 新增 | `test_unknown_blocks_new_revision_and_late_failure_cannot_weaken_fact` | 通过 | post-todos | 9a651697 | 1 | 16 | proofwriterA000.0 | a0ba386d | 严格通过 |
+| RM-TODOS-WRITER-TOOLS-001 | 新增 | `test_builtin_profile_reaches_real_cli_and_cold_restore_keeps_original_input` | 通过 | post-todos | 9a651697 | 0 | 6 | slotsB009.1 | 4ec22d4f | 严格通过 |
+| RM-TODOS-WRITER-TOOLS-002 | 新增 | `test_create_replay_edit_and_read_original_with_single_model_request` | 通过 | post-todos | 9a651697 | 0 | 10 | slotsB009.1 | 4ec22d4f | 严格通过 |
+| RM-TODOS-WRITER-TOOLS-003 | 新增 | `test_invalid_completed_response_retains_original_error_without_replay` | 通过 | post-todos | 9a651697 | 6 | 8 | slotsB009.1 | 4ec22d4f | 严格通过 |
+| RM-TODOS-WRITER-TOOLS-004 | 新增 | `test_model_capacity_rejection_records_no_send_and_no_automatic_retry` | 通过 | post-todos | 9a651697 | 3 | 4 | slotsB009.1 | 4ec22d4f | 严格通过 |
+| RM-TODOS-WRITER-TOOLS-005 | 新增 | `test_storage_failure_recovers_original_response_in_same_tool_without_second_model` | 通过 | post-todos | 9a651697 | 3 | 5 | slotsB009.1 | 4ec22d4f | 严格通过 |
+| RM-TODOS-WRITER-TOOLS-006 | 新增 | `test_stream_progress_uses_original_operation_and_replay_emits_nothing` | 通过 | post-todos | 9a651697 | 0 | 4 | slotsB009.1 | 4ec22d4f | 严格通过 |
+| RM-TODOS-WRITER-TOOLS-007 | 新增 | `test_user_cannot_supply_private_context_or_override_model_and_script_converts_locally` | 通过 | post-todos | 9a651697 | 6 | 10 | slotsB009.1 | 4ec22d4f | 严格通过 |
+| RM-TODOS-MIGRATION-001 | 新增 | `test_all_tables_first_install_and_idempotent_rerun_preserve_original_columns` | 通过 | post-todos | 9a651697 | 1 | 6 | w175.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-MIGRATION-002 | 新增 | `test_approval_index_upgrade_rejects_other_drift_before_new_tables` | 通过 | post-todos | 9a651697 | 1 | 2 | w175.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-MIGRATION-003 | 新增 | `test_exact_legacy_approval_index_upgrade_preserves_rows_and_repeats` | 通过 | post-todos | 9a651697 | 0 | 4 | w175.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-MIGRATION-004 | 新增 | `test_exact_old_storyboard_schema_accepts_only_the_known_added_column` | 通过 | post-todos | 9a651697 | 0 | 4 | w175.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-MIGRATION-005 | 新增 | `test_exact_url_group_state_description_upgrade_preserves_original_rows_and_repeats` | 通过 | post-todos | 9a651697 | 0 | 4 | w175.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-MIGRATION-006 | 新增 | `test_old_index_build_drift_blocks_all_ddl` | 通过 | post-todos | 9a651697 | 1 | 2 | w175.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-MIGRATION-007 | 新增 | `test_old_material_build_receipts_and_shared_cursors_survive_encoder_column` | 通过 | post-todos | 9a651697 | 0 | 4 | w175.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-MIGRATION-008 | 新增 | `test_old_storyboard_unknown_drift_blocks_all_persistent_changes` | 通过 | post-todos | 9a651697 | 1 | 2 | w175.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-MIGRATION-009 | 新增 | `test_rerun_keeps_original_writer_receipts_and_settings` | 通过 | post-todos | 9a651697 | 0 | 2 | w175.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-MIGRATION-010 | 新增 | `test_url_group_state_change_rejects_other_drift_before_any_persistent_ddl` | 通过 | post-todos | 9a651697 | 1 | 2 | w175.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-MIGRATION-011 | 新增 | `test_writer_drift_preflight_precedes_missing_settings_ddl` | 通过 | post-todos | 9a651697 | 1 | 2 | w175.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-STORYBOARD-CONVERSION-001 | 新增 | `test_facts_original_objects_and_prompt_retained_idempotently` | 通过 | post-todos | 9a651697 | 0 | 4 | w179.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-STORYBOARD-CONVERSION-002 | 新增 | `test_inconsistent_model_and_missing_evidence_fail_before_row_changes` | 通过 | post-todos | 9a651697 | 1 | 2 | w179.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-STORYBOARD-CONVERSION-003 | 新增 | `test_maintenance_required_and_missing_operation_rolls_back` | 通过 | post-todos | 9a651697 | 1 | 2 | w179.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-STORYBOARD-CONVERSION-004 | 新增 | `test_unknown_request_uses_original_input_and_preserves_uncertainty` | 通过 | post-todos | 9a651697 | 0 | 2 | w179.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-STORYBOARD-CONVERSION-005 | 新增 | `test_upload_failure_does_not_publish_partial_conversion_and_can_rerun` | 通过 | post-todos | 9a651697 | 1 | 4 | w179.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-ANALYSIS-LIFECYCLE-001 | 新增 | `test_archive_recovery_does_not_requeue_unknown_cancelled_or_exhausted` | 通过 | post-vision | a209bab3 | 0 | 6 | w179.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-ANALYSIS-LIFECYCLE-002 | 新增 | `test_archive_recovery_is_original_running_job_and_cannot_create_model_calls` | 通过 | post-vision | a209bab3 | 2 | 14 | w179.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-ANALYSIS-LIFECYCLE-003 | 新增 | `test_cancel_retains_original_artifact_without_advancing_task` | 通过 | post-vision | a209bab3 | 0 | 6 | w179.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-ANALYSIS-LIFECYCLE-004 | 新增 | `test_concurrent_original_step_submits_once_and_recovery_reuses_response` | 通过 | post-vision | a209bab3 | 2 | 12 | w179.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-ANALYSIS-LIFECYCLE-005 | 新增 | `test_create_query_refine_freeze_source_and_keep_every_revision` | 通过 | post-vision | a209bab3 | 1 | 18 | w179.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-ANALYSIS-LIFECYCLE-006 | 新增 | `test_missing_archival_cannot_publish_completed` | 通过 | post-vision | a209bab3 | 1 | 6 | w179.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-ANALYSIS-LIFECYCLE-007 | 新增 | `test_removed_model_keeps_original_read_but_blocks_next_segment` | 通过 | post-vision | a209bab3 | 1 | 10 | w179.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-ANALYSIS-LIFECYCLE-008 | 新增 | `test_slot_and_attempt_rollback_together_before_any_remote_request` | 通过 | post-vision | a209bab3 | 1 | 8 | w179.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-ANALYSIS-LIFECYCLE-009 | 新增 | `test_unknown_blocks_changed_step_and_new_operation` | 通过 | post-vision | a209bab3 | 2 | 10 | w179.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-ANALYSIS-WORKER-001 | 新增 | `test_actual_cli_metadata_only_source_returns_persisted_input_required` | 通过 | post-vision | a209bab3 | 0 | 6 | w179.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-ANALYSIS-WORKER-002 | 新增 | `test_actual_uploaded_video_preparation_publishes_original_analysis_progress_without_model` | 通过 | post-vision | a209bab3 | 0 | 4 | w179.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-ANALYSIS-WORKER-003 | 新增 | `test_missing_media_archive_retry_reuses_frozen_clarification_with_no_model` | 通过 | post-vision | a209bab3 | 0 | 8 | w179.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-ANALYSIS-WORKER-004 | 新增 | `test_missing_media_cancel_and_late_preparation_do_not_publish_as_completed` | 通过 | post-vision | a209bab3 | 0 | 6 | w179.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-ANALYSIS-WORKER-005 | 新增 | `test_missing_media_is_frozen_and_requires_input_without_model_or_artifact` | 通过 | post-vision | a209bab3 | 10 | 32 | w179.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-ANALYSIS-WORKER-006 | 新增 | `test_query_loads_only_original_artifact_and_archives_exact_reply` | 通过 | post-vision | a209bab3 | 0 | 12 | w179.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-ANALYSIS-WORKER-007 | 新增 | `test_restart_restores_frozen_bytes_without_reading_new_asset_or_external_source` | 通过 | post-vision | a209bab3 | 0 | 4 | w179.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-MEMORY-001 | 新增 | `test_actual_http_requests_refresh_between_steps_and_preserve_duplicate_fence` | 通过 | post-todos | 9a651697 | 1 | 8 | w179.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-MEMORY-002 | 新增 | `test_analysis_background_changes_unknown_and_terminal_cancel` | 通过 | post-todos | 9a651697 | 0 | 12 | w179.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-MEMORY-003 | 新增 | `test_analysis_input_required_survives_active_plan_and_worker_restart` | 通过 | post-todos | 9a651697 | 0 | 2 | w179.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-MEMORY-004 | 新增 | `test_cancelled_turn_cannot_refresh_cached_or_new_context` | 通过 | post-todos | 9a651697 | 1 | 4 | w179.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-MEMORY-005 | 新增 | `test_concurrent_checks_merge_object_download_and_appended_input_shares_cache` | 通过 | post-todos | 9a651697 | 0 | 10 | w179.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-MEMORY-006 | 新增 | `test_context_failure_creates_no_model_intent_or_upstream_request` | 通过 | post-todos | 9a651697 | 3 | 2 | w179.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-MEMORY-007 | 新增 | `test_corrupt_object_clears_summary_and_does_not_poison_future_recovery` | 通过 | post-todos | 9a651697 | 2 | 6 | w179.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-MEMORY-008 | 新增 | `test_deleted_conversation_rejects_focus_and_archives_pointer_without_touching_other_owner` | 通过 | post-todos | 9a651697 | 1 | 2 | w179.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-MEMORY-009 | 新增 | `test_expired_lease_and_foreign_input_fail_before_object_read` | 通过 | post-todos | 9a651697 | 2 | 6 | w179.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-MEMORY-010 | 新增 | `test_explicit_writer_focus_survives_restart_and_clear_does_not_resurrect_history` | 通过 | post-todos | 9a651697 | 0 | 8 | w179.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-MEMORY-011 | 新增 | `test_first_request_and_restart_restore_without_any_run_get` | 通过 | post-todos | 9a651697 | 0 | 6 | w179.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-MEMORY-012 | 新增 | `test_invalid_writer_focus_cannot_replace_original_pointer` | 通过 | post-todos | 9a651697 | 3 | 8 | w179.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-MEMORY-013 | 新增 | `test_missing_plan_and_unselected_run_clear_previous_summary` | 通过 | post-todos | 9a651697 | 0 | 8 | w179.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-MEMORY-014 | 新增 | `test_pending_groups_cards_expiry_commit_rollback_and_owner_isolation` | 通过 | post-todos | 9a651697 | 0 | 6 | w179.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-MEMORY-015 | 新增 | `test_snapshot_sees_one_commit_even_when_other_worker_publishes_between_queries` | 通过 | post-todos | 9a651697 | 0 | 4 | w179.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-MEMORY-016 | 新增 | `test_sql_receipt_and_running_phase_refresh_without_redownloading_plan` | 通过 | post-todos | 9a651697 | 0 | 4 | w179.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-MEMORY-017 | 新增 | `test_sql_reference_reads_use_unique_keys_and_return_only_one_reference` | 通过 | post-todos | 9a651697 | 0 | 2 | w179.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-MEMORY-018 | 新增 | `test_switch_between_existing_runs_with_unchanged_workspace` | 通过 | post-todos | 9a651697 | 0 | 6 | w179.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-MEMORY-019 | 新增 | `test_task_reads_remain_indexed_and_bounded_with_history_and_lowered_admission` | 通过 | post-todos | 9a651697 | 0 | 2 | w179.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-MEMORY-020 | 新增 | `test_unchanged_reference_uses_cache_and_never_reads_unpublished_cli_file` | 通过 | post-todos | 9a651697 | 0 | 6 | w179.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-MEMORY-021 | 新增 | `test_writer_tail_without_plan_cache_confirmation_and_changed_session` | 通过 | post-todos | 9a651697 | 0 | 10 | w179.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-MEMORY-022 | 新增 | `test_writer_wrong_object_identity_blocks_model_and_clears_cache` | 通过 | post-todos | 9a651697 | 1 | 6 | w179.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-WRITER-CONSENT-001 | 新增 | `test_confirm_is_exact_idempotent_owner_bound_and_never_paid_authorization` | 通过 | post-todos | 9a651697 | 1 | 10 | w183.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-WRITER-CONSENT-002 | 新增 | `test_confirmation_and_continuation_rollback_atomically` | 通过 | post-todos | 9a651697 | 1 | 8 | w183.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-WRITER-CONSENT-003 | 新增 | `test_inline_edit_queues_original_line_ids_and_host_creates_unconfirmed_next_card` | 通过 | post-todos | 9a651697 | 2 | 12 | w183.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-WRITER-CONSENT-004 | 新增 | `test_invalid_structural_edit_does_not_reserve_an_operation` | 通过 | post-todos | 9a651697 | 3 | 5 | w183.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-WRITER-CONSENT-005 | 新增 | `test_new_draft_rejects_stale_card_and_clears_old_confirmation` | 通过 | post-todos | 9a651697 | 1 | 14 | w183.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-WRITER-CONSENT-006 | 新增 | `test_structural_edit_receipt_and_real_host_continuation_preserve_original` | 通过 | post-todos | 9a651697 | 0 | 12 | w183.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-WRITER-PAGES-001 | 新增 | `test_deleted_conversation_preserves_writer_versions_receipts_and_full_page_bytes` | 通过 | post-todos | 9a651697 | 1 | 8 | w183.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-WRITER-PAGES-002 | 新增 | `test_http_owner_revision_range_capacity_corruption_and_history` | 通过 | post-todos | 9a651697 | 1 | 6 | w183.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-WRITER-PAGES-003 | 新增 | `test_real_tool_freezes_full_pages_without_embedding_artifact_or_storage_identity` | 通过 | post-todos | 9a651697 | 1 | 16 | w183.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-TRAINING-PROCESS-001 | 新增 | `test_limits_are_armed_and_parent_death_kills_original_child` | 通过 | post-todos | 9a651697 | 0 | 2 | w183.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-TRAINING-PROCESS-002 | 新增 | `test_real_training_emits_valid_frozen_model_and_no_corpus` | 通过 | post-todos | 9a651697 | 0 | 2 | w183.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-TRAINING-PROCESS-003 | 新增 | `test_spool_initialization_failure_closes_original_sqlite_connection` | 通过 | post-todos | 9a651697 | 1 | 2 | w183.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-TRAINING-PROCESS-004 | 新增 | `test_wall_clock_and_lease_cancellation_reap_blocked_training` | 通过 | post-todos | 9a651697 | 2 | 4 | w183.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-STREAM-SOCKET-001 | 新增 | `test_disabled_stream_still_parses_the_one_actual_response` | 通过 | post-todos | 9a651697 | 0 | 2 | w183.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-STREAM-SOCKET-002 | 新增 | `test_known_truncation_and_bad_content_preserve_completed_fact` | 通过 | post-todos | 9a651697 | 8 | 6 | w183.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-STREAM-SOCKET-003 | 新增 | `test_real_stream_split_bytes_finishes_once_without_private_reasoning` | 通过 | post-todos | 9a651697 | 0 | 2 | w183.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-STREAM-SOCKET-004 | 新增 | `test_trickle_cannot_extend_total_deadline_and_does_not_resubmit` | 通过 | post-todos | 9a651697 | 3 | 2 | w183.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-STREAM-SOCKET-005 | 新增 | `test_truncated_eof_and_cancel_keep_original_unknown` | 通过 | post-todos | 9a651697 | 6 | 4 | w183.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-PLAN-UPLOADS-001 | 新增 | `test_authorized_workspace_copy_keeps_original_index_identity` | 通过 | post-todos | 9a651697 | 0 | 4 | w187.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-PLAN-UPLOADS-002 | 新增 | `test_cancelled_transfer_reaps_process_and_leaves_no_partial_input` | 通过 | post-todos | 9a651697 | 2 | 4 | w187.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-PLAN-UPLOADS-003 | 新增 | `test_corrupt_object_preserves_original_local_file_and_index` | 通过 | post-todos | 9a651697 | 2 | 4 | w187.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-PLAN-UPLOADS-004 | 新增 | `test_index_and_reference_bounds_reject_without_download` | 通过 | post-todos | 9a651697 | 3 | 6 | w187.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-PLAN-UPLOADS-005 | 新增 | `test_missing_workspace_path_digest_and_duplicate_proofs_fail_before_transfer` | 通过 | post-todos | 9a651697 | 6 | 12 | w187.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-PLAN-UPLOADS-006 | 新增 | `test_paths_and_multi_image_input_select_only_exact_index_objects` | 通过 | post-todos | 9a651697 | 0 | 4 | w187.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-PLAN-UPLOADS-007 | 新增 | `test_real_object_restores_original_and_replaces_incorrect_local_copy` | 通过 | post-todos | 9a651697 | 0 | 4 | w187.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-PLAN-UPLOADS-008 | 新增 | `test_slow_transfer_uses_one_batch_deadline_without_retry` | 通过 | post-todos | 9a651697 | 2 | 4 | w187.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-CLEAN-CHECKOUT-001 | 新增 | `test_clean_checkout_still_rejects_broken_adapter_policy` | 通过 | post-todos | 9a651697 | 1 | 2 | w187.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-CLEAN-CHECKOUT-002 | 新增 | `test_clean_checkout_still_rejects_broken_shared_asset_contract` | 通过 | post-todos | 9a651697 | 1 | 2 | w187.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-CLEAN-CHECKOUT-003 | 新增 | `test_clean_checkout_validates_shared_assets_without_local_index_or_media` | 通过 | post-todos | 9a651697 | 0 | 2 | w187.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-CLEAN-CHECKOUT-004 | 新增 | `test_existing_local_packs_are_not_mistaken_for_clean_checkout` | 通过 | post-todos | 9a651697 | 1 | 2 | w187.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-ANALYSIS-PREPARATION-001 | 新增 | `test_frozen_preparation_keeps_full_asr_and_absolute_original_evidence` | 通过 | post-vision | a209bab3 | 0 | 4 | w187.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-ANALYSIS-PREPARATION-002 | 新增 | `test_preparation_crops_uploaded_window_before_any_model` | 通过 | post-vision | a209bab3 | 1 | 4 | w187.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-SNAPSHOT-BOUNDS-001 | 新增 | `test_changed_after_preflight_is_refused_before_storage_write` | 通过 | post-identity1 | 788ad5a6 | 1 | 2 | w187.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-SNAPSHOT-BOUNDS-002 | 新增 | `test_changed_files_rejected_before_any_upload` | 通过 | post-identity1 | 788ad5a6 | 1 | 2 | w187.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-SNAPSHOT-BOUNDS-003 | 新增 | `test_checkpoint_does_not_reset_original_write_budget` | 通过 | post-identity1 | 788ad5a6 | 1 | 2 | w187.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-SNAPSHOT-BOUNDS-004 | 新增 | `test_empty_directories_and_hidden_files_cannot_bypass_enumeration_bound` | 通过 | post-identity1 | 788ad5a6 | 2 | 4 | w187.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-SNAPSHOT-BOUNDS-005 | 新增 | `test_many_unchanged_inputs_do_not_consume_single_change_budget` | 通过 | post-identity1 | 788ad5a6 | 0 | 2 | w187.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-SNAPSHOT-BOUNDS-006 | 新增 | `test_over_budget_files_are_rejected_before_the_first_upload` | 通过 | post-identity1 | 788ad5a6 | 1 | 2 | w187.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-SNAPSHOT-BOUNDS-007 | 新增 | `test_portable_json_uses_published_bytes_for_change_count` | 通过 | post-identity1 | 788ad5a6 | 0 | 4 | w187.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-SNAPSHOT-BOUNDS-008 | 新增 | `test_symbolic_link_is_rejected_without_uploading_prior_files` | 通过 | post-identity1 | 788ad5a6 | 1 | 2 | w187.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-SNAPSHOT-BOUNDS-009 | 新增 | `test_valid_snapshot_is_sorted_bounded_and_does_not_publish_control_files` | 通过 | post-identity1 | 788ad5a6 | 0 | 2 | w187.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-BROWSER-001 | 新增 | `child_progress_revision_history` | 通过 | post-todos | 9a651697 | 0 | 2 | w191.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-BROWSER-002 | 新增 | `agent_settings_builtin_drafts` | 通过 | post-todos | 9a651697 | 0 | 2 | w191.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-MEDIA-PLAN-FENCING-001 | 新增 | `test_pair_arriving_after_actual_compilation_blocks_publish_and_cold_retry_uses_original` | 通过 | post-todos | 9a651697 | 2 | 13 | prooffenceC003.0 | 80c710ad | 严格通过 |
+| RM-TODOS-MEDIA-PLAN-FENCING-002 | 新增 | `test_queued_and_running_pair_rejects_plan_changes_before_cli` | 通过 | post-todos | 9a651697 | 8 | 28 | prooffenceC003.0 | 80c710ad | 严格通过 |
+| RM-TODOS-IMAGE-SETTINGS-001 | 新增 | `test_exact_image_scope_requote_and_wire_settings_survive_cold_worker` | 通过 | sizes-post1 | b86cd583 | 1 | 8 | w191.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-IMAGE-SETTINGS-002 | 新增 | `test_existing_api_reuses_request_id_and_rejects_owner_or_body_changes` | 通过 | sizes-post1 | b86cd583 | 1 | 10 | w191.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-IMAGE-SETTINGS-003 | 新增 | `test_expired_lease_and_cancel_after_compile_keep_original_plan` | 通过 | sizes-post1 | b86cd583 | 2 | 8 | w191.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-IMAGE-SETTINGS-004 | 新增 | `test_invalid_settings_and_late_consent_change_cannot_publish` | 通过 | sizes-post1 | b86cd583 | 5 | 12 | w191.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-IMAGE-SETTINGS-005 | 新增 | `test_legacy_pending_normalized_once_before_quote_preserves_original_takes` | 通过 | sizes-post1 | b86cd583 | 0 | 8 | w191.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-BROWSER-003 | 新增 | `image_settings_original_request_and_requote` | 通过 | post-todos | 9a651697 | 1 | 2 | w195.2 | b84c1bfe | 严格通过 |
+| RM-V6-STORYBOARD-STORAGE-007 | 新增 | `test_director_memory_child_file_limit_matches_configured_archive_limit` | 通过 | post-todos | 9a651697 | 0 | 4 | w195.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-TAKE-INPUTS-001 | 新增 | `test_cancel_after_upload_cannot_create_intent` | 通过 | post-todos | 9a651697 | 0 | 2 | w195.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-TAKE-INPUTS-002 | 新增 | `test_completed_input_survives_parameter_edit_and_cold_collection` | 通过 | post-todos | 9a651697 | 0 | 6 | w195.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-TAKE-INPUTS-003 | 新增 | `test_concurrent_freezes_submit_once_and_keep_winning_input` | 通过 | post-todos | 9a651697 | 0 | 6 | w195.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-TAKE-INPUTS-004 | 新增 | `test_corrupt_input_keeps_completed_fact_and_soft_deleted_reference` | 通过 | post-todos | 9a651697 | 3 | 8 | w195.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-TAKE-INPUTS-005 | 新增 | `test_historical_missing_input_is_explicit_and_never_uses_current_plan` | 通过 | post-todos | 9a651697 | 0 | 4 | w195.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-TAKE-INPUTS-006 | 新增 | `test_invalid_input_and_storage_failure_leave_no_paid_intent` | 通过 | post-todos | 9a651697 | 3 | 4 | w195.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-TAKE-INPUTS-007 | 新增 | `test_lease_expiry_after_upload_cannot_create_intent` | 通过 | post-todos | 9a651697 | 1 | 2 | w195.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-TAKE-INPUTS-008 | 新增 | `test_unknown_never_reads_changed_input_or_resubmits` | 通过 | post-todos | 9a651697 | 1 | 4 | w195.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-BROWSER-004 | 新增 | `take_history_original_inputs` | 通过 | post-todos | 9a651697 | 0 | 2 | w195.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-TAKE-INPUTS-009 | 新增 | `test_executor_recovers_original_video_and_inputs_after_plan_edit` | 通过 | post-todos | 9a651697 | 0 | 4 | w195.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-IMAGE-SETTINGS-006 | 新增 | `test_video_rejects_target_injection_and_invalid_values_before_compile` | 通过 | sizes-post1 | b86cd583 | 4 | 12 | w191.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-IMAGE-SETTINGS-007 | 新增 | `test_video_resolution_requotes_without_approval_or_new_job` | 通过 | sizes-post1 | b86cd583 | 0 | 6 | w191.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-IMAGE-SETTINGS-008 | 新增 | `test_video_settings_change_only_selected_shot_and_require_creative_consent` | 通过 | sizes-post1 | b86cd583 | 0 | 6 | w191.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-BROWSER-005 | 新增 | `video_settings_original_request_and_requote` | 通过 | post-todos | 9a651697 | 1 | 2 | w199.0 | b84c1bfe | 严格通过 |
+| RM-V6-GENERATION-CANCELLATION-005 | 新增 | `test_state_capacity_drains_original_without_cancellation_or_new_sibling` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 4 | t113.3 | 7a5be30c | 严格通过 |
+| RM-TODOS-TAKE-INPUTS-010 | 新增 | `test_poll_ignores_conflicting_nested_receipts_and_preserves_original` | 通过 | post-todos | 9a651697 | 0 | 8 | w195.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-IMAGE-SETTINGS-009 | 新增 | `test_missing_reference_blocks_approval_after_settings_resolution` | 通过 | sizes-post1 | b86cd583 | 2 | 4 | w191.3 | b84c1bfe | 严格通过 |
+| RM-EXTERNAL-RECONCILIATION-021 | 新增 | `test_wrong_nested_terminal_cannot_close_original` | 通过 | post-todos | 9a651697 | 2 | 4 | w199.1 | b84c1bfe | 严格通过 |
+| RM-PROVIDER-OUTCOME-008 | 新增 | `test_untrusted_conflicting_acceptance_never_polls_or_replays` | 通过 | post-todos | 9a651697 | 3 | 12 | w199.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-MIGRATION-012 | 新增 | `test_full_offline_migration_backup_replay_and_rerun_keep_original_requests` | 通过 | post-todos | 9a651697 | 0 | 10 | w175.2 | b84c1bfe | 严格通过 |
+| RM-TODOS-SUBTITLES-001 | 新增 | `test_absolute_relative_and_explicit_full_shot_windows_override_beats` | 通过 | post-todos | 9a651697 | 0 | 6 | w199.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-SUBTITLES-002 | 新增 | `test_empty_override_does_not_reintroduce_fallback_captions` | 通过 | post-todos | 9a651697 | 0 | 2 | w199.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-SUBTITLES-003 | 新增 | `test_matching_asr_wins_without_replacing_script` | 通过 | post-todos | 9a651697 | 0 | 2 | w199.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-SUBTITLES-004 | 新增 | `test_multi_turn_explicit_and_fallback_reach_srt_ass_and_video` | 通过 | post-todos | 9a651697 | 0 | 4 | w199.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-SUBTITLES-005 | 新增 | `test_sparse_beat_scales_to_rendered_shot_and_preserves_silent_tail` | 通过 | post-todos | 9a651697 | 0 | 2 | w199.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-SUBTITLES-006 | 新增 | `test_cctv_timestamp_and_dialogue_share_one_output` | 通过 | post-todos | 9a651697 | 0 | 2 | w199.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-SUBTITLES-007 | 新增 | `test_chinese_banner_and_wrapped_subtitles_are_visible_in_actual_frames` | 通过 | post-todos | 9a651697 | 0 | 2 | w199.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-SUBTITLES-008 | 新增 | `test_same_path_wrong_digest_uses_beats_without_old_voice` | 通过 | post-todos | 9a651697 | 0 | 2 | w199.3 | b84c1bfe | 严格通过 |
+| RM-EDIT-KIT-009 | 新增 | `test_center_middle_and_one_rounded_plate_for_multilingual_lines` | 通过 | post-todos | 9a651697 | 0 | 2 | b018.0 | dac0495a | 严格通过 |
+| RM-EDIT-KIT-010 | 新增 | `test_latin_only_font_allows_latin_and_rejects_missing_glyphs_before_any_output` | 通过 | post-todos | 9a651697 | 0 | 2 | b018.0 | dac0495a | 严格通过 |
+| RM-EDIT-KIT-011 | 新增 | `test_width_aware_wrap_keeps_short_latin_lines_and_splits_long_tokens` | 通过 | post-todos | 9a651697 | 0 | 2 | b018.0 | dac0495a | 严格通过 |
+| RM-TODOS-ANALYSIS-PREPARATION-003 | 新增 | `test_dash_windows_with_separate_audio_preserve_requested_frames` | 通过 | post-vision | a209bab3 | 0 | 6 | w187.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-ANALYSIS-PREPARATION-004 | 新增 | `test_external_fractional_windows_are_cropped_and_cached_independently` | 通过 | post-vision | a209bab3 | 0 | 12 | w187.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-ANALYSIS-PREPARATION-005 | 新增 | `test_unavailable_window_leaves_no_cache_or_gallery_substitution` | 通过 | post-vision | a209bab3 | 0 | 2 | w187.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-ANALYSIS-PREPARATION-006 | 新增 | `test_uploaded_subsecond_windows_do_not_extend_or_overwrite_previous_media` | 通过 | post-vision | a209bab3 | 0 | 4 | w187.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-CHARACTER-ADAPTATION-001 | 新增 | `test_direct_character_reference_and_scene_are_distinct` | 通过 | post-vision | a209bab3 | 0 | 2 | w203.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-CHARACTER-ADAPTATION-002 | 新增 | `test_explicit_direct_choice_keeps_independent_style_requirement` | 通过 | post-vision | a209bab3 | 0 | 6 | w203.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-CHARACTER-ADAPTATION-003 | 新增 | `test_external_mixed_cast_still_needs_per_shot_design` | 通过 | post-vision | a209bab3 | 0 | 8 | w203.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-CHARACTER-ADAPTATION-004 | 新增 | `test_preupgrade_batch_only_queries_accepted_original_and_blocks_new_shot` | 通过 | post-vision | a209bab3 | 0 | 4 | w203.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-CHARACTER-ADAPTATION-005 | 新增 | `test_quote_and_execution_recompute_only_selected_shots` | 通过 | post-vision | a209bab3 | 0 | 4 | w203.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-CHARACTER-ADAPTATION-006 | 新增 | `test_reference_preset_requires_unconstrained_compatible_cast` | 通过 | post-vision | a209bab3 | 0 | 6 | w203.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-CHARACTER-ADAPTATION-007 | 新增 | `test_single_verified_character_does_not_exempt_covers_or_small_images` | 通过 | post-vision | a209bab3 | 0 | 8 | w203.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-CHARACTER-ADAPTATION-008 | 新增 | `test_storyboard_and_plan_choose_independent_or_chain_root` | 通过 | post-vision | a209bab3 | 0 | 8 | w203.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-CHARACTER-ADAPTATION-009 | 新增 | `test_target_style_preserves_negation_mixed_and_custom_briefs` | 通过 | post-vision | a209bab3 | 0 | 8 | w203.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-CHARACTER-ADAPTATION-010 | 新增 | `test_catalog_rename_preserves_dry_voice_through_script_and_view` | 通过 | post-vision | a209bab3 | 0 | 8 | w203.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-ANALYSIS-PREPARATION-007 | 新增 | `test_long_refinement_keeps_every_window_focus_and_model_bounds` | 通过 | post-vision | a209bab3 | 0 | 4 | w187.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-CHARACTER-DISCOVERY-001 | 新增 | `test_automatic_filter_and_single_backfill_stop_after_two_rejections` | 通过 | post-vision | a209bab3 | 0 | 2 | w203.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-CHARACTER-DISCOVERY-002 | 新增 | `test_competing_names_are_filtered_before_registration_and_card` | 通过 | post-vision | a209bab3 | 0 | 2 | w203.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-CHARACTER-DISCOVERY-003 | 新增 | `test_untrusted_gallery_uses_one_sheet_and_preserves_reference_identity` | 通过 | post-vision | a209bab3 | 0 | 2 | w203.0 | b84c1bfe | 严格通过 |
+| RM-V6-L0-006 | 新增 | `test_route_sound_without_dialogue_requires_audio_and_preserves_original_take` | 通过 | post-todos | 9a651697 | 0 | 6 | t113.1 | 7a5be30c | 严格通过 |
+| RM-NEXT-DEPENDENCIES-007 | 新增 | `test_repair_child_starts_after_new_parent_commit_while_unrelated_sibling_waits` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 4 | s073.3 | 64bb227c | 严格通过 |
+| RM-NEXT-DEPENDENCIES-008 | 新增 | `test_media_reclaim_runs_child_while_sibling_remains_pending` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 18 | s073.3 | 64bb227c | 严格通过 |
+| RM-NEXT-DEPENDENCIES-009 | 新增 | `test_media_reclaim_uses_only_new_repair_take_while_sibling_remains_pending` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 18 | s073.3 | 64bb227c | 严格通过 |
+| RM-TODOS-CHARACTER-ADAPTATION-011 | 新增 | `test_new_shots_keep_scene_and_only_visible_global_designs` | 通过 | post-vision | a209bab3 | 0 | 16 | w203.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-CHARACTER-ADAPTATION-012 | 新增 | `test_script_visibility_detaches_and_restores_locked_character_design` | 通过 | post-vision | a209bab3 | 0 | 16 | w203.1 | b84c1bfe | 严格通过 |
+| RM-NEXT-DEPENDENCIES-010 | 新增 | `test_self_repair_uses_previous_take_but_child_requires_new_take` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 4 | s073.3 | 64bb227c | 严格通过 |
+| RM-V6-LIVE-WRITER-001 | 新增 | `live_v6_writer` | 通过 | online-writer1 | 91ea9239 | 0 | 4 | writer1.0 | f3358066 | 严格通过 |
+| RM-V6-LIVE-WRITER_REVISION-001 | 新增 | `live_v6_writer_revision` | 通过 | online-revision1 | 91ea9239 | 0 | 10 | writer2.0 | f3358066 | 严格通过 |
+| RM-V6-LIVE-WRITER_STORYBOARD-001 | 新增 | `live_v6_writer_storyboard` | 通过 | online-board2 | 379d9c8c | 0 | 20 | writer3d.0 | 4ec22d4f | 严格通过 |
+| RM-V6-LIVE-ANALYSIS-001 | 新增 | `live_v6_analysis` | 通过 | online-analysis2 | 469e3350 | 0 | 4 | analysis1.0 | d10e24f0 | 严格通过 |
+| RM-V6-LIVE-ANALYSIS_QUERY-001 | 新增 | `live_v6_analysis_query` | 通过 | online-query1 | 469e3350 | 0 | 6 | analysis2.0 | d10e24f0 | 严格通过 |
+| RM-V6-LIVE-ANALYSIS_REFINE-001 | 新增 | `live_v6_analysis_refine` | 通过 | online-refine1 | 469e3350 | 0 | 6 | analysis3.0 | d10e24f0 | 严格通过 |
+| RM-TODOS-ANALYSIS-WORKER-008 | 新增 | `test_original_upload_window_survives_asset_change_and_cold_worker` | 通过 | post-vision | a209bab3 | 0 | 12 | w179.3 | b84c1bfe | 严格通过 |
+| RM-TODOS-HANDOFF-005 | 新增 | `test_revised_script_checks_actual_submission_and_silent_shot` | 通过 | post-todos | 9a651697 | 0 | 14 | slotsB009.2 | 4ec22d4f | 严格通过 |
+| RM-V6-LIVE-DESIGN-001 | 新增 | `live_v6_design` | 通过 | paid-design5 | ec5ebff5 | 0 | 26 | designlive1.0 | a0ba386d | 严格通过 |
+| RM-V6-LIVE-DESIGN_VIDEO-001 | 新增 | `live_v6_design_video` | 通过 | paid-design_video1 | 49110433 | 0 | 28 | designvideo1.0 | 9562d3c5 | 严格通过 |
+| RM-V6-LIVE-DELIVERY-001 | 新增 | `live_v6_delivery` | 通过 | paid-delivery2 | 3c3196b4 | 0 | 34 | delivery1.0 | 7248bc3f | 严格通过 |
+| RM-V6-LIVE-RECOVERY-001 | 新增 | `live_v6_recovery` | 通过 | paid-recovery1 | 3c3196b4 | 0 | 28 | recovery1.0 | e16092a2 | 严格通过 |
+| RM-NEXT-DEPENDENCIES-011 | 新增 | `test_terminal_error_survives_pause_and_reclaim_with_slow_failed_sibling` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 8 | s073.3 | 64bb227c | 严格通过 |
+| RM-VIDEO-MODERATION-001 | 新增 | `test_ambiguous_policy_metadata_never_releases_video_request` | 通过 | post-todos | 9a651697 | 1 | 2 | w203.3 | b84c1bfe | 严格通过 |
+| RM-VIDEO-MODERATION-002 | 新增 | `test_legacy_policy_recovery_uses_immutable_video_archive` | 通过 | post-todos | 9a651697 | 1 | 4 | w203.3 | b84c1bfe | 严格通过 |
+| RM-VIDEO-MODERATION-003 | 新增 | `test_nested_policy_after_acceptance_uses_original_video_input` | 通过 | post-todos | 9a651697 | 1 | 4 | w203.3 | b84c1bfe | 严格通过 |
+| RM-VIDEO-MODERATION-004 | 新增 | `test_same_video_model_aliases_cannot_repeat_policy_rejection` | 通过 | post-todos | 9a651697 | 1 | 2 | w203.3 | b84c1bfe | 严格通过 |
+| RM-VIDEO-MODERATION-005 | 新增 | `test_reconciliation_keeps_original_video_policy_refusal_and_request_key` | 通过 | post-todos | 9a651697 | 1 | 4 | w203.3 | b84c1bfe | 严格通过 |
+| RM-VIDEO-MODERATION-006 | 新增 | `test_unchanged_video_blocks_new_intent_but_queries_accepted_sibling` | 通过 | post-todos | 9a651697 | 0 | 6 | w203.3 | b84c1bfe | 严格通过 |
+| RM-NEXT-DEPENDENCIES-012 | 新增 | `test_legacy_image_releases_worker_between_original_task_queries` | 通过 | sizes-dependencies1 | b86cd583 | 0 | 8 | s073.3 | 64bb227c | 严格通过 |
+| RM-V6-STORYBOARD-TOOLS-010 | 新增 | `test_segment_storyboard_rebases_exact_revision_and_replays_without_new_request` | 通过 | post-todos | 9a651697 | 0 | 6 | slotsB009.0 | 4ec22d4f | 严格通过 |
+| RM-TODOS-HANDOFF-006 | 新增 | `test_blend_keeps_script_origin_and_dialogue_without_inheriting_segment_consent` | 通过 | post-todos | 9a651697 | 0 | 10 | slotsB009.2 | 4ec22d4f | 严格通过 |
+| RM-V6-STORYBOARD-TOOLS-011 | 新增 | `test_segment_revision_changed_during_compilation_cannot_publish` | 通过 | post-todos | 9a651697 | 2 | 7 | slotsB012.0 | 4ec22d4f | 严格通过 |
+| RM-TODOS-CHARACTER-ADAPTATION-013 | 新增 | `test_confirmed_image_handoff_checks_actual_shot_binding` | 通过 | post-vision | a209bab3 | 0 | 2 | w203.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-CHARACTER-ADAPTATION-014 | 新增 | `test_storyboard_cast_aliases_preserve_declared_order_empty_shot_and_original_pack` | 通过 | post-vision | a209bab3 | 0 | 8 | w203.1 | b84c1bfe | 严格通过 |
+| RM-TODOS-MIXED-CAPACITY-001 | 新增 | `mixed_activity_stream_cancel_exit_turnover` | 通过 | post-mix | a209bab3 | 0 | 62 | mix1.0 | 4748c36d | 严格通过 |
+| RM-TODOS-INDEX-001 | 新增 | `test_add_modify_delete_recreate_and_late_old_writes` | 通过 | post-index | a209bab3 | 3 | 18 | idx1.0 | 5df034e9 | 严格通过 |
+| RM-TODOS-INDEX-002 | 新增 | `test_bounded_batches_persist_shared_cursor_and_only_confirm_complete_revision` | 通过 | post-index | a209bab3 | 3 | 16 | idx1.1 | 5df034e9 | 严格通过 |
+| RM-TODOS-INDEX-003 | 新增 | `test_cursor_not_advanced_on_unknown_write_and_takeover_replays_idempotently` | 通过 | post-index | a209bab3 | 5 | 18 | idx1.2 | 5df034e9 | 严格通过 |
+| RM-TODOS-INDEX-004 | 新增 | `test_full_snapshot_position_switch_then_catch_up_and_release_old` | 通过 | post-index | a209bab3 | 3 | 22 | idx1.3 | 5df034e9 | 严格通过 |
+| RM-TODOS-INDEX-005 | 新增 | `test_lease_loss_after_remote_write_cannot_advance_shared_cursor` | 通过 | post-index | a209bab3 | 4 | 16 | idx1.4 | 5df034e9 | 严格通过 |
+| RM-TODOS-INDEX-006 | 新增 | `test_payload_budget_rejects_before_body_fetch_and_preserves_active_cursor` | 通过 | post-index | a209bab3 | 3 | 12 | idx1.5 | 5df034e9 | 严格通过 |
+| RM-TODOS-INDEX-007 | 新增 | `test_published_corpus_quality_through_real_shared_search` | 通过 | post-index | a209bab3 | 3 | 12 | idx1.6 | 5df034e9 | 严格通过 |
+| RM-TODOS-INDEX-008 | 新增 | `test_real_browse_restores_exact_template_slots_outside_milvus_payload` | 通过 | post-index | a209bab3 | 3 | 12 | idx1.7 | 5df034e9 | 严格通过 |
+| RM-TODOS-INDEX-009 | 新增 | `test_semantic_recall_relevance_gate_and_exact_encoder_survive_incremental_changes` | 通过 | post-index | a209bab3 | 3 | 14 | idx1.8 | 5df034e9 | 严格通过 |
+| RM-TODOS-INDEX-010 | 新增 | `test_weekly_schedule_does_not_rebuild_for_an_ordinary_release` | 通过 | post-index | a209bab3 | 3 | 12 | idx1.9 | 5df034e9 | 严格通过 |
+| RM-TODOS-INDEX-011 | 新增 | `test_optional_embeddings_cross_instance_dedup_and_rebuild_identity` | 通过 | post-index | a209bab3 | 4 | 14 | idx1.10 | 5df034e9 | 严格通过 |
+| RM-NEXT-QUOTE-003 | 新增 | `test_original_character_must_bind_design_before_image_quote` | 通过 | sizes-post1 | b86cd583 | 0 | 2 | w207.0 | b84c1bfe | 严格通过 |
+| RM-V6-MATERIAL-EXPORT-LIMIT-002 | 新增 | `test_6000_export_at_limit_and_6001_admission_rejection` | 通过 | export-bytes2 | 2c0e30dc | 2 | 14 | w209.0 | b84c1bfe | 严格通过 |
+| RM-TODOS-DESIGN-REVIEW-020 | 新增 | `test_post_patch_preserves_bos_design_until_bytes_change` | 通过 | post-identity1 | 788ad5a6 | 0 | 12 | v165.1 | 381f890a | 严格通过 |

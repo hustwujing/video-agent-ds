@@ -186,11 +186,15 @@ def submit(case,plan,manifest,shot_id='shot_03',*,replay=False,budget):
         cur.execute("UPDATE approvals SET status='approved' WHERE id=%s AND conversation_id=%s AND status='pending' AND is_deleted=0",
                     (approval['approval_id'],case['cid']))
         if cur.rowcount!=1:raise RuntimeError('Original approval lost its pending state')
-    result=submit_when_admitted(case,plan['run_id'],args)
+    def original_submit():
+        return submit_when_admitted(case,plan['run_id'],args)
+    result=budget.audit.submit(case,'submit_when_admitted',original_submit) if budget.audit else original_submit()
     budget.submitted(attempt,result)
     if replay:
         attempt['duplicate_confirmation_intent']=True;budget.save()
-        duplicate=media.submit(case['cid'],case['lease'],case['tid'],'run_generation',plan['run_id'],args)
+        def repeat_confirmation():
+            return media.submit(case['cid'],case['lease'],case['tid'],'run_generation',plan['run_id'],args)
+        duplicate=budget.audit.submit(case,'media.submit',repeat_confirmation) if budget.audit else repeat_confirmation()
         if duplicate['job_id']!=result['job_id']:raise RuntimeError('Duplicate confirmation created another media job')
         attempt['duplicate_job_id']=duplicate['job_id'];budget.save()
     complete_seed(case)

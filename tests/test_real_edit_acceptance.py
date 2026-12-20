@@ -58,6 +58,48 @@ class EditProcessEvidence(unittest.TestCase):
                     output.write(json.dumps(event) + '\n')
         return self.capture.finish(self.snapshot, self.business)
 
+    def test_seeded_sandbox_needs_ordered_tools_and_gateway_sql_pair(self):
+        from seeded_sandbox_receipts import verified_tools
+        self.finish()
+        rows = self.capture.collector.observations
+        def verify(events):
+            return verified_tools(events,self.snapshot,JID,'service_log_2','service_log_3')
+        self.assertEqual([c['name'] for c in verify(rows)],['execute_python'])
+        for event in ('job.start','job.end','tool.start','tool.end','sandbox.tool_summary','sandbox.model_upstream'):
+            with self.subTest(event=event),self.assertRaises(ValueError):
+                verify([r for r in rows if r['event']!=event])
+        for event in ('tool.start','tool.end','sandbox.tool_summary','sandbox.model_upstream'):
+            with self.subTest(event=event),self.assertRaises(ValueError):
+                verify(rows+[r for r in rows if r['event']==event])
+
+    def test_seeded_revisions_keep_their_own_tools_and_models(self):
+        from seeded_sandbox_receipts import verified_tools
+        self.finish()
+        rows = self.capture.collector.observations
+        eid,mid = '6'*32,'7'*32
+        self.snapshot['executions'][0].update(execution_revision=1,execution_id=eid)
+        self.snapshot['models'].append(dict(self.snapshot['models'][0],request_id=mid,execution_id=eid))
+        later = deepcopy([r for r in rows if r['event'] in (
+            'tool.start','tool.end','sandbox.tool_summary','sandbox.model_upstream')])
+        for row in later:
+            ids = row['identities']
+            if row['event']=='sandbox.model_upstream':
+                ids['model_request_id']=mid
+                continue
+            ids.update(execution_revision='1',execution_id=eid)
+            if 'call_id' in ids:
+                ids['call_id']=ids['call_id'].replace(EID,eid)
+            row['data']['sequence']+=3
+        def verify():
+            return verified_tools(rows+later,self.snapshot,JID,'service_log_2','service_log_3')
+        self.assertEqual([c['execution_id'] for c in verify()],[EID,eid])
+        start = next(r for r in later if r['event']=='tool.start')
+        for field,wrong in [('execution_revision','0'),('execution_id','unknown'),('turn_id','other')]:
+            with patch.dict(start['identities'],{field:wrong}),self.assertRaises(ValueError):
+                verify()
+        with patch.dict(start['data'],sequence=3),self.assertRaises(ValueError):
+            verify()
+
     def test_exact_real_sources_and_receipt_graph_pass_without_invented_gateway_identity(self):
         report, claim = self.finish()
         self.assertEqual(report['status'], 'passed', report)

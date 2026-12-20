@@ -87,13 +87,15 @@ def main():
     parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path)
     parser.add_argument('--max-credits',type=credit_limit,required=True)
     parser.add_argument('--total-timeout',type=total_timeout)
+    parser.add_argument('--process-log',action='append',type=Path,default=[])
     parser.add_argument('--timeout',type=bounded_timeout,default=os.getenv('XIAOBAI_REAL_PROVIDER_TIMEOUT','2400'))
     args=parser.parse_args();require_enabled();budget=PaidInvocation(args.output,args.max_credits)
     try:
         with budget.deadline(args.total_timeout or len(SCENARIOS)*(args.timeout+1200)):
             for scenario in SCENARIOS:
-                result=run_scenario(scenario,args.timeout,budget)
-                budget.result(result);print(json.dumps(result,ensure_ascii=False),flush=True)
+                from legacy_shoot_capture import run_verified
+                run_verified(budget,scenario['selector'],args.process_log,
+                             lambda item=scenario:run_scenario(item,args.timeout,budget))
             budget.finish()
     except BaseException as error:
         budget.failure(error);raise
