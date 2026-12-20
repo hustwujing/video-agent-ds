@@ -281,10 +281,22 @@ def duplicate_click():
     finally:client.cleanup()
 
 
+def submission_delays(count):
+    # Keep the initial burst, then let the API replenish one submission per interval.
+    # The account queue, not the shared API rate bucket, is the subject of this case.
+    from shared.api_gate import Gate
+    gate = Gate()
+    rate = gate.rates['submit']
+    if rate < 1 or not 1 <= count <= 101:
+        raise ValueError('Invalid submission capacity or burst length')
+    return [0 if i < gate.submit_burst else 1 / rate for i in range(count)]
+
+
 def rejection_case(name, capture):
     from scripts.message_rejections import CASES as rejections
     expected, point = rejections[name]
     limit = runtime_value('QUEUE_OWNER_LIMIT') if expected == 429 else 1
+    delays = submission_delays(limit + 1) if expected == 429 else ()
     client = Client().start(name)
     statuses, accepted, refs = [], [], {}
 
@@ -304,7 +316,9 @@ def rejection_case(name, capture):
             _, rejection = send('请理解这个附件。', 'missing-' + db.ident()[:12], ['f'*32], expected=(404,))
             send('刚才附件没上传成功，请告诉我怎么做，不要执行工具。', 'missing-help-' + db.ident()[:10])
         else:
-            for index in range(limit + 1):
+            for index, delay in enumerate(delays):
+                if delay:
+                    time.sleep(delay)
                 status, rejection = send(f'这是快速连发的第 {index+1} 条，只做文字回复，不要执行工具。',
                                          f'burst-{index}-{db.ident()[:10]}', expected=(202,429))
                 if status == 429:

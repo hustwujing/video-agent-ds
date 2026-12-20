@@ -88,6 +88,14 @@ class UserCaseJournal(unittest.TestCase):
     def reply(self,status=202,payload=None,mode='normal'):
         self.responses.append((status,{'turn_id':'b'*32} if payload is None else payload,mode))
 
+    def test_burst_preserves_initial_requests_and_respects_per_process_rate(self):
+        with patch.dict(os.environ, XIAOBAI_API_INSTANCE_COUNT='2', XIAOBAI_CLUSTER_SUBMIT_RPS='11',
+                        XIAOBAI_CLUSTER_SUBMIT_RATE_BURST='9'):
+            self.assertEqual(entry.submission_delays(11), [0]*5 + [.2]*6)
+            self.assertEqual(entry.submission_delays(2), [0,0])
+            with self.assertRaises(ValueError):
+                entry.submission_delays(102)
+
     def test_rejected_message_keeps_server_ids_without_retry(self):
         self.reply(429,{'detail':'当前账号任务较多，请等待已有任务完成','waiting':True},'limit')
         self.client.message('owned synthetic','original-request',expected=(202,429))
