@@ -3,6 +3,9 @@
   "description": "实验台积分估算、默认视频路由（PixVerse V7 主路 + Wan 3.0 增强版优先降级 + Seedance / Kling 容错回退）、默认图片路由（GPT Image 2.6）、图片模型别名和执行参数限制。",
   "credit_estimates": {
     "image_per_task": 25,
+    "image_per_task_by_model": {
+      "seedream-5.0-pro": 60
+    },
     "video_per_sec_by_resolution": {
       "480p": 40,
       "720p": 75,

@@ -111,8 +111,11 @@ def format_tasks(snapshot, writer_flags, *, maximum=MAX_BYTES):
         lines.append('[DESIGN_REVIEW] 参考图仍在生成；等待原任务完成并经用户确认后再申请视频，不重复生成。')
     else:
         for review in reviews[:2]:
-            lines.append(f"[DESIGN_REVIEW] design:{scalar(review['target_id'])}; 静默 extract_qc_sheet 验图，"
-                '只简述异常；用 ask_user(design_review,image,multi) 展示准确原件，等用户确认或明确跳过验图再申请视频。')
+            target = review['target_id']
+            token = 'design:' + target if target == scalar(target, maximum=100) and target != '?' else '从 run_get 读取准确 design_id 后加 design: 前缀'
+            lines.append(f"[DESIGN_REVIEW] 未验图时先静默 extract_qc。ask_user(design_review) 用当前 run_id，"
+                f"media_modality=image，单张也要 selection_mode=multi，选项 ref_token={token}，"
+                '禁止用 asset: 或验图截图。等用户确认或明确跳过验图再申请视频。')
         if len(reviews)>2:lines.append('还有其他待审看设计图；按 run_get 当前设计图分批确认。')
         if reviews:lines.append('已有审看卡则等待实际用户回执，勿重复弹卡；模型验图结论不构成用户确认。')
     sections.append(lines)

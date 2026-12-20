@@ -22,6 +22,19 @@ class GenerationSettings(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.dict(os.environ, {'XIAOBAI_LIBRARY_SYNC_ENABLED':'0'}))
 
+    def test_estimate_uses_frozen_model_without_mutating_other_routes(self):
+        base = loader.load_adapter_policy()
+        original = deepcopy(base)
+        dedicated = generation_models.apply(base, settings())
+        other = generation_models.apply(base, settings(image='gpt-image-2-6-sunburst'))
+        self.assertEqual(dedicated['credit_estimates']['image_per_task'], 60)
+        self.assertEqual(other['credit_estimates']['image_per_task'], 25)
+        self.assertEqual(base, original)
+        for invalid in (0, -2, True, '60'):
+            base['credit_estimates']['image_per_task_by_model']['seedream-5.0-pro'] = invalid
+            with self.assertRaisesRegex(ValueError, '积分估算'):
+                generation_models.apply(base, settings())
+
     def test_supported_routes_do_not_fall_back_to_unselected_models(self):
         frozen = settings()
         policy = loader.load_adapter_policy(frozen)

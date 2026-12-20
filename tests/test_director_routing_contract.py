@@ -66,6 +66,8 @@ class DirectorRouting(unittest.TestCase):
                               tone='string', enable_audio='boolean', needs_storyboard='boolean'))
         self.assertEqual(spec['properties']['duration_sec']['exclusiveMinimum'], 0)
         self.assertRegex(guide, r'to_video.*video_specs.*duration_sec.*aspect_ratio')
+        for text in (guide, by_name['ask_user']['description']):
+            self.assertRegex(text, 'design_review.*单张也用 selection_mode=multi.*ref_token=design:编号.*禁用 asset:')
         self.assertIn('禁传 cover_ref_token', guide)
         self.assertIn('禁止传 cover_ref_token', by_name['ask_user']['description'])
         self.assertNotIn('cover_ref_token', props['ask_user']['options']['items']['properties'])

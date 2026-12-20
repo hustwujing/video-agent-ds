@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'dsh-worker'))
 sys.path.insert(0, str(ROOT / 'experiments/video-agent'))
 from tools import Tools
+from shared import agent_policy, db
 from core import orchestrator
 from shared.objects import ObjectStore
 
@@ -25,6 +26,7 @@ class GenerationQuote(unittest.TestCase):
             context = Tools({'id': 'owned', 'lease': 'fixture'}, {'id': 'turn'}, root, store=store)
             with patch.object(orchestrator, 'RUNS_ROOT', root / 'runs'):
                 state = orchestrator.init_run_plan(blueprint_id='free_create', max_shots=1,
+                    generation_settings={role: agent_policy.effective(role, None) for role in ('image', 'video')},
                     slot_args={'lead': {'name': '蓝蓝', 'adhoc': True, 'appearance': '蓝色机器玩具'}})
                 rid = state['run_id']
                 sid = state['video_shots'][0]['shot_id']
@@ -41,31 +43,36 @@ class GenerationQuote(unittest.TestCase):
                 context.manifest = store.snapshot(root, portable=True)
                 with self.assertRaisesRegex(ValueError, 'design_id'):
                     context.quote(rid, {'phase': 'design', 'shot_ids': [sid]})
-                from scripts.real_machine_hooks import DirectToolEvidence
-                path = root / 'runs' / rid / 'run_state.json'
-                original = path.read_bytes()
-                with DirectToolEvidence(self._testMethodName, {'execution_id': root.name}) as evidence, \
-                        patch.object(context, 'cli', wraps=context.cli) as cli:
-                    quote = evidence.call('generation.quote',
-                        lambda: context.quote(rid, {'phase': 'design', 'shot_ids': ['portrait']}),
-                        lambda result: dict(result_category='image_quote', result_count=len(result['items'])))
-                    def commands():
-                        names = [call.args[0][0] for call in cli.call_args_list]
-                        self.assertEqual(names, ['run-get','run-generation'])
-                        return {'matched_count': len(names)}
-                    def dry():
-                        calls = [c for c in cli.call_args_list if c.args[0][0] == 'run-generation']
-                        self.assertEqual(len(calls), 1)
-                        self.assertIn('--dry-run', calls[0].args[0])
-                        self.assertEqual(path.read_bytes(), original)
-                        return {'submit_count': sum('--dry-run' not in c.args[0] for c in calls)}
-                    def identity():
-                        self.assertEqual([i['id'] for i in quote['items']], ['portrait'])
-                        self.assertGreater(quote['estimated_credits'], 0)
-                        return {'result_count': len(quote['items'])}
-                    evidence.assertion('dedicated_tools_first', commands)
-                    evidence.assertion('no_duplicate_side_effects', dry)
-                    evidence.assertion('original_identity_preserved', identity)
+                quote = self.observed_quote(context, root, rid, 'design', 'portrait')
+                self.assertEqual(quote['estimated_credits'], 60)
+
+    def observed_quote(self, context, root, rid, phase, target):
+        from scripts.real_machine_hooks import DirectToolEvidence
+        path = root / 'runs' / rid / 'run_state.json'
+        original = path.read_bytes()
+        with DirectToolEvidence(self._testMethodName, {'execution_id': db.ident()}) as evidence, \
+                patch.object(context, 'cli', wraps=context.cli) as cli:
+            quote = evidence.call('generation.quote',
+                lambda: context.quote(rid, {'phase': phase, 'shot_ids': [target]}),
+                lambda result: dict(result_category='image_quote', result_count=len(result['items'])))
+            def commands():
+                names = [call.args[0][0] for call in cli.call_args_list]
+                self.assertEqual(names, ['run-get','run-generation'])
+                return {'matched_count': len(names)}
+            def dry():
+                calls = [c for c in cli.call_args_list if c.args[0][0] == 'run-generation']
+                self.assertEqual(len(calls), 1)
+                self.assertIn('--dry-run', calls[0].args[0])
+                self.assertEqual(path.read_bytes(), original)
+                return {'submit_count': sum('--dry-run' not in c.args[0] for c in calls)}
+            def identity():
+                self.assertEqual([i['id'] for i in quote['items']], [target])
+                self.assertGreater(quote['estimated_credits'], 0)
+                return {'result_count': len(quote['items'])}
+            evidence.assertion('dedicated_tools_first', commands)
+            evidence.assertion('no_duplicate_side_effects', dry)
+            evidence.assertion('original_identity_preserved', identity)
+            return quote
 
     def test_old_budget_snapshot_is_recomputed_without_changing_original_plan(self):
         with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, {
@@ -89,7 +96,7 @@ class GenerationQuote(unittest.TestCase):
             original = (root / 'runs' / rid / 'run_state.json').read_bytes()
             viewed = context.cli(['run-get', '--run-id', rid], root)
             self.assertEqual(viewed['budget'], budget)
-            quote = context.quote(rid, {'phase': 'design', 'shot_ids': [design['design_id']]})
+            quote = self.observed_quote(context, root, rid, 'design', design['design_id'])
             self.assertEqual(quote['estimated_credits'], budget['image_per_task'])
             self.assertEqual((root / 'runs' / rid / 'run_state.json').read_bytes(), original)
 
@@ -114,7 +121,7 @@ class GenerationQuote(unittest.TestCase):
             context = Tools({'id': 'owned', 'lease': 'fixture'}, {'id': 'turn'}, root, store=store)
             context.manifest = store.snapshot(root, portable=True)
             original = (root / 'runs' / rid / 'run_state.json').read_bytes()
-            quote = context.quote(rid, {'phase': 'repair', 'shot_ids': [design['design_id']]})
+            quote = self.observed_quote(context, root, rid, 'repair', design['design_id'])
             self.assertEqual(quote['estimated_credits'], budget['image_per_task'])
             self.assertEqual(quote['items'], [{'id': design['design_id'], 'name': '参考图',
                                                'credits': budget['image_per_task'],

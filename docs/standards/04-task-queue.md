@@ -143,3 +143,8 @@ Media Worker 生成作业每轮只对同一任务查一次。旧工作区仅有 
 shot_id 或 shot_ids 必须拒绝，不能忽略后留下无绑定的图片。保留单独做图无需
 绑定的入口。design 报价与验图的 shot_ids 使用已有 design_id。图片报价、付费
 批准、验图和用户审看分别核对，不能由另一项推断。
+
+审图提醒、导演提示和 ask_user 的参数须一致。验图使用 extract_qc，
+设计图卡指定 run_id 和 image，单图也用 selection_mode=multi。选项
+ref_token 为 design: 加准确 design_id。禁止传入生成结果附件或验图截图的
+asset: 编号。工作记忆无法无损展示编号时，经 run_get 读取原标识再发卡。

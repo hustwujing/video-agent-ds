@@ -52,6 +52,13 @@ def apply(base, settings):
     result = deepcopy(base)
     video = settings['video']['model']
     image = settings['image']['model']
+    rates = result.setdefault('credit_estimates', {})
+    overrides = rates.get('image_per_task_by_model', {})
+    if image in overrides:
+        estimate = overrides[image]
+        if type(estimate) is not int or estimate <= 0:
+            raise ValueError('生图模型的单张积分估算必须是正整数')
+        rates['image_per_task'] = estimate
     result['unified_video_model'] = video
     result['generation_settings'] = settings
     for name, original in base.get('image_routes', {}).items():

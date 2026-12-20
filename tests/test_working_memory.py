@@ -15,7 +15,12 @@ class WorkingMemory(unittest.TestCase):
     def test_design_generation_waits_before_presenting_review_instruction(self):
         state={'gates':[],'groups':[],'writer':None,'run_id':'run','active_jobs':[],
                'analyses':[],'jobs':{},'design_reviews':[{'target_id':'image_a'}]}
-        self.assertIn('ask_user(design_review',format_tasks(state,{}))
+        reminder = format_tasks(state, {})
+        self.assertIn('ask_user(design_review', reminder)
+        self.assertIn('extract_qc。', reminder)
+        self.assertIn('selection_mode=multi', reminder)
+        self.assertIn('ref_token=design:image_a', reminder)
+        self.assertNotIn('extract_qc_sheet', reminder)
         state['active_jobs']=[{'id':'job','run_id':'run','kind':'run_generation','generation_domain':'image',
                               'status':'running','phase':'provider_inflight','cancelling':False}]
         text=format_tasks(state,{})
