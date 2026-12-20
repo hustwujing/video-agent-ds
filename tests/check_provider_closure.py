@@ -128,4 +128,6 @@ class ProviderClosure(unittest.TestCase):
 
 
 if __name__ == '__main__':
+    from background_case_capture import install
+    install(ProviderClosure)
     unittest.main()

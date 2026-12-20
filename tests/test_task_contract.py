@@ -242,17 +242,25 @@ class RuntimeTests(unittest.TestCase):
             edit_kit.artifact_path('结果.json').write_text('{"verified":true}')
             edit_kit.finish_task('completed','文件已读回核验')
             return True
-        spec,receipt=self.run_task(execute)
-        self.assertIsNone(contract.delivery_error(spec,receipt['task_result'],receipt['artifacts']))
-        reports=[row for row in self.runtime_events if row.get('activity',{}).get('reports')]
-        self.assertTrue(reports)
-        stages=[row for row in self.runtime_events if row.get('kind')=='stage']
-        self.assertEqual(stages[-1]['stage'],'agent_checking')
-        summary=self.runtime_events[-1]
-        self.assertEqual(summary['kind'],'sandbox.tool_summary')
-        self.assertEqual(summary['execution_id'],spec['execution_id'])
-        self.assertEqual(summary['outcome'],'completed')
-        self.assertGreater(summary['sequence'],stages[-1]['sequence'])
+        from activity_case_capture import exercise
+
+        def run():
+            spec,receipt=self.run_task(execute)
+            self.assertIsNone(contract.delivery_error(spec,receipt['task_result'],receipt['artifacts']))
+            reports=[row for row in self.runtime_events if row.get('activity',{}).get('reports')]
+            self.assertTrue(reports)
+            stages=[row for row in self.runtime_events if row.get('kind')=='stage']
+            self.assertEqual(stages[-1]['stage'],'agent_checking')
+            summary=self.runtime_events[-1]
+            self.assertEqual(summary['kind'],'sandbox.tool_summary')
+            self.assertEqual(summary['execution_id'],spec['execution_id'])
+            self.assertEqual(summary['outcome'],'completed')
+            self.assertGreater(summary['sequence'],stages[-1]['sequence'])
+            return (len(receipt['artifacts']), int(summary['execution_id'] == spec['execution_id']))
+
+        exercise(self, run,
+                 expected={'runner.main': (runner.main, 1), 'edit_kit.report_progress': (edit_kit.report_progress, 1)},
+                 expected_records=1, expected_messages=1)
 
     def test_real_helper_and_file_receipt_complete(self):
         def execute(spec,prompt,gateway,journal):

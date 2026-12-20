@@ -156,6 +156,9 @@ SOURCE_TODOS_EXTENSIONS = {
 
 
 def isolated_extension(case):
+    if case['suite_command'] in ('tests/test_task_activity.py', 'tests/test_task_contract.py'):
+        klass = 'TaskActivity' if case['suite_command'].endswith('test_task_activity.py') else 'RuntimeTests'
+        return [klass + '.' + case['selector'], '-v']
     # A class-wide run also executes the isolated segment conflict injection.
     # Give each storyboard selector its own process and raw log.
     if case['suite_command'] == 'tests/check_v6_storyboard_tools.py':
@@ -1411,6 +1414,11 @@ def build():
             code, phase, events, data = EXPANSION_FAULTS[case['selector']]
             case['acceptance_policy']['expected_errors'].append(dict(code=code, phase=phase,
                 min_count=len(events), max_count=len(events), injection_point=case['selector'], expected_data=data))
+        if case['suite_command'] == 'tests/test_material_sync_diagnostics.py' and case['selector'] == (
+                'test_real_milvus_sdk_connection_failure_retains_original_rpc_evidence'):
+            case['acceptance_policy']['expected_errors'].append(dict(code='material_search_unavailable',
+                phase='search_health', min_count=1, max_count=1, injection_point=case['selector'],
+                expected_data=dict(result_count=1)))
         if case['suite_command'].startswith('tests/check_'):
             case['acceptance_policy']['expected_errors'].extend(
                 BACKGROUND_RULES(Path(case['suite_command']).stem, case['selector']))

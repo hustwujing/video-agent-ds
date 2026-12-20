@@ -17,7 +17,14 @@ from background_faults import CASES
 from request_case_capture import wait_for_shutdown
 from sql_case_capture import Profile, emit, outcome
 
+CLOSURE_PATHS = {
+    'test_changed_receipt_or_active_parent_refuses_entire_batch': ['refused'] * 3,
+    'test_closure_releases_only_inflight_preserves_history_and_is_idempotent': ['closed', 'already_closed'],
+    'test_late_receipt_keeps_closure_and_replay_never_calls_supplier': ['closed', 'SUBMISSION_UNKNOWN'],
+    'test_snapshot_restore_preserves_original_evidence_and_access_paths': ['closed'],
+}
 REVIEWED = {
+    "check_provider_closure": "ProviderClosure",
     "check_material_exports": "ExportSQL",
     "check_material_export_delivery": "DeliverySQL",
     "check_v4_migration": "V4Migration",
@@ -35,6 +42,7 @@ REVIEWED = {
     "check_activity_refresh": "ActivityRefresh"
 }
 RESTORES = {
+    'test_snapshot_restore_preserves_original_evidence_and_access_paths': 'closure_restore',
     'test_restored_protocol_reader_is_bound_to_empty_target_not_source_database': 'v4_reader',
     'test_backup_restores_exact_v3_business_data_and_triggers': 'v4_restore',
     'test_migration_reentry_and_backup_restore_keep_original_rows': 'export_restore',
@@ -225,6 +233,7 @@ class BackgroundProfile(Profile):
         self.statuses = []
         self.http = 0
         self.admin_ops = []
+        self.closure_path = []
         self.operations = Counter()
         self.scopes = set()
         self.terminated = set()
@@ -288,6 +297,23 @@ class BackgroundProfile(Profile):
         if not self.active or event not in ('call', 'return'):
             return
         module, name = frame.f_globals.get('__name__'), frame.f_code.co_name
+        if self.selector in CLOSURE_PATHS and event == 'return':
+            step = None
+            if module == 'scripts.close_unknown_provider_requests' and name == 'apply':
+                step = 'refused'
+                if arg is not None:
+                    if arg['operation_id'] != frame.f_locals['plan']['operation_id']:
+                        self.foreign = True
+                    step = {(1, 0): 'closed', (0, 1): 'already_closed'}.get(
+                        (arg['closed'], arg['already_closed']), 'invalid')
+            if module == 'shared.provider' and name == 'submit_and_wait':
+                step = ((arg or {}).get('error') or {}).get('code', 'unverified')
+            if step:
+                if len(self.closure_path) >= 4:
+                    self.foreign = True
+                else:
+                    self.closure_path.append(step)
+                self.operations['closure.' + name] += 1
         if event == 'call' and frame.f_code is self.method:
             db_name = getattr(self.owner, 'name', '')
             if db_name == os.getenv('XIAOBAI_DB_NAME') and re.fullmatch('xiaobai_claim_check_provider_delete_[a-f0-9]{10}', db_name):
@@ -326,6 +352,8 @@ class BackgroundProfile(Profile):
     def complete(self):
         if (not self.database or self.foreign or self.active or self.methods != 1
                 or self.tools or not 0 < self.assertions <= 100000):
+            return False
+        if self.selector in CLOSURE_PATHS and self.closure_path != CLOSURE_PATHS[self.selector]:
             return False
         if self.selector in RESTORES:
             if not self.restore_closed or not self.restore or not 0 < self.restore_statements <= 100000:

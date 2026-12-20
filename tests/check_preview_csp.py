@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from api.main import app
 from scripts.publish_frontend import publish
+from scripts.real_machine_hooks import DirectToolEvidence
 from scripts.render_ingress import render
 import check_real_machine_expansion as lab
 from distributed_lab import HTTPServices
@@ -75,6 +76,8 @@ class PreviewCSP(lab.RealMySQL):
         cache_environment.start(); self.addCleanup(cache_environment.stop)
 
     def test_preview_policy_in_real_nginx_and_chromium(self):
+        trace = self.enterContext(DirectToolEvidence(self._testMethodName, {'execution_id': secrets.token_hex(16)}))
+        launches, resources = [], []
         for boss in ('https://boss-shjd.biliapi.net', 'https://objects.example.test'):
             with self.subTest(boss=boss), tempfile.TemporaryDirectory(dir=DATA / 'tmp', prefix='preview-csp-') as temp:
                 root = Path(temp)
@@ -122,9 +125,14 @@ class PreviewCSP(lab.RealMySQL):
                             self.assertEqual(response.headers['content-security-policy'], api_policy)
                             self.assertEqual(response.headers['cache-control'], 'no-cache')
                             self.assertEqual(response.content, (root / 'frontend' / (name or 'index.html')).read_bytes())
-                    subprocess.run(['node', str(Path(__file__).with_suffix('.cjs'))],
-                                   env={**os.environ, 'TEST_BASE': base, 'TEST_BOSS': boss},
-                                   check=True, timeout=40)
+                            resources.append((boss, name))
+                    def chromium():
+                        return subprocess.run(['node', str(Path(__file__).with_suffix('.cjs'))],
+                                              env={**os.environ, 'TEST_BASE': base, 'TEST_BOSS': boss},
+                                              check=True, timeout=40)
+                    result = trace.call('chromium.preview_csp', chromium, lambda proc: dict(
+                        result_category='browser_assertions', result_count=int(proc.returncode == 0)))
+                    launches.append((boss, result.returncode))
                 finally:
                     process.terminate()
                     try:
@@ -133,7 +141,27 @@ class PreviewCSP(lab.RealMySQL):
                         process.kill()
                         process.wait(timeout=5)
 
+        def route():
+            self.assertEqual(launches, [('https://boss-shjd.biliapi.net', 0), ('https://objects.example.test', 0)])
+            return {'matched_count': len(launches)}
+
+        def unique():
+            self.assertEqual(len(resources), 12)
+            self.assertEqual(len(set(resources)), len(resources))
+            return {'resource_count': len(resources)}
+
+        def identity():
+            for origin, _ in launches:
+                self.assertEqual(sum(site == origin for site, _ in resources), 6)
+            return {'matched_count': len(resources)}
+
+        trace.assertion('dedicated_tools_first', route)
+        trace.assertion('no_duplicate_side_effects', unique)
+        trace.assertion('original_identity_preserved', identity)
+
     def test_invalid_public_origins_rejected(self):
+        trace = self.enterContext(DirectToolEvidence(self._testMethodName, {'execution_id': secrets.token_hex(16)}))
+        rejected = []
         for endpoint in ('http://example.test', 'https://user@example.test',
                          'https://example.test/path', 'https://example.test?query=1',
                          'https://example.test#fragment', 'https://example.test;bad',
@@ -141,8 +169,31 @@ class PreviewCSP(lab.RealMySQL):
             with self.subTest(endpoint=endpoint), patch.dict(os.environ, {
                 'XIAOBAI_BOS_PUBLIC_ENDPOINT': endpoint,
             }):
-                with self.assertRaises(ValueError):
-                    render()
+                def reject():
+                    with self.assertRaises(ValueError):
+                        render()
+                    return os.environ['XIAOBAI_BOS_PUBLIC_ENDPOINT']
+
+                actual = trace.call('ingress.render', reject, lambda value: dict(
+                    result_category='invalid_origin_rejected', matched_count=int(value == endpoint)))
+                rejected.append((endpoint, actual))
+
+        def route():
+            self.assertEqual(len(rejected), 8)
+            return {'result_count': len(rejected)}
+
+        def unique():
+            self.assertEqual(len(set(rejected)), len(rejected))
+            return {'resource_count': len(set(rejected))}
+
+        def identity():
+            for expected, actual in rejected:
+                self.assertEqual(actual, expected)
+            return {'matched_count': len(rejected)}
+
+        trace.assertion('dedicated_tools_first', route)
+        trace.assertion('no_duplicate_side_effects', unique)
+        trace.assertion('original_identity_preserved', identity)
 
 
 if __name__ == '__main__':

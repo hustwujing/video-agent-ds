@@ -14643,6 +14643,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "real local processes/runtime/MySQL; controlled clock, Harness, cancellation and lease; no cloud model claim",
+      "suite_args": [
+        "TaskActivity.test_explicit_reports_are_bounded_deduplicated_and_do_not_set_task_status",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -14681,6 +14685,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "real local processes/runtime/MySQL; controlled clock, Harness, cancellation and lease; no cloud model claim",
+      "suite_args": [
+        "TaskActivity.test_report_snapshot_rejects_private_raw_or_malformed_content",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -14719,6 +14727,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "real local processes/runtime/MySQL; controlled clock, Harness, cancellation and lease; no cloud model claim",
+      "suite_args": [
+        "TaskActivity.test_real_code_process_can_report_without_exposing_its_output",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -14757,6 +14769,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "real local processes/runtime/MySQL; controlled clock, Harness, cancellation and lease; no cloud model claim",
+      "suite_args": [
+        "TaskActivity.test_report_sink_is_bounded_and_failure_does_not_block_work",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -14795,6 +14811,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "real local processes/runtime/MySQL; controlled clock, Harness, cancellation and lease; no cloud model claim",
+      "suite_args": [
+        "RuntimeTests.test_public_report_flows_through_runtime_monitor_before_verified_delivery",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -15671,7 +15691,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "material_search_unavailable",
+            "phase": "search_health",
+            "min_count": 1,
+            "max_count": 1,
+            "injection_point": "test_real_milvus_sdk_connection_failure_retains_original_rpc_evidence",
+            "expected_data": {
+              "result_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

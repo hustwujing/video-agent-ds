@@ -156,16 +156,57 @@ class MaterialSyncDiagnostics(unittest.TestCase):
         listener.bind(('127.0.0.1', 0)); listener.listen(1)
         uri = 'http://127.0.0.1:' + str(listener.getsockname()[1])
         state = {'ready':True, 'applied_revision':8, 'current_revision':8, 'active_collection':'owned'}
-        with patch.object(material_sync, 'sync_lock', unlocked), patch.object(material_search, 'ready_state', return_value=state), \
-             patch.object(material_search, 'client', side_effect=lambda: MilvusClient(uri=uri, timeout=0.2)):
-            with self.assertRaises(sync_diagnostics.SyncFailure) as raised:material_sync.sync_once()
-        info = sync_diagnostics.record(raised.exception, phase='sync_lock', node='owned', service='api')
-        self.assertTrue(info['evidence_saved'])
-        chain = self.records()[0]['exceptions']
-        self.assertEqual(chain[0]['type'], 'SyncFailure')
-        self.assertIn('Milvus', chain[1]['type'])
-        self.assertTrue(chain[1]['message'])
-        self.assertTrue(chain[1]['frames'])
+        from scripts.real_machine_hooks import DirectToolEvidence
+        import hashlib
+        import uuid
+
+        selector = self._testMethodName
+        execution_id = uuid.uuid4().hex
+        with DirectToolEvidence(selector, {'execution_id': execution_id}) as trace, \
+             patch.object(material_sync, 'sync_lock', unlocked), \
+             patch.object(material_search, 'ready_state', return_value=state), \
+             patch.object(material_search, 'client', side_effect=lambda: MilvusClient(uri=uri, timeout=0.2)) as client:
+            def capture():
+                with self.assertRaises(sync_diagnostics.SyncFailure) as raised:
+                    material_sync.sync_once()
+                return sync_diagnostics.record(raised.exception, phase='sync_lock', node='owned', service='api')
+
+            info = trace.call('material_sync.sync_once', capture, lambda value: {
+                'result_category': 'diagnostic_record', 'result_count': int(value['evidence_saved']),
+                'failure': {'error_code': value['error_code'], 'error_phase': value['phase'],
+                            'reason': 'owned_milvus_connection_failure', 'side_effect_state': 'none'}},
+                injection_point=selector)
+            self.assertTrue(info['evidence_saved'])
+
+            def route():
+                listener.settimeout(1)
+                connection, peer = listener.accept()
+                with connection:
+                    self.assertEqual(peer[0], '127.0.0.1')
+                    self.assertEqual(connection.getsockname(), listener.getsockname())
+                return {'resource_count': client.call_count}
+
+            def unique():
+                client.assert_called_once()
+                self.assertEqual(len(self.records()), 1)
+                return {'result_count': len(self.records())}
+
+            def identity():
+                row, = self.records()
+                self.assertEqual(row['trace_id'], info['trace_id'])
+                path = self.root / 'diagnostics/material-sync-failures.jsonl'
+                self.assertLessEqual(path.stat().st_size, sink.MAX_RECORD_BYTES)
+                self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), info['evidence_sha256'])
+                chain = row['exceptions']
+                self.assertEqual(chain[0]['type'], 'SyncFailure')
+                self.assertIn('Milvus', chain[1]['type'])
+                self.assertTrue(chain[1]['message'])
+                self.assertTrue(chain[1]['frames'])
+                return {'matched_count': len(chain), 'actual_bytes': path.stat().st_size}
+
+            trace.assertion('dedicated_tools_first', route)
+            trace.assertion('no_duplicate_side_effects', unique)
+            trace.assertion('original_identity_preserved', identity)
 
 
 if __name__ == '__main__': unittest.main(verbosity=2)

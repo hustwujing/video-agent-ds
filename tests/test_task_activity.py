@@ -30,56 +30,89 @@ class TaskActivity(unittest.TestCase):
     def test_explicit_reports_are_bounded_deduplicated_and_do_not_set_task_status(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);journal=self.journal(root)
-            with patch.object(runner.time,'monotonic',return_value=100):
-                journal.report('正在核对素材尺寸。');journal.report('重复频率过高的通报')
-            with patch.object(runner.time,'monotonic',return_value=105):
-                journal.report('正在核对素材尺寸。');journal.report('尺寸已核对，开始调整排版。')
-            self.assertEqual(len(self.records(root)),2)
-            value=snapshot(self.records(root)[-1]['activity'])
-            self.assertEqual(value['reports'][0]['elapsed_ms'],5000)
-            self.assertEqual(value['reports'][-1]['text'],'尺寸已核对，开始调整排版。')
-            self.assertEqual(value['operations'],0);self.assertNotIn('status',value)
-            for index in range(60):
-                with patch.object(runner.time,'monotonic',return_value=110+5*index):journal.report(f'正在核对第 {index} 批内容。')
-            self.assertEqual(len(journal.reported),48);self.assertEqual(len(journal.reports),3)
-            journal.stage('agent_checking');before=len(self.records(root));journal.report('迟到通报')
-            self.assertEqual(len(self.records(root)),before)
+            from activity_case_capture import exercise
+
+            def run():
+                with patch.object(runner.time,'monotonic',return_value=100):
+                    journal.report('正在核对素材尺寸。');journal.report('重复频率过高的通报')
+                with patch.object(runner.time,'monotonic',return_value=105):
+                    journal.report('正在核对素材尺寸。');journal.report('尺寸已核对，开始调整排版。')
+                self.assertEqual(len(self.records(root)),2)
+                value=snapshot(self.records(root)[-1]['activity'])
+                self.assertEqual(value['reports'][0]['elapsed_ms'],5000)
+                self.assertEqual(value['reports'][-1]['text'],'尺寸已核对，开始调整排版。')
+                self.assertEqual(value['operations'],0);self.assertNotIn('status',value)
+                for index in range(60):
+                    with patch.object(runner.time,'monotonic',return_value=110+5*index):journal.report(f'正在核对第 {index} 批内容。')
+                self.assertEqual(len(journal.reported),48);self.assertEqual(len(journal.reports),3)
+                journal.stage('agent_checking');before=len(self.records(root));journal.report('迟到通报')
+                self.assertEqual(len(self.records(root)),before)
+                return (sum(r['kind'] == 'activity' for r in self.records(root)), sum(row['id'] == n for n, row in enumerate(journal.reports, 46)))
+
+            exercise(self, run,
+                     expected={'Journal.report': (runner.Journal.report, 65)}, expected_records=48, expected_messages=3)
 
     def test_report_snapshot_rejects_private_raw_or_malformed_content(self):
         values=['authorization: private','/workspace/edit/private','https://example.test/private','x'*161,
                 'asset_id=private','bad\x00text',{'reasoning':'private'}]
-        for text in values:
-            with self.subTest(text=text):
-                value=snapshot({'reports':[{'id':1,'text':text,'elapsed_ms':0}]})
-                self.assertEqual(value['reports'],[])
-        value=snapshot({'reports':[{'id':1,'text':'正在检查输出文件。','elapsed_ms':0,'reasoning':'PRIVATE','status':'completed'}]})
-        self.assertNotIn('PRIVATE',json.dumps(value));self.assertNotIn('completed',json.dumps(value))
-        for identity in (True,0,49):
-            self.assertEqual(snapshot({'reports':[{'id':identity,'text':'正在检查。','elapsed_ms':0}]})['reports'],[])
+        from activity_case_capture import exercise
+
+        def run():
+            for text in values:
+                with self.subTest(text=text):
+                    value=snapshot({'reports':[{'id':1,'text':text,'elapsed_ms':0}]})
+                    self.assertEqual(value['reports'],[])
+            value=snapshot({'reports':[{'id':1,'text':'正在检查输出文件。','elapsed_ms':0,'reasoning':'PRIVATE','status':'completed'}]})
+            self.assertNotIn('PRIVATE',json.dumps(value));self.assertNotIn('completed',json.dumps(value))
+            for identity in (True,0,49):
+                self.assertEqual(snapshot({'reports':[{'id':identity,'text':'正在检查。','elapsed_ms':0}]})['reports'],[])
+            return (len(value['reports']), int(value['reports'][0]['text'] == '正在检查输出文件。'))
+
+        exercise(self, run,
+                 expected={'task_activity.snapshot': (snapshot, 11)}, expected_records=1, expected_messages=1)
 
     def test_real_code_process_can_report_without_exposing_its_output(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);path=root/'reports.ndjson';popen=subprocess.Popen
             def local_process(*args,**kwargs):kwargs['cwd']=root;return popen(*args,**kwargs)
             environment={'XIAOBAI_TASK_REPORT':str(path),'PYTHONPATH':os.pathsep.join(map(str,(ROOT/'edit-worker',ROOT/'shared')))}
-            with patch.dict(os.environ,environment),patch.object(code_tool.subprocess,'Popen',local_process):
-                result=code_tool.execute('python',{'code':"import edit_kit\nassert edit_kit.report_progress('正在检查输入格式。')\nprint('PRIVATE TOOL OUTPUT')"})
-            self.assertEqual(result['exit_code'],0,result)
-            self.assertEqual(json.loads(path.read_text()),{'text':'正在检查输入格式。'})
-            self.assertNotIn('PRIVATE',path.read_text())
+            from activity_case_capture import exercise
+
+            def run():
+                with patch.dict(os.environ,environment),patch.object(code_tool.subprocess,'Popen',local_process):
+                    result=code_tool.execute('python',{'code':"import edit_kit\nassert edit_kit.report_progress('正在检查输入格式。')\nprint('PRIVATE TOOL OUTPUT')"})
+                self.assertEqual(result['exit_code'],0,result)
+                self.assertEqual(json.loads(path.read_text()),{'text':'正在检查输入格式。'})
+                self.assertNotIn('PRIVATE',path.read_text())
+                return (len(path.read_bytes().splitlines()), int(json.loads(path.read_text())['text'] == '正在检查输入格式。'))
+
+            exercise(self, run,
+                     expected={'code_tool.execute': (code_tool.execute, 1)}, expected_records=1, expected_messages=1)
 
     def test_report_sink_is_bounded_and_failure_does_not_block_work(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);path=root/'reports.ndjson'
-            with patch.dict(os.environ,{'XIAOBAI_TASK_REPORT':str(path)}):
-                for _ in range(900):edit_kit.report_progress('正在检查文件。'*10)
-                self.assertLessEqual(path.stat().st_size,65536)
-                self.assertFalse(edit_kit.report_progress('x'*161))
-                path.unlink();os.mkfifo(path)
-                self.assertFalse(edit_kit.report_progress('正常处理继续。'))
-                path.unlink();path.symlink_to(root/'other')
-                self.assertFalse(edit_kit.report_progress('正常处理继续。'))
-                self.assertFalse((root/'other').exists())
+            from activity_case_capture import exercise
+
+            def run():
+                with patch.dict(os.environ,{'XIAOBAI_TASK_REPORT':str(path)}):
+                    accepted = sum(edit_kit.report_progress('正在检查文件。'*10) for _ in range(900))
+                    rows = path.read_bytes().splitlines()
+                    self.assertTrue(all(json.loads(row) == {'text': '正在检查文件。'*10} for row in rows))
+                    self.assertEqual(len(rows), accepted)
+                    self.assertLessEqual(path.stat().st_size,65536)
+                    self.assertFalse(edit_kit.report_progress('x'*161))
+                    path.unlink();os.mkfifo(path)
+                    self.assertFalse(edit_kit.report_progress('正常处理继续。'))
+                    path.unlink();path.symlink_to(root/'other')
+                    self.assertFalse(edit_kit.report_progress('正常处理继续。'))
+                    self.assertFalse((root/'other').exists())
+                return (accepted, len(rows))
+
+            limit = 65536 // len((json.dumps({'text': '正在检查文件。'*10}, ensure_ascii=False) + '\n').encode())
+            exercise(self, run,
+                     expected={'edit_kit.report_progress': (edit_kit.report_progress, 903)},
+                     expected_records=limit, expected_messages=limit)
 
     def test_observed_model_and_operation_lifecycles_without_fake_totals(self):
         with tempfile.TemporaryDirectory() as folder:
