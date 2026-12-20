@@ -29,6 +29,7 @@ def literal_policy(path, name):
     raise ValueError('Missing declared acceptance policy: '+path+':'+name)
 
 
+EXPANSION_FAULTS=literal_policy('tests/expansion_capture.py','FAULTS')
 SQL_FAULTS=literal_policy('tests/sql_case_capture.py','SQL_FAULTS')
 DISCOVERY_FAULTS=literal_policy('tests/discovery_process_checks.py','FAULTS')
 REAL_EDIT_POLICY=literal_policy('tests/real_edit_acceptance.py','POLICY')
@@ -1378,6 +1379,21 @@ def build():
                     data['submit_count'] = 4
                 case['acceptance_policy']['expected_errors'].append(dict(code=code, phase=phase,
                     min_count=count, max_count=count, injection_point=case['selector'], expected_data=data))
+        if case['suite_command'] == 'tests/run_real_machine_expansion.py' and (
+                case['source'] == 'DependencyFailureCases' or case['selector'] in {
+                    'test_download_digest_mismatch_is_rejected',
+                    'test_missing_object_does_not_create_partial_target',
+                    'test_terminal_job_event_carries_structured_reference',
+                    'test_workspace_authority_and_projection_switch_atomically',
+                    'test_projection_missing_fails_closed_instead_of_recreating_online',
+                    'test_expired_queue_never_waits_job_to_conversation_against_cancel',
+                    'test_cache_state_corruption_is_quarantined_and_rebuilt',
+                    'test_expired_crash_reservation_is_reaped_before_admission'}):
+            case['fidelity'] = 'real_dependency_with_fault_injection'
+        if case['suite_command'] == 'tests/run_real_machine_expansion.py' and case['selector'] in EXPANSION_FAULTS:
+            code, phase, events, data = EXPANSION_FAULTS[case['selector']]
+            case['acceptance_policy']['expected_errors'].append(dict(code=code, phase=phase,
+                min_count=len(events), max_count=len(events), injection_point=case['selector'], expected_data=data))
         if case['selector'] in SQL_FAULTS:
             suite, code, phase, count, data = SQL_FAULTS[case['selector']]
             if case['suite_command'] == 'tests/' + suite + '.py':

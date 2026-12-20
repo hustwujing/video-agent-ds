@@ -22,6 +22,8 @@ import zipfile
 import pymysql
 from fastapi import HTTPException
 
+from shared import telemetry
+from shared.errors import OperationError
 from shared import (conversation_deletion,db,material_cache,material_indexer,material_search,materials,media,media_queue,
                     sse_limit,turns,workspace_projection)
 
@@ -183,7 +185,10 @@ class NormalComplexCases(RealMySQL):
             cur.execute("UPDATE media_jobs SET phase='allocating',sandbox_id='sandbox-first',allocation_deadline=UNIX_TIMESTAMP()+60 WHERE id=%s",(retry_jid,))
         retry_failure=Failure('sandbox_capabilities_failed','依赖检查失败','sandbox_capabilities',retryable=True)
         with patch.object(aliyun,'retire',return_value=True),patch.object(aliyun,'configured',side_effect=lambda key:{'SANDBOX_PREPARATION_RETRIES':1,'MEDIA_RETRY_SECONDS':0}[key]):
-            self.assertTrue(aliyun.recover_failed_preparation(retry_job,retry_failure))
+            self.retry_job = retry_jid
+            with telemetry.bind(injection_point=self._testMethodName, job_id=retry_jid,
+                                error_phase='sandbox_capabilities', reason=retry_failure.code):
+                self.assertTrue(aliyun.recover_failed_preparation(retry_job,retry_failure))
         with db.tx() as cur:
             cur.execute('SELECT status,phase,sandbox_id,sandbox_retries,lease FROM media_jobs WHERE id=%s',(retry_jid,));retry_state=cur.fetchone()
             cur.execute('SELECT state,phase_class,lease_token FROM media_job_queue WHERE job_id=%s AND is_deleted=0',(retry_jid,));queue_state=cur.fetchone()
@@ -252,10 +257,25 @@ class MultiInstanceCases(RealMySQL):
 
 
 class SSEExpansionCases(RealMySQL):
+    def quota(self, namespace):
+        with db.tx() as cur:
+            cur.execute("SELECT active_count FROM sse_quota_usage WHERE namespace=%s ORDER BY id LIMIT 12",
+                        (namespace,))
+            return [row['active_count'] for row in cur.fetchall()]
+
     def test_namespaces_have_independent_cluster_quotas(self):
         first=sse_limit.Limiter(cluster=1,owner=1,conversation=1,local=1,ttl=30);first.namespace='a:'
         second=sse_limit.Limiter(cluster=1,owner=1,conversation=1,local=1,ttl=30);second.namespace='b:'
-        one=first.acquire('1'*32,'2'*32);two=second.acquire('1'*32,'2'*32);one.close();two.close()
+        one = first.acquire('1'*32, '2'*32)
+        two = second.acquire('1'*32, '2'*32)
+        try:
+            self.assertEqual(self.quota(first.namespace), [1, 1, 1])
+            self.assertEqual(self.quota(second.namespace), [1, 1, 1])
+        finally:
+            one.close()
+            two.close()
+        self.assertEqual(self.quota(first.namespace), [0, 0, 0])
+        self.assertEqual(self.quota(second.namespace), [0, 0, 0])
 
     def test_expired_crash_reservation_is_reaped_before_admission(self):
         limiter=sse_limit.Limiter(cluster=1,owner=1,conversation=1,local=2,ttl=30)
@@ -263,7 +283,15 @@ class SSEExpansionCases(RealMySQL):
             cur.execute("INSERT INTO sse_connections(token,namespace,owner_id,conversation_id,quota_shard,expires_at) VALUES(%s,%s,%s,%s,0,NOW(6)-INTERVAL 1 SECOND)",('a'*32,limiter.namespace,'1'*32,'2'*32))
             for scope,key in (('shard','0'),('owner','1'*32),('conversation','2'*32)):
                 cur.execute('INSERT INTO sse_quota_usage(namespace,scope_type,scope_key,active_count) VALUES(%s,%s,%s,1) ON DUPLICATE KEY UPDATE active_count=1,is_deleted=0',(limiter.namespace,scope,key))
-        reservation=limiter.acquire('3'*32,'4'*32);reservation.close()
+        reservation = limiter.acquire('3'*32, '4'*32)
+        try:
+            with db.tx() as cur:
+                cur.execute("SELECT token FROM sse_connections WHERE namespace=%s ORDER BY pk_id LIMIT 2",
+                            (limiter.namespace,))
+                self.assertEqual([row['token'] for row in cur.fetchall()], [reservation.token])
+        finally:
+            reservation.close()
+        self.assertFalse(any(self.quota(limiter.namespace)))
 
     def test_close_and_reap_race_never_underflows_quota(self):
         limiter=sse_limit.Limiter(cluster=4,owner=4,conversation=4,local=4,ttl=.01);reservation=limiter.acquire('5'*32,'6'*32);time.sleep(.02)
@@ -486,8 +514,24 @@ class ReferenceWorkflowCases(RealMySQL):
 
 
 class BossMediaCases(RealMySQL):
+    def storage_client(self, factory):
+        store = factory()
+        self.addCleanup(store.client.close)
+        if hasattr(store, 'public_client'):
+            self.addCleanup(store.public_client.close)
+        return store
+
     def setUp(self):
-        self.http=HTTPServices();self.addCleanup(self.http.close)
+        self.http = HTTPServices()
+        self.addCleanup(self.http.close)
+        # A retained exception can keep a 404 connection alive after cleanup.
+        # Explicitly close this fixture's HTTP/1.1 responses.
+        class Handler(self.http.server.RequestHandlerClass):
+            def end_headers(self):
+                self.send_header('Connection', 'close')
+                super().end_headers()
+
+        self.http.server.RequestHandlerClass = Handler
         self.storage=patch.dict(os.environ,{'XIAOBAI_S3_BUCKET':'expand','XIAOBAI_S3_ENDPOINT':self.http.url,'AWS_ACCESS_KEY_ID':'test','AWS_SECRET_ACCESS_KEY':'test',
                                             'AWS_DEFAULT_REGION':'us-east-1','AWS_EC2_METADATA_DISABLED':'true','AWS_REQUEST_CHECKSUM_CALCULATION':'when_required',
                                             'AWS_RESPONSE_CHECKSUM_VALIDATION':'when_required','XIAOBAI_BOS_BUCKET':'expand','XIAOBAI_BOS_ENDPOINT':self.http.url,
@@ -496,30 +540,64 @@ class BossMediaCases(RealMySQL):
     def test_object_round_trip_preserves_bytes(self):
         from shared.objects import ObjectStore
         with tempfile.TemporaryDirectory(dir=ROOT/'.data') as folder:
-            source=Path(folder,'x');source.write_bytes(b'round-trip');ref=ObjectStore().put(source);target=Path(folder,'y');ObjectStore().get(ref,target);self.assertEqual(target.read_bytes(),b'round-trip')
+            source, target = Path(folder, 'x'), Path(folder, 'y')
+            source.write_bytes(b'round-trip')
+            ref = self.storage_client(ObjectStore).put(source)
+            self.storage_client(ObjectStore).get(ref, target)
+            self.assertEqual(target.read_bytes(), b'round-trip')
 
     def test_same_content_uses_same_immutable_object_key(self):
         from shared.objects import ObjectStore
         with tempfile.TemporaryDirectory(dir=ROOT/'.data') as folder:
-            a=Path(folder,'a');b=Path(folder,'b');a.write_bytes(b'same');b.write_bytes(b'same');store=ObjectStore();self.assertEqual(store.key(store.put(a)),store.key(store.put(b)))
+            a, b = Path(folder, 'a'), Path(folder, 'b')
+            a.write_bytes(b'same')
+            b.write_bytes(b'same')
+            store = self.storage_client(ObjectStore)
+            self.assertEqual(store.key(store.put(a)), store.key(store.put(b)))
 
     def test_missing_object_does_not_create_partial_target(self):
         from shared.objects import ObjectStore
         with tempfile.TemporaryDirectory(dir=ROOT/'.data') as folder:
             target=Path(folder,'missing')
-            with self.assertRaises(Exception):ObjectStore().get({'key':'missing','sha256':'0'*64,'size':1},target)
+            with telemetry.bind(injection_point=self._testMethodName, reason='stored_file_missing'):
+                with self.assertRaises(OperationError) as raised:
+                    self.storage_client(ObjectStore).get({'sha256': '0'*64, 'size': 1}, target)
+            self.assertEqual(raised.exception.failure.code, 'stored_file_missing')
+            self.assertEqual(raised.exception.failure.phase, 'storage_read')
+            self.assertEqual(self.http.blobs, {})
             self.assertFalse(target.exists())
 
     def test_download_digest_mismatch_is_rejected(self):
         from shared.objects import ObjectStore
         with tempfile.TemporaryDirectory(dir=ROOT/'.data') as folder:
-            source=Path(folder,'x');source.write_bytes(b'actual');ref=ObjectStore().put(source);ref={**ref,'sha256':'f'*64};target=Path(folder,'y')
-            with self.assertRaises(Exception):ObjectStore().get(ref,target)
+            source, target = Path(folder, 'x'), Path(folder, 'y')
+            source.write_bytes(b'actual')
+            store = self.storage_client(ObjectStore)
+            ref = store.put(source)
+            key = '/' + store.bucket + '/' + store.key(ref)
+            with self.http.lock:
+                self.assertEqual(self.http.blobs[key], b'actual')
+                self.http.blobs[key] = b'broken'
+            with self.assertRaises(OperationError) as raised:
+                store.get(ref, target)
+            self.assertEqual(raised.exception.failure.code, 'stored_file_corrupt')
+            self.assertEqual(raised.exception.failure.phase, 'storage_read')
+            self.assertFalse(target.exists())
+            with self.http.lock:
+                self.http.blobs[key] = source.read_bytes()
+            store.get(ref, target)
+            self.assertEqual(target.read_bytes(), source.read_bytes())
 
     def test_preview_and_original_namespaces_remain_distinct(self):
         from shared.objects import ObjectStore
         with tempfile.TemporaryDirectory(dir=ROOT/'.data') as folder:
-            source=Path(folder,'x');source.write_bytes(b'bytes');default_store=ObjectStore();library_store=materials.store();default=default_store.put(source);library=library_store.put(source);self.assertNotEqual(default_store.key(default),library_store.key(library))
+            source = Path(folder, 'x')
+            source.write_bytes(b'bytes')
+            default_store = self.storage_client(ObjectStore)
+            library_store = self.storage_client(materials.store)
+            default = default_store.put(source)
+            library = library_store.put(source)
+            self.assertNotEqual(default_store.key(default), library_store.key(library))
 
 
 class PressureExpansionCases(RealMySQL):
@@ -688,8 +766,23 @@ class DependencyFailureCases(RealMySQL):
     def test_redis_publish_failure_does_not_rollback_accepted_turn(self):
         _,cid,_,_=self.conversation()
         with patch.dict(os.environ,{'XIAOBAI_REDIS_URL':'redis://127.0.0.1:1/15'}):
-            with db.tx() as cur:tid=db.enqueue(cur,cid,'user:redis-down','user',{'text':'仍需入库'})
-        with db.tx() as cur:cur.execute('SELECT status FROM turns WHERE id=%s',(tid,));self.assertEqual(cur.fetchone()['status'],'queued')
+            self.original_conversation = cid
+            from shared import event_wakeup, turn_ready
+            original = turn_ready.warning
+
+            def observe(operation, error):
+                with telemetry.bind(injection_point=self._testMethodName, conversation_id=cid,
+                                    error_code='wake_publish_failed', error_phase='notification',
+                                    reason='wake_publish_failed', retry_limit=0):
+                    return original(operation, error)
+
+            with patch.object(turn_ready, 'warning', observe), patch.object(event_wakeup, 'warning', observe):
+                with db.tx() as cur:
+                    tid = db.enqueue(cur, cid, 'user:redis-down', 'user', {'text': '仍需入库'})
+        with db.tx() as cur:
+            cur.execute("SELECT id,status FROM turns WHERE conversation_id=%s AND dedupe_key=%s LIMIT 2",
+                        (cid, 'user:redis-down'))
+            self.assertEqual(list(cur.fetchall()), [dict(id=tid, status='queued')])
 
     def test_search_backend_failure_maps_to_friendly_503(self):
         from api import materials as api_materials
@@ -780,6 +873,11 @@ class InvalidMaterialCases(RealMySQL):
 
 
 class ExpansionResult(unittest.TextTestResult):
+    def startTest(self, test):
+        super().startTest(test)
+        self.stream.writeln()
+        self.stream.flush()
+
     # Runtime telemetry can interrupt unittest's partial "... ok" line.
     def addSuccess(self, test):
         super().addSuccess(test)
@@ -788,4 +886,9 @@ class ExpansionResult(unittest.TextTestResult):
 
 
 if __name__ == '__main__':
+    from expansion_capture import install
+    for fixture in (NormalComplexCases, MultiInstanceCases, SSEExpansionCases, MaterialVersionCases,
+                    ReferenceWorkflowCases, BossMediaCases, PressureExpansionCases,
+                    DependencyFailureCases, InvalidMaterialCases):
+        install(fixture)
     unittest.main(testRunner=unittest.TextTestRunner(verbosity=2, resultclass=ExpansionResult))

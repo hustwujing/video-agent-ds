@@ -2893,7 +2893,7 @@
       "origin": "new",
       "source": "NormalComplexCases",
       "selector": "test_terminal_job_event_carries_structured_reference",
-      "fidelity": "real_dependency",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "normal_flow",
@@ -2918,7 +2918,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "sandbox_capabilities_failed",
+            "phase": "sandbox_capabilities",
+            "min_count": 1,
+            "max_count": 1,
+            "injection_point": "test_terminal_job_event_carries_structured_reference",
+            "expected_data": {
+              "attempt": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -2933,7 +2944,7 @@
       "origin": "new",
       "source": "NormalComplexCases",
       "selector": "test_workspace_authority_and_projection_switch_atomically",
-      "fidelity": "real_dependency",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "normal_flow",
@@ -3055,7 +3066,7 @@
       "origin": "new",
       "source": "MultiInstanceCases",
       "selector": "test_projection_missing_fails_closed_instead_of_recreating_online",
-      "fidelity": "real_dependency",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "multiprocess",
@@ -3137,7 +3148,7 @@
       "origin": "new",
       "source": "MultiInstanceCases",
       "selector": "test_expired_queue_never_waits_job_to_conversation_against_cancel",
-      "fidelity": "real_dependency",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "multiprocess",
@@ -3258,7 +3269,7 @@
       "origin": "new",
       "source": "SSEExpansionCases",
       "selector": "test_expired_crash_reservation_is_reaped_before_admission",
-      "fidelity": "real_dependency",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "sse",
@@ -3338,7 +3349,7 @@
       "origin": "new",
       "source": "MaterialVersionCases",
       "selector": "test_cache_state_corruption_is_quarantined_and_rebuilt",
-      "fidelity": "real_dependency",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "materials",
@@ -3637,7 +3648,7 @@
       "origin": "new",
       "source": "BossMediaCases",
       "selector": "test_download_digest_mismatch_is_rejected",
-      "fidelity": "real_dependency",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "storage",
@@ -3677,7 +3688,7 @@
       "origin": "new",
       "source": "BossMediaCases",
       "selector": "test_missing_object_does_not_create_partial_target",
-      "fidelity": "real_dependency",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "storage",
@@ -3702,7 +3713,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "stored_file_missing",
+            "phase": "storage_read",
+            "min_count": 1,
+            "max_count": 1,
+            "injection_point": "test_missing_object_does_not_create_partial_target",
+            "expected_data": {
+              "http_status": 404
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -4091,7 +4113,7 @@
       "origin": "new",
       "source": "DependencyFailureCases",
       "selector": "test_stale_marker_does_not_block_but_negative_counter_does",
-      "fidelity": "real_dependency",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "redis",
@@ -4133,7 +4155,7 @@
       "origin": "new",
       "source": "DependencyFailureCases",
       "selector": "test_redis_publish_failure_does_not_rollback_accepted_turn",
-      "fidelity": "real_dependency",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "redis",
@@ -4160,7 +4182,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "wake_publish_failed",
+            "phase": "notification",
+            "min_count": 2,
+            "max_count": 2,
+            "injection_point": "test_redis_publish_failure_does_not_rollback_accepted_turn",
+            "expected_data": {
+              "retry_limit": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -4175,7 +4208,7 @@
       "origin": "new",
       "source": "DependencyFailureCases",
       "selector": "test_search_backend_failure_maps_to_friendly_503",
-      "fidelity": "real_dependency",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/run_real_machine_expansion.py",
       "impacts": [
         "redis",
