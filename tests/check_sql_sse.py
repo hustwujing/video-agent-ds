@@ -78,4 +78,7 @@ class SQLSSE(lab.RealMySQL):
                 self.limiter.reap(self.owner,self.cid,0);self.assertEqual(self.count(),expected)
 
 
-if __name__=='__main__':unittest.main(verbosity=2)
+if __name__ == '__main__':
+    from sql_case_capture import sql_evidence
+    sql_evidence(SQLSSE)
+    unittest.main(verbosity=2)

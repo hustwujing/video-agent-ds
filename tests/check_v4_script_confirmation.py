@@ -67,10 +67,18 @@ class ScriptConfirmation(unittest.TestCase):
             self.assertTrue(scripts.require_confirmed(cur, actor[0], 'demo')['script_confirmed'])
 
     def test_model_can_edit_copy_but_cannot_write_consent_or_routes(self):
+        actor = self.actor()
+        self.plan(actor)
+        with db.tx() as cur:
+            before = scripts.read(cur, actor[0], 'demo')
         for value in ({'confirmed': True}, {'shots_outline': [{'shot_id': 's1', 'dialogue': '新台词', 'duration_sec': 99}]},
                       {'video_specs': {'aspect_ratio': '9:16'}}, {'title': 'x' * 161}):
             with self.assertRaises(ValueError): validate_edits(value)
         self.assertEqual(validate_edits({'shots_outline': [{'shot_id': 's1', 'dialogue': '新的台词'}]})['shots_outline'][0]['dialogue'], '新的台词')
+
+        with db.tx() as cur:
+            self.assertEqual(scripts.read(cur, actor[0], 'demo'), before)
+            self.assertFalse(before['script_confirmed'])
 
     def test_identical_plan_sync_keeps_user_confirmation(self):
         actor = self.actor(); self.plan(actor); card = self.card(actor)
@@ -139,4 +147,6 @@ class ScriptConfirmation(unittest.TestCase):
 
 
 if __name__ == '__main__':
+    from sql_case_capture import sql_evidence
+    sql_evidence(ScriptConfirmation)
     unittest.main(verbosity=2)

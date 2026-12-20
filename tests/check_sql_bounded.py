@@ -202,8 +202,18 @@ class SQLBounded(lab.RealMySQL):
 
     def test_exact_projection_audit_refuses_online_execution(self):
         from scripts.audit_db_projections import audit
+        def barrier():
+            with db.tx() as cur:
+                cur.execute("SELECT state,lease_token,expires_at FROM database_maintenance "
+                            "WHERE scope_key='global' AND is_deleted=0 LIMIT 1")
+                return cur.fetchone()
+        before = barrier()
+        self.assertEqual(before, dict(state='open', lease_token=None, expires_at=None))
         with self.assertRaisesRegex(RuntimeError,'Offline maintenance'):audit()
+        self.assertEqual(barrier(), before)
 
 
 if __name__ == '__main__':
+    from sql_case_capture import sql_evidence
+    sql_evidence(SQLBounded)
     unittest.main(verbosity=2)

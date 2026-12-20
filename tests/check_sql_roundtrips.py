@@ -39,9 +39,13 @@ class SQLRoundTrips(ExportFixture):
         return tid
 
     def test_each_external_source_oldest_rejects_without_internal_or_history_scan(self):
+        from sql_case_capture import admission_fault
+        limit = patch.dict(os.environ, XIAOBAI_QUEUE_DIALOGUE_LIMIT='90')
+        limit.start()
+        self.addCleanup(limit.stop)
         for source in ('user','studio','copy','approval','interaction'):
             tid=self.turn(source,age=86400)
-            with self.assertRaises(admission.Overloaded) as raised:
+            with admission_fault(self), self.assertRaises(admission.Overloaded) as raised:
                 with db.tx() as cur:admission.check(cur,'dialogue',db.ident())
             self.assertEqual(raised.exception.status,503)
             with db.tx() as cur:cur.execute("UPDATE turns SET status='completed' WHERE id=%s",(tid,))
@@ -170,4 +174,7 @@ class SQLRoundTrips(ExportFixture):
                 self.assertEqual(leaves,[0,0],plan)
 
 
-if __name__=='__main__':unittest.main()
+if __name__ == '__main__':
+    from sql_case_capture import sql_evidence
+    sql_evidence(SQLRoundTrips)
+    unittest.main(verbosity=2)

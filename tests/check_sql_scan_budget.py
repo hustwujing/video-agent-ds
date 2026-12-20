@@ -229,4 +229,7 @@ class SQLScanBudget(lab.RealMySQL):
         self.assertTrue(actual,plan);self.assertLessEqual(max(actual),2,plan)
 
 
-if __name__=='__main__':unittest.main(verbosity=2)
+if __name__ == '__main__':
+    from sql_case_capture import sql_evidence
+    sql_evidence(SQLScanBudget)
+    unittest.main(verbosity=2)

@@ -145,9 +145,13 @@ class SchedulingSQL(RealMySQL):
             cur.execute('UPDATE media_jobs SET queue_deadline=NOW(6)-INTERVAL 1 SECOND WHERE id=%s',(key,))
             cur.execute('UPDATE media_job_queue SET deadline=NOW(6)-INTERVAL 1 SECOND WHERE job_id=%s',(key,))
             cur.execute('UPDATE media_owner_queue SET eligible_admission=0 WHERE admission_head_job_id=%s',(key,))
-        self.assertIsNone(media.claim('editing',admission=False))
+        from shared import telemetry
+        self.failed_job = key
+        with telemetry.bind(injection_point=self._testMethodName):
+            self.assertIsNone(media.claim('editing',admission=False))
         with db.tx() as cur:
             cur.execute('SELECT status FROM media_jobs WHERE id=%s',(key,));self.assertEqual(cur.fetchone()['status'],'failed')
+        self.assertIsNone(media.claim('editing', admission=False))
 
     def test_director_claim_failure_rolls_back_original_counts(self):
         cid=self.director_conversation();tid=self.turn(cid);original=director_queue.start
@@ -184,9 +188,16 @@ class SchedulingSQL(RealMySQL):
         for category in ('generation','image_generation'):
             with statements() as queries,db.tx() as cur:admission.check(cur,category,'owned-admission')
             self.assertTrue(any('COUNT(*) AS n FROM (SELECT pk_id FROM provider_attempts' in sql for sql,_,_ in queries))
-        for _ in range(4):self.add('video',archived=True,old=True)
+        from sql_case_capture import admission_fault
+        original = {self.add('video', archived=True, old=True) for _ in range(4)}
         for category in ('generation','image_generation'):
-            with self.assertRaises(admission.Overloaded),db.tx() as cur:admission.check(cur,category,'owned-admission')
+            with admission_fault(self), self.assertRaises(admission.Overloaded) as rejected, db.tx() as cur:
+                admission.check(cur, category, 'owned-admission')
+            self.assertEqual(rejected.exception.status, 503)
+        with db.tx() as cur:
+            cur.execute("SELECT job_id,state FROM provider_attempts ORDER BY pk_id LIMIT 5")
+            self.assertCountEqual([(row['job_id'], row['state']) for row in cur.fetchall()],
+                                  [(key, 'unknown') for key in original])
 
     def test_retained_deleted_versions_do_not_turn_probes_into_index_scans(self):
         for _ in range(20):
@@ -229,4 +240,7 @@ class SchedulingSQL(RealMySQL):
                 self.assertTrue(leaves,plan);self.assertTrue(all(n==0 for n in leaves),plan)
 
 
-if __name__=='__main__':unittest.main(verbosity=2)
+if __name__ == '__main__':
+    from sql_case_capture import sql_evidence
+    sql_evidence(SchedulingSQL)
+    unittest.main(verbosity=2)

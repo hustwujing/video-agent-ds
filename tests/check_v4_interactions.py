@@ -150,6 +150,10 @@ class Interactions(unittest.TestCase):
     def test_refresh_failure_and_cancel_are_terminal_without_replay(self):
         for cancel in (False, True):
             actor, card, conversation, turn = self.refresh_actor()
+            with db.tx() as cur:
+                cur.execute("SELECT id FROM media_jobs WHERE conversation_id=%s AND status='completed' LIMIT 2",
+                            (actor[0],))
+                original, = cur.fetchall()
             submitted = media.submit(actor[0], conversation['lease'], turn['id'], 'image_search', None, {'query': 'sky'})
             turns.finish(conversation, turn)
             if cancel:
@@ -157,13 +161,22 @@ class Interactions(unittest.TestCase):
                     media.cancel(cur, actor[0], submitted['job_id'])
             else:
                 job = media.claim('discovery')
-                media.finish(job, result={'message': 'injected search failure'}, failed=True)
+                from shared import telemetry
+                self.failed_job = submitted['job_id']
+                self.assertEqual(job['id'], self.failed_job)
+                with telemetry.bind(injection_point=self._testMethodName):
+                    media.finish(job, result={'message': 'injected search failure'}, failed=True)
             with db.tx() as cur:
                 self.assertEqual(interactions.page(cur, actor[0])['items'][0]['status'],
                                  'cancelled' if cancel else 'refresh_failed')
             # Drain the result continuation before creating the next fixture.
             follow_conversation, follow_turn = turns.claim()
             turns.finish(follow_conversation, follow_turn)
+            with db.tx() as cur:
+                cur.execute("SELECT id,status FROM media_jobs WHERE conversation_id=%s AND kind='image_search' "
+                            "ORDER BY pk_id LIMIT 3", (actor[0],))
+                self.assertEqual([(row['id'], row['status']) for row in cur.fetchall()],
+                                 [(original['id'], 'completed'), (submitted['job_id'], 'cancelled' if cancel else 'failed')])
 
     def test_refresh_turn_ends_without_card_or_job_is_visible_failure(self):
         actor, card, conversation, turn = self.refresh_actor()
@@ -326,4 +339,6 @@ class Interactions(unittest.TestCase):
 
 
 if __name__ == '__main__':
+    from sql_case_capture import sql_evidence
+    sql_evidence(Interactions)
     unittest.main(verbosity=2)

@@ -148,7 +148,11 @@ class InboxSQL(lab.RealMySQL):
         with patch.dict(os.environ, {'XIAOBAI_QUEUE_OWNER_LIMIT': '2'}):
             self.enqueue(cid)
             child = inbox.reserve(conversation, turn); inbox.acknowledge(conversation, turn, child)
-            with self.assertRaises(Overloaded): self.enqueue(cid, 'third')
+            from sql_case_capture import admission_fault
+            with admission_fault(self), self.assertRaises(Overloaded) as rejected:
+                self.enqueue(cid, 'third')
+            self.assertEqual(rejected.exception.status, 429)
+            self.assertEqual(set(self.states(cid)), {turn['id'], child['id']})
             with db.tx() as cur:
                 cur.execute("SELECT running_count FROM director_queue_usage WHERE scope_key='global' AND is_deleted=0")
                 self.assertEqual(cur.fetchone()['running_count'], 1)
@@ -276,7 +280,7 @@ class InboxSQL(lab.RealMySQL):
     def test_migrated_backup_restores_all_business_columns_and_triggers_into_empty_database(self):
         from shared import maintenance
         from scripts import migrate_director_inbox
-        target = 'xiaobai_claim_check_inboxrestore_' + db.ident()[:8]
+        target = self.restore_database = 'xiaobai_claim_check_inboxrestore_' + db.ident()[:8]
         conversation, turn = self.fixture()
         with tempfile.TemporaryDirectory(dir='.data', prefix='inbox-restore-') as folder:
             backup = Path(folder).resolve() / 'backup'
@@ -299,4 +303,7 @@ class InboxSQL(lab.RealMySQL):
                 turns.finish(conversation, turn)
 
 
-if __name__ == '__main__': unittest.main(verbosity=2)
+if __name__ == '__main__':
+    from sql_case_capture import sql_evidence
+    sql_evidence(InboxSQL)
+    unittest.main(verbosity=2)

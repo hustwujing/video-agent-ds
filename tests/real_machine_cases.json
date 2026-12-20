@@ -12553,7 +12553,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "account_limit",
+            "phase": "admission",
+            "min_count": 1,
+            "max_count": 1,
+            "injection_point": "test_append_keeps_admission_quota_and_does_not_claim_another_executor",
+            "expected_data": {
+              "limit": 2
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -16471,7 +16482,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "media_job_failed",
+            "phase": "media",
+            "min_count": 1,
+            "max_count": 1,
+            "injection_point": "test_refresh_failure_and_cancel_are_terminal_without_replay",
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -34953,7 +34975,19 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "queue_count_or_age",
+            "phase": "admission",
+            "min_count": 5,
+            "max_count": 5,
+            "injection_point": "test_each_external_source_oldest_rejects_without_internal_or_history_scan",
+            "expected_data": {
+              "total": 1,
+              "limit": 90
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -35743,7 +35777,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "queue_wait_timeout",
+            "phase": "admission",
+            "min_count": 1,
+            "max_count": 1,
+            "injection_point": "test_media_expiry_is_not_hidden_by_admission_eligibility",
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -35995,7 +36040,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "generation_inflight",
+            "phase": "admission",
+            "min_count": 2,
+            "max_count": 2,
+            "injection_point": "test_generation_admission_scalar_preserves_global_provider_cap",
+            "expected_data": {
+              "limit": 4
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

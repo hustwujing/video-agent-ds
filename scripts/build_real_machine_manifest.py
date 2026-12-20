@@ -29,6 +29,7 @@ def literal_policy(path, name):
     raise ValueError('Missing declared acceptance policy: '+path+':'+name)
 
 
+SQL_FAULTS=literal_policy('tests/sql_case_capture.py','SQL_FAULTS')
 DISCOVERY_FAULTS=literal_policy('tests/discovery_process_checks.py','FAULTS')
 REAL_EDIT_POLICY=literal_policy('tests/real_edit_acceptance.py','POLICY')
 V6_WORKFLOW_POLICY=literal_policy('tests/v6_workflow_acceptance.py','POLICY')
@@ -1375,6 +1376,11 @@ def build():
                 data = {'result_count':result}
                 if case['selector']=='test_concurrent_jobs_obey_global_inflight_budget':
                     data['submit_count'] = 4
+                case['acceptance_policy']['expected_errors'].append(dict(code=code, phase=phase,
+                    min_count=count, max_count=count, injection_point=case['selector'], expected_data=data))
+        if case['selector'] in SQL_FAULTS:
+            suite, code, phase, count, data = SQL_FAULTS[case['selector']]
+            if case['suite_command'] == 'tests/' + suite + '.py':
                 case['acceptance_policy']['expected_errors'].append(dict(code=code, phase=phase,
                     min_count=count, max_count=count, injection_point=case['selector'], expected_data=data))
         if case['suite_command']=='tests/check_live_export_contract.py':
