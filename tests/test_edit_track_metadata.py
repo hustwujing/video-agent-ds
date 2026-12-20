@@ -27,6 +27,12 @@ class TrackMetadata(unittest.TestCase):
                              f'sine=sample_rate=48000:duration={length}','-c:a','aac']
                 command(args+['-c:v','libx264','-threads','1','-bf','0',str(path)])
                 info = kit.probe(path)
+                self.assertIsNone(info['decoded_video_frames'])
+                scanned = kit.probe(path, count_frames=True)
+                self.assertEqual(scanned['decoded_video_frames'],48)
+                self.assertEqual(scanned['pixel_format'],'yuv420p')
+                self.assertEqual(scanned['audio_sample_rate'],48000 if length else None)
+                self.assertEqual(scanned['audio_duration_seconds'],info['audio_duration_seconds'])
                 self.assertEqual(info['video_duration_seconds'],4)
                 self.assertEqual(info['video_start_seconds'],0)
                 if name == 'late':
@@ -40,6 +46,10 @@ class TrackMetadata(unittest.TestCase):
         kit = helper()
         for value in (None, 'N/A', '', '-10', 'inf', 'nan', []):
             self.assertIsNone(kit._track_seconds({'duration':value},'duration'))
+            self.assertIsNone(kit._positive_int(value))
+        for value in (True,0,'1'*100,'1.5','8,',{}):
+            self.assertIsNone(kit._positive_int(value))
+        self.assertIn('count_frames',kit.api_reference()['functions']['probe']['signature'])
         self.assertEqual(kit._track_seconds({'start_time':'-0.010'},'start_time'),-.01)
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'broken.mp4'

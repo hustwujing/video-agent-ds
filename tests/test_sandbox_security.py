@@ -56,6 +56,8 @@ class SandboxSecurityTests(unittest.TestCase):
             self.assertIn('当前用户任务：', prompt)
             self.assertIn('edit_kit.report_progress', prompt)
             self.assertIn('audio_duration_seconds', prompt)
+            self.assertIn('decoded_video_frames', prompt)
+            self.assertIn('ffprobe -of json', prompt)
         for kind, value in calls:
             if kind == 'config':
                 self.assertEqual(value['api_key'], runner.LOCAL_MODEL_KEY)

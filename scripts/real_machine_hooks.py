@@ -14,7 +14,7 @@ from shared import telemetry
 from shared.errors import safe_reason
 
 
-COUNTS = frozenset({'submit_count', 'resource_count', 'result_count', 'result_revision',
+COUNTS = frozenset({'http_status', 'submit_count', 'resource_count', 'result_count', 'result_revision',
                     'matched_count', 'expected_count', 'actual_bytes', 'model_completed', 'request_sent', 'revision', 'response_bytes', 'failed_attempt', 'retry_limit'})
 
 

@@ -112,4 +112,7 @@ class SandboxDiagnostics(RealMySQL):
 
 
 
-if __name__ == '__main__': unittest.main(verbosity=2)
+if __name__ == '__main__':
+    from sql_case_capture import sql_evidence
+    sql_evidence(SandboxDiagnostics)
+    unittest.main(verbosity=2)

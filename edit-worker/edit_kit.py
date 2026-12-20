@@ -273,19 +273,35 @@ def _track_seconds(stream, key):
     return seconds
 
 
-def probe(path: str | Path) -> dict[str, Any]:
+def _positive_int(value):
+    if isinstance(value, str) and re.fullmatch(r"[1-9][0-9]{0,17}", value):
+        return int(value)
+    if type(value) is int and 0 < value < 10**18:
+        return value
+    return None
+
+
+def probe(path: str | Path, *, count_frames: bool = False) -> dict[str, Any]:
     """Read container duration_sec and first video/audio stream timestamps in seconds.
 
     Check video_start_seconds, video_duration_seconds, audio_start_seconds and
     audio_duration_seconds separately. None means absent or unmeasured.
-    Container duration and declared frame rate do not prove track length or frame count.
+    Set count_frames=True for decoded_video_frames (full scan, 20 s total).
+    Use pixel_format and audio_sample_rate for the first tracks. Unmeasured values
+    are None. Container duration and declared frame rate do not prove frame count.
     """
     p = Path(path).resolve()
     if not p.is_file():
         raise FileNotFoundError(f"Media file not found: {p}")
-    args = ["ffprobe", "-v", "error", "-max_streams", "64", "-show_entries",
+    if type(count_frames) is not bool:
+        raise TypeError("count_frames must be a boolean")
+    args = ["ffprobe", "-v", "error", "-max_streams", "64"]
+    if count_frames:
+        args.extend(["-threads", "1", "-count_frames"])
+    args.extend(["-show_entries",
             "format=duration,size:stream=codec_type,codec_name,width,height,avg_frame_rate,"
-            "r_frame_rate,sample_rate,channels,start_time,duration", "-of", "json", str(p)]
+            "r_frame_rate,sample_rate,channels,start_time,duration,pix_fmt,nb_read_frames",
+            "-of", "json", str(p)])
     with tempfile.TemporaryFile() as output, tempfile.TemporaryFile() as errors:
         result = subprocess.run(args, stdout=output, stderr=errors, stdin=subprocess.DEVNULL, timeout=20)
         if result.returncode:
@@ -311,6 +327,9 @@ def probe(path: str | Path) -> dict[str, Any]:
         "height": int(v_stream.get("height") or 0),
         "fps": _parse_fps(v_stream.get("avg_frame_rate")) or _parse_fps(v_stream.get("r_frame_rate")),
         "video_codec": v_stream.get("codec_name"),
+        "decoded_video_frames": _positive_int(v_stream.get("nb_read_frames")) if count_frames else None,
+        "pixel_format": v_stream.get("pix_fmt"),
+        "audio_sample_rate": _positive_int((a_stream or {}).get("sample_rate")),
         "has_audio": a_stream is not None,
         "audio_codec": a_stream.get("codec_name") if a_stream else None,
         "size_bytes": int(fmt.get("size") or p.stat().st_size),
@@ -638,6 +657,7 @@ def api_reference() -> dict[str, Any]:
         ],
         "examples": {
             "report_progress": "edit_kit.report_progress('正在核对素材尺寸，随后调整排版。')",
+            "verify_media": "info = edit_kit.probe(target, count_frames=True); frames = info['decoded_video_frames']; audio_seconds = info['audio_duration_seconds']",
             "select_input": "ctx = edit_kit.load_context(); src = edit_kit.require_input(ref=ctx['inputs'][0]['input_ref'])",
             "render_text_png": "card = edit_kit.render_text_png(output_png=edit_kit.work_dir() / 'title.png', width=720, height=1280, text='示例标题', font_size=48, primary_hex='#FFFFFF', stroke_hex='#000000', stroke_width=4, y_position='top')",
             "deliver_text": "edit_kit.finish_task('completed', summary='根据实际检查填写结论')",

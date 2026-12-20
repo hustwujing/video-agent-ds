@@ -12447,7 +12447,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "edit_timeout",
+            "phase": "execution",
+            "injection_point": "test_command_and_timeout_evidence_remains_bounded_and_scrubbed",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -12525,7 +12536,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "edit_python_error",
+            "phase": "execution",
+            "injection_point": "test_path_type_error_and_unrelated_name_error_reach_the_same_boundary",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -12564,7 +12586,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "edit_input_selector_invalid",
+            "phase": "execution",
+            "injection_point": "test_dynamic_selector_failure_preserves_evidence_and_execution_phase",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -12603,7 +12636,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "edit_python_error",
+            "phase": "execution",
+            "min_count": 2,
+            "max_count": 2,
+            "injection_point": "test_callback_insert_failure_rolls_back_result_events_and_quota",
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -12720,7 +12764,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "edit_python_error",
+            "phase": "execution",
+            "min_count": 1,
+            "max_count": 1,
+            "injection_point": "test_failed_result_and_private_callback_commit_once_across_workers",
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -23871,7 +23926,30 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "sse_cluster_capacity",
+            "phase": "admission",
+            "injection_point": "test_cluster_and_local_rejections_report_distinct_causes",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0,
+              "http_status": 503
+            }
+          },
+          {
+            "code": "sse_local_capacity",
+            "phase": "admission",
+            "injection_point": "test_cluster_and_local_rejections_report_distinct_causes",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0,
+              "http_status": 503
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -23910,7 +23988,19 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "sse_owner_capacity",
+            "phase": "admission",
+            "injection_point": "test_owner_total_stays_two_across_conversations",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0,
+              "http_status": 429
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -23949,7 +24039,19 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "sse_conversation_capacity",
+            "phase": "admission",
+            "injection_point": "test_two_conversation_streams_span_instances_and_third_waits_until_release",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "result_count": 0,
+              "http_status": 429
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

@@ -8,6 +8,11 @@ import sys
 import tempfile
 from threading import Barrier
 import unittest
+import uuid
+from contextvars import copy_context
+from shared import telemetry
+
+from scripts.real_machine_hooks import DirectToolEvidence
 from unittest.mock import patch
 
 import check_real_machine_expansion as lab
@@ -35,9 +40,52 @@ def execute(root, code):
 
 
 class EditFailureProcesses(unittest.TestCase):
+    def setUp(self):
+        self.trace = self.enterContext(DirectToolEvidence(self._testMethodName, {'execution_id':uuid.uuid4().hex}))
+        self.scripts = []
+        self.results = []
+
     def run_script(self, code):
-        with tempfile.TemporaryDirectory(dir=DATA / 'tmp', prefix='edit-error-') as folder:
-            return execute(Path(folder), code)
+        def invoke():
+            with tempfile.TemporaryDirectory(dir=DATA / 'tmp', prefix='edit-error-') as folder:
+                self.scripts.append((folder, code))
+                return execute(Path(folder), code)
+
+        def summarize(value):
+            self.results.append(value)
+            failure = media_failure(value, 'edit_script')
+            if failure is None:
+                self.assertEqual(value['exit_code'],0)
+                return dict(result_category='script_success',result_count=1)
+            self.assertEqual(value['exit_code'],-9 if failure.code=='edit_timeout' else 1)
+            return dict(result_category='script_rejection',result_count=0,
+                        failure=dict(error_code=failure.code,error_phase=failure.phase,
+                                     reason=failure.code,side_effect_state=failure.side_effect_state))
+
+        return self.trace.call('edit.local_python',invoke,summarize,injection_point=self._testMethodName)
+
+    def tearDown(self):
+        wanted = 2 if self._testMethodName=='test_path_type_error_and_unrelated_name_error_reach_the_same_boundary' else 1
+
+        def identity():
+            self.assertEqual(len({folder for folder,_ in self.scripts}),wanted)
+            self.assertTrue(all(not Path(folder).exists() for folder,_ in self.scripts))
+            return dict(matched_count=len(self.scripts),expected_count=wanted)
+
+        def route():
+            self.assertEqual([call['name'] for call in self.trace.calls],['edit.local_python']*wanted)
+            self.assertEqual(len(self.results),wanted)
+            self.assertTrue(all(row['ok']==(row['exit_code']==0) for row in self.results))
+            return dict(result_count=len(self.results),expected_count=wanted)
+
+        def unique():
+            self.assertEqual(len({code for _,code in self.scripts}),wanted)
+            self.assertEqual(len({call['id'] for call in self.trace.calls}),wanted)
+            return dict(submit_count=len(self.scripts),expected_count=wanted)
+
+        self.trace.assertion('original_identity_preserved',identity)
+        self.trace.assertion('dedicated_tools_first',route)
+        self.trace.assertion('no_duplicate_side_effects',unique)
 
     def test_path_type_error_and_unrelated_name_error_reach_the_same_boundary(self):
         samples = [("import edit_kit\np=edit_kit.require_input()\np.replace('before','after')\n", 'TypeError', 3),
@@ -113,12 +161,14 @@ class EditFailureHandoff(lab.RealMySQL):
 
     def test_failed_result_and_private_callback_commit_once_across_workers(self):
         job = self.fixture(); result, value = self.result(); barrier = Barrier(2)
+        self.failed_job = job['id']
         def finish():
             barrier.wait(timeout=5)
-            try: return media.finish(job, result=result, failed=True, script_diagnostic=value)
-            except db.LeaseLost: return 'lease_lost'
+            with telemetry.bind(injection_point=self._testMethodName):
+                try: return media.finish(job, result=result, failed=True, script_diagnostic=value)
+                except db.LeaseLost: return 'lease_lost'
         with ThreadPoolExecutor(max_workers=2) as pool:
-            futures = [pool.submit(finish) for _ in range(2)]
+            futures = [pool.submit(copy_context().run,finish) for _ in range(2)]
             self.assertEqual(sorted(f.result(timeout=15) for f in futures), ['failed', 'lease_lost'])
         callbacks, events = self.read(job)
         self.assertEqual(len(callbacks), 1)
@@ -139,7 +189,9 @@ class EditFailureHandoff(lab.RealMySQL):
 
     def test_callback_insert_failure_rolls_back_result_events_and_quota(self):
         job = self.fixture(); result, value = self.result(); before = self.read(job)
-        with patch.object(db, 'enqueue', side_effect=RuntimeError('owned transaction interruption')):
+        self.failed_job = job['id']
+        with telemetry.bind(injection_point=self._testMethodName), patch.object(
+                db, 'enqueue', side_effect=RuntimeError('owned transaction interruption')):
             with self.assertRaisesRegex(RuntimeError, 'owned transaction'):
                 media.finish(job, result=result, failed=True, script_diagnostic=value)
         self.assertEqual(self.read(job), before)
@@ -147,7 +199,8 @@ class EditFailureHandoff(lab.RealMySQL):
             cur.execute('SELECT status,result,lease FROM media_jobs WHERE id=%s', (job['id'],))
             row = cur.fetchone()
         self.assertEqual((row['status'], row['result'], row['lease']), ('running', None, job['lease']))
-        self.assertEqual(media.finish(job, result=result, failed=True, script_diagnostic=value), 'failed')
+        with telemetry.bind(injection_point=self._testMethodName):
+            self.assertEqual(media.finish(job, result=result, failed=True, script_diagnostic=value), 'failed')
 
     def test_cancelled_and_successful_results_do_not_receive_failed_script_evidence(self):
         for cancelled in (False, True):
@@ -163,4 +216,7 @@ class EditFailureHandoff(lab.RealMySQL):
                 self.assertNotIn('script_diagnostic', callbacks[0])
 
 
-if __name__ == '__main__': unittest.main(verbosity=2)
+if __name__ == '__main__':
+    from sql_case_capture import sql_evidence
+    sql_evidence(EditFailureHandoff)
+    unittest.main(verbosity=2)

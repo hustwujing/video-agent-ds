@@ -146,6 +146,16 @@ def command_reason(value):
     return next(iter(matches)) if len(matches) == 1 else None
 
 
+def empty_numeric_input(value):
+    if not numeric_conversion(value):
+        return False
+    tail = value.get("stderr_tail")
+    if not isinstance(tail, str) or not tail:
+        return value.get("empty_numeric_input") is True
+    last = tail[-DIAGNOSTIC_TEXT_BYTES:].rstrip().splitlines()[-1]
+    return bool(re.fullmatch(r"ValueError: (?:could not convert string to float|invalid literal for int\(\) with base [0-9]{1,2}): ''",last))
+
+
 def numeric_conversion(value):
     if value.get('code') != 'script_python_error' or value.get('exception_type') != 'ValueError':
         return False
@@ -201,6 +211,8 @@ def diagnostic(value):
         result[key] = ''.join(reversed(tail))
     if numeric_conversion(result):
         result['numeric_conversion'] = True
+        if empty_numeric_input(result):
+            result['empty_numeric_input'] = True
     if reason := command_reason(result):
         result['command_reason'] = reason
     return result
@@ -273,6 +285,8 @@ def safe_failure(value):
         return result
     if numeric_conversion(value):
         result['numeric_conversion'] = True
+        if empty_numeric_input(value):
+            result['empty_numeric_input'] = True
     if code != 'script_python_error' or kind != 'AssertionError':
         return result
     metric, expected, actual = (value.get(k) for k in ('metric', 'expected', 'actual'))
@@ -301,7 +315,8 @@ def public(value):
     if code == 'script_python_error' and isinstance(value.get('exception_type'), str):
         message = PYTHON_FAILURES.get(value.get('exception_type'), message)
         if numeric_conversion(value):
-            message = '脚本无法将读取的文本转换为数字'
+            message = ('脚本读取到空字段，无法转换为数字' if empty_numeric_input(value)
+                       else '脚本无法将读取的文本转换为数字')
     module = value.get("module")
     if code == "script_dependency_missing" and isinstance(module, str) and re.fullmatch(r"[a-zA-Z_][a-zA-Z_0-9.]{0,63}", module):
         message += f"（{module}）"

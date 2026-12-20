@@ -55,6 +55,18 @@ class PythonIssueBoundary(unittest.TestCase):
         issue['stderr_tail'] += '\nValueError: private'
         self.assertNotIn('numeric_conversion',sandbox_issues.safe_failure(issue))
 
+    def test_only_exact_empty_numeric_fields_have_an_empty_input_diagnostic(self):
+        for message in ("could not convert string to float", "invalid literal for int() with base 10"):
+            issue = dict(code='script_python_error',exception_type='ValueError',line=132,
+                         stderr_tail=f"ValueError: {message}: ''")
+            detail = sandbox_issues.safe_failure(issue)
+            self.assertTrue(detail['empty_numeric_input'])
+            self.assertEqual(sandbox_issues.safe_failure(detail),detail)
+            self.assertEqual(sandbox_issues.public(detail)['message'],'脚本读取到空字段，无法转换为数字（第 132 行）')
+            issue.update(stderr_tail=f"ValueError: {message}: 'private'",empty_numeric_input=True)
+            self.assertNotIn('empty_numeric_input',sandbox_issues.safe_failure(issue))
+            self.assertNotIn('private',str(sandbox_issues.public(issue)))
+
     def test_unknown_final_exception_does_not_reuse_prior_type(self):
         value = sandbox_issues.classify('TypeError: prior\nPrivateError: current', 1)
         self.assertEqual(value['code'], 'script_command_failed')

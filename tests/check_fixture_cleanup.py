@@ -94,4 +94,7 @@ class FixtureCleanup(RealMySQL):
             self.assertEqual(len(cur.fetchall()), 1)
 
 
-if __name__ == '__main__': unittest.main(verbosity=2)
+if __name__ == '__main__':
+    from sql_case_capture import sql_evidence
+    sql_evidence(FixtureCleanup)
+    unittest.main(verbosity=2)

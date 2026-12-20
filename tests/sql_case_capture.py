@@ -20,6 +20,9 @@ from v6_research_hooks import OwnedRedis
 
 
 SQL_CLASSES = {
+    'check_sandbox_diagnostics': 'SandboxDiagnostics',
+    'check_fixture_cleanup': 'FixtureCleanup',
+    'check_edit_failure_diagnostics': 'EditFailureHandoff',
     'check_sql_bounded': 'SQLBounded',
     'check_sql_scheduling': 'SchedulingSQL',
     'check_sql_sse': 'SQLSSE',
@@ -32,6 +35,10 @@ SQL_CLASSES = {
 
 
 SQL_FAULTS = {
+    'test_failed_result_and_private_callback_commit_once_across_workers':
+        ('check_edit_failure_diagnostics','edit_python_error','execution',1,{'result_count':0}),
+    'test_callback_insert_failure_rolls_back_result_events_and_quota':
+        ('check_edit_failure_diagnostics','edit_python_error','execution',2,{'result_count':0}),
     'test_append_keeps_admission_quota_and_does_not_claim_another_executor':
         ('check_director_inbox', 'account_limit', 'admission', 1, {'limit': 2}),
     'test_each_external_source_oldest_rejects_without_internal_or_history_scan':
@@ -78,8 +85,9 @@ class FaultLog(logging.Handler):
                     or item.get('reason') != code or item.get('injection_point') != self.selector
                     or any(item['data'].get(k) != v for k, v in data.items())):
                 raise AssertionError('SQL failure identity or measurements differ')
-            if code in ('media_job_failed', 'queue_wait_timeout'):
-                kind = 'image_search' if code == 'media_job_failed' else 'video_read'
+            if code in ('media_job_failed', 'queue_wait_timeout', 'edit_python_error'):
+                kind = {'media_job_failed':'image_search','queue_wait_timeout':'video_read',
+                        'edit_python_error':'edit_script'}[code]
                 if (raw.get('event') != 'job.result.prepared' or raw.get('kind') != kind
                         or raw.get('job_id') != owner.failed_job or raw.get('status') != 'failed'):
                     raise AssertionError('SQL failure has no matching original job')

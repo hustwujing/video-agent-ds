@@ -94,3 +94,11 @@ class SQLCaptureGuard(unittest.TestCase):
                         {'result_count': 1}, {'error_phase': 'other'}, {'injection_point': 'other'}):
             with self.subTest(changes=changes), self.assertRaises(AssertionError):
                 observe(**changes)
+
+        selector = 'test_callback_insert_failure_rolls_back_result_events_and_quota'
+        fields.update(case=selector, injection_point=selector, kind='edit_script',
+                      error_code='edit_python_error', reason='edit_python_error', error_phase='execution')
+        self.assertEqual(len(observe(n=2)), 2)
+        for changes in ({'n':1}, {'n':3}, {'n':2,'kind':'image_search'}, {'n':2,'job_id':'other'}):
+            with self.subTest(changes=changes), self.assertRaises(AssertionError):
+                observe(**changes)

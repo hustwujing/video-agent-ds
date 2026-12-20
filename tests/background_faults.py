@@ -280,6 +280,25 @@ def mcp_rules(selector):
 
 
 def rules(suite, selector):
+    if suite == 'check_sse_rejections':
+        expected = {
+            'test_two_conversation_streams_span_instances_and_third_waits_until_release':[('conversation',429,2)],
+            'test_owner_total_stays_two_across_conversations':[('owner',429,1)],
+            'test_cluster_and_local_rejections_report_distinct_causes':[('cluster',503,1),('local',503,1)],
+        }[selector]
+        return [dict(code=f'sse_{reason}_capacity',phase='admission',injection_point=selector,
+                     min_count=count,max_count=count,expected_data={'result_count':0,'http_status':status})
+                for reason,status,count in expected]
+    if suite == 'check_edit_failure_diagnostics':
+        fault = {
+            'test_path_type_error_and_unrelated_name_error_reach_the_same_boundary':('edit_python_error',2),
+            'test_dynamic_selector_failure_preserves_evidence_and_execution_phase':('edit_input_selector_invalid',1),
+            'test_command_and_timeout_evidence_remains_bounded_and_scrubbed':('edit_timeout',1),
+        }.get(selector)
+        if fault:
+            code,count = fault
+            return [dict(code=code,phase='execution',injection_point=selector,min_count=count,max_count=count,
+                         expected_data=dict(result_count=0))]
     if suite == 'check_model_bridge':
         def rule(code, count, sent, phase='model'):
             return dict(code=code, phase=phase, injection_point=selector, min_count=count, max_count=count,

@@ -264,3 +264,5 @@ side_effect_state 为 unknown。保留原账本和下次查询位置，禁止根
 ### 命令错误投影
 
 script_failure.command_reason 只能是 x264_high_lossless、unknown_encoder、unknown_filter、missing_stream 或 storage_full。numeric_conversion 仅表示本次 ValueError 存在确切数字转换证据。reported_check_failure 可来自任一输出流。三者均不得作为重试、重放或扣款依据。
+
+新下发的 edit_kit.probe 支持显式 count_frames=True。默认只取元数据，按需启用单线程解码计数，返回 decoded_video_frames、pixel_format、audio_sample_rate 与各轨起止所需字段。未知计数为 None，不拿标称帧率或容器时长估算。沿用单进程 20 秒、64 流、64 KiB 元数据读取上限。超时失败不得降级成验收通过。三种 Harness 按同一提示读取具名字段，额外包级核验使用 JSON，避免把附加数据的空列强转成数字。
