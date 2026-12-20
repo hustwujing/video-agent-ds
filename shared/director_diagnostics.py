@@ -56,7 +56,9 @@ def record(reason, *, input_id):
                if key in ('trace_id', 'conversation_id', 'turn_id') and isinstance(val, str)}
     if isinstance(input_id, str) and re.fullmatch(r'[0-9a-f]{32}', input_id):
         context['turn_id'] = input_id
-    summary = {**context, 'error_code': 'dsh_execution_failed', 'native_reason': kind, 'native_error_code': code}
+    summary = {**context, 'error_code': 'dsh_execution_failed', 'error_phase': 'execution',
+               'native_reason': kind, 'native_error_code': code, 'reason': code, 'retryable': False,
+               'side_effect_state': 'unknown'}
     try:
         # Select scalar error metadata only. Never serialize native events,
         # model response bodies, tool arguments, stacks or additional fields.
@@ -68,4 +70,4 @@ def record(reason, *, input_id):
         summary.update(evidence_saved=True, evidence_sha256=hashlib.sha256(raw).hexdigest())
     except Exception as failure:
         summary.update(evidence_saved=False, evidence_error_type=type(failure).__name__)
-    obs.event('director.native_failure', **summary)
+    obs.event('director.native_failure', result_count=int(summary['evidence_saved']), **summary)

@@ -64,3 +64,10 @@ edit_kit.probe 保留 duration_sec，额外提供首视频轨和首音轨的 vid
 新下发的 edit_kit.probe 支持显式 count_frames=True。默认只取元数据，按需启用单线程解码计数，返回 decoded_video_frames、pixel_format、audio_sample_rate 与各轨起止所需字段。未知计数为 None，不拿标称帧率或容器时长估算。沿用单进程 20 秒、64 流、64 KiB 元数据读取上限。超时失败不得降级成验收通过。三种 Harness 按同一提示读取具名字段，额外包级核验使用 JSON，避免把附加数据的空列强转成数字。
 
 只对新分配的执行生效，保持原工作区、执行身份和租约。API 消费既有公开字段。两台 Media Worker 同版更新，无 SQL、队列、Redis、入口、依赖和配置变更。按清单核对无在途、备份、兼容及 Nginx 检查，重启 Media Worker，核对健康与同类配置。回滚同时恢复 helper、runner、共享诊断和测试清单，不重发旧任务。默认不增加解码，选择计数时仍在既有沙箱和任务期限内执行，不增加服务端常驻进程或待处理列表。
+
+### CLI、导演失败和媒体断言
+
+API、导演 Worker、媒体 Worker 在维护窗口同步更新。检查空闲、备份、兼容性与 Nginx 后发布，核对实际服务和健康端点，回退时整体恢复旧代码再启动。本次未改入队、并发控制、SQL、缓存、凭证或外部调用次数。只在已有失败事件附加有界字段；输入、原错误文本与产物路径不进入公开提示。沙箱脚本策略同步三种 Harness。
+
+- 若原命令非零退出，分别核对 cli.end、已有 cli.failed 事件和宿主收到的业务错误。诊断文件无法写入时另查 diagnostic_write_failed，不能推定原调用失败的原因是写盘失败。导演事件的 result_count 表示私有诊断写入条数。
+- 工具失败的 duration_sec、decoded_video_frames 和 audio_sample_rate 按数值规则保留。color_range、pixel_format、video_codec、audio_codec 只接受各自有限枚举及明确缺失标记，绝不接受任意标签原文。按原执行、修订、调用号和末行断言核对。重新交付不能消除之前的失败。

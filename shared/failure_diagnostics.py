@@ -140,7 +140,9 @@ def record(operation, completed, value, *, diagnostic=None):
         return True
     except Exception as error:
         try:
-            obs.event('cli.failure_evidence.failed',operation=str(operation)[:80],error_type=type(error).__name__)
+            obs.event('cli.failure_evidence.failed', operation=str(operation)[:80], error_type=type(error).__name__,
+                      error_code='diagnostic_write_failed', error_phase='diagnostics', reason='private_sink_unavailable',
+                      retryable=False, side_effect_state='unknown', result_count=0)
         except Exception:
             pass
         return False

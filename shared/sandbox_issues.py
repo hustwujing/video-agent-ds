@@ -222,12 +222,18 @@ def diagnostic(value):
 # measurement names finite too: a syntactically valid identifier can be a secret.
 METRICS = frozenset({
     'width', 'height', 'fps', 'avg_frame_rate', 'r_frame_rate', 'frame_count',
-    'decoded_frames', 'nb_read_frames', 'duration', 'duration_seconds', 'audio_duration_seconds',
+    'decoded_frames', 'decoded_video_frames', 'nb_read_frames', 'duration_sec', 'duration', 'duration_seconds', 'audio_duration_seconds',
     'video_start_seconds', 'video_duration_seconds', 'audio_start_seconds',
-    'sample_rate', 'audio_rms', 'frequency_hz', 'audio_frequency_hz',
+    'sample_rate', 'audio_sample_rate', 'audio_rms', 'frequency_hz', 'audio_frequency_hz',
     'pixel_value', 'box_bounds_outside_not_white', 'box_bounds_inside_white',
     'alpha', 'nonzero_alpha_pixels', 'foreground_pixels', 'margin',
 })
+_TAG_VALUES = {
+    'color_range': frozenset({'tv', 'pc'}),
+    'pixel_format': frozenset({'yuv420p','yuv422p','yuv444p','rgb24','rgba','nv12'}),
+    'video_codec': frozenset({'h264','hevc','vp9','av1'}),
+    'audio_codec': frozenset({'aac','opus','mp3','pcm_s16le'}),
+}
 _NUMBER = r'-?[0-9]{1,9}(?:\.[0-9]{1,9}|/[1-9][0-9]{0,8})?'
 _EXPECTED = re.compile(r'(?:[<>]=?|==)?' + _NUMBER)
 _ACTUAL = re.compile(r'(?:' + _NUMBER + r'|missing|N/A)')
@@ -298,9 +304,11 @@ def safe_failure(value):
         if not match:
             return result
         metric, expected, actual = match.groups()
-    if (isinstance(metric, str) and metric in METRICS
-            and isinstance(expected, str) and _EXPECTED.fullmatch(expected)
-            and isinstance(actual, str) and _ACTUAL.fullmatch(actual)):
+    if not all(isinstance(field, str) for field in (metric, expected, actual)):
+        return result
+    tags = _TAG_VALUES.get(metric)
+    if ((metric in METRICS and _EXPECTED.fullmatch(expected) and _ACTUAL.fullmatch(actual))
+            or (tags and expected in tags and (actual in tags or actual in {'missing', 'N/A'}))):
         result.update(metric=metric, expected=expected, actual=actual)
     return result
 

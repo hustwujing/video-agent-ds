@@ -280,6 +280,29 @@ def mcp_rules(selector):
 
 
 def rules(suite, selector):
+    if suite == 'check_director_failure_evidence':
+        written = {
+            'test_info_mode_saves_only_sanitized_error_metadata':1,
+            'test_failed_sink_preserves_error_and_bounds_malformed_metadata':0,
+            'test_inbox_failure_is_logged_before_native_session_disposal':1,
+        }[selector]
+        return [dict(code='dsh_execution_failed',phase='execution',injection_point=selector,
+                     min_count=1,max_count=1,expected_data=dict(result_count=written))]
+    if suite == 'check_cli_failure_evidence':
+        def exact(code,phase,count,**metrics):
+            return dict(code=code,phase=phase,injection_point=selector,min_count=count,max_count=count,**metrics)
+        def sink(count):
+            return exact('diagnostic_write_failed','diagnostics',count,expected_data=dict(result_count=0))
+        if selector == 'test_lock_deadline_and_symlink_file_refusal':
+            return [sink(2)]
+        if selector == 'test_runtime_failure_survives_info_without_public_detail':
+            return [exact('subprocess_nonzero_exit','execution',2,expected_data=dict(exit_code=1)),
+                    exact('cli_execution_failed','execution',4,expected_data_by_event={
+                        'cli.failed':dict(exit_code=1),'tool.end':dict(result_count=0)})]
+        if selector == 'test_unavailable_sink_does_not_change_public_failure':
+            return [sink(1),exact('subprocess_nonzero_exit','execution',1,expected_data=dict(exit_code=2)),
+                    exact('cli_arguments_invalid','input_validation',1,expected_data=dict(result_count=0))]
+
     if suite == 'check_sandbox_environment':
         failures = {
             'test_probe_stops_excess_output_and_discards_failed_output':

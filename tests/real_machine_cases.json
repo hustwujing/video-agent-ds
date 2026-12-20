@@ -14826,7 +14826,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "diagnostic_write_failed",
+            "phase": "diagnostics",
+            "injection_point": "test_lock_deadline_and_symlink_file_refusal",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -14982,7 +14993,33 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "subprocess_nonzero_exit",
+            "phase": "execution",
+            "injection_point": "test_runtime_failure_survives_info_without_public_detail",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "exit_code": 1
+            }
+          },
+          {
+            "code": "cli_execution_failed",
+            "phase": "execution",
+            "injection_point": "test_runtime_failure_survives_info_without_public_detail",
+            "min_count": 4,
+            "max_count": 4,
+            "expected_data_by_event": {
+              "cli.failed": {
+                "exit_code": 1
+              },
+              "tool.end": {
+                "result_count": 0
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -15021,7 +15058,38 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "diagnostic_write_failed",
+            "phase": "diagnostics",
+            "injection_point": "test_unavailable_sink_does_not_change_public_failure",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          },
+          {
+            "code": "subprocess_nonzero_exit",
+            "phase": "execution",
+            "injection_point": "test_unavailable_sink_does_not_change_public_failure",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "exit_code": 2
+            }
+          },
+          {
+            "code": "cli_arguments_invalid",
+            "phase": "input_validation",
+            "injection_point": "test_unavailable_sink_does_not_change_public_failure",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -31285,7 +31353,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "dsh_execution_failed",
+            "phase": "execution",
+            "injection_point": "test_failed_sink_preserves_error_and_bounds_malformed_metadata",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -31326,7 +31405,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "dsh_execution_failed",
+            "phase": "execution",
+            "injection_point": "test_inbox_failure_is_logged_before_native_session_disposal",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -31367,7 +31457,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "dsh_execution_failed",
+            "phase": "execution",
+            "injection_point": "test_info_mode_saves_only_sanitized_error_metadata",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

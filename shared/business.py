@@ -291,7 +291,7 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
                 "material_access" if material else "filesystem_access",
                 "本轮不要重复建方案；请使用排查编号检查素材视图权限" if material else "使用排查编号检查文件访问权限",
             )
-            obs.event("cli.failed", operation=operation, error_type=kind, error_code=failure.code)
+            log_cli_failure(operation, kind, failure, completed.returncode)
             raise OperationError(failure)
         if kind == "OperationError" and all(isinstance(error.get(field), str) for field in
                                             ("code", "message", "phase", "guidance", "side_effect_state")):
@@ -304,13 +304,21 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
             message = safe_reason(error.get("message")) or "参数无效，或当前对话缺少方案或素材"
             raise OperationError(Failure("media_input_missing" if kind == "FileNotFoundError" else "invalid_input",
                                          f"{label}：{message}", "input_validation", "检查当前素材和输入参数"))
-        obs.event("cli.failed", operation=operation, error_type=kind)
-        raise OperationError(Failure("cli_execution_failed", f"{label}程序执行异常", "execution",
-                                     "使用排查编号查看该步骤的程序日志"))
+        failure = Failure("cli_execution_failed", f"{label}程序执行异常", "execution",
+                          "使用排查编号查看该步骤的程序日志")
+        log_cli_failure(operation, kind, failure, completed.returncode)
+        raise OperationError(failure)
     if completed.returncode:
         raise OperationError(Failure("cli_exit_error", f"{label}程序异常退出（代码 {completed.returncode}）",
                                      "execution", "使用排查编号查看程序日志"))
     return value.get("data", value.get("result", value))
+
+
+def log_cli_failure(operation, kind, failure, exit_code):
+    exception = kind if isinstance(kind, str) and re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]{0,63}', kind) else 'unclassified'
+    obs.event('cli.failed', operation=operation, error_type=exception, error_code=failure.code,
+              error_phase=failure.phase, reason=failure.code, exit_code=exit_code,
+              retryable=failure.retryable, side_effect_state=failure.side_effect_state)
 
 
 def run_id(value):

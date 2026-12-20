@@ -44,6 +44,25 @@ class PythonIssueBoundary(unittest.TestCase):
             self.assertEqual(sandbox_issues.safe_failure(dict(code='script_command_failed',**detail)),
                              dict(code='script_command_failed'))
 
+    def test_probe_fields_preserve_bounded_private_measurements_only(self):
+        base = dict(code='script_python_error',exception_type='AssertionError',line=8)
+        for metric, expected, actual in (
+                ('duration_sec','4','7.917'), ('decoded_video_frames','48','95'),
+                ('audio_sample_rate','48000','44100'), ('pixel_format','yuv420p','nv12'),
+                ('video_codec','h264','hevc'), ('audio_codec','aac','opus'), ('color_range','tv','missing')):
+            tail = f'AssertionError: {metric}: expected={expected} actual={actual}'
+            issue = sandbox_issues.diagnostic(dict(base,stderr_tail='private text\n'+tail))
+            detail = sandbox_issues.safe_failure(issue)
+            self.assertEqual(detail,dict(base,metric=metric,expected=expected,actual=actual))
+            self.assertEqual(sandbox_issues.safe_failure(detail),detail)
+            self.assertEqual(sandbox_issues.public(issue),sandbox_issues.public(base))
+        for metric, expected, actual in (
+                ('private','tv','missing'), ('color_range','private','missing'),
+                ('color_range','tv','private'), ('color_range','tv','h264'),
+                ('color_range','1','2'), ('duration_sec','tv','missing'), ('pixel_format','tv',[])):
+            self.assertEqual(sandbox_issues.safe_failure(
+                dict(base,metric=metric,expected=expected,actual=actual)),base)
+
     def test_numeric_conversion_hides_the_untrusted_input_and_checks_final_exception(self):
         issue = dict(code='script_python_error',exception_type='ValueError',line=6,
                      stderr_tail="ValueError: could not convert string to float: 'private,'")
