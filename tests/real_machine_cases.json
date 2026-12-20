@@ -35408,7 +35408,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "projection_missing",
+            "phase": "cache_update",
+            "min_count": 1,
+            "max_count": 1,
+            "injection_point": "test_restart_retains_committed_counter_and_rejects_missing_projection",
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -35570,7 +35581,28 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "audit_query_failed",
+            "phase": "audit",
+            "injection_point": "test_malformed_hash_preserves_failure_evidence_without_false_checksum",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          },
+          {
+            "code": "audit_invalid_hash",
+            "phase": "audit",
+            "injection_point": "test_malformed_hash_preserves_failure_evidence_without_false_checksum",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -35610,7 +35642,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "audit_deadline",
+            "phase": "audit",
+            "injection_point": "test_omitted_sdk_internal_timeout_is_bounded_by_parent_deadline",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -35650,7 +35693,19 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "audit_parent_killed",
+            "phase": "audit",
+            "injection_point": "test_parent_sigkill_closes_unbounded_iterator_rpc",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "exit_code": -9,
+              "result_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -35810,7 +35865,19 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "sdk_alias_absent",
+            "phase": "alias_read",
+            "injection_point": "test_explicit_alias_not_found_allows_one_create",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0,
+              "matched_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -35850,7 +35917,29 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "milvus_alias_read_failed",
+            "phase": "alias_read",
+            "injection_point": "test_other_error_does_not_prove_alias_absent",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          },
+          {
+            "code": "sdk_alias_read_failed",
+            "phase": "alias_read",
+            "injection_point": "test_other_error_does_not_prove_alias_absent",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0,
+              "matched_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -35890,7 +35979,29 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "milvus_alias_deadline",
+            "phase": "alias_read",
+            "injection_point": "test_read_deadline_closes_rpc_without_alias_write",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          },
+          {
+            "code": "sdk_alias_deadline",
+            "phase": "alias_read",
+            "injection_point": "test_read_deadline_closes_rpc_without_alias_write",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0,
+              "matched_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

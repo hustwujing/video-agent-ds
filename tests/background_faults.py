@@ -280,6 +280,29 @@ def mcp_rules(selector):
 
 
 def rules(suite, selector):
+
+    if suite == 'check_milvus_bounds':
+        code = {'test_omitted_sdk_internal_timeout_is_bounded_by_parent_deadline':'audit_deadline',
+                'test_parent_sigkill_closes_unbounded_iterator_rpc':'audit_parent_killed',
+                'test_malformed_hash_preserves_failure_evidence_without_false_checksum':'audit_query_failed'}.get(selector)
+        faults = [dict(code=code, phase='audit', injection_point=selector, min_count=1, max_count=1,
+                       expected_data={'exit_code':-9,'result_count':1} if code == 'audit_parent_killed' else {'result_count':0})] if code else []
+        if code == 'audit_query_failed':
+            faults.append(dict(code='audit_invalid_hash', phase='audit', injection_point=selector,
+                               min_count=1, max_count=1, expected_data={'result_count':0}))
+        return faults
+
+    if suite == 'check_milvus_alias_bounds':
+        code = {'test_other_error_does_not_prove_alias_absent':'milvus_alias_read_failed',
+                'test_read_deadline_closes_rpc_without_alias_write':'milvus_alias_deadline'}.get(selector)
+        faults = [dict(code=code, phase='alias_read', injection_point=selector,
+                       min_count=1, max_count=1, expected_data={'result_count':0})] if code else []
+        sdk = 'sdk_' + code.removeprefix('milvus_') if code else 'sdk_alias_absent'
+        if code or selector == 'test_explicit_alias_not_found_allows_one_create':
+            faults.append(dict(code=sdk, phase='alias_read', injection_point=selector,
+                               min_count=1, max_count=1, expected_data={'result_count':0,'matched_count':1}))
+        return faults
+
     if suite == 'check_director_inbox_flow':
         def observed(code, phase, count, metrics):
             return dict(code=code, phase=phase, injection_point=selector, min_count=count, max_count=count,

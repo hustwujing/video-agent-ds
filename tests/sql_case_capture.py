@@ -35,6 +35,8 @@ SQL_CLASSES = {
 
 
 SQL_FAULTS = {
+    'test_restart_retains_committed_counter_and_rejects_missing_projection':
+        ('test_material_cache_counter', 'projection_missing', 'cache_update', 1, {'result_count': 0}),
     'test_failed_result_and_private_callback_commit_once_across_workers':
         ('check_edit_failure_diagnostics','edit_python_error','execution',1,{'result_count':0}),
     'test_callback_insert_failure_rolls_back_result_events_and_quota':
