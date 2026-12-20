@@ -69,7 +69,7 @@ class MediaClaim(QueueProcessMixin, unittest.TestCase):
     def conversation(self,owner):
         cid,tid,lease=(db.ident() for _ in range(3))
         with db.tx() as cur:
-            cur.execute("INSERT INTO conversations(id,owner_id,title,session_id,workspace,lease,lease_until) VALUES(%s,%s,'media check',%s,'{}',%s,NOW(6)+INTERVAL 1 HOUR)",(cid,owner,cid,lease))
+            cur.execute("INSERT INTO conversations(id,owner_id,title,session_id,workspace,lease,lease_until,director_turn_id) VALUES(%s,%s,'media check',%s,'{}',%s,NOW(6)+INTERVAL 1 HOUR,%s)",(cid,owner,cid,lease,tid))
             cur.execute("INSERT INTO turns(id,conversation_id,dedupe_key,source,payload,status,owner_id) SELECT %s,%s,%s,'user','{}','running',c.owner_id FROM conversations c WHERE c.id=%s",(tid,cid,tid,cid))
         self.__dict__.setdefault('queue_owners', {})[cid]=owner
         return cid,tid,lease

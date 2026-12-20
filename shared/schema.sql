@@ -106,6 +106,18 @@ CREATE TABLE IF NOT EXISTS accounts (
   PRIMARY KEY(pk_id), UNIQUE KEY uk_account_id(id), UNIQUE KEY uk_account_username(username), KEY idx_account_active(is_deleted,id), KEY idx_account_priority_refresh(message_priority,is_deleted,pk_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
+CREATE TABLE IF NOT EXISTS conversation_create_receipts (
+  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义主键',
+  owner_id CHAR(32) NOT NULL COMMENT '请求所属账号',
+  request_id VARCHAR(80) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '客户端创建请求标识',
+  request_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '原始标题和复制来源摘要',
+  conversation_id CHAR(32) NOT NULL COMMENT '原请求创建的对话标识，归档后仍保留',
+  is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '归档标记，归档不释放幂等键',
+  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '受理时间',
+  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '最后修改时间',
+  PRIMARY KEY(id), UNIQUE KEY uk_conversation_create(owner_id,request_id) COMMENT '同账号同创建请求仅产生一个对话'
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='创建及复制对话的幂等回执';
+
 CREATE TABLE IF NOT EXISTS conversations (
   pk_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', id CHAR(32) NOT NULL, owner_id CHAR(32) NOT NULL, title VARCHAR(100) NOT NULL,
   session_id VARCHAR(80) NOT NULL UNIQUE, checkpoint JSON, workspace JSON,
@@ -151,7 +163,8 @@ CREATE TABLE IF NOT EXISTS conversation_events (
   PRIMARY KEY(pk_id), UNIQUE KEY uk_event_sequence(conversation_id,seq), KEY ix_event_live(conversation_id,is_deleted,seq),
   KEY ix_event_turn_kind(conversation_id,turn_id,is_deleted,kind,seq), KEY ix_event_kind(conversation_id,kind,is_deleted,seq),
   KEY ix_event_ref(conversation_id,ref_type,ref_id,is_deleted,kind,seq),
-  KEY ix_event_progress_item(conversation_id,ref_type,ref_id,is_deleted,kind,progress_item_hash,seq) COMMENT '按任务素材定位最新进度，避免遍历事件历史'
+  KEY ix_event_progress_item(conversation_id,ref_type,ref_id,is_deleted,kind,progress_item_hash,seq) COMMENT '按任务素材定位最新进度，避免遍历事件历史',
+ KEY ix_archive_conversation_events(conversation_id,is_deleted,pk_id) COMMENT '按对话与聚簇键分批归档'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS approvals (
@@ -160,7 +173,8 @@ CREATE TABLE IF NOT EXISTS approvals (
   scope JSON NOT NULL, is_deleted TINYINT(1) NOT NULL DEFAULT 0, ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6), PRIMARY KEY(pk_id), UNIQUE KEY uk_approval_id(id), UNIQUE KEY uk_approval_dedupe(conversation_id,dedupe_key),
   KEY ix_approval_conv (conversation_id,is_deleted,status,id), KEY ix_approval_status (status,is_deleted,id),
-  KEY ix_approval_run_status (conversation_id,run_id,is_deleted,status,pk_id)
+ KEY ix_archive_approvals(conversation_id,is_deleted,pk_id) COMMENT '按对话与聚簇键分批归档',
+  KEY ix_approval_run_status (conversation_id,run_id,is_deleted,status,pk_id) COMMENT '按对话和项目查询审批状态'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS generation_plans (
@@ -226,7 +240,8 @@ CREATE TABLE IF NOT EXISTS media_jobs (
   KEY ix_media_conversation_active(conversation_id,is_deleted,status,created_at,id),
   KEY ix_media_conversation_phase(conversation_id,is_deleted,phase,id),
   KEY ix_media_cleanup_due(phase,is_deleted,next_at,id),
-  KEY ix_media_queue_deadline(status,is_deleted,admission_category,queue_deadline,id)
+  KEY ix_media_queue_deadline(status,is_deleted,admission_category,queue_deadline,id),
+ KEY ix_archive_media_jobs(conversation_id,is_deleted,pk_id) COMMENT '按对话与聚簇键分批归档'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS discovery_model_attempts (
@@ -330,9 +345,9 @@ CREATE TABLE IF NOT EXISTS catalog_character_selections (
   is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '软删除标记',
   ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',
   mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '更新时间',
-  PRIMARY KEY(id), UNIQUE KEY uk_catalog_selection(conversation_id,pack_id),
-  KEY idx_catalog_selection_pending(conversation_id,state,is_deleted,id),
-  KEY idx_catalog_selection_page(conversation_id,is_deleted,id)
+  PRIMARY KEY(id), UNIQUE KEY uk_catalog_selection(conversation_id,pack_id) COMMENT '会话内角色包唯一选择',
+  KEY idx_catalog_selection_pending(conversation_id,state,is_deleted,id) COMMENT '按状态查询待处理角色',
+  KEY idx_catalog_selection_page(conversation_id,is_deleted,id) COMMENT '按对话分页归档角色选择'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='实际库内角色及造型确认，与绑定和付费授权分离';
 
 CREATE TABLE IF NOT EXISTS reference_analysis_dispatches (
@@ -347,10 +362,10 @@ CREATE TABLE IF NOT EXISTS reference_analysis_dispatches (
   is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '软删除标记',
   ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',
   mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '更新时间',
-  PRIMARY KEY(id), UNIQUE KEY uk_reference_dispatch(conversation_id,ref_id),
-  KEY idx_reference_dispatch_pending(conversation_id,state,is_deleted,id),
-  KEY idx_reference_dispatch_group(conversation_id,group_id,state,is_deleted,id),
-  KEY idx_reference_dispatch_page(conversation_id,is_deleted,id)
+  PRIMARY KEY(id), UNIQUE KEY uk_reference_dispatch(conversation_id,ref_id) COMMENT '会话内参考分派去重',
+  KEY idx_reference_dispatch_pending(conversation_id,state,is_deleted,id) COMMENT '待分派参考队列',
+  KEY idx_reference_dispatch_group(conversation_id,group_id,state,is_deleted,id) COMMENT '按组核对分派状态',
+  KEY idx_reference_dispatch_page(conversation_id,is_deleted,id) COMMENT '分页归档参考分派'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='实际选择与首次解析受理投影，不自动重试';
 
 CREATE TABLE IF NOT EXISTS edit_runtime_profiles (
@@ -520,7 +535,11 @@ CREATE TABLE IF NOT EXISTS conversation_workspace_files (
  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',conversation_id CHAR(32) NOT NULL,path VARCHAR(4096) NOT NULL,
  path_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '完整path SHA256，用于唯一约束',object_ref JSON NOT NULL,
  is_deleted TINYINT(1) NOT NULL DEFAULT 0,ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
- PRIMARY KEY(id),UNIQUE KEY uk_conversation_workspace_file(conversation_id,path_hash),KEY idx_conversation_workspace_page(conversation_id,is_deleted,path(512),id)
+ page_path VARCHAR(512) GENERATED ALWAYS AS (LEFT(path,512)) VIRTUAL COMMENT '工作区排序前缀，超长路径保留完整排序',
+ run_path TINYINT GENERATED ALWAYS AS (path REGEXP '^runs/[^/]+/run_state[.]json$') VIRTUAL COMMENT '可浏览的运行状态文件',
+ PRIMARY KEY(id),UNIQUE KEY uk_conversation_workspace_file(conversation_id,path_hash),KEY idx_conversation_workspace_page(conversation_id,is_deleted,page_path,id) COMMENT '工作区稳定游标',
+ KEY ix_workspace_runs(conversation_id,is_deleted,run_path,page_path,id) COMMENT '按对话分页列出运行状态文件',
+ KEY ix_archive_conversation_workspace_files(conversation_id,is_deleted,id) COMMENT '按对话与聚簇键分批归档'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='对话workspace文件浏览投影';
 
 CREATE TABLE IF NOT EXISTS conversation_deletion_jobs (
@@ -687,29 +706,29 @@ CREATE TABLE IF NOT EXISTS video_analysis_tasks (
  reserved_calls SMALLINT NOT NULL DEFAULT 0 COMMENT '累计预留模型调用；失败不退还',
  model_budget SMALLINT NOT NULL COMMENT '创建时冻结的总模型调用预算',
  revision_limit SMALLINT NOT NULL COMMENT '创建时冻结的修订上限',
- is_deleted TINYINT(1) NOT NULL DEFAULT 0,
- ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
- mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
- PRIMARY KEY(id), UNIQUE KEY uk_video_analysis_task(task_id),
- KEY idx_video_analysis_conversation(conversation_id,is_deleted,id),
- KEY idx_video_analysis_quota(conversation_id,id)
+ is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除标记',
+ ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',
+ mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '最后更新时间',
+ PRIMARY KEY(id), UNIQUE KEY uk_video_analysis_task(task_id) COMMENT '解析任务业务身份',
+ KEY idx_video_analysis_conversation(conversation_id,is_deleted,id) COMMENT '按对话分页归档解析任务',
+ KEY idx_video_analysis_quota(conversation_id,id) COMMENT '包含历史任务的对话累计配额'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='视频解析身份与准确版本，不替代媒体状态机';
 
 CREATE TABLE IF NOT EXISTS video_analysis_operations (
  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',
- task_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+ task_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '原解析任务身份',
  revision SMALLINT NOT NULL COMMENT '准确任务修订',
- conversation_id CHAR(32) NOT NULL,
+ conversation_id CHAR(32) NOT NULL COMMENT '授权对话',
  job_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '唯一原媒体任务；租约状态在媒体表',
  action VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT 'create/query/refine',
  artifact_ref JSON DEFAULT NULL COMMENT '本次操作绑定的完整解析；追问不覆盖原分析',
  result_ref JSON DEFAULT NULL COMMENT '不可变解析或追问结果',
- is_deleted TINYINT(1) NOT NULL DEFAULT 0,
- ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
- mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
- PRIMARY KEY(id), UNIQUE KEY uk_video_analysis_operation(task_id,revision),
- UNIQUE KEY uk_video_analysis_job(job_id),
- KEY idx_video_analysis_operation_conversation(conversation_id,is_deleted,id)
+ is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '逻辑删除标记',
+ ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',
+ mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '最后更新时间',
+ PRIMARY KEY(id), UNIQUE KEY uk_video_analysis_operation(task_id,revision) COMMENT '同任务同修订仅一次操作',
+ UNIQUE KEY uk_video_analysis_job(job_id) COMMENT '准确媒体任务对应唯一解析操作',
+ KEY idx_video_analysis_operation_conversation(conversation_id,is_deleted,id) COMMENT '按对话分页归档解析操作'
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='解析修订到原媒体任务及不可变结果的映射';
 
 CREATE TABLE IF NOT EXISTS director_context_state (

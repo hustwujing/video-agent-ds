@@ -1,0 +1,190 @@
+{
+ "SQL-0503": {
+  "source": "shared/admission_audit_schema.py:27",
+  "key": "ab3fb8e2fa71589eb0db",
+  "function": "projection",
+  "baseline": "SQL-0485",
+  "engine": "MySQL",
+  "decision": "逐项验证审计字段、索引及表达式。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY,catalog_id,name,schema_id,table_id",
+  "variants": [
+   [
+    "SELECT COLUMN_TYPE,EXTRA,GENERATION_EXPRESSION FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='queue_admission_usage' AND COLUMN_NAME='audit_category'",
+    [
+     [
+      "cat",
+      "index",
+      "name",
+      1,
+      "Using index"
+     ],
+     [
+      "sch",
+      "eq_ref",
+      "catalog_id",
+      1,
+      "Using index"
+     ],
+     [
+      "tbl",
+      "eq_ref",
+      "schema_id",
+      1,
+      "Using where"
+     ],
+     [
+      "col",
+      "eq_ref",
+      "table_id",
+      1,
+      "Using where"
+     ],
+     [
+      "coll",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      null
+     ],
+     [
+      "cs",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "72"
+ },
+ "SQL-0504": {
+  "source": "shared/admission_audit_schema.py:36",
+  "key": "7d4d9041576503a04c5d",
+  "function": "projection",
+  "baseline": "SQL-0486",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。逐项验证审计字段、索引及表达式",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "71"
+ },
+ "SQL-0505": {
+  "source": "shared/admission_audit_schema.py:49",
+  "key": "71fe220adda6eb2fdcf6",
+  "function": "verify",
+  "baseline": "SQL-0487",
+  "engine": "MySQL",
+  "decision": "逐项验证审计字段、索引及表达式。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY,catalog_id,name,schema_id,table_id_2",
+  "variants": [
+   [
+    "SELECT COLUMN_NAME,COLUMN_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s ORDER BY ORDINAL_POSITION LIMIT 32",
+    [
+     [
+      "cat",
+      "index",
+      "name",
+      1,
+      "Using index; Using temporary; Using filesort"
+     ],
+     [
+      "sch",
+      "eq_ref",
+      "catalog_id",
+      1,
+      "Using index"
+     ],
+     [
+      "tbl",
+      "eq_ref",
+      "schema_id",
+      1,
+      "Using where"
+     ],
+     [
+      "col",
+      "ref",
+      "table_id_2",
+      14,
+      "Using where"
+     ],
+     [
+      "coll",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      null
+     ],
+     [
+      "cs",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "136"
+ },
+ "SQL-0506": {
+  "source": "shared/admission_audit_schema.py:53",
+  "key": "8ffd6aea23c0ea8a8d4e",
+  "function": "verify",
+  "baseline": "SQL-0488",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。逐项验证审计字段、索引及表达式",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "136"
+ },
+ "SQL-0507": {
+  "source": "shared/admission_audit_schema.py:61",
+  "key": "96a4144665fb78f719b3",
+  "function": "verify",
+  "baseline": "SQL-0489",
+  "engine": "MySQL",
+  "decision": "逐项验证审计字段、索引及表达式。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_admission_audit_control",
+  "variants": [
+   [
+    "SELECT id FROM admission_audit_control WHERE scope_key='global' AND is_deleted=0",
+    [
+     [
+      "admission_audit_control",
+      "const",
+      "uk_admission_audit_control",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "68"
+ },
+ "SQL-0508": {
+  "source": "shared/admission_audit_schema.py:64",
+  "key": "fa9192419007cbc3a3ee",
+  "function": "verify",
+  "baseline": "SQL-0490",
+  "engine": "MySQL",
+  "decision": "逐项验证审计字段、索引及表达式。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_admission_audit_due",
+  "variants": [
+   [
+    "SELECT category FROM admission_audit_results WHERE category IN ('dialogue','generation','image_generation','editing','discovery','invalid') AND is_deleted=0 LIMIT 7",
+    [
+     [
+      "admission_audit_results",
+      "ref",
+      "idx_admission_audit_due",
+      6,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "68"
+ }
+}

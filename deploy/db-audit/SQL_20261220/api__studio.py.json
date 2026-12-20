@@ -1,0 +1,294 @@
+{
+ "SQL-0064": {
+  "source": "api/studio.py:122",
+  "key": "2818c81aa011c0aa4743",
+  "function": "_workspace_page",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "先验会话归属。文件与运行清单按路径和 id 游标取 page_size 加一。普通页依赖复合键顺序，长路径碰撞退回完整排序，最坏为 CONVERSATION_WORKSPACE_MAX_FILES。",
+  "access": "ix_workspace_runs / idx_conversation_workspace_page",
+  "variants": [
+   [
+    "SELECT id,path,SUBSTRING_INDEX(SUBSTRING(path,6),'/',1) AS run_id FROM conversation_workspace_files FORCE INDEX(ix_workspace_runs) WHERE conversation_id=%s AND is_deleted=0 AND run_path=1 AND (path<%s OR (path=%s AND id<%s)) ORDER BY path DESC,id DESC LIMIT %s",
+    [
+     [
+      "conversation_workspace_files",
+      "ref",
+      "ix_workspace_runs",
+      1,
+      "Using where; Using filesort"
+     ]
+    ]
+   ],
+   [
+    "SELECT id,path,SUBSTRING_INDEX(SUBSTRING(path,6),'/',1) AS run_id FROM conversation_workspace_files FORCE INDEX(ix_workspace_runs) WHERE conversation_id=%s AND is_deleted=0 AND run_path=1 ORDER BY path DESC,id DESC LIMIT %s",
+    [
+     [
+      "conversation_workspace_files",
+      "ref",
+      "ix_workspace_runs",
+      1,
+      "Using where; Using filesort"
+     ]
+    ]
+   ],
+   [
+    "SELECT id,path,SUBSTRING_INDEX(SUBSTRING(path,6),'/',1) AS run_id FROM conversation_workspace_files FORCE INDEX(ix_workspace_runs) WHERE conversation_id=%s AND is_deleted=0 AND run_path=1 AND (page_path<%s OR (page_path=%s AND id<%s)) ORDER BY page_path DESC,id DESC LIMIT %s",
+    [
+     [
+      "conversation_workspace_files",
+      "range",
+      "ix_workspace_runs",
+      2,
+      "Using where; Backward index scan"
+     ]
+    ]
+   ],
+   [
+    "SELECT id,path,SUBSTRING_INDEX(SUBSTRING(path,6),'/',1) AS run_id FROM conversation_workspace_files FORCE INDEX(ix_workspace_runs) WHERE conversation_id=%s AND is_deleted=0 AND run_path=1 ORDER BY page_path DESC,id DESC LIMIT %s",
+    [
+     [
+      "conversation_workspace_files",
+      "ref",
+      "ix_workspace_runs",
+      1,
+      "Using where; Backward index scan"
+     ]
+    ]
+   ],
+   [
+    "SELECT id,path,object_ref AS ref FROM conversation_workspace_files FORCE INDEX(idx_conversation_workspace_page) WHERE conversation_id=%s AND is_deleted=0 AND (path>%s OR (path=%s AND id>%s)) ORDER BY path,id LIMIT %s",
+    [
+     [
+      "conversation_workspace_files",
+      "ref",
+      "idx_conversation_workspace_page",
+      1,
+      "Using where; Using filesort"
+     ]
+    ]
+   ],
+   [
+    "SELECT id,path,object_ref AS ref FROM conversation_workspace_files FORCE INDEX(idx_conversation_workspace_page) WHERE conversation_id=%s AND is_deleted=0 ORDER BY path,id LIMIT %s",
+    [
+     [
+      "conversation_workspace_files",
+      "ref",
+      "idx_conversation_workspace_page",
+      1,
+      "Using where; Using filesort"
+     ]
+    ]
+   ],
+   [
+    "SELECT id,path,object_ref AS ref FROM conversation_workspace_files FORCE INDEX(idx_conversation_workspace_page) WHERE conversation_id=%s AND is_deleted=0 AND (page_path>%s OR (page_path=%s AND id>%s)) ORDER BY page_path,id LIMIT %s",
+    [
+     [
+      "conversation_workspace_files",
+      "range",
+      "idx_conversation_workspace_page",
+      2,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "SELECT id,path,object_ref AS ref FROM conversation_workspace_files FORCE INDEX(idx_conversation_workspace_page) WHERE conversation_id=%s AND is_deleted=0 ORDER BY page_path,id LIMIT %s",
+    [
+     [
+      "conversation_workspace_files",
+      "ref",
+      "idx_conversation_workspace_page",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "mysql_analyze_10000": [
+   "scan provider_attempts 1.0 1",
+   "scan provider_attempts 1.0 1",
+   "scan provider_attempts 1.0 1",
+   "scan provider_attempts 1.0 1",
+   "scan conversation_workspace_files 1.0 51",
+   "scan conversation_workspace_files 51.0 51",
+   "scan conversation_workspace_files 51.0 51",
+   "scan conversation_workspace_files 500.0 500",
+   "scan conversation_workspace_files 500.0 500",
+   "scan conversation_events 500.0 500",
+   "scan conversation_events 500.0 500",
+   "scan approvals 500.0 500",
+   "scan approvals 500.0 500",
+   "scan media_jobs 500.0 500",
+   "scan media_jobs 500.0 500"
+  ]
+ },
+ "SQL-0065": {
+  "source": "api/studio.py:257",
+  "key": "920663b1341e363f8845",
+  "function": "list_files",
+  "baseline": "SQL-0062",
+  "engine": "MySQL",
+  "decision": "先验会话归属。文件与运行清单按路径和 id 游标取 page_size 加一。普通页依赖复合键顺序，长路径碰撞退回完整排序，最坏为 CONVERSATION_WORKSPACE_MAX_FILES。",
+  "access": "ix_asset_conversation_name_page",
+  "variants": [
+   [
+    "SELECT id,name,media_type,object_ref FROM assets FORCE INDEX(ix_asset_conversation_name_page) WHERE conversation_id=%s AND is_deleted=0 ORDER BY name,id LIMIT %s",
+    [
+     [
+      "assets",
+      "ref",
+      "ix_asset_conversation_name_page",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0066": {
+  "source": "api/studio.py:299",
+  "key": "8acbfabd86065878f04a",
+  "function": "turn_status",
+  "baseline": "SQL-0064",
+  "engine": "MySQL",
+  "decision": "工作区、轮次、任务须先校验会话归属，路径和名称排序需处理重名及深页。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_turn_id(id=) / ix_turn_priority(conversation_id=,is_deleted=) / ix_turn_conversation(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT status FROM turns WHERE id=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0067": {
+  "source": "api/studio.py:304",
+  "key": "ef9dd0ba167326d8fc67",
+  "function": "turn_status",
+  "baseline": "SQL-0065",
+  "engine": "MySQL",
+  "decision": "工作区、轮次、任务须先校验会话归属，路径和名称排序需处理重名及深页。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_event_sequence",
+  "variants": [
+   [
+    "SELECT payload FROM conversation_events WHERE conversation_id=%s AND turn_id=%s AND is_deleted=0 AND kind IN ('turn.failed','turn.cancelled') ORDER BY seq DESC LIMIT 1",
+    [
+     [
+      "conversation_events",
+      "ref",
+      "uk_event_sequence",
+      1,
+      "Using where; Backward index scan"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0068": {
+  "source": "api/studio.py:340",
+  "key": "1a5d5c759055b0399690",
+  "function": "job_status",
+  "baseline": "SQL-0066",
+  "engine": "MySQL",
+  "decision": "工作区、轮次、任务须先校验会话归属，路径和名称排序需处理重名及深页。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id(id=) / ix_media_conversation_phase(conversation_id=,is_deleted=) / ix_media_conversation_active(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT status,phase,kind,cancel_requested,result FROM media_jobs WHERE id=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0069": {
+  "source": "api/studio.py:352",
+  "key": "cb78083a43f63f2d82ba",
+  "function": "delete_conversation",
+  "baseline": "SQL-0067",
+  "engine": "MySQL",
+  "decision": "删除先隔离可见性，阻断未决副作用并移交可恢复清理任务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 验证 状态查询对照中未见与 C7 相同的扫描放大，仅限 statusprobe.json 的指定分布与参数",
+  "access": "ix_turn_active",
+  "variants": [
+   [
+    "SELECT id FROM turns FORCE INDEX(ix_turn_active) WHERE conversation_id=%s AND status IN ('queued','running') AND is_deleted=0 LIMIT 1",
+    [
+     [
+      "turns",
+      "range",
+      "ix_turn_active",
+      2,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "9"
+ },
+ "SQL-0070": {
+  "source": "api/studio.py:354",
+  "key": "e59f2083404031c303ae",
+  "function": "delete_conversation",
+  "baseline": "SQL-0068",
+  "engine": "MySQL",
+  "decision": "删除先隔离可见性，阻断未决副作用并移交可恢复清理任务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_dedupe",
+  "variants": [
+   [
+    "SELECT id FROM media_jobs WHERE conversation_id=%s AND phase='cleanup' AND is_deleted=0 LIMIT 1",
+    [
+     [
+      "media_jobs",
+      "ref",
+      "uk_media_dedupe",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "9"
+ },
+ "SQL-0071": {
+  "source": "api/studio.py:361",
+  "key": "a48e2f7685216ee103c9",
+  "function": "delete_conversation",
+  "baseline": "SQL-0069",
+  "engine": "MySQL",
+  "decision": "删除先隔离可见性，阻断未决副作用并移交可恢复清理任务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id",
+  "variants": [
+   [
+    "UPDATE conversations SET deletion_state='deleting',is_deleted=1,mtime=NOW(6) WHERE id=%s AND owner_id=%s AND is_deleted=0",
+    [
+     [
+      "conversations",
+      "range",
+      "uk_conversation_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ }
+}

@@ -1,0 +1,170 @@
+{
+ "SQL-0538": {
+  "source": "shared/catalog_selection.py:32",
+  "key": "ea1d42ffa0a6632a96ae",
+  "function": "_rows",
+  "baseline": "SQL-0518",
+  "engine": "MySQL",
+  "decision": "选角卡绑定当前会话、候选版本和确认状态，过期卡不能复用。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_catalog_selection_pending",
+  "variants": [
+   [
+    "SELECT pack_id,state,item_id,item_version,CASE WHEN OCTET_LENGTH(confirmed_variants)<=16384 THEN confirmed_variants END AS confirmed_variants FROM catalog_character_selections WHERE conversation_id=%s AND pack_id IN (%s,%s) AND is_deleted=0 LIMIT %s",
+    [
+     [
+      "catalog_character_selections",
+      "ref",
+      "idx_catalog_selection_pending",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "73"
+ },
+ "SQL-0539": {
+  "source": "shared/catalog_selection.py:51",
+  "key": "3f6d5ed8e91f1b40c121",
+  "function": "bound_versions",
+  "baseline": "SQL-0519",
+  "engine": "MySQL",
+  "decision": "选角卡绑定当前会话、候选版本和确认状态，过期卡不能复用。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_entity",
+  "variants": [
+   [
+    "SELECT id,entity_id FROM material_items FORCE INDEX(uk_material_entity) WHERE kind='character' AND entity_id IN (%s,%s) LIMIT %s",
+    [
+     [
+      "material_items",
+      "index",
+      "uk_material_entity",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "83"
+ },
+ "SQL-0540": {
+  "source": "shared/catalog_selection.py:56",
+  "key": "6bbdbdbea8139d97ae18",
+  "function": "bound_versions",
+  "baseline": "SQL-0520",
+  "engine": "MySQL",
+  "decision": "选角卡绑定当前会话、候选版本和确认状态，过期卡不能复用。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_conversation_material_current",
+  "variants": [
+   [
+    "SELECT item_id,item_version FROM conversation_material_refs FORCE INDEX(idx_conversation_material_current) WHERE conversation_id=%s AND is_deleted=0 AND item_id IN (%s,%s) ORDER BY item_id,id LIMIT %s",
+    [
+     [
+      "conversation_material_refs",
+      "range",
+      "idx_conversation_material_current",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "82"
+ },
+ "SQL-0541": {
+  "source": "shared/catalog_selection.py:67",
+  "key": "f09e974bb43fda42266a",
+  "function": "_pending",
+  "baseline": "SQL-0521",
+  "engine": "MySQL",
+  "decision": "选角卡绑定当前会话、候选版本和确认状态，过期卡不能复用。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_catalog_selection(conversation_id,pack_id)",
+  "variants": [
+   [
+    "INSERT INTO catalog_character_selections(conversation_id,pack_id,state,confirmed_variants) VALUES(%s,%s,'pending','[]') ON DUPLICATE KEY UPDATE state=IF(state='confirmed',state,'pending'),mtime=NOW(6)",
+    [
+     [
+      "catalog_character_selections",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "31"
+ },
+ "SQL-0542": {
+  "source": "shared/catalog_selection.py:95",
+  "key": "97ecc56b1fcbd53edb44",
+  "function": "bind_card",
+  "baseline": "SQL-0522",
+  "engine": "MySQL",
+  "decision": "选角卡绑定当前会话、候选版本和确认状态，过期卡不能复用。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_catalog_selection",
+  "variants": [
+   [
+    "UPDATE catalog_character_selections SET state='handled',mtime=NOW(6) WHERE conversation_id=%s AND pack_id IN (%s,%s) AND state='pending' AND is_deleted=0",
+    [
+     [
+      "catalog_character_selections",
+      "range",
+      "uk_catalog_selection",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0543": {
+  "source": "shared/catalog_selection.py:128",
+  "key": "2a6bf202d29ff8504137",
+  "function": "record",
+  "baseline": "SQL-0523",
+  "engine": "MySQL",
+  "decision": "选角卡绑定当前会话、候选版本和确认状态，过期卡不能复用。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_catalog_selection(conversation_id,pack_id)",
+  "variants": [
+   [
+    "INSERT INTO catalog_character_selections(conversation_id,pack_id,state,item_id,item_version,confirmed_variants,confirmation_gate_id,confirmation_revision) VALUES(%s,%s,%s,%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE state=VALUES(state),item_id=VALUES(item_id),item_version=VALUES(item_version),confirmed_variants=VALUES(confirmed_variants),confirmation_gate_id=VALUES(confirmation_gate_id),confirmation_revision=VALUES(confirmation_revision),mtime=NOW(6)",
+    [
+     [
+      "catalog_character_selections",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "26"
+ },
+ "SQL-0544": {
+  "source": "shared/catalog_selection.py:149",
+  "key": "589c7184f6d7145dc754",
+  "function": "pending",
+  "baseline": "SQL-0524",
+  "engine": "MySQL",
+  "decision": "选角卡绑定当前会话、候选版本和确认状态，过期卡不能复用。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_catalog_selection_pending",
+  "variants": [
+   [
+    "SELECT pack_id FROM catalog_character_selections FORCE INDEX(idx_catalog_selection_pending) WHERE conversation_id=%s AND state='pending' AND is_deleted=0 ORDER BY id LIMIT 3",
+    [
+     [
+      "catalog_character_selections",
+      "ref",
+      "idx_catalog_selection_pending",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "15"
+ }
+}

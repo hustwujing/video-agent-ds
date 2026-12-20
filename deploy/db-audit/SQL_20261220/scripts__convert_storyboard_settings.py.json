@@ -1,0 +1,122 @@
+{
+ "SQL-0177": {
+  "source": "scripts/convert_storyboard_settings.py:95",
+  "key": "72339541e79b3bfbe06c",
+  "function": "Converter.task",
+  "baseline": "SQL-0173",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id=)",
+  "variants": [
+   [
+    "SELECT effective_settings,revision,session_ref FROM storyboard_tasks WHERE id=%s FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0178": {
+  "source": "scripts/convert_storyboard_settings.py:101",
+  "key": "c6bdc10968423bc06bd1",
+  "function": "Converter.task",
+  "baseline": "SQL-0174",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE storyboard_operations SET input_ref=%s,result_ref=%s,mtime=mtime WHERE id=%s AND task_id=%s AND revision=%s",
+    [
+     [
+      "storyboard_operations",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0179": {
+  "source": "scripts/convert_storyboard_settings.py:105",
+  "key": "726ac8ed92e0b83df489",
+  "function": "Converter.task",
+  "baseline": "SQL-0175",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE storyboard_tasks SET effective_settings=%s,session_ref=%s,mtime=mtime WHERE id=%s",
+    [
+     [
+      "storyboard_tasks",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0180": {
+  "source": "scripts/convert_storyboard_settings.py:114",
+  "key": "e2f58c763616c713878e",
+  "function": "Converter.run",
+  "baseline": "SQL-0176",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT id,task_id,status,revision,session_ref,effective_settings FROM storyboard_tasks FORCE INDEX(PRIMARY) WHERE id>%s ORDER BY id LIMIT 32",
+    [
+     [
+      "storyboard_tasks",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "12"
+ },
+ "SQL-0181": {
+  "source": "scripts/convert_storyboard_settings.py:121",
+  "key": "e8b784ee979e8b1b4e97",
+  "function": "Converter.run",
+  "baseline": "SQL-0177",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_storyboard_revision",
+  "variants": [
+   [
+    "SELECT id,task_id,revision,input_ref,result_ref FROM storyboard_operations WHERE task_id IN (%s,%s) ORDER BY task_id,revision LIMIT %s",
+    [
+     [
+      "storyboard_operations",
+      "range",
+      "uk_storyboard_revision",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ }
+}

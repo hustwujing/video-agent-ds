@@ -1,0 +1,382 @@
+{
+ "SQL-1388": {
+  "source": "shared/v4_schema.py:195",
+  "key": "a6e58072fa0f05c33fe0",
+  "function": "category_expression",
+  "baseline": "SQL-1360",
+  "engine": "MySQL",
+  "decision": "启动核对准入表达式、全部触发器及协议阶段，不能放宽未知漂移。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY,catalog_id,name,schema_id,table_id",
+  "variants": [
+   [
+    "SELECT GENERATION_EXPRESSION FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='media_jobs' AND COLUMN_NAME='admission_category' LIMIT 1",
+    [
+     [
+      "cat",
+      "index",
+      "name",
+      1,
+      "Using index"
+     ],
+     [
+      "sch",
+      "eq_ref",
+      "catalog_id",
+      1,
+      "Using index"
+     ],
+     [
+      "tbl",
+      "eq_ref",
+      "schema_id",
+      1,
+      "Using where"
+     ],
+     [
+      "col",
+      "eq_ref",
+      "table_id",
+      1,
+      "Using where"
+     ],
+     [
+      "coll",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      null
+     ],
+     [
+      "cs",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "120"
+ },
+ "SQL-1389": {
+  "source": "shared/v4_schema.py:206",
+  "key": "4285bee3e9278a285811",
+  "function": "read_media_triggers",
+  "baseline": "SQL-1361",
+  "engine": "MySQL",
+  "decision": "启动核对准入表达式、全部触发器及协议阶段，不能放宽未知漂移。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY,catalog_id,name",
+  "variants": [
+   [
+    "SELECT TRIGGER_NAME,ACTION_TIMING,EVENT_MANIPULATION,EVENT_OBJECT_TABLE,ACTION_STATEMENT FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE() AND TRIGGER_NAME IN (%s,%s) LIMIT 7",
+    [
+     [
+      "cat",
+      "index",
+      "name",
+      1,
+      "Using index"
+     ],
+     [
+      "sch",
+      "eq_ref",
+      "catalog_id",
+      1,
+      "Using index"
+     ],
+     [
+      "trg",
+      "ALL",
+      null,
+      162,
+      "Using where; Using join buffer (hash join)"
+     ],
+     [
+      "coll_client",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      null
+     ],
+     [
+      "coll_conn",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using index"
+     ],
+     [
+      "coll_db",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using index"
+     ],
+     [
+      "cs_client",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using index"
+     ],
+     [
+      "tbl",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "120"
+ },
+ "SQL-1390": {
+  "source": "shared/v4_schema.py:215",
+  "key": "faaee66e320654fc0c13",
+  "function": "read_media_triggers",
+  "baseline": "SQL-1362",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。启动核对准入表达式、全部触发器及协议阶段，不能放宽未知漂移",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-1391": {
+  "source": "shared/v4_schema.py:231",
+  "key": "54d24169567a4fb7d71c",
+  "function": "install_trigger_reader",
+  "baseline": "SQL-1363",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。启动核对准入表达式、全部触发器及协议阶段，不能放宽未知漂移",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "31"
+ },
+ "SQL-1392": {
+  "source": "shared/v4_schema.py:232",
+  "key": "3a26125e85d3841cc8b7",
+  "function": "install_trigger_reader",
+  "baseline": "SQL-1364",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。启动核对准入表达式、全部触发器及协议阶段，不能放宽未知漂移",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "32"
+ },
+ "SQL-1393": {
+  "source": "shared/v4_schema.py:237",
+  "key": "70b5e875c3e6c6000e00",
+  "function": "install_trigger_reader",
+  "baseline": "SQL-1365",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。启动核对准入表达式、全部触发器及协议阶段，不能放宽未知漂移 验证 独立无网络临时实例限定存储过程和临时账号。MySQL 在诊断文本中补充了当前库限定名，核对了库、例程、账号、主机和权限。可调用过程，直接读账号表报 1142。见 p37.log。",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1394": {
+  "source": "shared/v4_schema.py:256",
+  "key": "591223c8a0bd3dedbdef",
+  "function": "_verify_structure",
+  "baseline": "SQL-1366",
+  "engine": "MySQL",
+  "decision": "启动核对准入表达式、全部触发器及协议阶段，不能放宽未知漂移。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_queue_usage",
+  "variants": [
+   [
+    "SELECT category FROM media_queue_usage WHERE category IN ('image_generation','generation','editing','discovery') AND is_deleted=0 ORDER BY category LIMIT 5",
+    [
+     [
+      "media_queue_usage",
+      "range",
+      "uk_media_queue_usage",
+      4,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "89"
+ },
+ "SQL-1395": {
+  "source": "shared/v4_schema.py:262",
+  "key": "486bf7c12a8c8d1223c6",
+  "function": "_verify_structure",
+  "baseline": "SQL-1367",
+  "engine": "MySQL",
+  "decision": "启动核对准入表达式、全部触发器及协议阶段，不能放宽未知漂移。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY,catalog_id,name,schema_id,table_id_2",
+  "variants": [
+   [
+    "SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s ORDER BY ORDINAL_POSITION LIMIT 64",
+    [
+     [
+      "cat",
+      "index",
+      "name",
+      1,
+      "Using index; Using temporary; Using filesort"
+     ],
+     [
+      "sch",
+      "eq_ref",
+      "catalog_id",
+      1,
+      "Using index"
+     ],
+     [
+      "tbl",
+      "eq_ref",
+      "schema_id",
+      1,
+      "Using where"
+     ],
+     [
+      "col",
+      "ref",
+      "table_id_2",
+      14,
+      "Using where"
+     ],
+     [
+      "coll",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      null
+     ],
+     [
+      "cs",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "400"
+ },
+ "SQL-1396": {
+  "source": "shared/v4_schema.py:266",
+  "key": "9b4ac400647fd58d5429",
+  "function": "_verify_structure",
+  "baseline": "SQL-1368",
+  "engine": "MySQL",
+  "decision": "启动核对准入表达式、全部触发器及协议阶段，不能放宽未知漂移。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY,catalog_id,index_id,name,schema_id,schema_name,table_id",
+  "variants": [
+   [
+    "SELECT INDEX_NAME,SEQ_IN_INDEX,COLUMN_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s ORDER BY INDEX_NAME,SEQ_IN_INDEX LIMIT 64",
+    [
+     [
+      "cat",
+      "index",
+      "name",
+      1,
+      "Using index; Using temporary; Using filesort"
+     ],
+     [
+      "sch",
+      "eq_ref",
+      "catalog_id",
+      1,
+      "Using index"
+     ],
+     [
+      "tbl",
+      "eq_ref",
+      "schema_id",
+      1,
+      "Using where"
+     ],
+     [
+      "coll",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using index"
+     ],
+     [
+      "idx",
+      "ref",
+      "table_id",
+      4,
+      null
+     ],
+     [
+      "icu",
+      "ref",
+      "index_id",
+      4,
+      "Using where"
+     ],
+     [
+      "col",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      null
+     ],
+     [
+      "stat",
+      "eq_ref",
+      "schema_name",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "400"
+ },
+ "SQL-1397": {
+  "source": "shared/v4_schema.py:291",
+  "key": "9cde6e5bda5c8a048071",
+  "function": "verify_offline_v4_stage",
+  "baseline": "SQL-1369",
+  "engine": "MySQL",
+  "decision": "启动核对准入表达式、全部触发器及协议阶段，不能放宽未知漂移。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_runtime_protocol",
+  "variants": [
+   [
+    "SELECT state FROM runtime_protocol_state WHERE protocol='v4' AND is_deleted=0 LIMIT 1",
+    [
+     [
+      "runtime_protocol_state",
+      "const",
+      "uk_runtime_protocol",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "29"
+ },
+ "SQL-1398": {
+  "source": "shared/v4_schema.py:305",
+  "key": "7cea06625520218bf750",
+  "function": "require_ready",
+  "baseline": "SQL-1370",
+  "engine": "MySQL",
+  "decision": "启动核对准入表达式、全部触发器及协议阶段，不能放宽未知漂移。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_runtime_protocol(protocolIN)",
+  "variants": [
+   [
+    "SELECT protocol,state FROM runtime_protocol_state WHERE protocol IN ('v4','research_selection_v1','reference_dispatch_v1','catalog_selection_v1','design_review_v1') AND is_deleted=0 LIMIT 5",
+    [
+     [
+      "runtime_protocol_state",
+      "ALL",
+      null,
+      5,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "24"
+ }
+}

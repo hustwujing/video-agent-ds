@@ -1,0 +1,290 @@
+{
+ "SQL-0394": {
+  "source": "scripts/migrate_v6_source_data.py:210",
+  "key": "d0f521405febd2377f33",
+  "function": "assert_quiescent",
+  "baseline": "SQL-0376",
+  "engine": "MySQL",
+  "decision": "素材与创作计划按原始版本和内容摘要迁移，证据缺失应拒绝。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_media_claim",
+  "variants": [
+   [
+    "SELECT id FROM media_jobs WHERE status IN ('queued','running') AND is_deleted=0 LIMIT 1",
+    [
+     [
+      "media_jobs",
+      "index",
+      "ix_media_claim",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0395": {
+  "source": "scripts/migrate_v6_source_data.py:213",
+  "key": "129b38deeb59ebcff476",
+  "function": "assert_quiescent",
+  "baseline": "SQL-0377",
+  "engine": "MySQL",
+  "decision": "素材与创作计划按原始版本和内容摘要迁移，证据缺失应拒绝。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_provider_state",
+  "variants": [
+   [
+    "SELECT pk_id FROM provider_attempts WHERE state IN ('submitting','accepted','unknown') AND is_deleted=0 LIMIT 1",
+    [
+     [
+      "provider_attempts",
+      "range",
+      "ix_provider_state",
+      3,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0396": {
+  "source": "scripts/migrate_v6_source_data.py:217",
+  "key": "900f2343542445f0c427",
+  "function": "assert_quiescent",
+  "baseline": "SQL-0378",
+  "engine": "MySQL",
+  "decision": "素材与创作计划按原始版本和内容摘要迁移，证据缺失应拒绝。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_conversation_lease_owner",
+  "variants": [
+   [
+    "SELECT id FROM conversations WHERE lease IS NOT NULL AND lease_until>NOW(6) AND is_deleted=0 LIMIT 1",
+    [
+     [
+      "conversations",
+      "range",
+      "ix_conversation_lease_owner",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0397": {
+  "source": "scripts/migrate_v6_source_data.py:230",
+  "key": "1f71005efc36fdd2bab3",
+  "function": "receipt_evidence",
+  "baseline": "SQL-0379",
+  "engine": "MySQL",
+  "decision": "素材与创作计划按原始版本和内容摘要迁移，证据缺失应拒绝。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_provider_conversation",
+  "variants": [
+   [
+    "SELECT job_id,conversation_id,media_kind,item_id,task_id,state FROM provider_attempts FORCE INDEX(ix_provider_conversation) WHERE conversation_id IN (%s,%s) AND is_deleted=0 LIMIT %s",
+    [
+     [
+      "provider_attempts",
+      "range",
+      "ix_provider_conversation",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0398": {
+  "source": "scripts/migrate_v6_source_data.py:240",
+  "key": "1b2f1a191e56356cf8ef",
+  "function": "receipt_evidence",
+  "baseline": "SQL-0380",
+  "engine": "MySQL",
+  "decision": "素材与创作计划按原始版本和内容摘要迁移，证据缺失应拒绝。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id",
+  "variants": [
+   [
+    "SELECT id,owner_id,conversation_id,run_id,generation_domain,kind FROM media_jobs WHERE id IN (%s,%s) AND is_deleted=0 LIMIT 100",
+    [
+     [
+      "media_jobs",
+      "range",
+      "uk_media_id",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0399": {
+  "source": "scripts/migrate_v6_source_data.py:265",
+  "key": "db58a703e2bf5ee83128",
+  "function": "creative_evidence",
+  "baseline": "SQL-0381",
+  "engine": "MySQL",
+  "decision": "素材与创作计划按原始版本和内容摘要迁移，证据缺失应拒绝。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_creative_plan",
+  "variants": [
+   [
+    "SELECT conversation_id,run_id,plan_version,content_hash,mtime,CASE WHEN OCTET_LENGTH(script_doc)<=49152 THEN SHA2(CAST(script_doc AS CHAR CHARACTER SET utf8mb4),256) ELSE NULL END AS script_sha256,OCTET_LENGTH(script_doc) AS script_bytes,CASE WHEN OCTET_LENGTH(script_doc)<=49152 THEN script_doc ELSE NULL END AS script_doc FROM creative_plans WHERE conversation_id IN (%s,%s) AND is_deleted=0 LIMIT %s",
+    [
+     [
+      "creative_plans",
+      "range",
+      "uk_creative_plan",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0400": {
+  "source": "scripts/migrate_v6_source_data.py:361",
+  "key": "70c72074e7f9978a1d06",
+  "function": "commit_conversation",
+  "baseline": "SQL-0382",
+  "engine": "MySQL",
+  "decision": "素材与创作计划按原始版本和内容摘要迁移，证据缺失应拒绝。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT owner_id,workspace,checkpoint,mtime,is_deleted FROM conversations WHERE id=%s FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0401": {
+  "source": "scripts/migrate_v6_source_data.py:370",
+  "key": "37fc1c162a56a1250e7d",
+  "function": "commit_conversation",
+  "baseline": "SQL-0383",
+  "engine": "MySQL",
+  "decision": "素材与创作计划按原始版本和内容摘要迁移，证据缺失应拒绝。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_generation_plan_page",
+  "variants": [
+   [
+    "SELECT run_id,plan_version,targets,creative_hash FROM generation_plans WHERE conversation_id=%s AND run_id IN (%s,%s) AND is_deleted=0 LIMIT 100",
+    [
+     [
+      "generation_plans",
+      "ref",
+      "idx_generation_plan_page",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0402": {
+  "source": "scripts/migrate_v6_source_data.py:373",
+  "key": "bc7ee8cc64fd97bcb1a2",
+  "function": "commit_conversation",
+  "baseline": "SQL-0384",
+  "engine": "MySQL",
+  "decision": "素材与创作计划按原始版本和内容摘要迁移，证据缺失应拒绝。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_creative_plan_page",
+  "variants": [
+   [
+    "SELECT run_id,plan_version,content_hash,mtime,CASE WHEN OCTET_LENGTH(script_doc)<=49152 THEN SHA2(CAST(script_doc AS CHAR CHARACTER SET utf8mb4),256) ELSE NULL END AS script_sha256 FROM creative_plans WHERE conversation_id=%s AND run_id IN (%s,%s) AND is_deleted=0 LIMIT 100",
+    [
+     [
+      "creative_plans",
+      "ref",
+      "idx_creative_plan_page",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0403": {
+  "source": "scripts/migrate_v6_source_data.py:394",
+  "key": "2e8dc681746709d9c296",
+  "function": "commit_conversation",
+  "baseline": "SQL-0385",
+  "engine": "MySQL",
+  "decision": "素材与创作计划按原始版本和内容摘要迁移，证据缺失应拒绝。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id",
+  "variants": [
+   [
+    "UPDATE conversations SET workspace=%s WHERE id=%s AND owner_id=%s AND mtime=%s AND is_deleted=0",
+    [
+     [
+      "conversations",
+      "range",
+      "uk_conversation_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0404": {
+  "source": "scripts/migrate_v6_source_data.py:404",
+  "key": "3f8ed4f78e541a284776",
+  "function": "commit_conversation",
+  "baseline": "SQL-0386",
+  "engine": "MySQL",
+  "decision": "素材与创作计划按原始版本和内容摘要迁移，证据缺失应拒绝。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_creative_plan",
+  "variants": [
+   [
+    "UPDATE creative_plans SET confirmed_hash=NULL,confirmation_gate_id=NULL WHERE conversation_id=%s AND run_id=%s AND is_deleted=0",
+    [
+     [
+      "creative_plans",
+      "range",
+      "uk_creative_plan",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0405": {
+  "source": "scripts/migrate_v6_source_data.py:429",
+  "key": "e81d09cac9f513767232",
+  "function": "apply_receipts",
+  "baseline": "SQL-0387",
+  "engine": "MySQL",
+  "decision": "素材与创作计划按原始版本和内容摘要迁移，证据缺失应拒绝。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT pk_id,id,owner_id,mtime,OCTET_LENGTH(workspace) AS workspace_bytes,OCTET_LENGTH(checkpoint) AS checkpoint_bytes,CASE WHEN OCTET_LENGTH(workspace)<=%s THEN workspace ELSE NULL END AS workspace,CASE WHEN OCTET_LENGTH(checkpoint)<=%s THEN checkpoint ELSE NULL END AS checkpoint FROM conversations WHERE pk_id>%s AND is_deleted=0 ORDER BY pk_id LIMIT %s",
+    [
+     [
+      "conversations",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ }
+}

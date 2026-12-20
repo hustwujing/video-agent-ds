@@ -1,0 +1,290 @@
+{
+ "SQL-0165": {
+  "source": "scripts/convert_reference_dispatch.py:14",
+  "key": "4b2be70b001f249fc3cc",
+  "function": "mark",
+  "baseline": "SQL-0161",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_runtime_protocol(protocol)",
+  "variants": [
+   [
+    "INSERT INTO runtime_protocol_state(protocol,state) VALUES(%s,%s) ON DUPLICATE KEY UPDATE state=VALUES(state),mtime=NOW(6)",
+    [
+     [
+      "runtime_protocol_state",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "9"
+ },
+ "SQL-0166": {
+  "source": "scripts/convert_reference_dispatch.py:28",
+  "key": "e130be216977ed449731",
+  "function": "_live",
+  "baseline": "SQL-0162",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_owner_created",
+  "variants": [
+   [
+    "SELECT id FROM conversations WHERE id IN %s AND is_deleted=0 LIMIT %s",
+    [
+     [
+      "conversations",
+      "index",
+      "ix_owner_created",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "38"
+ },
+ "SQL-0167": {
+  "source": "scripts/convert_reference_dispatch.py:38",
+  "key": "f21cd108207bbd3fd5b9",
+  "function": "_attempts",
+  "baseline": "SQL-0163",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT pk_id,id,conversation_id,kind,JSON_CONTAINS_PATH(payload,'one','$.ref_id') AS has_ref,CASE WHEN OCTET_LENGTH(JSON_UNQUOTE(JSON_EXTRACT(payload,'$.ref_id')))<=100 THEN JSON_UNQUOTE(JSON_EXTRACT(payload,'$.ref_id')) END AS ref_id FROM media_jobs FORCE INDEX(PRIMARY) WHERE pk_id>%s ORDER BY pk_id LIMIT %s",
+    [
+     [
+      "media_jobs",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "26"
+ },
+ "SQL-0168": {
+  "source": "scripts/convert_reference_dispatch.py:68",
+  "key": "de6327795b11518a2c50",
+  "function": "_url_groups",
+  "baseline": "SQL-0164",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT pk_id,id,conversation_id,turn_id,kind,status,is_deleted,LEFT(JSON_UNQUOTE(JSON_EXTRACT(result,'$.mode')),16) AS mode,JSON_CONTAINS_PATH(result,'one','$.ref_id') AS has_ref,CASE WHEN OCTET_LENGTH(JSON_UNQUOTE(JSON_EXTRACT(result,'$.ref_id')))<=100 THEN JSON_UNQUOTE(JSON_EXTRACT(result,'$.ref_id')) END AS ref_id FROM media_jobs FORCE INDEX(PRIMARY) WHERE pk_id>%s ORDER BY pk_id LIMIT %s",
+    [
+     [
+      "media_jobs",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "29"
+ },
+ "SQL-0169": {
+  "source": "scripts/convert_reference_dispatch.py:90",
+  "key": "03c851e8bafe968a5101",
+  "function": "_url_groups",
+  "baseline": "SQL-0165",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_research_group",
+  "variants": [
+   [
+    "SELECT group_id,conversation_id,discovery_job_id,discovery_turn_id FROM research_selection_groups FORCE INDEX(uk_research_group) WHERE group_id IN %s AND modality='video' AND state='pending' AND confirmation_gate_id IS NULL AND confirmation_revision IS NULL AND is_deleted=0 LIMIT %s",
+    [
+     [
+      "research_selection_groups",
+      "range",
+      "uk_research_group",
+      2,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-0170": {
+  "source": "scripts/convert_reference_dispatch.py:97",
+  "key": "554c30bf5eafd900d066",
+  "function": "_url_groups",
+  "baseline": "SQL-0166",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_research_candidate",
+  "variants": [
+   [
+    "SELECT group_id,conversation_id,ref_token,selected,usable FROM research_selection_candidates FORCE INDEX(uk_research_candidate) WHERE group_id IN %s AND is_deleted=0 ORDER BY group_id,ref_token LIMIT %s",
+    [
+     [
+      "research_selection_candidates",
+      "range",
+      "uk_research_candidate",
+      2,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0171": {
+  "source": "scripts/convert_reference_dispatch.py:113",
+  "key": "32823564d5870740c356",
+  "function": "_url_groups",
+  "baseline": "SQL-0167",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_research_group",
+  "variants": [
+   [
+    "UPDATE research_selection_groups SET state='available',mtime=mtime WHERE group_id=%s AND conversation_id=%s AND discovery_job_id=%s AND discovery_turn_id=%s AND modality='video' AND state='pending' AND confirmation_gate_id IS NULL AND confirmation_revision IS NULL AND is_deleted=0",
+    [
+     [
+      "research_selection_groups",
+      "range",
+      "uk_research_group",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0172": {
+  "source": "scripts/convert_reference_dispatch.py:126",
+  "key": "f7e8bd54fc03cf49a04d",
+  "function": "_selections",
+  "baseline": "SQL-0168",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT id,conversation_id,gate_id,is_deleted,LEFT(JSON_UNQUOTE(JSON_EXTRACT(result,'$.status')),32) AS status,LEFT(JSON_UNQUOTE(JSON_EXTRACT(result,'$.response.action')),16) AS action,JSON_EXTRACT(result,'$.revision') AS revision,CASE WHEN OCTET_LENGTH(JSON_EXTRACT(result,'$.response.selected_ids'))<=%s THEN JSON_EXTRACT(result,'$.response.selected_ids') END AS selected FROM interaction_receipts FORCE INDEX(PRIMARY) WHERE id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "interaction_receipts",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "18"
+ },
+ "SQL-0173": {
+  "source": "scripts/convert_reference_dispatch.py:142",
+  "key": "101a79538b167986bbde",
+  "function": "_selections",
+  "baseline": "SQL-0169",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_interaction_gate",
+  "variants": [
+   [
+    "SELECT gate_id,conversation_id,state,revision,LEFT(JSON_UNQUOTE(JSON_EXTRACT(content,'$.gate_type')),32) AS gate_type,LEFT(JSON_UNQUOTE(JSON_EXTRACT(content,'$.media_modality')),16) AS modality,LEFT(JSON_UNQUOTE(JSON_EXTRACT(content,'$.research_group_id')),33) AS group_id,CASE WHEN OCTET_LENGTH(JSON_EXTRACT(content,'$.options[*].id'))<=%s THEN JSON_EXTRACT(content,'$.options[*].id') END AS option_ids,CASE WHEN OCTET_LENGTH(JSON_EXTRACT(content,'$.options[*].ref_token'))<=%s THEN JSON_EXTRACT(content,'$.options[*].ref_token') END AS tokens FROM interaction_gates FORCE INDEX(uk_interaction_gate) WHERE gate_id IN %s AND is_deleted=0 LIMIT %s",
+    [
+     [
+      "interaction_gates",
+      "range",
+      "uk_interaction_gate",
+      2,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0174": {
+  "source": "scripts/convert_reference_dispatch.py:156",
+  "key": "c8d6355bf55739d0c314",
+  "function": "_selections",
+  "baseline": "SQL-0170",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_research_group",
+  "variants": [
+   [
+    "SELECT group_id,conversation_id,state,confirmation_gate_id,confirmation_revision FROM research_selection_groups FORCE INDEX(uk_research_group) WHERE group_id IN %s AND is_deleted=0 LIMIT %s",
+    [
+     [
+      "research_selection_groups",
+      "range",
+      "uk_research_group",
+      2,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0175": {
+  "source": "scripts/convert_reference_dispatch.py:160",
+  "key": "57c236df373e608cdf2b",
+  "function": "_selections",
+  "baseline": "SQL-0171",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_research_candidate",
+  "variants": [
+   [
+    "SELECT conversation_id,group_id,ref_token FROM research_selection_candidates FORCE INDEX(uk_research_candidate) WHERE group_id IN %s AND selected=1 AND usable=1 AND is_deleted=0 ORDER BY group_id,ref_token LIMIT %s",
+    [
+     [
+      "research_selection_candidates",
+      "range",
+      "uk_research_candidate",
+      2,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0176": {
+  "source": "scripts/convert_reference_dispatch.py:194",
+  "key": "bd353239ada66e10d2de",
+  "function": "_selections",
+  "baseline": "SQL-0172",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_reference_dispatch(conversation_id,ref_id)",
+  "variants": [
+   [
+    "INSERT IGNORE INTO reference_analysis_dispatches(conversation_id,ref_id,group_id,confirmation_gate_id,confirmation_revision,state) VALUES(%s,%s,%s,%s,%s,'pending')",
+    [
+     [
+      "reference_analysis_dispatches",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "7"
+ }
+}

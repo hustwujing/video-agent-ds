@@ -1,0 +1,146 @@
+{
+ "SQL-0733": {
+  "source": "shared/library_paths.py:131",
+  "key": "ccd485bf3b783a9942b5",
+  "function": "attach_item",
+  "baseline": "SQL-0712",
+  "engine": "MySQL",
+  "decision": "素材路径按固定版本引用，不能借用其他会话授权。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_item_version(item_id=,item_version=)",
+  "variants": [
+   [
+    "SELECT descriptor FROM material_item_versions WHERE item_id=%s AND item_version=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0734": {
+  "source": "shared/library_paths.py:160",
+  "key": "c98fbe070b4586dd459d",
+  "function": "attach_task_refs",
+  "baseline": "SQL-0713",
+  "engine": "MySQL",
+  "decision": "素材路径按固定版本引用，不能借用其他会话授权。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_task_ref",
+  "variants": [
+   [
+    "SELECT item_id,item_version FROM material_task_refs WHERE ref_type=%s AND task_id=%s AND active=1 AND is_deleted=0 ORDER BY id LIMIT %s",
+    [
+     [
+      "material_task_refs",
+      "ref",
+      "uk_material_task_ref",
+      1,
+      "Using index condition; Using where; Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0735": {
+  "source": "shared/library_paths.py:182",
+  "key": "0e3b247c84ce0bfdaf5d",
+  "function": "borrow_library_path",
+  "baseline": "SQL-0714",
+  "engine": "MySQL",
+  "decision": "素材路径按固定版本引用，不能借用其他会话授权。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_material_ref",
+  "variants": [
+   [
+    "SELECT item_id,item_version FROM conversation_material_refs WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT %s",
+    [
+     [
+      "conversation_material_refs",
+      "ref",
+      "uk_conversation_material_ref",
+      1,
+      "Using index condition; Using where; Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0736": {
+  "source": "shared/library_paths.py:188",
+  "key": "dd9c08e6d93d206728e0",
+  "function": "borrow_library_path",
+  "baseline": "SQL-0715",
+  "engine": "MySQL",
+  "decision": "素材路径按固定版本引用，不能借用其他会话授权。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_item_version",
+  "variants": [
+   [
+    "SELECT item_id,item_version,descriptor FROM material_item_versions WHERE (item_id,item_version) IN ((%s,%s),(%s,%s)) AND is_deleted=0",
+    [
+     [
+      "material_item_versions",
+      "range",
+      "uk_material_item_version",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0737": {
+  "source": "shared/library_paths.py:196",
+  "key": "eb2fc7ad7f4789853fc2",
+  "function": "borrow_library_path",
+  "baseline": "SQL-0716",
+  "engine": "MySQL",
+  "decision": "素材路径按固定版本引用，不能借用其他会话授权。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_list",
+  "variants": [
+   [
+    "SELECT id,current_version FROM material_items WHERE slug=%s AND kind IN %s AND is_deleted=0 LIMIT 2",
+    [
+     [
+      "material_items",
+      "ref",
+      "idx_material_list",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0738": {
+  "source": "shared/library_paths.py:232",
+  "key": "0651fdf9006233c1f51a",
+  "function": "pinned_conversation",
+  "baseline": "SQL-0717",
+  "engine": "MySQL",
+  "decision": "素材路径按固定版本引用，不能借用其他会话授权。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_material_ref",
+  "variants": [
+   [
+    "SELECT item_id,item_version FROM conversation_material_refs WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT %s",
+    [
+     [
+      "conversation_material_refs",
+      "ref",
+      "uk_conversation_material_ref",
+      1,
+      "Using index condition; Using where; Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ }
+}

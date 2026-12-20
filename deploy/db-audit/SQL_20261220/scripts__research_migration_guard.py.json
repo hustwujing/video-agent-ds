@@ -1,0 +1,503 @@
+{
+ "SQL-0429": {
+  "source": "scripts/research_migration_guard.py:63",
+  "key": "e71e90f6783ef58261b9",
+  "function": "rows",
+  "baseline": "SQL-0411",
+  "engine": "MySQL",
+  "decision": "离线证明库核对完整行及稳定列，临时 SQLite 损坏后须重建证明。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT id,OCTET_LENGTH(content)+COALESCE(OCTET_LENGTH(response),0)+COALESCE(OCTET_LENGTH(refresh_selection),0)+2048 AS row_bytes FROM interaction_gates WHERE id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "interaction_gates",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "76"
+ },
+ "SQL-0430": {
+  "source": "scripts/research_migration_guard.py:71",
+  "key": "7eabc8cb75242abc4d1d",
+  "function": "rows",
+  "baseline": "SQL-0412",
+  "engine": "MySQL",
+  "decision": "离线证明库核对完整行及稳定列，临时 SQLite 损坏后须重建证明。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id",
+  "variants": [
+   [
+    "SELECT * FROM media_jobs WHERE id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "media_jobs",
+      "range",
+      "uk_media_id",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "108"
+ },
+ "SQL-0431": {
+  "source": "scripts/research_migration_guard.py:91",
+  "key": "274bac7db7a63d008c12",
+  "function": "ExactChanges.__init__",
+  "baseline": "SQL-0413",
+  "engine": "MySQL",
+  "decision": "离线证明库核对完整行及稳定列，临时 SQLite 损坏后须重建证明。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "参见分支计划（无简单等值前缀）",
+  "variants": [
+   [
+    "SELECT NOW(6) AS observed_at",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "No tables used"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "22"
+ },
+ "SQL-0432": {
+  "source": "scripts/research_migration_guard.py:95",
+  "key": "6f8d9fdfd95d4dee8ec1",
+  "function": "ExactChanges.__init__",
+  "baseline": "SQL-0414",
+  "engine": "SQLite",
+  "decision": "离线证明库核对完整行及稳定列，临时 SQLite 损坏后须重建证明。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "CREATE TABLE proofs(table_name TEXT NOT NULL,row_id INTEGER NOT NULL,full_hash TEXT NOT NULL,stable_hash TEXT NOT NULL,mode TEXT NOT NULL,expected INTEGER,PRIMARY KEY(table_name,row_id)) WITHOUT ROWID",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0433": {
+  "source": "scripts/research_migration_guard.py:97",
+  "key": "a3ea849bc8352aa1d71a",
+  "function": "ExactChanges.__init__",
+  "baseline": "SQL-0415",
+  "engine": "SQLite",
+  "decision": "离线证明库核对完整行及稳定列，临时 SQLite 损坏后须重建证明。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "CREATE TABLE targets(gate_id TEXT PRIMARY KEY,conversation_id TEXT NOT NULL) WITHOUT ROWID",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0434": {
+  "source": "scripts/research_migration_guard.py:98",
+  "key": "76cf9cb0f680aed1378c",
+  "function": "ExactChanges.__init__",
+  "baseline": "SQL-0416",
+  "engine": "SQLite",
+  "decision": "离线证明库核对完整行及稳定列，临时 SQLite 损坏后须重建证明。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "CREATE TABLE deltas(item_id INTEGER NOT NULL,item_version INTEGER NOT NULL,n INTEGER NOT NULL,PRIMARY KEY(item_id,item_version)) WITHOUT ROWID",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0435": {
+  "source": "scripts/research_migration_guard.py:101",
+  "key": "adf3f099f9cfd048973b",
+  "function": "ExactChanges.__init__",
+  "baseline": "SQL-0417",
+  "engine": "SQLite",
+  "decision": "离线证明库核对完整行及稳定列，临时 SQLite 损坏后须重建证明。参数和函数与逐条复核基线一致，已复验本地实现。 关注 本地证明或盘点需要遍历集合，临时盘和作业总时长取决于数据规模",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "SELECT COALESCE(SUM(n),0) FROM deltas",
+    [
+     [
+      3,
+      0,
+      0,
+      "SCAN deltas"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0436": {
+  "source": "scripts/research_migration_guard.py:119",
+  "key": "566a1153a9ef7f8e65a5",
+  "function": "ExactChanges.capture",
+  "baseline": "SQL-0418",
+  "engine": "SQLite",
+  "decision": "离线证明库核对完整行及稳定列，临时 SQLite 损坏后须重建证明。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "INSERT INTO targets(gate_id,conversation_id) VALUES(?,?)",
+    [
+     "sqlite opcodes",
+     19
+    ]
+   ]
+  ]
+ },
+ "SQL-0437": {
+  "source": "scripts/research_migration_guard.py:124",
+  "key": "ab9eaef19d4a991f39ca",
+  "function": "ExactChanges.capture",
+  "baseline": "SQL-0419",
+  "engine": "SQLite",
+  "decision": "离线证明库核对完整行及稳定列，临时 SQLite 损坏后须重建证明。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "SELECT conversation_id FROM targets WHERE gate_id=?",
+    [
+     [
+      2,
+      0,
+      0,
+      "SEARCH targets USING PRIMARY KEY (gate_id=?)"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0438": {
+  "source": "scripts/research_migration_guard.py:127",
+  "key": "2553ee8223c1b83c6109",
+  "function": "ExactChanges.capture",
+  "baseline": "SQL-0420",
+  "engine": "SQLite",
+  "decision": "离线证明库核对完整行及稳定列，临时 SQLite 损坏后须重建证明。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "INSERT INTO deltas(item_id,item_version,n) VALUES(?,?,1) ON CONFLICT(item_id,item_version) DO UPDATE SET n=n+1",
+    [
+     "sqlite opcodes",
+     37
+    ]
+   ]
+  ]
+ },
+ "SQL-0439": {
+  "source": "scripts/research_migration_guard.py:130",
+  "key": "9837b02eebb7d3d32dd7",
+  "function": "ExactChanges.capture",
+  "baseline": "SQL-0421",
+  "engine": "SQLite",
+  "decision": "离线证明库核对完整行及稳定列，临时 SQLite 损坏后须重建证明。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "SELECT n FROM deltas WHERE item_id=? AND item_version=?",
+    [
+     [
+      2,
+      0,
+      0,
+      "SEARCH deltas USING PRIMARY KEY (item_id=? AND item_version=?)"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0440": {
+  "source": "scripts/research_migration_guard.py:138",
+  "key": "1c1fcca08f2383de16ac",
+  "function": "ExactChanges.capture",
+  "baseline": "SQL-0422",
+  "engine": "SQLite",
+  "decision": "离线证明库核对完整行及稳定列，临时 SQLite 损坏后须重建证明。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "UPDATE deltas SET n=-n WHERE item_id=? AND item_version=?",
+    [
+     [
+      4,
+      0,
+      0,
+      "SEARCH deltas USING PRIMARY KEY (item_id=? AND item_version=?)"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0441": {
+  "source": "scripts/research_migration_guard.py:142",
+  "key": "3897226f27522ea98c16",
+  "function": "ExactChanges.capture",
+  "baseline": "SQL-0423",
+  "engine": "SQLite",
+  "decision": "离线证明库核对完整行及稳定列，临时 SQLite 损坏后须重建证明。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "INSERT INTO proofs(table_name,row_id,full_hash,stable_hash,mode,expected) VALUES(?,?,?,?,?,?)",
+    [
+     "sqlite opcodes",
+     30
+    ]
+   ]
+  ]
+ },
+ "SQL-0442": {
+  "source": "scripts/research_migration_guard.py:144",
+  "key": "fd7f7c8806934a135efc",
+  "function": "ExactChanges.capture",
+  "baseline": "SQL-0424",
+  "engine": "SQLite",
+  "decision": "离线证明库核对完整行及稳定列，临时 SQLite 损坏后须重建证明。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "INSERT INTO proofs(table_name,row_id,full_hash,stable_hash,mode,expected) VALUES(?,?,?,?,?,?)",
+    [
+     "sqlite opcodes",
+     30
+    ]
+   ]
+  ]
+ },
+ "SQL-0443": {
+  "source": "scripts/research_migration_guard.py:146",
+  "key": "75571088d5fa683ffa5c",
+  "function": "ExactChanges.capture",
+  "baseline": "SQL-0425",
+  "engine": "SQLite",
+  "decision": "离线证明库核对完整行及稳定列，临时 SQLite 损坏后须重建证明。参数和函数与逐条复核基线一致，已复验本地实现。 关注 本地证明或盘点需要遍历集合，临时盘和作业总时长取决于数据规模",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "SELECT item_id,item_version,n FROM deltas WHERE n>0 LIMIT 1",
+    [
+     [
+      3,
+      0,
+      0,
+      "SCAN deltas"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0444": {
+  "source": "scripts/research_migration_guard.py:148",
+  "key": "669b14c8034b0bcf3a90",
+  "function": "ExactChanges.capture",
+  "baseline": "SQL-0426",
+  "engine": "SQLite",
+  "decision": "离线证明库核对完整行及稳定列，临时 SQLite 损坏后须重建证明。参数和函数与逐条复核基线一致，已复验本地实现。 关注 本地证明或盘点需要遍历集合，临时盘和作业总时长取决于数据规模",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "UPDATE deltas SET n=-n",
+    [
+     [
+      4,
+      0,
+      0,
+      "SCAN deltas"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0445": {
+  "source": "scripts/research_migration_guard.py:152",
+  "key": "899c110c41ab2d036930",
+  "function": "ExactChanges.verify",
+  "baseline": "SQL-0427",
+  "engine": "MySQL",
+  "decision": "离线证明库核对完整行及稳定列，临时 SQLite 损坏后须重建证明。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "参见分支计划（无简单等值前缀）",
+  "variants": [
+   [
+    "SELECT NOW(6) AS observed_at",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "No tables used"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "19"
+ },
+ "SQL-0446": {
+  "source": "scripts/research_migration_guard.py:156",
+  "key": "9b69091adb035d532fce",
+  "function": "ExactChanges.verify",
+  "baseline": "SQL-0428",
+  "engine": "SQLite",
+  "decision": "离线证明库核对完整行及稳定列，临时 SQLite 损坏后须重建证明。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "SELECT row_id FROM proofs WHERE table_name=? ORDER BY row_id",
+    [
+     [
+      3,
+      0,
+      0,
+      "SEARCH proofs USING PRIMARY KEY (table_name=?)"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0447": {
+  "source": "scripts/research_migration_guard.py:163",
+  "key": "b3e300555e3fe7c71e31",
+  "function": "ExactChanges.verify",
+  "baseline": "SQL-0429",
+  "engine": "SQLite",
+  "decision": "离线证明库核对完整行及稳定列，临时 SQLite 损坏后须重建证明。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "SELECT full_hash,stable_hash,mode,expected FROM proofs WHERE table_name=? AND row_id=?",
+    [
+     [
+      2,
+      0,
+      0,
+      "SEARCH proofs USING PRIMARY KEY (table_name=? AND row_id=?)"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0448": {
+  "source": "scripts/research_migration_guard.py:181",
+  "key": "41ea10c0ea2a6c290d76",
+  "function": "ExactChanges.verify",
+  "baseline": "SQL-0430",
+  "engine": "SQLite",
+  "decision": "离线证明库核对完整行及稳定列，临时 SQLite 损坏后须重建证明。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "SELECT COUNT(*) FROM proofs WHERE table_name=?",
+    [
+     [
+      3,
+      0,
+      0,
+      "SEARCH proofs USING PRIMARY KEY (table_name=?)"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0449": {
+  "source": "scripts/research_migration_guard.py:202",
+  "key": "d8b1c4ed13f494231d43",
+  "function": "exact_changes",
+  "baseline": "SQL-0431",
+  "engine": "SQLite",
+  "decision": "离线证明库核对完整行及稳定列，临时 SQLite 损坏后须重建证明。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "PRAGMA page_size=4096",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0450": {
+  "source": "scripts/research_migration_guard.py:203",
+  "key": "46d34607696f8a2c4820",
+  "function": "exact_changes",
+  "baseline": "SQL-0432",
+  "engine": "SQLite",
+  "decision": "离线证明库核对完整行及稳定列，临时 SQLite 损坏后须重建证明。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "PRAGMA cache_size=-4096",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0451": {
+  "source": "scripts/research_migration_guard.py:204",
+  "key": "194ea2f296cd3e3058ac",
+  "function": "exact_changes",
+  "baseline": "SQL-0433",
+  "engine": "SQLite",
+  "decision": "离线证明库核对完整行及稳定列，临时 SQLite 损坏后须重建证明。参数和函数与逐条复核基线一致，已复验本地实现。 关注 关闭持久化保护的临时库不能当作恢复权威，异常退出后重建",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "PRAGMA journal_mode=OFF",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0452": {
+  "source": "scripts/research_migration_guard.py:205",
+  "key": "a1412b0482b22952a23c",
+  "function": "exact_changes",
+  "baseline": "SQL-0434",
+  "engine": "SQLite",
+  "decision": "离线证明库核对完整行及稳定列，临时 SQLite 损坏后须重建证明。参数和函数与逐条复核基线一致，已复验本地实现。 关注 关闭持久化保护的临时库不能当作恢复权威，异常退出后重建",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "PRAGMA synchronous=OFF",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0453": {
+  "source": "scripts/research_migration_guard.py:206",
+  "key": "7185b3352607c278ed05",
+  "function": "exact_changes",
+  "baseline": "SQL-0435",
+  "engine": "SQLite",
+  "decision": "离线证明库核对完整行及稳定列，临时 SQLite 损坏后须重建证明。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "PRAGMA temp_store=MEMORY",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0454": {
+  "source": "scripts/research_migration_guard.py:207",
+  "key": "67803eefd19349d25718",
+  "function": "exact_changes",
+  "baseline": "SQL-0436",
+  "engine": "SQLite",
+  "decision": "离线证明库核对完整行及稳定列，临时 SQLite 损坏后须重建证明。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "PRAGMA max_page_count=65536",
+    "executescript"
+   ]
+  ]
+ }
+}

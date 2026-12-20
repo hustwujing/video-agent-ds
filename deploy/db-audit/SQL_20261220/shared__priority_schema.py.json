@@ -1,0 +1,24 @@
+{
+ "SQL-1134": {
+  "source": "shared/priority_schema.py:24",
+  "key": "c2d3ff38580d4bb2d7d2",
+  "function": "require_ready",
+  "baseline": "SQL-1109",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。优先级版本以数据库为准，缓存失效不能改变业务权限",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "56"
+ },
+ "SQL-1135": {
+  "source": "shared/priority_schema.py:29",
+  "key": "8889c2d18faddfd30630",
+  "function": "require_ready",
+  "baseline": "SQL-1110",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。优先级版本以数据库为准，缓存失效不能改变业务权限",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "56"
+ }
+}

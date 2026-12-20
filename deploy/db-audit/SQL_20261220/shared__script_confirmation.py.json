@@ -1,0 +1,242 @@
+{
+ "SQL-1286": {
+  "source": "shared/script_confirmation.py:27",
+  "key": "246213305a5f1debfb9b",
+  "function": "current_writer",
+  "baseline": "SQL-1260",
+  "engine": "MySQL",
+  "decision": "剧本确认须匹配原编剧版本、素材快照及交接凭据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_scriptwriter_task(task_id=) / idx_scriptwriter_conversation(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT task_id,status,revision,artifact_version,content_hash FROM scriptwriter_tasks WHERE task_id=%s AND conversation_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "24"
+ },
+ "SQL-1287": {
+  "source": "shared/script_confirmation.py:41",
+  "key": "deac48b12cbb0718932d",
+  "function": "record_writer_confirmation",
+  "baseline": "SQL-1261",
+  "engine": "MySQL",
+  "decision": "剧本确认须匹配原编剧版本、素材快照及交接凭据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_scriptwriter_task",
+  "variants": [
+   [
+    "UPDATE scriptwriter_tasks SET confirmed_artifact_version=artifact_version,confirmed_hash=content_hash,confirmation_gate_id=%s WHERE task_id=%s AND revision=%s AND is_deleted=0",
+    [
+     [
+      "scriptwriter_tasks",
+      "range",
+      "uk_scriptwriter_task",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-1288": {
+  "source": "shared/script_confirmation.py:83",
+  "key": "b2d5beac707e1e2716a6",
+  "function": "validate_handoff",
+  "baseline": "SQL-1262",
+  "engine": "MySQL",
+  "decision": "剧本确认须匹配原编剧版本、素材快照及交接凭据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_scriptwriter_task(task_id=)",
+  "variants": [
+   [
+    "SELECT confirmed_artifact_version,confirmed_hash,confirmation_gate_id FROM scriptwriter_tasks WHERE task_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-1289": {
+  "source": "shared/script_confirmation.py:96",
+  "key": "bebd5fc73e98417a00b4",
+  "function": "material_snapshot",
+  "baseline": "SQL-1263",
+  "engine": "MySQL",
+  "decision": "剧本确认须匹配原编剧版本、素材快照及交接凭据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_material_ref",
+  "variants": [
+   [
+    "SELECT item_id,item_version FROM conversation_material_refs WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT %s",
+    [
+     [
+      "conversation_material_refs",
+      "ref",
+      "uk_conversation_material_ref",
+      1,
+      "Using index condition; Using where; Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "27"
+ },
+ "SQL-1290": {
+  "source": "shared/script_confirmation.py:110",
+  "key": "2a3f59a64c757fb55fc6",
+  "function": "inherit",
+  "baseline": "SQL-1264",
+  "engine": "MySQL",
+  "decision": "剧本确认须匹配原编剧版本、素材快照及交接凭据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_creative_plan",
+  "variants": [
+   [
+    "UPDATE creative_plans SET confirmed_hash=content_hash,confirmation_gate_id=%s WHERE conversation_id=%s AND run_id=%s AND content_hash=%s AND is_deleted=0",
+    [
+     [
+      "creative_plans",
+      "range",
+      "uk_creative_plan",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-1291": {
+  "source": "shared/script_confirmation.py:141",
+  "key": "2f7138564b34b36c82da",
+  "function": "sync",
+  "baseline": "SQL-1265",
+  "engine": "MySQL",
+  "decision": "剧本确认须匹配原编剧版本、素材快照及交接凭据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_creative_plan(conversation_id=,run_id=) / idx_creative_plan_page(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT content_hash,confirmed_hash,plan_version FROM creative_plans WHERE conversation_id=%s AND run_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "57"
+ },
+ "SQL-1292": {
+  "source": "shared/script_confirmation.py:149",
+  "key": "9563cd510a2095ba8d26",
+  "function": "sync",
+  "baseline": "SQL-1266",
+  "engine": "MySQL",
+  "decision": "剧本确认须匹配原编剧版本、素材快照及交接凭据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_creative_plan",
+  "variants": [
+   [
+    "UPDATE creative_plans SET plan_version=%s WHERE conversation_id=%s AND run_id=%s AND is_deleted=0",
+    [
+     [
+      "creative_plans",
+      "range",
+      "uk_creative_plan",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "14"
+ },
+ "SQL-1293": {
+  "source": "shared/script_confirmation.py:152",
+  "key": "a41af5bcef53219b4b54",
+  "function": "sync",
+  "baseline": "SQL-1267",
+  "engine": "MySQL",
+  "decision": "剧本确认须匹配原编剧版本、素材快照及交接凭据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_creative_plan(conversation_id,run_id)",
+  "variants": [
+   [
+    "INSERT INTO creative_plans(conversation_id,run_id,plan_version,content_hash,script_doc) VALUES(%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE plan_version=VALUES(plan_version),content_hash=VALUES(content_hash),script_doc=VALUES(script_doc),confirmed_hash=NULL,confirmation_gate_id=NULL,is_deleted=0",
+    [
+     [
+      "creative_plans",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "38"
+ },
+ "SQL-1294": {
+  "source": "shared/script_confirmation.py:161",
+  "key": "9a58db9de823b4c948b3",
+  "function": "read",
+  "baseline": "SQL-1268",
+  "engine": "MySQL",
+  "decision": "剧本确认须匹配原编剧版本、素材快照及交接凭据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_creative_plan(conversation_id=,run_id=) / idx_creative_plan_page(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT run_id,plan_version,content_hash,script_doc,confirmed_hash FROM creative_plans WHERE conversation_id=%s AND run_id=%s AND is_deleted=0 LIMIT 1",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "55"
+ },
+ "SQL-1295": {
+  "source": "shared/script_confirmation.py:178",
+  "key": "be1e0539e1063c3edeb3",
+  "function": "record_confirmation",
+  "baseline": "SQL-1269",
+  "engine": "MySQL",
+  "decision": "剧本确认须匹配原编剧版本、素材快照及交接凭据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_creative_plan",
+  "variants": [
+   [
+    "UPDATE creative_plans SET confirmed_hash=content_hash,confirmation_gate_id=%s WHERE conversation_id=%s AND run_id=%s AND content_hash=%s AND is_deleted=0",
+    [
+     [
+      "creative_plans",
+      "range",
+      "uk_creative_plan",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "7"
+ }
+}

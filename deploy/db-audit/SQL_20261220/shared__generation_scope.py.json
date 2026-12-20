@@ -1,0 +1,170 @@
+{
+ "SQL-0693": {
+  "source": "shared/generation_scope.py:218",
+  "key": "9085b8b4281346fabd38",
+  "function": "read",
+  "baseline": "SQL-0672",
+  "engine": "MySQL",
+  "decision": "进度、授权及执行代次绑定当前任务，过期操作不能回写。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_generation_plan(conversation_id=,run_id=) / idx_generation_plan_page(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT run_id,plan_version,targets,creative_hash FROM generation_plans WHERE conversation_id=%s AND run_id=%s AND is_deleted=0 LIMIT 1",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "155"
+ },
+ "SQL-0694": {
+  "source": "shared/generation_scope.py:236",
+  "key": "4a3604e0eeccdf21685f",
+  "function": "sync",
+  "baseline": "SQL-0673",
+  "engine": "MySQL",
+  "decision": "进度、授权及执行代次绑定当前任务，过期操作不能回写。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_generation_plan(conversation_id,run_id)",
+  "variants": [
+   [
+    "INSERT INTO generation_plans(conversation_id,run_id,plan_version,targets,creative_hash) VALUES(%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE plan_version=VALUES(plan_version),targets=VALUES(targets),creative_hash=VALUES(creative_hash),is_deleted=0",
+    [
+     [
+      "generation_plans",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0695": {
+  "source": "shared/generation_scope.py:241",
+  "key": "cfe0b1c968165eef1b87",
+  "function": "sync",
+  "baseline": "SQL-0674",
+  "engine": "MySQL",
+  "decision": "进度、授权及执行代次绑定当前任务，过期操作不能回写。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 验证 状态查询对照中未见与 C7 相同的扫描放大，仅限 statusprobe.json 的指定分布与参数",
+  "access": "ix_approval_conv",
+  "variants": [
+   [
+    "SELECT id,scope FROM approvals FORCE INDEX(ix_approval_conv) WHERE conversation_id=%s AND run_id=%s AND status IN ('pending','approved') AND is_deleted=0 ORDER BY id LIMIT %s",
+    [
+     [
+      "approvals",
+      "range",
+      "ix_approval_conv",
+      2,
+      "Using index condition; Using where; Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "248"
+ },
+ "SQL-0696": {
+  "source": "shared/generation_scope.py:250",
+  "key": "34ba0f1715b38a13f659",
+  "function": "sync",
+  "baseline": "SQL-0675",
+  "engine": "MySQL",
+  "decision": "进度、授权及执行代次绑定当前任务，过期操作不能回写。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_approval_id",
+  "variants": [
+   [
+    "UPDATE approvals SET status='invalidated' WHERE conversation_id=%s AND id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "approvals",
+      "range",
+      "uk_approval_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "9"
+ },
+ "SQL-0697": {
+  "source": "shared/generation_scope.py:258",
+  "key": "3470774c43e0d8b043db",
+  "function": "job_scope",
+  "baseline": "SQL-0676",
+  "engine": "MySQL",
+  "decision": "进度、授权及执行代次绑定当前任务，过期操作不能回写。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_approval_id(id=) / ix_approval_run_status(conversation_id=,run_id=,is_deleted=) / ix_approval_conv(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT scope,status,consumed_job_id FROM approvals WHERE id=%s AND conversation_id=%s AND run_id=%s AND is_deleted=0 LIMIT 1",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "107"
+ },
+ "SQL-0698": {
+  "source": "shared/generation_scope.py:300",
+  "key": "131f5ca6067799009951",
+  "function": "stage_execution",
+  "baseline": "SQL-0677",
+  "engine": "MySQL",
+  "decision": "进度、授权及执行代次绑定当前任务，过期操作不能回写。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_provider_request",
+  "variants": [
+   [
+    "SELECT pk_id FROM provider_attempts WHERE job_id=%s AND is_deleted=0 LIMIT 1",
+    [
+     [
+      "provider_attempts",
+      "ref",
+      "uk_provider_request",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0699": {
+  "source": "shared/generation_scope.py:306",
+  "key": "b3ec9bb99e0c4c6e6bf7",
+  "function": "stage_execution",
+  "baseline": "SQL-0678",
+  "engine": "MySQL",
+  "decision": "进度、授权及执行代次绑定当前任务，过期操作不能回写。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_provider_request",
+  "variants": [
+   [
+    "SELECT request_key,item_id,task_id,state,receipt FROM provider_attempts WHERE job_id=%s AND is_deleted=0 ORDER BY request_key LIMIT %s",
+    [
+     [
+      "provider_attempts",
+      "ref",
+      "uk_provider_request",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ }
+}

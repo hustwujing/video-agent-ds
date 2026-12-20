@@ -1,0 +1,96 @@
+{
+ "SQL-0146": {
+  "source": "scripts/close_unknown_provider_requests.py:48",
+  "key": "d35cc19ed789c4ec6056",
+  "function": "apply",
+  "baseline": "SQL-0142",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。未知请求只能按授权明细关闭，不抹去计费和审计",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0147": {
+  "source": "scripts/close_unknown_provider_requests.py:49",
+  "key": "b79c730768435322c66e",
+  "function": "apply",
+  "baseline": "SQL-0143",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。未知请求只能按授权明细关闭，不抹去计费和审计",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0148": {
+  "source": "scripts/close_unknown_provider_requests.py:50",
+  "key": "3892755983f30547d373",
+  "function": "apply",
+  "baseline": "SQL-0144",
+  "engine": "MySQL",
+  "decision": "未知请求只能按授权明细关闭，不抹去计费和审计。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT * FROM provider_attempts WHERE pk_id IN %s ORDER BY pk_id LIMIT 101 FOR UPDATE",
+    [
+     [
+      "provider_attempts",
+      "range",
+      "PRIMARY",
+      2,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0149": {
+  "source": "scripts/close_unknown_provider_requests.py:56",
+  "key": "d8dda8bfcfb956233191",
+  "function": "apply",
+  "baseline": "SQL-0145",
+  "engine": "MySQL",
+  "decision": "未知请求只能按授权明细关闭，不抹去计费和审计。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id",
+  "variants": [
+   [
+    "SELECT id,status,phase,lease FROM media_jobs WHERE id IN %s LIMIT 101 FOR UPDATE",
+    [
+     [
+      "media_jobs",
+      "range",
+      "uk_media_id",
+      2,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0150": {
+  "source": "scripts/close_unknown_provider_requests.py:80",
+  "key": "2dab13b85d75cdcd1c9f",
+  "function": "apply",
+  "baseline": "SQL-0146",
+  "engine": "MySQL",
+  "decision": "未知请求只能按授权明细关闭，不抹去计费和审计。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE provider_attempts SET state='closed_unknown',receipt=JSON_SET(COALESCE(receipt,JSON_OBJECT()),'$.administrative_closure',CAST(%s AS JSON)) WHERE pk_id=%s AND state='unknown' AND task_id IS NULL",
+    [
+     [
+      "provider_attempts",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ }
+}

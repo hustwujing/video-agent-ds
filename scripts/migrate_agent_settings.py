@@ -96,7 +96,7 @@ def install_tables(tables, *, appended_columns=None, appended_indexes=None, modi
                             legacy = cur.fetchone()['Create Table']
                             upgrade='ALTER TABLE ' + table + ' ADD COLUMN ' + addition
                         elif index_addition:
-                            if not re.fullmatch(r'[a-z_]+ \([a-z_,]+\)',index_addition):
+                            if not re.fullmatch(r"[a-z_]+ \([a-z_,]+\)(?: COMMENT '[一-龥]+')?",index_addition):
                                 raise RuntimeError('Invalid migration index')
                             cur.execute('ALTER TABLE ' + expected + ' DROP INDEX ' + index_addition.split()[0])
                             cur.execute('SHOW CREATE TABLE ' + expected)

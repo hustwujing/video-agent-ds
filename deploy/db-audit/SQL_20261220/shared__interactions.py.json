@@ -1,0 +1,506 @@
+{
+ "SQL-0701": {
+  "source": "shared/interactions.py:165",
+  "key": "7bf99bfb7dba85c918d8",
+  "function": "_read",
+  "baseline": "SQL-0680",
+  "engine": "MySQL",
+  "decision": "交互卡按所属会话、有效期及版本确认，终态、刷新和回执同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_interaction_gate(gate_id=) / idx_interaction_page(conversation_id=,is_deleted=) / uk_interaction_dedupe(conversation_id=)",
+  "variants": [
+   [
+    "SELECT *,UNIX_TIMESTAMP(expires_at)*1000 AS expires_ms,expires_at<=NOW(6) AS expired FROM interaction_gates WHERE gate_id=%s AND conversation_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "232"
+ },
+ "SQL-0702": {
+  "source": "shared/interactions.py:172",
+  "key": "76e3e6b16e99fba44a34",
+  "function": "_terminal",
+  "baseline": "SQL-0681",
+  "engine": "MySQL",
+  "decision": "交互卡按所属会话、有效期及版本确认，终态、刷新和回执同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_interaction_gate",
+  "variants": [
+   [
+    "UPDATE interaction_gates SET state=%s,refresh_turn_id=NULL,refresh_job_id=NULL WHERE gate_id=%s AND is_deleted=0",
+    [
+     [
+      "interaction_gates",
+      "range",
+      "uk_interaction_gate",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "23"
+ },
+ "SQL-0703": {
+  "source": "shared/interactions.py:191",
+  "key": "a25cb0355bdf7cd2c6b5",
+  "function": "create",
+  "baseline": "SQL-0682",
+  "engine": "MySQL",
+  "decision": "交互卡按所属会话、有效期及版本确认，终态、刷新和回执同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_interaction_dedupe(conversation_id=,dedupe_key=) / idx_interaction_page(conversation_id=,is_deleted=) / idx_interaction_active(conversation_id=)",
+  "variants": [
+   [
+    "SELECT gate_id FROM interaction_gates WHERE conversation_id=%s AND dedupe_key=%s AND is_deleted=0 LIMIT 1",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "117"
+ },
+ "SQL-0704": {
+  "source": "shared/interactions.py:216",
+  "key": "09ac522f107170e7e311",
+  "function": "create",
+  "baseline": "SQL-0683",
+  "engine": "MySQL",
+  "decision": "交互卡按所属会话、有效期及版本确认，终态、刷新和回执同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_interaction_gate",
+  "variants": [
+   [
+    "UPDATE interaction_gates SET state='pending',content=%s,response=NULL,workspace_version=%s,turn_id=%s,dedupe_key=%s,refresh_turn_id=NULL,refresh_job_id=NULL WHERE gate_id=%s AND is_deleted=0",
+    [
+     [
+      "interaction_gates",
+      "range",
+      "uk_interaction_gate",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0705": {
+  "source": "shared/interactions.py:223",
+  "key": "a3e32d5ba03912fa9d71",
+  "function": "create",
+  "baseline": "SQL-0684",
+  "engine": "MySQL",
+  "decision": "交互卡按所属会话、有效期及版本确认，终态、刷新和回执同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 验证 状态查询对照中未见与 C7 相同的扫描放大，仅限 statusprobe.json 的指定分布与参数",
+  "access": "idx_interaction_active",
+  "variants": [
+   [
+    "SELECT gate_id FROM interaction_gates FORCE INDEX(idx_interaction_active) WHERE conversation_id=%s AND state IN ('pending','refreshing') AND is_deleted=0 ORDER BY id LIMIT 2",
+    [
+     [
+      "interaction_gates",
+      "range",
+      "idx_interaction_active",
+      2,
+      "Using index condition; Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "110"
+ },
+ "SQL-0706": {
+  "source": "shared/interactions.py:237",
+  "key": "35395c88a40aa198318a",
+  "function": "create",
+  "baseline": "SQL-0685",
+  "engine": "MySQL",
+  "decision": "交互卡按所属会话、有效期及版本确认，终态、刷新和回执同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_interaction_gate(gate_id) / uk_interaction_dedupe(conversation_id,dedupe_key)",
+  "variants": [
+   [
+    "INSERT INTO interaction_gates(gate_id,conversation_id,turn_id,dedupe_key,content,workspace_version,expires_at) VALUES(%s,%s,%s,%s,%s,%s,NOW(6)+INTERVAL %s SECOND)",
+    [
+     [
+      "interaction_gates",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "50"
+ },
+ "SQL-0707": {
+  "source": "shared/interactions.py:247",
+  "key": "c234329734c81787a307",
+  "function": "_owned",
+  "baseline": "SQL-0686",
+  "engine": "MySQL",
+  "decision": "交互卡按所属会话、有效期及版本确认，终态、刷新和回执同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=) / ix_owner_created(owner_id=,is_deleted=) / ix_conversation_owner_lease(owner_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT workspace FROM conversations WHERE id=%s AND owner_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "128"
+ },
+ "SQL-0708": {
+  "source": "shared/interactions.py:269",
+  "key": "996f1df55197221936b1",
+  "function": "respond",
+  "baseline": "SQL-0687",
+  "engine": "MySQL",
+  "decision": "交互卡按所属会话、有效期及版本确认，终态、刷新和回执同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_interaction_receipt(conversation_id=,request_id=) / idx_interaction_receipt_page(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT request_hash,result FROM interaction_receipts WHERE conversation_id=%s AND request_id=%s AND is_deleted=0 LIMIT 1",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "123"
+ },
+ "SQL-0709": {
+  "source": "shared/interactions.py:334",
+  "key": "4871d2fa9b1812511e63",
+  "function": "respond",
+  "baseline": "SQL-0688",
+  "engine": "MySQL",
+  "decision": "交互卡按所属会话、有效期及版本确认，终态、刷新和回执同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_asset_conversation_name",
+  "variants": [
+   [
+    "SELECT id,name,media_type FROM assets WHERE conversation_id=%s AND is_deleted=0 AND id IN (%s,%s) LIMIT 8",
+    [
+     [
+      "assets",
+      "ref",
+      "uk_asset_conversation_name",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0710": {
+  "source": "shared/interactions.py:379",
+  "key": "8c5dcb96839023b45cbc",
+  "function": "respond",
+  "baseline": "SQL-0689",
+  "engine": "MySQL",
+  "decision": "交互卡按所属会话、有效期及版本确认，终态、刷新和回执同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_interaction_gate",
+  "variants": [
+   [
+    "UPDATE interaction_gates SET state=%s,revision=%s,refresh_count=refresh_count+%s,refresh_turn_id=%s,refresh_job_id=NULL,refresh_selection=%s,response=%s WHERE gate_id=%s AND is_deleted=0",
+    [
+     [
+      "interaction_gates",
+      "range",
+      "uk_interaction_gate",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "93"
+ },
+ "SQL-0711": {
+  "source": "shared/interactions.py:385",
+  "key": "758bb64ee4bd41e38f21",
+  "function": "respond",
+  "baseline": "SQL-0690",
+  "engine": "MySQL",
+  "decision": "交互卡按所属会话、有效期及版本确认，终态、刷新和回执同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_interaction_receipt(conversation_id,request_id)",
+  "variants": [
+   [
+    "INSERT INTO interaction_receipts(conversation_id,gate_id,request_id,request_hash,result) VALUES(%s,%s,%s,%s,%s)",
+    [
+     [
+      "interaction_receipts",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "93"
+ },
+ "SQL-0712": {
+  "source": "shared/interactions.py:393",
+  "key": "a2ef7b6da20ab1582186",
+  "function": "_refreshing",
+  "baseline": "SQL-0691",
+  "engine": "MySQL",
+  "decision": "交互卡按所属会话、有效期及版本确认，终态、刷新和回执同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_interaction_active",
+  "variants": [
+   [
+    "SELECT *,expires_at<=NOW(6) AS expired FROM interaction_gates FORCE INDEX(idx_interaction_active) WHERE conversation_id=%s AND state='refreshing' AND is_deleted=0 ORDER BY id LIMIT 2 FOR UPDATE",
+    [
+     [
+      "interaction_gates",
+      "ref",
+      "idx_interaction_active",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "151"
+ },
+ "SQL-0713": {
+  "source": "shared/interactions.py:403",
+  "key": "4a268e4a15811f70ab8c",
+  "function": "finish_design_input",
+  "baseline": "SQL-0692",
+  "engine": "MySQL",
+  "decision": "交互卡按所属会话、有效期及版本确认，终态、刷新和回执同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_interaction_active",
+  "variants": [
+   [
+    "SELECT gate_id,revision,CASE WHEN OCTET_LENGTH(content)<=65536 THEN content END AS content FROM interaction_gates FORCE INDEX(idx_interaction_active) WHERE conversation_id=%s AND state='pending' AND is_deleted=0 ORDER BY id LIMIT 2",
+    [
+     [
+      "interaction_gates",
+      "ref",
+      "idx_interaction_active",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0714": {
+  "source": "shared/interactions.py:420",
+  "key": "c1fa8e99b3b6258e7818",
+  "function": "finish_design_input",
+  "baseline": "SQL-0693",
+  "engine": "MySQL",
+  "decision": "交互卡按所属会话、有效期及版本确认，终态、刷新和回执同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_interaction_gate",
+  "variants": [
+   [
+    "UPDATE interaction_gates SET response=%s WHERE gate_id=%s AND is_deleted=0",
+    [
+     [
+      "interaction_gates",
+      "range",
+      "uk_interaction_gate",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0715": {
+  "source": "shared/interactions.py:437",
+  "key": "c89a38483c0692186639",
+  "function": "bind_refresh_job",
+  "baseline": "SQL-0694",
+  "engine": "MySQL",
+  "decision": "交互卡按所属会话、有效期及版本确认，终态、刷新和回执同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_interaction_gate",
+  "variants": [
+   [
+    "UPDATE interaction_gates SET refresh_job_id=%s WHERE gate_id=%s AND is_deleted=0",
+    [
+     [
+      "interaction_gates",
+      "range",
+      "uk_interaction_gate",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "7"
+ },
+ "SQL-0716": {
+  "source": "shared/interactions.py:461",
+  "key": "90e22800b66be8b38560",
+  "function": "transfer_refresh",
+  "baseline": "SQL-0695",
+  "engine": "MySQL",
+  "decision": "交互卡按所属会话、有效期及版本确认，终态、刷新和回执同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_interaction_gate",
+  "variants": [
+   [
+    "UPDATE interaction_gates SET refresh_turn_id=%s,refresh_job_id=NULL WHERE gate_id=%s AND conversation_id=%s AND revision=%s AND refresh_job_id=%s AND state='refreshing' AND is_deleted=0",
+    [
+     [
+      "interaction_gates",
+      "range",
+      "uk_interaction_gate",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0717": {
+  "source": "shared/interactions.py:487",
+  "key": "aef54209948b296a1ff6",
+  "function": "selection_allows_reference",
+  "baseline": "SQL-0696",
+  "engine": "MySQL",
+  "decision": "交互卡按所属会话、有效期及版本确认，终态、刷新和回执同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_interaction_receipt(conversation_id=,request_id=) / idx_interaction_receipt_page(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT gate_id,result FROM interaction_receipts WHERE conversation_id=%s AND request_id=%s AND is_deleted=0 LIMIT 1",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0718": {
+  "source": "shared/interactions.py:514",
+  "key": "f63dbfcaddd857367209",
+  "function": "expire_one",
+  "baseline": "SQL-0697",
+  "engine": "MySQL",
+  "decision": "交互卡按所属会话、有效期及版本确认，终态、刷新和回执同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_interaction_expiry",
+  "variants": [
+   [
+    "SELECT gate_id,conversation_id FROM interaction_gates FORCE INDEX(idx_interaction_expiry) WHERE state=%s AND is_deleted=0 AND expires_at<=NOW(6) ORDER BY expires_at,id LIMIT 1",
+    [
+     [
+      "interaction_gates",
+      "range",
+      "idx_interaction_expiry",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0719": {
+  "source": "shared/interactions.py:520",
+  "key": "c1181f8bcfb8330a5b8b",
+  "function": "expire_one",
+  "baseline": "SQL-0698",
+  "engine": "MySQL",
+  "decision": "交互卡按所属会话、有效期及版本确认，终态、刷新和回执同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT id,is_deleted FROM conversations WHERE id=%s FOR UPDATE SKIP LOCKED",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0720": {
+  "source": "shared/interactions.py:533",
+  "key": "a82d13cb37724e578838",
+  "function": "invalidate",
+  "baseline": "SQL-0699",
+  "engine": "MySQL",
+  "decision": "交互卡按所属会话、有效期及版本确认，终态、刷新和回执同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 验证 状态查询对照中未见与 C7 相同的扫描放大，仅限 statusprobe.json 的指定分布与参数",
+  "access": "idx_interaction_active",
+  "variants": [
+   [
+    "SELECT gate_id FROM interaction_gates FORCE INDEX(idx_interaction_active) WHERE conversation_id=%s AND state IN ('pending','refreshing') AND is_deleted=0 ORDER BY id LIMIT 2",
+    [
+     [
+      "interaction_gates",
+      "range",
+      "idx_interaction_active",
+      2,
+      "Using index condition; Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "33"
+ },
+ "SQL-0721": {
+  "source": "shared/interactions.py:545",
+  "key": "ce667c58bcd408aec2a9",
+  "function": "page",
+  "baseline": "SQL-0700",
+  "engine": "MySQL",
+  "decision": "交互卡按所属会话、有效期及版本确认，终态、刷新和回执同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_interaction_page",
+  "variants": [
+   [
+    "SELECT *,UNIX_TIMESTAMP(expires_at)*1000 AS expires_ms FROM interaction_gates FORCE INDEX(idx_interaction_page) WHERE conversation_id=%s AND is_deleted=0 AND id<%s ORDER BY id DESC LIMIT %s",
+    [
+     [
+      "interaction_gates",
+      "range",
+      "idx_interaction_page",
+      1,
+      "Using index condition; Backward index scan"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "7"
+ }
+}

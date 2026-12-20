@@ -1,0 +1,228 @@
+{
+ "SQL-0234": {
+  "source": "scripts/migrate_external_reconciliation.py:28",
+  "key": "bd692f71c4b362fdb55b",
+  "function": "install_columns",
+  "baseline": "SQL-0222",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。离线安装协议前先阻断旧写入，精确验证历史结构，禁止接受未知漂移",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "7"
+ },
+ "SQL-0235": {
+  "source": "scripts/migrate_external_reconciliation.py:33",
+  "key": "9fdee21b806a020a8031",
+  "function": "install_columns",
+  "baseline": "SQL-0223",
+  "engine": "MySQL",
+  "decision": "离线安装协议前先阻断旧写入，精确验证历史结构，禁止接受未知漂移。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY,catalog_id,name,schema_id,table_id",
+  "variants": [
+   [
+    "SELECT COLUMN_TYPE,IS_NULLABLE,COLUMN_DEFAULT,COLLATION_NAME,EXTRA FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s AND COLUMN_NAME=%s LIMIT 1",
+    [
+     [
+      "cat",
+      "index",
+      "name",
+      1,
+      "Using index"
+     ],
+     [
+      "sch",
+      "eq_ref",
+      "catalog_id",
+      1,
+      "Using index"
+     ],
+     [
+      "tbl",
+      "eq_ref",
+      "schema_id",
+      1,
+      "Using where"
+     ],
+     [
+      "col",
+      "eq_ref",
+      "table_id",
+      1,
+      "Using where"
+     ],
+     [
+      "coll",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      null
+     ],
+     [
+      "cs",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "34"
+ },
+ "SQL-0236": {
+  "source": "scripts/migrate_external_reconciliation.py:45",
+  "key": "684977c19e3f2fba694d",
+  "function": "install_columns",
+  "baseline": "SQL-0224",
+  "engine": "MySQL",
+  "decision": "离线安装协议前先阻断旧写入，精确验证历史结构，禁止接受未知漂移。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY,catalog_id,index_id,name,schema_id,schema_name,table_id",
+  "variants": [
+   [
+    "SELECT COLUMN_NAME,NON_UNIQUE,SUB_PART,IS_VISIBLE,INDEX_TYPE FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s AND INDEX_NAME=%s ORDER BY SEQ_IN_INDEX LIMIT 8",
+    [
+     [
+      "cat",
+      "index",
+      "name",
+      1,
+      "Using index; Using temporary; Using filesort"
+     ],
+     [
+      "sch",
+      "eq_ref",
+      "catalog_id",
+      1,
+      "Using index"
+     ],
+     [
+      "tbl",
+      "eq_ref",
+      "schema_id",
+      1,
+      "Using where"
+     ],
+     [
+      "idx",
+      "eq_ref",
+      "table_id",
+      1,
+      "Using where"
+     ],
+     [
+      "coll",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using index"
+     ],
+     [
+      "icu",
+      "ref",
+      "index_id",
+      4,
+      "Using where"
+     ],
+     [
+      "col",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      null
+     ],
+     [
+      "stat",
+      "eq_ref",
+      "schema_name",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "10"
+ },
+ "SQL-0237": {
+  "source": "scripts/migrate_external_reconciliation.py:53",
+  "key": "88e00caa67cb0c935907",
+  "function": "install_columns",
+  "baseline": "SQL-0225",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。离线安装协议前先阻断旧写入，精确验证历史结构，禁止接受未知漂移",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0238": {
+  "source": "scripts/migrate_external_reconciliation.py:65",
+  "key": "54c8ad42ecf99b66499e",
+  "function": "apply",
+  "baseline": "SQL-0226",
+  "engine": "MySQL",
+  "decision": "未决期限以原请求创建时间为准，空值条件保证重入不覆盖原证据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT pk_id,media_kind FROM provider_attempts WHERE pk_id>%s AND state IN %s AND unconfirmed_until IS NULL ORDER BY pk_id LIMIT 500",
+    [
+     [
+      "provider_attempts",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "SELECT id FROM discovery_model_attempts WHERE id>%s AND state IN %s AND unconfirmed_until IS NULL ORDER BY id LIMIT 500",
+    [
+     [
+      "discovery_model_attempts",
+      "index",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-0239": {
+  "source": "scripts/migrate_external_reconciliation.py:71",
+  "key": "43b968723fda75a31497",
+  "function": "apply",
+  "baseline": "SQL-0227",
+  "engine": "MySQL",
+  "decision": "未决期限以原请求创建时间为准，空值条件保证重入不覆盖原证据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE provider_attempts SET unconfirmed_until=created_at+INTERVAL %s SECOND,mtime=mtime,updated_at=updated_at,reconcile_at=NOW(6) WHERE pk_id=%s AND unconfirmed_until IS NULL",
+    [
+     [
+      "provider_attempts",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE discovery_model_attempts SET unconfirmed_until=ctime+INTERVAL %s SECOND,mtime=mtime WHERE id=%s AND unconfirmed_until IS NULL",
+    [
+     [
+      "discovery_model_attempts",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ }
+}

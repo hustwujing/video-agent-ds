@@ -1,0 +1,892 @@
+{
+ "SQL-1197": {
+  "source": "shared/schema.sql:1",
+  "key": "c802dd3acb4295b3ed10",
+  "function": "DDL",
+  "baseline": "SQL-1172",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS agent_model_policies (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS agent_model_policies (",
+  "variants": []
+ },
+ "SQL-1198": {
+  "source": "shared/schema.sql:15",
+  "key": "547e674ef78a3676719b",
+  "function": "DDL",
+  "baseline": "SQL-1173",
+  "engine": "schema",
+  "decision": "从空库执行并核对 INSERT IGNORE INTO agent_model_policies(role) VALUES('script_writer'),('storyboard'),('v。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "INSERT IGNORE INTO agent_model_policies(role) VALUES('script_writer'),('storyboard'),('v",
+  "variants": []
+ },
+ "SQL-1199": {
+  "source": "shared/schema.sql:16",
+  "key": "bb5bdabf93d187ad9ab5",
+  "function": "DDL",
+  "baseline": "SQL-1174",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS conversation_agent_settings (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS conversation_agent_settings (",
+  "variants": []
+ },
+ "SQL-1200": {
+  "source": "shared/schema.sql:32",
+  "key": "af3236aaa46c0f2af171",
+  "function": "DDL",
+  "baseline": "SQL-1175",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS agent_prompt_profiles (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS agent_prompt_profiles (",
+  "variants": []
+ },
+ "SQL-1201": {
+  "source": "shared/schema.sql:50",
+  "key": "ddac62b8f5bc9c3f3d73",
+  "function": "DDL",
+  "baseline": "SQL-1176",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS agent_settings_receipts (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS agent_settings_receipts (",
+  "variants": []
+ },
+ "SQL-1202": {
+  "source": "shared/schema.sql:65",
+  "key": "4771a095fb12694ff45e",
+  "function": "DDL",
+  "baseline": "SQL-1177",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS director_model_capacity (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS director_model_capacity (",
+  "variants": []
+ },
+ "SQL-1203": {
+  "source": "shared/schema.sql:74",
+  "key": "ecb1b8f5cb20b7c205fb",
+  "function": "DDL",
+  "baseline": "SQL-1178",
+  "engine": "schema",
+  "decision": "从空库执行并核对 INSERT IGNORE INTO director_model_capacity(scope_key) VALUES('global')。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "INSERT IGNORE INTO director_model_capacity(scope_key) VALUES('global')",
+  "variants": []
+ },
+ "SQL-1204": {
+  "source": "shared/schema.sql:75",
+  "key": "ffbeca65dd42d8d8cca8",
+  "function": "DDL",
+  "baseline": "SQL-1179",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS director_model_requests (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS director_model_requests (",
+  "variants": []
+ },
+ "SQL-1205": {
+  "source": "shared/schema.sql:100",
+  "key": "afce970db103a55a5e27",
+  "function": "DDL",
+  "baseline": "SQL-1180",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS accounts (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS accounts (",
+  "variants": []
+ },
+ "SQL-1206": {
+  "source": "shared/schema.sql:107",
+  "key": "a7ffb90e61f715888f4f",
+  "function": "DDL",
+  "baseline": null,
+  "engine": "schema",
+  "decision": "创建回执唯一键含账号和请求，保留请求摘要及原会话身份。归档不释放幂等键，独立于提交配额。",
+  "access": "CREATE TABLE IF NOT EXISTS conversation_create_receipts (",
+  "variants": []
+ },
+ "SQL-1207": {
+  "source": "shared/schema.sql:119",
+  "key": "bcfd729b90ed8d921eba",
+  "function": "DDL",
+  "baseline": "SQL-1181",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS conversations (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS conversations (",
+  "variants": []
+ },
+ "SQL-1208": {
+  "source": "shared/schema.sql:134",
+  "key": "0eeac8dcc91f6547b09d",
+  "function": "DDL",
+  "baseline": "SQL-1182",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS turns (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS turns (",
+  "variants": []
+ },
+ "SQL-1209": {
+  "source": "shared/schema.sql:154",
+  "key": "196fc517052396d98dd0",
+  "function": "DDL",
+  "baseline": null,
+  "engine": "schema",
+  "decision": "增加按会话、归档标志与聚簇键排序的清理索引。已有主键、审批身份、事件顺序和触发器保持。",
+  "access": "CREATE TABLE IF NOT EXISTS conversation_events (",
+  "variants": []
+ },
+ "SQL-1210": {
+  "source": "shared/schema.sql:168",
+  "key": "0c91e2c72c9fe5ef4d31",
+  "function": "DDL",
+  "baseline": null,
+  "engine": "schema",
+  "decision": "增加按会话、归档标志与聚簇键排序的清理索引。已有主键、审批身份、事件顺序和触发器保持。",
+  "access": "CREATE TABLE IF NOT EXISTS approvals (",
+  "variants": []
+ },
+ "SQL-1211": {
+  "source": "shared/schema.sql:178",
+  "key": "da0b2547549b1e5a39ce",
+  "function": "DDL",
+  "baseline": "SQL-1185",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS generation_plans (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS generation_plans (",
+  "variants": []
+ },
+ "SQL-1212": {
+  "source": "shared/schema.sql:186",
+  "key": "d3a1765effd1489d7555",
+  "function": "DDL",
+  "baseline": "SQL-1186",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS creative_plans (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS creative_plans (",
+  "variants": []
+ },
+ "SQL-1213": {
+  "source": "shared/schema.sql:194",
+  "key": "00991784551d4ac2987e",
+  "function": "DDL",
+  "baseline": "SQL-1187",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS interaction_gates (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS interaction_gates (",
+  "variants": []
+ },
+ "SQL-1214": {
+  "source": "shared/schema.sql:209",
+  "key": "dc5bcf075250565caab6",
+  "function": "DDL",
+  "baseline": "SQL-1188",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS interaction_receipts (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS interaction_receipts (",
+  "variants": []
+ },
+ "SQL-1215": {
+  "source": "shared/schema.sql:217",
+  "key": "ba59a990c124b6f7a850",
+  "function": "DDL",
+  "baseline": null,
+  "engine": "schema",
+  "decision": "媒体清理覆盖页索引。原任务身份、供应商状态、领取索引与唯一约束保持。",
+  "access": "CREATE TABLE IF NOT EXISTS media_jobs (",
+  "variants": []
+ },
+ "SQL-1216": {
+  "source": "shared/schema.sql:245",
+  "key": "3495f902e14b45b205c7",
+  "function": "DDL",
+  "baseline": "SQL-1190",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS discovery_model_attempts (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS discovery_model_attempts (",
+  "variants": []
+ },
+ "SQL-1217": {
+  "source": "shared/schema.sql:267",
+  "key": "859d848372bba88fe89e",
+  "function": "DDL",
+  "baseline": "SQL-1191",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS assets (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS assets (",
+  "variants": []
+ },
+ "SQL-1218": {
+  "source": "shared/schema.sql:275",
+  "key": "61972c1c9802ec7d7b67",
+  "function": "DDL",
+  "baseline": "SQL-1192",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS asset_uploads (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS asset_uploads (",
+  "variants": []
+ },
+ "SQL-1219": {
+  "source": "shared/schema.sql:287",
+  "key": "c5b1022056b61c1b3bf4",
+  "function": "DDL",
+  "baseline": "SQL-1193",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS tool_receipts (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS tool_receipts (",
+  "variants": []
+ },
+ "SQL-1220": {
+  "source": "shared/schema.sql:295",
+  "key": "686d50df215d627dfaa7",
+  "function": "DDL",
+  "baseline": "SQL-1194",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS login_sessions (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS login_sessions (",
+  "variants": []
+ },
+ "SQL-1221": {
+  "source": "shared/schema.sql:301",
+  "key": "6dfcfe30b67c85f8c9ea",
+  "function": "DDL",
+  "baseline": "SQL-1195",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS provider_attempts (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS provider_attempts (",
+  "variants": []
+ },
+ "SQL-1222": {
+  "source": "shared/schema.sql:321",
+  "key": "1ddb590e819ce66c2ad8",
+  "function": "DDL",
+  "baseline": "SQL-1196",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS reference_candidates (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS reference_candidates (",
+  "variants": []
+ },
+ "SQL-1223": {
+  "source": "shared/schema.sql:333",
+  "key": "192c10cf695be34a95fd",
+  "function": "DDL",
+  "baseline": null,
+  "engine": "schema",
+  "decision": "列及二级索引语义注释与迁移目标一致。授权、唯一键及恢复身份未变。",
+  "access": "CREATE TABLE IF NOT EXISTS catalog_character_selections (",
+  "variants": []
+ },
+ "SQL-1224": {
+  "source": "shared/schema.sql:351",
+  "key": "acfd26f19283612c8d3b",
+  "function": "DDL",
+  "baseline": null,
+  "engine": "schema",
+  "decision": "列及二级索引语义注释与迁移目标一致。授权、唯一键及恢复身份未变。",
+  "access": "CREATE TABLE IF NOT EXISTS reference_analysis_dispatches (",
+  "variants": []
+ },
+ "SQL-1225": {
+  "source": "shared/schema.sql:369",
+  "key": "10df2ccded7fbc426a4d",
+  "function": "DDL",
+  "baseline": "SQL-1199",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS edit_runtime_profiles (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS edit_runtime_profiles (",
+  "variants": []
+ },
+ "SQL-1226": {
+  "source": "shared/schema.sql:376",
+  "key": "e3a2889c8a0f5fdcb926",
+  "function": "DDL",
+  "baseline": "SQL-1200",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS sandbox_allocation_attempts (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS sandbox_allocation_attempts (",
+  "variants": []
+ },
+ "SQL-1227": {
+  "source": "shared/schema.sql:392",
+  "key": "5bcfa1c35fbe3932788a",
+  "function": "DDL",
+  "baseline": "SQL-1201",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS sandbox_agent_jobs (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS sandbox_agent_jobs (",
+  "variants": []
+ },
+ "SQL-1228": {
+  "source": "shared/schema.sql:403",
+  "key": "2d2fe692cb2e9a9a5a9e",
+  "function": "DDL",
+  "baseline": "SQL-1202",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS model_gateway_capacity (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS model_gateway_capacity (",
+  "variants": []
+ },
+ "SQL-1229": {
+  "source": "shared/schema.sql:410",
+  "key": "17177d6645af0c95b256",
+  "function": "DDL",
+  "baseline": "SQL-1203",
+  "engine": "schema",
+  "decision": "从空库执行并核对 INSERT IGNORE INTO model_gateway_capacity(scope_key) VALUES ('global')。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "INSERT IGNORE INTO model_gateway_capacity(scope_key) VALUES ('global')",
+  "variants": []
+ },
+ "SQL-1230": {
+  "source": "shared/schema.sql:411",
+  "key": "244230b3df1723aaef11",
+  "function": "DDL",
+  "baseline": "SQL-1204",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS model_gateway_requests (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS model_gateway_requests (",
+  "variants": []
+ },
+ "SQL-1231": {
+  "source": "shared/schema.sql:426",
+  "key": "c33c3458c54881dfe1b8",
+  "function": "DDL",
+  "baseline": "SQL-1205",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS sandbox_agent_updates (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS sandbox_agent_updates (",
+  "variants": []
+ },
+ "SQL-1232": {
+  "source": "shared/schema.sql:434",
+  "key": "e65205e33e1aec83b830",
+  "function": "DDL",
+  "baseline": "SQL-1206",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS media_admission (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS media_admission (",
+  "variants": []
+ },
+ "SQL-1233": {
+  "source": "shared/schema.sql:441",
+  "key": "c63df838ee3b4c0bf2d1",
+  "function": "DDL",
+  "baseline": "SQL-1207",
+  "engine": "schema",
+  "decision": "从空库执行并核对 INSERT IGNORE INTO media_admission(resource) VALUES ('sandbox')。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "INSERT IGNORE INTO media_admission(resource) VALUES ('sandbox')",
+  "variants": []
+ },
+ "SQL-1234": {
+  "source": "shared/schema.sql:442",
+  "key": "d3110233ea2a11b312a1",
+  "function": "DDL",
+  "baseline": "SQL-1208",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS owner_dispatch (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS owner_dispatch (",
+  "variants": []
+ },
+ "SQL-1235": {
+  "source": "shared/schema.sql:448",
+  "key": "85075d533a4d3acd86ca",
+  "function": "DDL",
+  "baseline": "SQL-1209",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS director_owner_queue (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS director_owner_queue (",
+  "variants": []
+ },
+ "SQL-1236": {
+  "source": "shared/schema.sql:457",
+  "key": "d5a08d489a3077349399",
+  "function": "DDL",
+  "baseline": "SQL-1210",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS director_conversation_queue (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS director_conversation_queue (",
+  "variants": []
+ },
+ "SQL-1237": {
+  "source": "shared/schema.sql:469",
+  "key": "3d74dcadb70095672d1a",
+  "function": "DDL",
+  "baseline": "SQL-1211",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS director_queue_usage (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS director_queue_usage (",
+  "variants": []
+ },
+ "SQL-1238": {
+  "source": "shared/schema.sql:476",
+  "key": "a732987e6ce487b1a0c8",
+  "function": "DDL",
+  "baseline": "SQL-1212",
+  "engine": "schema",
+  "decision": "从空库执行并核对 INSERT IGNORE INTO director_queue_usage(scope_key) VALUES('global')。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "INSERT IGNORE INTO director_queue_usage(scope_key) VALUES('global')",
+  "variants": []
+ },
+ "SQL-1239": {
+  "source": "shared/schema.sql:477",
+  "key": "66a9972fbd22d6738af4",
+  "function": "DDL",
+  "baseline": "SQL-1213",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS conversation_activity_state (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS conversation_activity_state (",
+  "variants": []
+ },
+ "SQL-1240": {
+  "source": "shared/schema.sql:486",
+  "key": "1e6f1521a49ef2b71193",
+  "function": "DDL",
+  "baseline": "SQL-1214",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS media_owner_queue (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS media_owner_queue (",
+  "variants": []
+ },
+ "SQL-1241": {
+  "source": "shared/schema.sql:500",
+  "key": "12a22e08be6c08f4a865",
+  "function": "DDL",
+  "baseline": "SQL-1215",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS media_owner_usage (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS media_owner_usage (",
+  "variants": []
+ },
+ "SQL-1242": {
+  "source": "shared/schema.sql:507",
+  "key": "447dc8595adcd892c223",
+  "function": "DDL",
+  "baseline": "SQL-1216",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS media_job_queue (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS media_job_queue (",
+  "variants": []
+ },
+ "SQL-1243": {
+  "source": "shared/schema.sql:518",
+  "key": "702019a639965749176b",
+  "function": "DDL",
+  "baseline": "SQL-1217",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS media_queue_usage (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS media_queue_usage (",
+  "variants": []
+ },
+ "SQL-1244": {
+  "source": "shared/schema.sql:524",
+  "key": "61fc6835b9bb28e85fb9",
+  "function": "DDL",
+  "baseline": "SQL-1218",
+  "engine": "schema",
+  "decision": "从空库执行并核对 INSERT IGNORE INTO media_queue_usage(category) VALUES('image_generation'),('generation')。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "INSERT IGNORE INTO media_queue_usage(category) VALUES('image_generation'),('generation')",
+  "variants": []
+ },
+ "SQL-1245": {
+  "source": "shared/schema.sql:525",
+  "key": "636d2a75f6f17f2cb4be",
+  "function": "DDL",
+  "baseline": "SQL-1219",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS media_resource_usage (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS media_resource_usage (",
+  "variants": []
+ },
+ "SQL-1246": {
+  "source": "shared/schema.sql:531",
+  "key": "80fb476d59ea04ce313c",
+  "function": "DDL",
+  "baseline": "SQL-1220",
+  "engine": "schema",
+  "decision": "从空库执行并核对 INSERT IGNORE INTO media_resource_usage(resource) VALUES('sandbox')。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "INSERT IGNORE INTO media_resource_usage(resource) VALUES('sandbox')",
+  "variants": []
+ },
+ "SQL-1247": {
+  "source": "shared/schema.sql:532",
+  "key": "13a89a348181b547ffa7",
+  "function": "DDL",
+  "baseline": null,
+  "engine": "schema",
+  "decision": "路径前缀和运行文件判定由原路径生成，完整路径仍是展示权威。清理按会话和聚簇键续页，旧路径摘要唯一键不变。",
+  "access": "CREATE TABLE IF NOT EXISTS conversation_workspace_files (",
+  "variants": []
+ },
+ "SQL-1248": {
+  "source": "shared/schema.sql:543",
+  "key": "14a165464cc0f05128ac",
+  "function": "DDL",
+  "baseline": "SQL-1222",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS conversation_deletion_jobs (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS conversation_deletion_jobs (",
+  "variants": []
+ },
+ "SQL-1249": {
+  "source": "shared/schema.sql:551",
+  "key": "926ccdbd37426fbecd5f",
+  "function": "DDL",
+  "baseline": "SQL-1223",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS sse_connections (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS sse_connections (",
+  "variants": []
+ },
+ "SQL-1250": {
+  "source": "shared/schema.sql:563",
+  "key": "3122b68bbf640005c502",
+  "function": "DDL",
+  "baseline": "SQL-1224",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS sse_quota_usage (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS sse_quota_usage (",
+  "variants": []
+ },
+ "SQL-1251": {
+  "source": "shared/schema.sql:570",
+  "key": "7c9ad1719d5c33c5bb57",
+  "function": "DDL",
+  "baseline": "SQL-1225",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS queue_admission_usage (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS queue_admission_usage (",
+  "variants": []
+ },
+ "SQL-1252": {
+  "source": "shared/schema.sql:581",
+  "key": "e166344dcd7858f3e6c9",
+  "function": "DDL",
+  "baseline": "SQL-1226",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS admission_audit_control (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS admission_audit_control (",
+  "variants": []
+ },
+ "SQL-1253": {
+  "source": "shared/schema.sql:594",
+  "key": "1fcb41512d3102b62431",
+  "function": "DDL",
+  "baseline": "SQL-1227",
+  "engine": "schema",
+  "decision": "从空库执行并核对 INSERT IGNORE INTO admission_audit_control(scope_key) VALUES('global')。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "INSERT IGNORE INTO admission_audit_control(scope_key) VALUES('global')",
+  "variants": []
+ },
+ "SQL-1254": {
+  "source": "shared/schema.sql:595",
+  "key": "354b2512565f3e27ada9",
+  "function": "DDL",
+  "baseline": "SQL-1228",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS admission_audit_results (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS admission_audit_results (",
+  "variants": []
+ },
+ "SQL-1255": {
+  "source": "shared/schema.sql:612",
+  "key": "ee62a5aadb847aedc3b2",
+  "function": "DDL",
+  "baseline": "SQL-1229",
+  "engine": "schema",
+  "decision": "从空库执行并核对 INSERT IGNORE INTO admission_audit_results(category) VALUES('dialogue'),('generation'),(。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "INSERT IGNORE INTO admission_audit_results(category) VALUES('dialogue'),('generation'),(",
+  "variants": []
+ },
+ "SQL-1256": {
+  "source": "shared/schema.sql:613",
+  "key": "4ef7424b30c4a8f565eb",
+  "function": "DDL",
+  "baseline": "SQL-1230",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS database_maintenance (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS database_maintenance (",
+  "variants": []
+ },
+ "SQL-1257": {
+  "source": "shared/schema.sql:620",
+  "key": "ec75152c26869a8e230b",
+  "function": "DDL",
+  "baseline": "SQL-1231",
+  "engine": "schema",
+  "decision": "从空库执行并核对 INSERT IGNORE INTO database_maintenance(scope_key) VALUES('global')。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "INSERT IGNORE INTO database_maintenance(scope_key) VALUES('global')",
+  "variants": []
+ },
+ "SQL-1258": {
+  "source": "shared/schema.sql:621",
+  "key": "5006b525cf451f8e0a05",
+  "function": "DDL",
+  "baseline": "SQL-1232",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS runtime_protocol_state (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS runtime_protocol_state (",
+  "variants": []
+ },
+ "SQL-1259": {
+  "source": "shared/schema.sql:631",
+  "key": "475b348f1267ad413281",
+  "function": "DDL",
+  "baseline": "SQL-1233",
+  "engine": "schema",
+  "decision": "从空库执行并核对 INSERT IGNORE INTO runtime_protocol_state(protocol,state) VALUES('v4','ready')。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "INSERT IGNORE INTO runtime_protocol_state(protocol,state) VALUES('v4','ready')",
+  "variants": []
+ },
+ "SQL-1260": {
+  "source": "shared/schema.sql:632",
+  "key": "ad7d20a4ba332901c5aa",
+  "function": "DDL",
+  "baseline": "SQL-1234",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TRIGGER IF NOT EXISTS queue_usage_turns_insert AFTER INSERT ON turns FOR EACH ROW。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TRIGGER IF NOT EXISTS queue_usage_turns_insert AFTER INSERT ON turns FOR EACH ROW",
+  "variants": []
+ },
+ "SQL-1261": {
+  "source": "shared/schema.sql:637",
+  "key": "968df78671dcd14193bb",
+  "function": "DDL",
+  "baseline": "SQL-1235",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TRIGGER IF NOT EXISTS queue_usage_turns_update AFTER UPDATE ON turns FOR EACH ROW。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TRIGGER IF NOT EXISTS queue_usage_turns_update AFTER UPDATE ON turns FOR EACH ROW",
+  "variants": []
+ },
+ "SQL-1262": {
+  "source": "shared/schema.sql:642",
+  "key": "3ec5e72447f90a961fc2",
+  "function": "DDL",
+  "baseline": "SQL-1236",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TRIGGER IF NOT EXISTS queue_usage_turns_delete AFTER DELETE ON turns FOR EACH ROW。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TRIGGER IF NOT EXISTS queue_usage_turns_delete AFTER DELETE ON turns FOR EACH ROW",
+  "variants": []
+ },
+ "SQL-1263": {
+  "source": "shared/schema.sql:647",
+  "key": "fa36527a98dfcf1c870e",
+  "function": "DDL",
+  "baseline": "SQL-1237",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TRIGGER IF NOT EXISTS queue_usage_media_jobs_insert AFTER INSERT ON media_jobs FO。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TRIGGER IF NOT EXISTS queue_usage_media_jobs_insert AFTER INSERT ON media_jobs FO",
+  "variants": []
+ },
+ "SQL-1264": {
+  "source": "shared/schema.sql:652",
+  "key": "daff4693d9b8d6c2c275",
+  "function": "DDL",
+  "baseline": "SQL-1238",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TRIGGER IF NOT EXISTS queue_usage_media_jobs_update AFTER UPDATE ON media_jobs FO。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TRIGGER IF NOT EXISTS queue_usage_media_jobs_update AFTER UPDATE ON media_jobs FO",
+  "variants": []
+ },
+ "SQL-1265": {
+  "source": "shared/schema.sql:657",
+  "key": "383792e6826ca05462da",
+  "function": "DDL",
+  "baseline": "SQL-1239",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TRIGGER IF NOT EXISTS queue_usage_media_jobs_delete AFTER DELETE ON media_jobs FO。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TRIGGER IF NOT EXISTS queue_usage_media_jobs_delete AFTER DELETE ON media_jobs FO",
+  "variants": []
+ },
+ "SQL-1266": {
+  "source": "shared/schema.sql:662",
+  "key": "23aeb1b4dac78515ce1b",
+  "function": "DDL",
+  "baseline": "SQL-1240",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TRIGGER IF NOT EXISTS conversation_activity_turns_insert AFTER INSERT ON turns FO。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TRIGGER IF NOT EXISTS conversation_activity_turns_insert AFTER INSERT ON turns FO",
+  "variants": []
+ },
+ "SQL-1267": {
+  "source": "shared/schema.sql:667",
+  "key": "263f85e67895dc37ddec",
+  "function": "DDL",
+  "baseline": "SQL-1241",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TRIGGER IF NOT EXISTS conversation_activity_turns_update AFTER UPDATE ON turns FO。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TRIGGER IF NOT EXISTS conversation_activity_turns_update AFTER UPDATE ON turns FO",
+  "variants": []
+ },
+ "SQL-1268": {
+  "source": "shared/schema.sql:672",
+  "key": "6291416b3fdd52724a3a",
+  "function": "DDL",
+  "baseline": "SQL-1242",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TRIGGER IF NOT EXISTS conversation_activity_turns_delete AFTER DELETE ON turns FO。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TRIGGER IF NOT EXISTS conversation_activity_turns_delete AFTER DELETE ON turns FO",
+  "variants": []
+ },
+ "SQL-1269": {
+  "source": "shared/schema.sql:677",
+  "key": "60c559c0baf921c7127a",
+  "function": "DDL",
+  "baseline": "SQL-1243",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TRIGGER IF NOT EXISTS conversation_activity_media_insert AFTER INSERT ON media_jo。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TRIGGER IF NOT EXISTS conversation_activity_media_insert AFTER INSERT ON media_jo",
+  "variants": []
+ },
+ "SQL-1270": {
+  "source": "shared/schema.sql:682",
+  "key": "5ac3e61e6c512dc96c9c",
+  "function": "DDL",
+  "baseline": "SQL-1244",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TRIGGER IF NOT EXISTS conversation_activity_media_update AFTER UPDATE ON media_jo。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TRIGGER IF NOT EXISTS conversation_activity_media_update AFTER UPDATE ON media_jo",
+  "variants": []
+ },
+ "SQL-1271": {
+  "source": "shared/schema.sql:687",
+  "key": "00cd611967774251adba",
+  "function": "DDL",
+  "baseline": "SQL-1245",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TRIGGER IF NOT EXISTS conversation_activity_media_delete AFTER DELETE ON media_jo。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TRIGGER IF NOT EXISTS conversation_activity_media_delete AFTER DELETE ON media_jo",
+  "variants": []
+ },
+ "SQL-1272": {
+  "source": "shared/schema.sql:692",
+  "key": "a0bdccc4f6d325ddc3b7",
+  "function": "DDL",
+  "baseline": null,
+  "engine": "schema",
+  "decision": "解析任务和操作的列、索引注释补全。任务、会话、原操作版本和唯一约束不变。",
+  "access": "CREATE TABLE IF NOT EXISTS video_analysis_tasks (",
+  "variants": []
+ },
+ "SQL-1273": {
+  "source": "shared/schema.sql:715",
+  "key": "0eebbb50b31f15f64626",
+  "function": "DDL",
+  "baseline": null,
+  "engine": "schema",
+  "decision": "解析任务和操作的列、索引注释补全。任务、会话、原操作版本和唯一约束不变。",
+  "access": "CREATE TABLE IF NOT EXISTS video_analysis_operations (",
+  "variants": []
+ },
+ "SQL-1274": {
+  "source": "shared/schema.sql:732",
+  "key": "21f7c03ee7cf20f9ae54",
+  "function": "DDL",
+  "baseline": "SQL-1248",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS director_context_state (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS director_context_state (",
+  "variants": []
+ },
+ "SQL-1275": {
+  "source": "shared/schema.sql:742",
+  "key": "87710748dcca1c2947bb",
+  "function": "DDL",
+  "baseline": "SQL-1249",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS scriptwriter_tasks (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS scriptwriter_tasks (",
+  "variants": []
+ },
+ "SQL-1276": {
+  "source": "shared/schema.sql:766",
+  "key": "5e4ecd635674fb3d93b2",
+  "function": "DDL",
+  "baseline": "SQL-1250",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS scriptwriter_operations (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS scriptwriter_operations (",
+  "variants": []
+ },
+ "SQL-1277": {
+  "source": "shared/schema.sql:794",
+  "key": "43fb786d9da6a9e88021",
+  "function": "DDL",
+  "baseline": "SQL-1251",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS storyboard_tasks (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS storyboard_tasks (",
+  "variants": []
+ },
+ "SQL-1278": {
+  "source": "shared/schema.sql:814",
+  "key": "c630c0cfcc51bebac1db",
+  "function": "DDL",
+  "baseline": "SQL-1252",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS storyboard_operations (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS storyboard_operations (",
+  "variants": []
+ },
+ "SQL-1279": {
+  "source": "shared/schema.sql:840",
+  "key": "fbc38c2c87d76192b236",
+  "function": "DDL",
+  "baseline": "SQL-1253",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS research_selection_groups (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS research_selection_groups (",
+  "variants": []
+ },
+ "SQL-1280": {
+  "source": "shared/schema.sql:863",
+  "key": "944f591a8c34725fc951",
+  "function": "DDL",
+  "baseline": "SQL-1254",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS research_selection_candidates (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS research_selection_candidates (",
+  "variants": []
+ },
+ "SQL-1281": {
+  "source": "shared/schema.sql:880",
+  "key": "d9a7a3b1c213bee185c9",
+  "function": "DDL",
+  "baseline": "SQL-1255",
+  "engine": "schema",
+  "decision": "从空库执行并核对 INSERT IGNORE INTO runtime_protocol_state(protocol,state) VALUES('research_selection_v1'。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "INSERT IGNORE INTO runtime_protocol_state(protocol,state) VALUES('research_selection_v1'",
+  "variants": []
+ },
+ "SQL-1282": {
+  "source": "shared/schema.sql:882",
+  "key": "0f8ee2875a612b06fa32",
+  "function": "DDL",
+  "baseline": "SQL-1256",
+  "engine": "schema",
+  "decision": "从空库执行并核对 INSERT IGNORE INTO runtime_protocol_state(protocol,state) VALUES('reference_dispatch_v1'。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "INSERT IGNORE INTO runtime_protocol_state(protocol,state) VALUES('reference_dispatch_v1'",
+  "variants": []
+ },
+ "SQL-1283": {
+  "source": "shared/schema.sql:883",
+  "key": "2df3707d4cdbb6d9906f",
+  "function": "DDL",
+  "baseline": "SQL-1257",
+  "engine": "schema",
+  "decision": "从空库执行并核对 INSERT IGNORE INTO runtime_protocol_state(protocol,state) VALUES('catalog_selection_v1',。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "INSERT IGNORE INTO runtime_protocol_state(protocol,state) VALUES('catalog_selection_v1',",
+  "variants": []
+ },
+ "SQL-1284": {
+  "source": "shared/schema.sql:884",
+  "key": "7531b9d898f9e3db3ffa",
+  "function": "DDL",
+  "baseline": "SQL-1258",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS design_review_states (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS design_review_states (",
+  "variants": []
+ },
+ "SQL-1285": {
+  "source": "shared/schema.sql:908",
+  "key": "4e433c2bae9030670f84",
+  "function": "DDL",
+  "baseline": "SQL-1259",
+  "engine": "schema",
+  "decision": "从空库执行并核对 INSERT IGNORE INTO runtime_protocol_state(protocol,state) VALUES('design_review_v1','rea。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "INSERT IGNORE INTO runtime_protocol_state(protocol,state) VALUES('design_review_v1','rea",
+  "variants": []
+ }
+}

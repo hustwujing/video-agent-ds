@@ -177,8 +177,7 @@ def submit(cid, lease, turn, kind, selected, args, *, analysis_operation=None):
     if analysis_operation and analysis_operation['action'] != 'create':
         key = db.fingerprint([turn, kind, selected, args, analysis_operation])
     with db.tx() as cur:
-        turns.assert_running(cur, cid, turn, lease)
-        row = db.fence(cur, cid, lease)
+        row = turns.assert_running(cur, cid, turn, lease)
         cur.execute("SELECT id,status,JSON_UNQUOTE(JSON_EXTRACT(payload,'$._analysis.task_id')) AS analysis_task_id,"
                     "JSON_EXTRACT(payload,'$._analysis.revision') AS analysis_revision "
                     "FROM media_jobs WHERE conversation_id=%s AND dedupe_key=%s AND is_deleted=0", (cid, key))
@@ -592,17 +591,20 @@ def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False,
         if parent_exists and current['kind']=='reference_discover' and outcome=='completed':
             candidates=list(result.get('video_candidates') or [])[:5]
             if result.get('ref_id'):candidates.append({'ref_id':result['ref_id']})
+            candidate_rows = []
+            direct = int(bool((db.decode(current['payload']) or {}).get('direct_analyze')))
             for item in candidates:
                 ref_id=str(item.get('ref_id') or '')
                 if re.fullmatch(r'[A-Za-z0-9:_-]{1,100}',ref_id):
-                    args=db.decode(current['payload']) or {}
-                    cur.execute("INSERT INTO reference_candidates(conversation_id,ref_id,discovery_job_id,discovery_turn_id,direct_confirmed,state) VALUES(%s,%s,%s,%s,%s,'available') "
+                    candidate_rows.append((cid,ref_id,jid,current['turn_id'],direct))
+            if candidate_rows:
+                cur.executemany("INSERT INTO reference_candidates(conversation_id,ref_id,discovery_job_id,discovery_turn_id,direct_confirmed,state) VALUES(%s,%s,%s,%s,%s,'available') "
                                 "ON DUPLICATE KEY UPDATE discovery_job_id=IF(state='analyzing',discovery_job_id,VALUES(discovery_job_id)),"
                                 "discovery_turn_id=IF(state='analyzing',discovery_turn_id,VALUES(discovery_turn_id)),"
                                 "direct_confirmed=IF(state='analyzing',direct_confirmed,VALUES(direct_confirmed)),"
                                 "analysis_job_id=IF(state='analyzing',analysis_job_id,NULL),"
                                 "state=IF(state='analyzing',state,'available'),is_deleted=0,mtime=NOW(6)",
-                                (cid,ref_id,jid,current['turn_id'],int(bool(args.get('direct_analyze')))))
+                                candidate_rows)
         if current['kind']=='reference_analyze':
             if parent_exists and analysis_result is not None:
                 video_analysis.publish(cur,current,analysis_result,advance=outcome=='completed')
@@ -644,11 +646,15 @@ def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False,
                                     if isinstance(item,dict) and item.get('status')=='completed' and item.get('design_id')]
                 generation_scope.sync(cur,cid,generation,source_job_id=jid,source_targets=review_targets)
         assets = []
+        asset_rows = []
         for name, media_type, ref in outputs:
             asset_id = db.ident()
-            cur.execute("INSERT INTO assets(id,conversation_id,name,media_type,object_ref) VALUES (%s,%s,%s,%s,%s)", (asset_id, cid, name, media_type, db.encode(ref)))
+            asset_rows.append((asset_id,cid,name,media_type,db.encode(ref)))
             assets.append({"id": asset_id, "name": name, "media_type": media_type,
                            "url": f"./api/conversations/{cid}/assets/{asset_id}"})
+        if asset_rows:
+            cur.executemany("INSERT INTO assets(id,conversation_id,name,media_type,object_ref) "
+                            "VALUES (%s,%s,%s,%s,%s)", asset_rows)
         # A deleted discovery parent retains its original result and releases
         # the original slot, but cannot publish events or schedule a new turn.
         if parent_exists or current['kind'] not in media_workspace.KINDS:

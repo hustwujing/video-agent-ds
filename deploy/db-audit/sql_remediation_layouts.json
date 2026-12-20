@@ -1,0 +1,709 @@
+{
+  "accounts": {
+    "target": "544a61f349bb13867e3f5d40f1a2388e3cabc9daa044842f449f8b5ab6a7f3a5",
+    "upgrade": {
+      "d4d4a9b0294e7a56bc304f2d05320e1b9f01e33f37a65f209d2ae82a50aef4d5": [
+        "MODIFY COLUMN `pk_id` bigint NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键' FIRST",
+        "MODIFY COLUMN `id` char(32) NOT NULL COMMENT '账号业务标识' AFTER `pk_id`",
+        "MODIFY COLUMN `message_priority` tinyint NOT NULL DEFAULT '0' COMMENT '消息优先等级0普通1高优' AFTER `password_hash`",
+        "MODIFY COLUMN `priority_version` bigint NOT NULL DEFAULT '0' COMMENT '优先等级版本' AFTER `message_priority`",
+        "MODIFY COLUMN `is_deleted` tinyint(1) NOT NULL DEFAULT '0' COMMENT '逻辑删除标记' AFTER `priority_version`",
+        "DROP INDEX `username`",
+        "DROP INDEX `idx_account_active`",
+        "DROP INDEX `idx_account_priority_refresh`",
+        "ADD UNIQUE KEY `uk_account_username` (`username`)",
+        "ADD KEY `idx_account_active` (`is_deleted`,`id`)",
+        "ADD KEY `idx_account_priority_refresh` (`message_priority`,`is_deleted`,`pk_id`)"
+      ]
+    }
+  },
+  "admission_audit_control": {
+    "target": "3e4ae045612c609fbfbbe11c9753c2e1e4e90e0b2c120b0471a15ef28a360b80",
+    "upgrade": {}
+  },
+  "admission_audit_results": {
+    "target": "cc681239d0867622031d5f1931ee0a0b5da726f1be30431cda07046a58133865",
+    "upgrade": {}
+  },
+  "agent_model_policies": {
+    "target": "6850c6497c165e3cec9f29fb6f75865d1305c681d2c4ec47da3466a7f7be510b",
+    "upgrade": {}
+  },
+  "agent_prompt_profiles": {
+    "target": "569afb0dc65035359211e7244db7ad5916c4531b0d5c5b46e210317f8946c985",
+    "upgrade": {}
+  },
+  "agent_settings_receipts": {
+    "target": "4ba8ba1a9868872f85737082948a417ed0dd65101486f2307cb866be7e6691ba",
+    "upgrade": {}
+  },
+  "approvals": {
+    "target": "74f1de1b997dec472100a2510ac2e01bacaee08fe88358c6271b24eba0167874",
+    "upgrade": {
+      "c7aef4f71208c049599ded9448b0f6f0c6342d818e3187405f2ea49292cf5717": [
+        "MODIFY COLUMN `pk_id` bigint NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键' FIRST",
+        "MODIFY COLUMN `consumed_job_id` char(32) DEFAULT NULL COMMENT '一次消费绑定的原媒体任务' AFTER `phase`",
+        "MODIFY COLUMN `dedupe_key` char(64) NOT NULL COMMENT '同一确认请求的幂等业务键' AFTER `consumed_job_id`",
+        "DROP INDEX `ix_approval_run_status`",
+        "ADD KEY `ix_archive_approvals` (`conversation_id`,`is_deleted`,`pk_id`) COMMENT '按对话与聚簇键分批归档'",
+        "ADD KEY `ix_approval_run_status` (`conversation_id`,`run_id`,`is_deleted`,`status`,`pk_id`) COMMENT '按对话和项目查询审批状态'"
+      ],
+      "04482eec9fe38735f6cb32dac808ba785488e1d07c9460f2c2ec1c2c38336c2a": [
+        "DROP INDEX `ix_approval_run_status`",
+        "ADD KEY `ix_archive_approvals` (`conversation_id`,`is_deleted`,`pk_id`) COMMENT '按对话与聚簇键分批归档'",
+        "ADD KEY `ix_approval_run_status` (`conversation_id`,`run_id`,`is_deleted`,`status`,`pk_id`) COMMENT '按对话和项目查询审批状态'"
+      ]
+    }
+  },
+  "asset_uploads": {
+    "target": "a6caf4785592da7eef797b75ce551492e842d0354bda714f6a68144447b64bf8",
+    "upgrade": {
+      "10a50c831a3ad2491eafb11d23d1fb989eb037110035354f734246d0ae5c93d2": [
+        "MODIFY COLUMN `pk_id` bigint NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键' FIRST"
+      ]
+    }
+  },
+  "assets": {
+    "target": "9526ba6ff27f71056c10468ba506cd226cf43ecf30452709a2df1217affcda24",
+    "upgrade": {
+      "810e67a36ace5afb8511c0dc63ea61077634cd57f61f741513c61d6e1486d177": [
+        "MODIFY COLUMN `pk_id` bigint NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键' FIRST",
+        "DROP INDEX `uk_asset_conversation_name`",
+        "DROP INDEX `ix_asset_conversation_id`",
+        "DROP INDEX `ix_asset_conversation_name_page`",
+        "ADD UNIQUE KEY `uk_asset_conversation_name` (`conversation_id`,`name`)",
+        "ADD KEY `ix_asset_conversation_id` (`conversation_id`,`is_deleted`,`id`)",
+        "ADD KEY `ix_asset_conversation_name_page` (`conversation_id`,`is_deleted`,`name`,`id`)"
+      ]
+    }
+  },
+  "catalog_character_selections": {
+    "target": "a35a62fe6adc46bcee864d1e0bfee29166742137212067b0949bf7e0e6c9824a",
+    "upgrade": {
+      "41fdaccbf3b4cac3e745af23bbc51103c160c3cd716b515313f33acad9db0bf4": [
+        "DROP INDEX `uk_catalog_selection`",
+        "DROP INDEX `idx_catalog_selection_pending`",
+        "DROP INDEX `idx_catalog_selection_page`",
+        "ADD UNIQUE KEY `uk_catalog_selection` (`conversation_id`,`pack_id`) COMMENT '会话内角色包唯一选择'",
+        "ADD KEY `idx_catalog_selection_pending` (`conversation_id`,`state`,`is_deleted`,`id`) COMMENT '按状态查询待处理角色'",
+        "ADD KEY `idx_catalog_selection_page` (`conversation_id`,`is_deleted`,`id`) COMMENT '按对话分页归档角色选择'"
+      ]
+    }
+  },
+  "conversation_activity_state": {
+    "target": "ed07b9efeaf550c9d8fbea15b71637317a372d74f8089217b311378daf5c2495",
+    "upgrade": {}
+  },
+  "conversation_agent_settings": {
+    "target": "a66948b7affaa0a7a2cf795ad404e6f9d1af4a9464938ac9865b2c1e960ad9db",
+    "upgrade": {}
+  },
+  "conversation_create_receipts": {
+    "target": "f422a69612892c7eec2483f450da0bd2a85e0e23d425490989bbe1c3feecee23",
+    "upgrade": {}
+  },
+  "conversation_deletion_jobs": {
+    "target": "e4052141e62ccd05c4d891a46f23fc866c2866ff45da2de0a3e54a8cb0c51de9",
+    "upgrade": {
+      "242e29c5bf9bbbeb6d65f1c4b93dbf290c00a036097e00755ae11fb030dd8b28": [
+        "MODIFY COLUMN `state` varchar(16) NOT NULL DEFAULT 'queued' COMMENT 'queued/running/finalizing/done' AFTER `conversation_id`"
+      ]
+    }
+  },
+  "conversation_events": {
+    "target": "6f84ec44048be4d7065aeeca7a6d4b47c8780d1ff2425564fe6191e4f632512c",
+    "upgrade": {
+      "1ba782ac1097e3c9fb9ea7c0864a08ae06b836aa969e3aa0b639d1bec2a7e60d": [
+        "MODIFY COLUMN `pk_id` bigint NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键' FIRST",
+        "MODIFY COLUMN `ref_type` varchar(16) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL COMMENT 'job/approval等结构化引用类型' AFTER `kind`",
+        "MODIFY COLUMN `ref_id` varchar(128) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL COMMENT '结构化业务引用，不再从JSON检索' AFTER `ref_type`",
+        "MODIFY COLUMN `progress_item_hash` binary(32) GENERATED ALWAYS AS (if((`kind` = _utf8mb4'job.progress'),unhex(sha2(json_unquote(json_extract(`payload`,_utf8mb4'$.item_id')),256)),NULL)) STORED COMMENT '进度素材定位摘要，与事件原子生成；原 item_id 仍需复核' AFTER `is_deleted`",
+        "DROP INDEX `ix_event_progress_item`",
+        "ADD KEY `ix_event_progress_item` (`conversation_id`,`ref_type`,`ref_id`,`is_deleted`,`kind`,`progress_item_hash`,`seq`) COMMENT '按任务素材定位最新进度，避免遍历事件历史'",
+        "ADD KEY `ix_archive_conversation_events` (`conversation_id`,`is_deleted`,`pk_id`) COMMENT '按对话与聚簇键分批归档'"
+      ],
+      "40dbbdb3d93953025c1a2ec7a895ca2c65a4012f61c1a65fd5b98e32c4af0b5d": [
+        "ADD KEY `ix_archive_conversation_events` (`conversation_id`,`is_deleted`,`pk_id`) COMMENT '按对话与聚簇键分批归档'"
+      ]
+    }
+  },
+  "conversation_material_refs": {
+    "target": "24f69d972a0b43afadf27201c0900ff1428842cec094c2359b36536826817e51",
+    "upgrade": {}
+  },
+  "conversation_workspace_files": {
+    "target": "0d25ef991fabe78c0b9d1db363daf7b514507c47135cb8b49c5844f24033f75e",
+    "upgrade": {
+      "00bfe38dabff702ee09ea6fb1cafb647e6cb45b2a426e728a27db648529ae8eb": [
+        "ADD COLUMN `page_path` varchar(512) GENERATED ALWAYS AS (left(`path`,512)) VIRTUAL COMMENT '工作区排序前缀，超长路径保留完整排序'",
+        "ADD COLUMN `run_path` tinyint GENERATED ALWAYS AS (regexp_like(`path`,_utf8mb4'^runs/[^/]+/run_state[.]json$')) VIRTUAL COMMENT '可浏览的运行状态文件'",
+        "DROP INDEX `idx_conversation_workspace_page`",
+        "ADD KEY `ix_archive_conversation_workspace_files` (`conversation_id`,`is_deleted`,`id`) COMMENT '按对话与聚簇键分批归档'",
+        "ADD KEY `idx_conversation_workspace_page` (`conversation_id`,`is_deleted`,`page_path`,`id`) COMMENT '工作区稳定游标'",
+        "ADD KEY `ix_workspace_runs` (`conversation_id`,`is_deleted`,`run_path`,`page_path`,`id`) COMMENT '按对话分页列出运行状态文件'"
+      ]
+    }
+  },
+  "conversations": {
+    "target": "7f0658b15cf2bdbd64f4063602bd71828537636a952d9701c8d0a4e1c2a27d60",
+    "upgrade": {
+      "eed615632ac8b8dbb9dec303865b244531b0950a5785906d9662fe7270fa45b5": [
+        "MODIFY COLUMN `pk_id` bigint NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键' FIRST",
+        "MODIFY COLUMN `library_revision` bigint DEFAULT NULL AFTER `project_id`",
+        "MODIFY COLUMN `deletion_state` varchar(16) NOT NULL DEFAULT 'active' COMMENT 'active/deleting/deleted' AFTER `library_revision`",
+        "MODIFY COLUMN `latest_media_seq` bigint NOT NULL DEFAULT '0' AFTER `next_seq`",
+        "MODIFY COLUMN `director_turn_id` char(32) DEFAULT NULL AFTER `latest_media_seq`",
+        "MODIFY COLUMN `director_cancel_requested` datetime(6) DEFAULT NULL AFTER `director_turn_id`"
+      ]
+    }
+  },
+  "creative_plans": {
+    "target": "858813f5eb00613371739f728df4dc9ef5ee74d6c67397376c1c15eb9a3704c4",
+    "upgrade": {}
+  },
+  "database_maintenance": {
+    "target": "3f0c5dcee54832c40c2a500b1dd61f3aa4e7ace535dd1e54456db0e5217e39e8",
+    "upgrade": {}
+  },
+  "design_review_states": {
+    "target": "321bfa3083f42e6d70ccb5d9eb080d44823c3e4685fab8df56aa082b31306cc5",
+    "upgrade": {}
+  },
+  "director_context_state": {
+    "target": "6a4d27882faf50c952ad1cf186d115bfa0af5e2dbbcaed4ef55598e8e280f9da",
+    "upgrade": {}
+  },
+  "director_conversation_queue": {
+    "target": "fd690266f1cfb01609398fa0622bc649f3adf3d1dffb42b93b1c2822503830d8",
+    "upgrade": {
+      "f9f7dda225ff5750212ac7d10a61e266e465dac06975d17031f8791f22023953": [
+        "MODIFY COLUMN `is_priority` tinyint NOT NULL DEFAULT '0' COMMENT '会话有效类别' AFTER `owner_id`",
+        "DROP INDEX `idx_director_ready_deadline`",
+        "DROP INDEX `idx_director_running_lease`",
+        "DROP INDEX `idx_director_queue_mtime`",
+        "ADD KEY `idx_director_ready_deadline` (`state`,`is_deleted`,`deadline`,`id`)",
+        "ADD KEY `idx_director_running_lease` (`state`,`is_deleted`,`lease_until`,`id`)",
+        "ADD KEY `idx_director_queue_mtime` (`mtime`)"
+      ]
+    }
+  },
+  "director_model_capacity": {
+    "target": "f69cf424eb47d4854056aae30ad3e957225ab26558b9003dbd2d8251f3fd22b0",
+    "upgrade": {}
+  },
+  "director_model_requests": {
+    "target": "c7ef4fc18e5e337c81fdb1f8b54a26e6cce57a110f6f54ef01937d8fa4968bc3",
+    "upgrade": {}
+  },
+  "director_owner_queue": {
+    "target": "a2791c973ca906099433d1e5a48a2695bd749d92b62750e262e1d076f02ac6f0",
+    "upgrade": {
+      "7f70605f60ac8602f3a6ed49ebb47192b2cb8bfd4212103ea5548d82f11631e1": [
+        "MODIFY COLUMN `priority_ready_count` bigint NOT NULL DEFAULT '0' COMMENT '优先ready会话数' AFTER `owner_id`",
+        "MODIFY COLUMN `priority_eligible` tinyint NOT NULL DEFAULT '0' COMMENT '优先可领取' AFTER `priority_ready_count`",
+        "MODIFY COLUMN `normal_eligible` tinyint NOT NULL DEFAULT '0' COMMENT '普通可领取' AFTER `priority_eligible`",
+        "DROP INDEX `idx_director_owner_ready`",
+        "DROP INDEX `idx_director_owner_mtime`",
+        "ADD KEY `idx_director_owner_ready` (`eligible`,`last_started`,`id`)",
+        "ADD KEY `idx_director_owner_mtime` (`mtime`)"
+      ]
+    }
+  },
+  "director_queue_usage": {
+    "target": "6dcd56dbef9609ea9c310694aa61a73bcf2a0356e7d732166734744c50adc7ea",
+    "upgrade": {}
+  },
+  "discovery_model_attempts": {
+    "target": "8e4b9a92f77c1aee9be624d208786da72aaadbd3f6524e3d90eb11a65d794533",
+    "upgrade": {
+      "0f5e0f9bce76099b85202da7118ed6afb84ffa07955ffc7ac4a1b2ac4d6f47a9": [
+        "MODIFY COLUMN `unconfirmed_until` datetime(6) DEFAULT NULL COMMENT '原请求未获确认时的本地占位强制释放期限' AFTER `error`"
+      ]
+    }
+  },
+  "edit_runtime_profiles": {
+    "target": "1e656caae8d176da98a73a35c049b6c493e2578ba18943a8a13773a042d4457d",
+    "upgrade": {
+      "74e980051ae00b5f606fd95ecb84b6add380027a26414ca08ae8bc60b97e8d91": [
+        "MODIFY COLUMN `pk_id` bigint NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键' FIRST"
+      ]
+    }
+  },
+  "generation_plans": {
+    "target": "d4c6611ede8b0859011f81b8ae89da906a1d3614a8f3c581f07a3095a45d959b",
+    "upgrade": {}
+  },
+  "interaction_gates": {
+    "target": "5b251e5d0e37e9bd6bc2d361c3a32287708e950868bcc266647102b46a5f1753",
+    "upgrade": {}
+  },
+  "interaction_receipts": {
+    "target": "90572a2b309507d5b2ed9c6d688237edb932b80a31c99eff0bfd159e35cd1271",
+    "upgrade": {}
+  },
+  "login_sessions": {
+    "target": "f5897c5ae1c852f096fd2feb7d6af4c8ed968a319de80fecebeed9900137c80c",
+    "upgrade": {
+      "10dcc45efd0b0a5de686a41fdb3204c605a84d6587dff098cbaeff82c3ebb5e1": [
+        "MODIFY COLUMN `pk_id` bigint NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键' FIRST"
+      ]
+    }
+  },
+  "material_embedding_budget": {
+    "target": "e3032dd061a08ff358cf9f3966d743d2a2f1192c0e03766510f02e79a2bce690",
+    "upgrade": {}
+  },
+  "material_embedding_inputs": {
+    "target": "98fea5a58796dda971e63c14899312b9d7f9daa928d3230d0edfe44484936913",
+    "upgrade": {}
+  },
+  "material_examples": {
+    "target": "4552b32670a76250b0626dd302f8b563429832018b2e7eddef8fbc05189c0dd8",
+    "upgrade": {
+      "f371c296838185ce73633c15078f0216c59f6f0484f9c78e0ab880782e099f61": [
+        "DROP INDEX `idx_material_example_mtime`",
+        "ADD KEY `idx_material_example_mtime` (`mtime`,`id`)"
+      ]
+    }
+  },
+  "material_export_control": {
+    "target": "a131dbb9df6f7a9fbfeb666dd6944cf67f0f87c7f7b8d11706a805385545f9f1",
+    "upgrade": {}
+  },
+  "material_export_jobs": {
+    "target": "aa071ae1e4e915f85102ad7f2c23b1e3423120d923ab58d7fc42b76342a7acfd",
+    "upgrade": {}
+  },
+  "material_export_transfers": {
+    "target": "c25990c6e4688a0bb5fc3ea0f9c3caa986b5922dd7dc75432ed1ee410d76c650",
+    "upgrade": {}
+  },
+  "material_field_values": {
+    "target": "8f2e161b02ed00a1f1839f6904253a984f3056b5c3885ed17b8133df25c2bd40",
+    "upgrade": {
+      "5d30a55bb90e5e9a20391b8bce4f7a7954d7c7528f150785e498c28cd4721b46": [
+        "DROP INDEX `idx_material_field_text`",
+        "DROP INDEX `idx_material_field_mtime`",
+        "ADD KEY `idx_material_field_text` (`field_id`,`is_deleted`,`value_text`(191),`item_id`)",
+        "ADD KEY `idx_material_field_mtime` (`mtime`,`id`)"
+      ]
+    }
+  },
+  "material_indexer_process_status": {
+    "target": "1fced50ab59f3987ddf6cb85e31160a5b166c1884a6c187649c2c165f606ff87",
+    "upgrade": {
+      "070d337ed79f515eae5f7792157d19d2d4ab0d828fc99f116f5e13ee48caea03": [
+        "MODIFY COLUMN `node` varchar(192) NOT NULL COMMENT '进程启动时生成的随机观察键，不参与业务分片' AFTER `id`",
+        "DROP INDEX `idx_material_indexer_mtime`",
+        "ADD KEY `idx_material_indexer_mtime` (`mtime`,`id`)"
+      ]
+    }
+  },
+  "material_item_files": {
+    "target": "2c451b8838e2d8696898d19f2763af49fc7de1581353a9c175cba9fbad14bdad",
+    "upgrade": {}
+  },
+  "material_item_versions": {
+    "target": "e2d0f6a2b5bc0d592fcb074152b2b765038915ad4e14bf99b424c41426d18e86",
+    "upgrade": {}
+  },
+  "material_items": {
+    "target": "8f2abe3adec7a7017cd94ae55ac60dd9366865fd6b8bb14469e273cf8aa47362",
+    "upgrade": {}
+  },
+  "material_process_cache_status": {
+    "target": "f6b082a918c85ee7a37b2874c9beade25d05707a351411eea4b37afea7b3cf05",
+    "upgrade": {
+      "693bbf5a906c1c4502764fcbc826c623679a8868bc2335e4ba86d9eb42f09dad": [
+        "MODIFY COLUMN `service` varchar(24) NOT NULL COMMENT 'api/dsh-worker/media-worker' AFTER `node`",
+        "DROP INDEX `idx_material_process_mtime`",
+        "ADD KEY `idx_material_process_mtime` (`mtime`,`id`)"
+      ]
+    }
+  },
+  "material_reference_backfill_status": {
+    "target": "b812fe992f416716b26e9f11d7b880877123a23d56d7676fcdbd25f2bce5fc71",
+    "upgrade": {}
+  },
+  "material_release_changes": {
+    "target": "17b1f73d388c4460140634633636a2cc9bf4db1967b05424fca27a178fc778d3",
+    "upgrade": {}
+  },
+  "material_release_state": {
+    "target": "127550df3dfbde0f6b778f070fad2f60c75bb8fb143185108dd9db082141d28e",
+    "upgrade": {}
+  },
+  "material_revocations": {
+    "target": "4cec1ca85804e224c1d51ab489b059fb14b8e5081db90dbd263ef2dd9cb1158f",
+    "upgrade": {}
+  },
+  "material_search_documents": {
+    "target": "09394c58ee6d831cdc5e9326f5721402941549f9d184b4aae13e0b61842a57ac",
+    "upgrade": {
+      "3f9b47c73eaf1d769d767bd0dc77d6163ba2e64c269e8af24d9296254c7bcb55": [
+        "DROP INDEX `idx_material_search_entity`",
+        "DROP INDEX `idx_material_search_mtime`",
+        "DROP INDEX `idx_material_search_entity_page`",
+        "ADD KEY `idx_material_search_entity` (`entity_type`,`entity_id`,`is_deleted`)",
+        "ADD KEY `idx_material_search_entity_page` (`entity_type`,`is_deleted`,`id`)",
+        "ADD KEY `idx_material_search_mtime` (`mtime`,`id`)"
+      ]
+    }
+  },
+  "material_search_index_builds": {
+    "target": "01dec51b6ad4832ed58af64952d29facf285435346930b557961dbf83fa78ff2",
+    "upgrade": {
+      "6dd9508d7e0cb8f437499398dcf5596f1a82bac498d12f7895311d6426c11fe6": [
+        "DROP INDEX `idx_material_search_build_mtime`",
+        "ADD KEY `idx_material_search_build_mtime` (`mtime`,`id`)"
+      ]
+    }
+  },
+  "material_search_index_state": {
+    "target": "99819cca76e068b1f6305d454c5762d1f3e1eef98014d4ba9598cc229fe5b12c",
+    "upgrade": {
+      "671053c62073a7f524959246854616009409136c0d26a9465a508b80c190187f": [
+        "MODIFY COLUMN `last_usage_reconcile_at` datetime(6) DEFAULT NULL COMMENT '最近完成整轮引用计数核对时间' AFTER `last_reconcile_at`",
+        "MODIFY COLUMN `usage_reconcile_cursor` bigint NOT NULL DEFAULT '0' COMMENT '引用计数有界核对的material_version_usage.id游标' AFTER `last_usage_reconcile_at`"
+      ]
+    }
+  },
+  "material_sync_status": {
+    "target": "5d0c8d93054f6ed92321133a9c64f6fbe6fbdd8c7b22c20a7af12764c8475daa",
+    "upgrade": {
+      "6b6a100455b98ffa780aff4c2bbea3695cd56d892bd725476ed1b9c24ab857d4": [
+        "MODIFY COLUMN `service` varchar(24) NOT NULL COMMENT 'api/dsh-worker/media-worker' AFTER `revision`",
+        "DROP INDEX `idx_material_sync_mtime`",
+        "ADD KEY `idx_material_sync_mtime` (`mtime`,`id`)"
+      ]
+    }
+  },
+  "material_task_ref_history": {
+    "target": "ffe5bb1774c15964e0844ef95dc2bf961d7275a6f810d0fa51693a72de607d9b",
+    "upgrade": {}
+  },
+  "material_task_refs": {
+    "target": "b0f0d71170fc82dd1a722b8ce2b913acf61ebb2c4871f4fa495234a55fe3c7eb",
+    "upgrade": {}
+  },
+  "material_upload_attempts": {
+    "target": "7661c69bd1c45a5ed73c21d6b6bcf04bb83d2e1ab8be3f52125affd915d8953b",
+    "upgrade": {}
+  },
+  "material_upload_history": {
+    "target": "3a2a12bc4cbae35556fb28702cbdb36d5651285687e8dcb9a8a2e3d69735ec40",
+    "upgrade": {}
+  },
+  "material_version_usage": {
+    "target": "41d776ea60050ef33a0bc82fdef49e65c1737abf01543570a7c1dc94ee4c2add",
+    "upgrade": {}
+  },
+  "media_admission": {
+    "target": "04436a6c47f1637487938ebe6de6a2f55fc08e89800c69dc0737530dbdecfa08",
+    "upgrade": {
+      "ec443422a865100eb51d8a2997abb0e94d2b1a3c10451651395fedf324eecc06": [
+        "MODIFY COLUMN `pk_id` bigint NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键' FIRST"
+      ]
+    }
+  },
+  "media_job_queue": {
+    "target": "ce0ae6dfceb7415931206cbe724a38b6cd3f2db24c8f46722b5ffe91f02f7d3a",
+    "upgrade": {}
+  },
+  "media_jobs": {
+    "target": "83a91d611bad421f259730462fa89f92d4f59d4f6469c25c383f6c727bc9c2be",
+    "upgrade": {
+      "8ee6b86f3eb2a2e3876adc3b3a7058d5f74ac1e5770500fa572606a8b50512a8": [
+        "MODIFY COLUMN `pk_id` bigint NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键' FIRST",
+        "MODIFY COLUMN `owner_id` char(32) NOT NULL AFTER `conversation_id`",
+        "MODIFY COLUMN `generation_domain` varchar(5) NOT NULL DEFAULT 'video' COMMENT 'run_generation 的固定媒体域 image/video，由已消费审批决定' AFTER `dedupe_key`",
+        "MODIFY COLUMN `queue_deadline` datetime(6) DEFAULT NULL COMMENT '排队超时绝对时间，避免运行期函数扫描' AFTER `next_at`",
+        "MODIFY COLUMN `root_turn_id` char(32) DEFAULT NULL AFTER `queue_deadline`",
+        "MODIFY COLUMN `root_queued_at` bigint DEFAULT NULL AFTER `root_turn_id`",
+        "MODIFY COLUMN `is_deleted` tinyint(1) NOT NULL DEFAULT '0' AFTER `finished_at`",
+        "MODIFY COLUMN `ctime` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) AFTER `is_deleted`",
+        "MODIFY COLUMN `mtime` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) AFTER `ctime`",
+        "DROP INDEX `uk_media_dedupe`",
+        "DROP INDEX `ix_media_claim`",
+        "DROP INDEX `ix_media_conversation`",
+        "DROP INDEX `ix_media_cleanup`",
+        "DROP INDEX `ix_media_admission_age`",
+        "DROP INDEX `ix_media_finished`",
+        "DROP INDEX `ix_media_owner_status`",
+        "DROP INDEX `ix_media_conversation_active`",
+        "DROP INDEX `ix_media_conversation_phase`",
+        "DROP INDEX `ix_media_cleanup_due`",
+        "DROP INDEX `ix_media_queue_deadline`",
+        "ADD UNIQUE KEY `uk_media_dedupe` (`conversation_id`,`dedupe_key`)",
+        "ADD KEY `ix_media_claim` (`status`,`is_deleted`,`next_at`,`id`)",
+        "ADD KEY `ix_media_conversation` (`conversation_id`,`is_deleted`,`run_id`,`status`,`id`)",
+        "ADD KEY `ix_media_cleanup` (`phase`,`is_deleted`,`kind`,`id`)",
+        "ADD KEY `ix_media_admission_age` (`admission_category`,`status`,`is_deleted`,`created_at`,`id`)",
+        "ADD KEY `ix_media_finished` (`finished_at`,`is_deleted`,`id`)",
+        "ADD KEY `ix_media_owner_status` (`owner_id`,`status`,`is_deleted`,`id`)",
+        "ADD KEY `ix_media_conversation_active` (`conversation_id`,`is_deleted`,`status`,`created_at`,`id`)",
+        "ADD KEY `ix_media_conversation_phase` (`conversation_id`,`is_deleted`,`phase`,`id`)",
+        "ADD KEY `ix_media_cleanup_due` (`phase`,`is_deleted`,`next_at`,`id`)",
+        "ADD KEY `ix_media_queue_deadline` (`status`,`is_deleted`,`admission_category`,`queue_deadline`,`id`)",
+        "ADD KEY `ix_archive_media_jobs` (`conversation_id`,`is_deleted`,`pk_id`) COMMENT '按对话与聚簇键分批归档'"
+      ],
+      "2d4c49c83c263b3a8eecbd14cd2d06e95ebccd1f067cb26c1ff2d18ebe24d05f": [
+        "ADD KEY `ix_archive_media_jobs` (`conversation_id`,`is_deleted`,`pk_id`) COMMENT '按对话与聚簇键分批归档'"
+      ]
+    }
+  },
+  "media_owner_queue": {
+    "target": "01f4c547795f4d47535854034e1511cf0ba96094dbf667beeda4a7c7e8372b66",
+    "upgrade": {
+      "0c8bac0bf0d8463dec557b2331b1e0f5910b6859259a588c70edaee5daa87f57": [
+        "MODIFY COLUMN `category` varchar(16) NOT NULL COMMENT 'generation/editing/discovery' AFTER `id`"
+      ]
+    }
+  },
+  "media_owner_usage": {
+    "target": "511819d34f01e58a7008fb08c6a5058421d35f5ddb1948ef59599cc48d58d899",
+    "upgrade": {}
+  },
+  "media_queue_usage": {
+    "target": "18a7036a1e199fea48ddaf5805e30613080a15b404549b6ffdeb1d198f1d3827",
+    "upgrade": {}
+  },
+  "media_resource_usage": {
+    "target": "34ab350e13fce6f5e9161fa30e5f74003a2fe5b0c6db0db2a0c65f551f0339bc",
+    "upgrade": {}
+  },
+  "model_gateway_capacity": {
+    "target": "96fc3b20f8549518bf19afc789d9cb93bb6847c3297a2cf51b8785df51e979f8",
+    "upgrade": {}
+  },
+  "model_gateway_requests": {
+    "target": "6494beb36d11b407f2ef731e58b00908ad5bbaf74fd549e9cd1c82897c4706be",
+    "upgrade": {}
+  },
+  "owner_dispatch": {
+    "target": "9d57fcd36eabbc51f4e0322c571d2fa82b0f702cfe02bc7456fb24591731c457",
+    "upgrade": {
+      "41496cfec47dc631363f4254158e9d0eda586bf481609fcc5f91b3a12ba47287": [
+        "MODIFY COLUMN `pk_id` bigint NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键' FIRST"
+      ]
+    }
+  },
+  "provider_attempts": {
+    "target": "bd88748c0f03bb9d1162917ee88d9770e32e2890114e3394b95e43b952b2e92e",
+    "upgrade": {
+      "a0670db16f96ccb0ff1ff1697133202dedd810c14acc4b8f67e740c06824b536": [
+        "MODIFY COLUMN `pk_id` bigint NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键' FIRST",
+        "MODIFY COLUMN `conversation_id` char(32) DEFAULT NULL AFTER `receipt`",
+        "MODIFY COLUMN `is_deleted` tinyint(1) NOT NULL DEFAULT '0' AFTER `conversation_id`",
+        "MODIFY COLUMN `reconcile_at` datetime(6) DEFAULT NULL COMMENT '原请求只读对账下次执行时间' AFTER `is_deleted`",
+        "MODIFY COLUMN `reconcile_token` char(32) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL COMMENT '本次对账 fencing 身份' AFTER `reconcile_at`",
+        "MODIFY COLUMN `unconfirmed_until` datetime(6) DEFAULT NULL COMMENT '未取得原请求状态时的本地占位强制释放期限' AFTER `reconcile_token`",
+        "MODIFY COLUMN `review_at` datetime(6) DEFAULT NULL COMMENT '异常队列进入时间，保留审计' AFTER `unconfirmed_until`",
+        "MODIFY COLUMN `review_reason` varchar(64) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL COMMENT '有界机器可判定异常原因' AFTER `review_at`",
+        "DROP INDEX `ix_provider_conversation`",
+        "DROP INDEX `ix_provider_conversation_state`",
+        "DROP INDEX `ix_provider_reconcile`",
+        "DROP INDEX `ix_provider_review`",
+        "ADD KEY `ix_provider_conversation` (`conversation_id`)",
+        "ADD KEY `ix_provider_conversation_state` (`conversation_id`,`state`,`pk_id`)",
+        "ADD KEY `ix_provider_reconcile` (`state`,`reconcile_at`,`pk_id`)",
+        "ADD KEY `ix_provider_review` (`review_at`,`pk_id`)"
+      ]
+    }
+  },
+  "queue_admission_usage": {
+    "target": "d47c0a07596df1b2d3ad4de698d60844c5ce539e6e43a3471372ac4a7b884e84",
+    "upgrade": {
+      "31cfee7366440482f3f94a492509caf406163bacd74221e110273680568fc7c2": [
+        "MODIFY COLUMN `category` varchar(16) NOT NULL COMMENT 'dialogue/generation/editing/discovery' AFTER `id`",
+        "DROP INDEX `idx_queue_admission_nonzero`",
+        "ADD KEY `idx_queue_admission_nonzero` (`active_count`,`category`,`owner_id`)"
+      ]
+    }
+  },
+  "reference_analysis_dispatches": {
+    "target": "d054644d72d3a87437c1873896c7db63ee145dd5036bb38bca56aa796787059b",
+    "upgrade": {
+      "8a4450c325038c95ffc1acb123bd39258715b7ea9c4dcf1aac7a879edf5fac4e": [
+        "DROP INDEX `uk_reference_dispatch`",
+        "DROP INDEX `idx_reference_dispatch_pending`",
+        "DROP INDEX `idx_reference_dispatch_group`",
+        "DROP INDEX `idx_reference_dispatch_page`",
+        "ADD UNIQUE KEY `uk_reference_dispatch` (`conversation_id`,`ref_id`) COMMENT '会话内参考分派去重'",
+        "ADD KEY `idx_reference_dispatch_pending` (`conversation_id`,`state`,`is_deleted`,`id`) COMMENT '待分派参考队列'",
+        "ADD KEY `idx_reference_dispatch_group` (`conversation_id`,`group_id`,`state`,`is_deleted`,`id`) COMMENT '按组核对分派状态'",
+        "ADD KEY `idx_reference_dispatch_page` (`conversation_id`,`is_deleted`,`id`) COMMENT '分页归档参考分派'"
+      ]
+    }
+  },
+  "reference_candidates": {
+    "target": "f25094e8b21c5fa5be10be2a4272c4aa952c03ca372021920f6311ef7690d0be",
+    "upgrade": {}
+  },
+  "research_selection_candidates": {
+    "target": "cc860ea71a03a10158836e9a533b175c6015c5e6ad3e9c1d0a92fad216b0701a",
+    "upgrade": {}
+  },
+  "research_selection_groups": {
+    "target": "c316722507d04eea8874dc192b3842c7b319da9bc4503f1015300383b28a6dff",
+    "upgrade": {}
+  },
+  "runtime_protocol_state": {
+    "target": "a554f93a41efc0b062abee213825292a2739d799d83e63ac2b9cd19c52376933",
+    "upgrade": {}
+  },
+  "sandbox_agent_jobs": {
+    "target": "d07a2c791ce8dc82e1295949aa3883e76610b8c34dbe08c4ef0b1a64f055bf4f",
+    "upgrade": {
+      "9efd0bbe7dd3afc8a15653f1fd7c0f9b5089e60d1ef0e1ff98d69ccc19fa1ed1": [
+        "MODIFY COLUMN `pk_id` bigint NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键' FIRST",
+        "MODIFY COLUMN `conversation_id` char(32) DEFAULT NULL AFTER `job_id`",
+        "MODIFY COLUMN `auth_harness` varchar(32) DEFAULT NULL AFTER `conversation_id`",
+        "MODIFY COLUMN `auth_model` text AFTER `auth_harness`",
+        "MODIFY COLUMN `auth_expires_at` bigint DEFAULT NULL AFTER `auth_model`",
+        "MODIFY COLUMN `execution_id` char(32) DEFAULT NULL AFTER `last_issue`",
+        "MODIFY COLUMN `execution_revision` int NOT NULL DEFAULT '0' AFTER `execution_id`"
+      ]
+    }
+  },
+  "sandbox_agent_updates": {
+    "target": "6e856d74d606f0b9911850051d8511a2028f2683e51cd54f688217a1c379f7bc",
+    "upgrade": {
+      "4b12d0ab0de3632a95667ae736d779ab75ba034cd8aef9be9d32122fbb8156fc": [
+        "MODIFY COLUMN `pk_id` bigint NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键' FIRST",
+        "DROP INDEX `uk_sandbox_update_turn`",
+        "DROP INDEX `ix_agent_update_conversation`",
+        "ADD UNIQUE KEY `uk_sandbox_update_turn` (`job_id`,`turn_id`)",
+        "ADD KEY `ix_agent_update_conversation` (`conversation_id`)"
+      ]
+    }
+  },
+  "sandbox_allocation_attempts": {
+    "target": "12c3487e3deaca561bd46772e61db5dc5b3084f84188dfb286fddb4f482a366b",
+    "upgrade": {
+      "a0c4b413994808e5f946a70f8700d730fe65aae1a9cb67168c4a5c1a43543d3e": [
+        "MODIFY COLUMN `state` varchar(16) NOT NULL DEFAULT 'active' COMMENT 'active/retiring/retired/expired_unknown' AFTER `sandbox_id`",
+        "MODIFY COLUMN `cleanup_receipt` json DEFAULT NULL COMMENT '原身份有界清理回执，仅含实例标识与结果' AFTER `state`",
+        "MODIFY COLUMN `cleanup_token` char(32) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL COMMENT '独立清理领取围栏' AFTER `cleanup_receipt`",
+        "MODIFY COLUMN `unconfirmed_until` datetime(6) DEFAULT NULL COMMENT '未确认本地占位释放期限' AFTER `cleanup_token`",
+        "MODIFY COLUMN `review_at` datetime(6) DEFAULT NULL COMMENT '未知释放异常队列时间' AFTER `unconfirmed_until`",
+        "MODIFY COLUMN `review_reason` varchar(64) CHARACTER SET ascii COLLATE ascii_bin DEFAULT NULL COMMENT '未确认释放原因' AFTER `review_at`",
+        "MODIFY COLUMN `expires_at` bigint NOT NULL COMMENT '原远端预期最长存活秒' AFTER `review_reason`",
+        "DROP INDEX `ix_allocation_cleanup`",
+        "ADD KEY `ix_allocation_cleanup` (`state`,`next_cleanup_at`,`id`)"
+      ]
+    }
+  },
+  "scriptwriter_operations": {
+    "target": "89b7b74cd162ab612f96e66fca0f5991194db70c28492db5c855a619c1dcc75c",
+    "upgrade": {}
+  },
+  "scriptwriter_tasks": {
+    "target": "b7fa026a9b05507b0061ec7d2e2711e6660b1361ff52fbf64dc3af7577554da3",
+    "upgrade": {}
+  },
+  "sse_connections": {
+    "target": "ecadcbd7abe2720bc2979323baee08ef78eb65b0cf0e884afe8070ea4d1c6758",
+    "upgrade": {
+      "d407299806f68117123572427548b1b002b151a733a546dfaef9d2e3c6665fd8": [
+        "MODIFY COLUMN `pk_id` bigint NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键' FIRST",
+        "DROP INDEX `ix_sse_owner`",
+        "DROP INDEX `ix_sse_conversation`",
+        "DROP INDEX `ix_sse_active_scope`",
+        "DROP INDEX `ix_sse_active_owner`",
+        "DROP INDEX `ix_sse_active_conversation`",
+        "ADD KEY `ix_sse_owner` (`namespace`,`owner_id`,`expires_at`)",
+        "ADD KEY `ix_sse_conversation` (`namespace`,`conversation_id`,`expires_at`)",
+        "ADD KEY `ix_sse_active_scope` (`namespace`,`is_deleted`,`quota_shard`,`expires_at`,`pk_id`) COMMENT '有界分片过期回收'",
+        "ADD KEY `ix_sse_active_owner` (`namespace`,`is_deleted`,`owner_id`,`expires_at`,`pk_id`) COMMENT '有界账号过期回收'",
+        "ADD KEY `ix_sse_active_conversation` (`namespace`,`is_deleted`,`conversation_id`,`expires_at`,`pk_id`) COMMENT '有界会话过期回收'"
+      ]
+    }
+  },
+  "sse_quota_usage": {
+    "target": "39d1132b7e2d65f0666185f28a4d17be909e3fae4c5b5aff94d82b9d4eae7d1b",
+    "upgrade": {}
+  },
+  "storyboard_operations": {
+    "target": "cbd64330383e8e94e8717a073430910793fe8eb7bc281dc81614910ca7b3d9af",
+    "upgrade": {}
+  },
+  "storyboard_tasks": {
+    "target": "342bb24f937445b3ca2b61b00f026e77a762ab661e4c2a6dbdcde2db49a73778",
+    "upgrade": {}
+  },
+  "tool_receipts": {
+    "target": "226aae1f71953b8df94e0fcf16c27db0639205083fec74572a2eb7b595288e9e",
+    "upgrade": {
+      "558e22d180c81f22cb480fe2a29d09d63047bc388fd3293a531baaeda90b0924": [
+        "MODIFY COLUMN `turn_id` char(32) NOT NULL FIRST",
+        "MODIFY COLUMN `call_key` char(64) NOT NULL AFTER `turn_id`",
+        "MODIFY COLUMN `result` json NOT NULL AFTER `call_key`",
+        "MODIFY COLUMN `conversation_id` char(32) DEFAULT NULL AFTER `result`",
+        "MODIFY COLUMN `pk_id` bigint NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键' AFTER `conversation_id`"
+      ]
+    }
+  },
+  "turns": {
+    "target": "9413c3875575079620e300ab4fda87071e982059055e9ceb0c335c69310380b1",
+    "upgrade": {
+      "1d8b83c6401860a91cba7f18715f7e3faf246a9a71924095e44dfc215647caba": [
+        "MODIFY COLUMN `owner_id` char(32) NOT NULL AFTER `conversation_id`",
+        "MODIFY COLUMN `queue_class` tinyint NOT NULL DEFAULT '0' COMMENT '缓存判级0普通1优先' AFTER `payload`",
+        "MODIFY COLUMN `priority_reason` varchar(32) NOT NULL DEFAULT 'normal' COMMENT '缓存判级原因' AFTER `queue_class`",
+        "MODIFY COLUMN `sequence_id` bigint NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键和全局入队顺序' AFTER `priority_reason`",
+        "MODIFY COLUMN `origin_turn_id` char(32) DEFAULT NULL COMMENT '直接父轮次' AFTER `native_message_id`",
+        "MODIFY COLUMN `root_turn_id` char(32) DEFAULT NULL COMMENT '根用户轮次' AFTER `origin_turn_id`",
+        "MODIFY COLUMN `root_queued_at` bigint DEFAULT NULL COMMENT '根用户轮次入队毫秒时间' AFTER `root_turn_id`",
+        "DROP INDEX `uk_turn_dedupe`",
+        "DROP INDEX `ix_turn_queue`",
+        "DROP INDEX `ix_turn_conversation`",
+        "DROP INDEX `ix_turn_active`",
+        "DROP INDEX `ix_turn_root_queue`",
+        "DROP INDEX `ix_turn_priority`",
+        "DROP INDEX `ix_turn_inbox`",
+        "ADD UNIQUE KEY `uk_turn_dedupe` (`conversation_id`,`dedupe_key`)",
+        "ADD KEY `ix_turn_queue` (`status`,`source`,`is_deleted`,`created_at`,`owner_id`,`sequence_id`)",
+        "ADD KEY `ix_turn_conversation` (`conversation_id`,`is_deleted`,`sequence_id`)",
+        "ADD KEY `ix_turn_active` (`conversation_id`,`status`,`is_deleted`,`sequence_id`)",
+        "ADD KEY `ix_turn_inbox` (`conversation_id`,`source`,`status`,`is_deleted`,`sequence_id`) COMMENT '活跃会话追加用户消息'",
+        "ADD KEY `ix_turn_root_queue` (`conversation_id`,`root_turn_id`,`source`,`status`,`is_deleted`,`sequence_id`)",
+        "ADD KEY `ix_turn_priority` (`conversation_id`,`is_deleted`,`queue_class`,`status`,`sequence_id`)"
+      ]
+    }
+  },
+  "video_analysis_operations": {
+    "target": "71928203de2eb1a9fdc6c9cde6d31930c7e5b9e876d51da3067496efac9eaac5",
+    "upgrade": {
+      "6280a9f1f3253afe0654d78f0ddbc11af30c348f9841a0b8fea778f66d46157e": [
+        "MODIFY COLUMN `task_id` char(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '原解析任务身份' AFTER `id`",
+        "MODIFY COLUMN `conversation_id` char(32) NOT NULL COMMENT '授权对话' AFTER `revision`",
+        "MODIFY COLUMN `is_deleted` tinyint(1) NOT NULL DEFAULT '0' COMMENT '逻辑删除标记' AFTER `result_ref`",
+        "MODIFY COLUMN `ctime` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间' AFTER `is_deleted`",
+        "MODIFY COLUMN `mtime` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '最后更新时间' AFTER `ctime`",
+        "DROP INDEX `uk_video_analysis_operation`",
+        "DROP INDEX `uk_video_analysis_job`",
+        "DROP INDEX `idx_video_analysis_operation_conversation`",
+        "ADD UNIQUE KEY `uk_video_analysis_operation` (`task_id`,`revision`) COMMENT '同任务同修订仅一次操作'",
+        "ADD UNIQUE KEY `uk_video_analysis_job` (`job_id`) COMMENT '准确媒体任务对应唯一解析操作'",
+        "ADD KEY `idx_video_analysis_operation_conversation` (`conversation_id`,`is_deleted`,`id`) COMMENT '按对话分页归档解析操作'"
+      ]
+    }
+  },
+  "video_analysis_tasks": {
+    "target": "aa273d9afaeecfafdb239b38e44a95aefa5c0a2a112ce79acdc8e38219a2ce16",
+    "upgrade": {
+      "0830c6d134d028e925512308201bbaa09c7441b446ac08006ce8af9d37c0a2b0": [
+        "MODIFY COLUMN `is_deleted` tinyint(1) NOT NULL DEFAULT '0' COMMENT '逻辑删除标记' AFTER `revision_limit`",
+        "MODIFY COLUMN `ctime` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间' AFTER `is_deleted`",
+        "MODIFY COLUMN `mtime` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '最后更新时间' AFTER `ctime`",
+        "DROP INDEX `uk_video_analysis_task`",
+        "DROP INDEX `idx_video_analysis_conversation`",
+        "DROP INDEX `idx_video_analysis_quota`",
+        "ADD UNIQUE KEY `uk_video_analysis_task` (`task_id`) COMMENT '解析任务业务身份'",
+        "ADD KEY `idx_video_analysis_conversation` (`conversation_id`,`is_deleted`,`id`) COMMENT '按对话分页归档解析任务'",
+        "ADD KEY `idx_video_analysis_quota` (`conversation_id`,`id`) COMMENT '包含历史任务的对话累计配额'"
+      ]
+    }
+  }
+}

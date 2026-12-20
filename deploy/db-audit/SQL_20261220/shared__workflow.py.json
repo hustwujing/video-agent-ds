@@ -1,0 +1,110 @@
+{
+ "SQL-1418": {
+  "source": "shared/workflow.py:7",
+  "key": "30edac1e1239624bf790",
+  "function": "approval_context",
+  "baseline": "SQL-1390",
+  "engine": "MySQL",
+  "decision": "运行链接和耗时按原始队列身份，不能错用其它会话的审批。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_event_sequence",
+  "variants": [
+   [
+    "SELECT turn_id,JSON_EXTRACT(payload,'$.at') AS requested_at,UNIX_TIMESTAMP(NOW(6))*1000 AS decided_at FROM conversation_events WHERE conversation_id=%s AND ref_type='approval' AND ref_id=%s AND kind='approval.required' AND is_deleted=0 ORDER BY seq DESC LIMIT 1",
+    [
+     [
+      "conversation_events",
+      "ref",
+      "uk_event_sequence",
+      1,
+      "Using where; Backward index scan"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-1419": {
+  "source": "shared/workflow.py:19",
+  "key": "c8108d622a1e70005b96",
+  "function": "origin",
+  "baseline": "SQL-1391",
+  "engine": "MySQL",
+  "decision": "运行链接和耗时按原始队列身份，不能错用其它会话的审批。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_event_sequence",
+  "variants": [
+   [
+    "SELECT turn_id FROM conversation_events WHERE conversation_id=%s AND ref_type='approval' AND ref_id=%s AND kind='approval.required' AND is_deleted=0 ORDER BY seq DESC LIMIT 1",
+    [
+     [
+      "conversation_events",
+      "ref",
+      "uk_event_sequence",
+      1,
+      "Using where; Backward index scan"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-1420": {
+  "source": "shared/workflow.py:26",
+  "key": "28d33ff2812a7aa0f8a3",
+  "function": "link",
+  "baseline": "SQL-1392",
+  "engine": "MySQL",
+  "decision": "运行链接和耗时按原始队列身份，不能错用其它会话的审批。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_turn_id(id=) / ix_turn_priority(conversation_id=,is_deleted=) / ix_turn_conversation(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT COALESCE(root_turn_id,id) AS root_turn_id,COALESCE(root_queued_at,UNIX_TIMESTAMP(created_at)*1000) AS root_queued_at FROM turns WHERE id=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "419"
+ },
+ "SQL-1421": {
+  "source": "shared/workflow.py:40",
+  "key": "d60a950c394de9e98ba4",
+  "function": "timing",
+  "baseline": "SQL-1393",
+  "engine": "MySQL",
+  "decision": "运行链接和耗时按原始队列身份，不能错用其它会话的审批。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id(id=)",
+  "variants": [
+   [
+    "SELECT UNIX_TIMESTAMP(created_at)*1000 AS queued_at,UNIX_TIMESTAMP(started_at)*1000 AS processing_started_at,TIMESTAMPDIFF(MICROSECOND,created_at,started_at)/1000 AS queue_wait_ms,UNIX_TIMESTAMP(NOW(6))*1000 AS observed_at FROM media_jobs WHERE id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT UNIX_TIMESTAMP(created_at)*1000 AS queued_at,UNIX_TIMESTAMP(NOW(6))*1000 AS processing_started_at,TIMESTAMPDIFF(MICROSECOND,created_at,NOW(6))/1000 AS queue_wait_ms,UNIX_TIMESTAMP(NOW(6))*1000 AS observed_at FROM turns WHERE id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "384"
+ }
+}

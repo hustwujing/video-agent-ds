@@ -1,0 +1,122 @@
+{
+ "SQL-0424": {
+  "source": "scripts/reconcile_generation_receipts.py:19",
+  "key": "412ab8cf92853c1e1566",
+  "function": "main",
+  "baseline": "SQL-0406",
+  "engine": "MySQL",
+  "decision": "原请求对账后才能修正生成回执，迟到结果不能复活父任务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT workspace,active_run FROM conversations WHERE id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0425": {
+  "source": "scripts/reconcile_generation_receipts.py:45",
+  "key": "5f3dcd6d919b09f53ad1",
+  "function": "main",
+  "baseline": "SQL-0407",
+  "engine": "MySQL",
+  "decision": "原请求对账后才能修正生成回执，迟到结果不能复活父任务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT workspace FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0426": {
+  "source": "scripts/reconcile_generation_receipts.py:48",
+  "key": "9f898b8c0e93d4e6d45d",
+  "function": "main",
+  "baseline": "SQL-0408",
+  "engine": "MySQL",
+  "decision": "原请求对账后才能修正生成回执，迟到结果不能复活父任务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_dedupe",
+  "variants": [
+   [
+    "SELECT id FROM media_jobs WHERE conversation_id=%s AND is_deleted=0 AND status IN ('queued','running') LIMIT 1",
+    [
+     [
+      "media_jobs",
+      "ref",
+      "uk_media_dedupe",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0427": {
+  "source": "scripts/reconcile_generation_receipts.py:50",
+  "key": "21fbc1c12a0c9807ccd8",
+  "function": "main",
+  "baseline": "SQL-0409",
+  "engine": "MySQL",
+  "decision": "原请求对账后才能修正生成回执，迟到结果不能复活父任务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_approval_dedupe",
+  "variants": [
+   [
+    "SELECT id FROM approvals WHERE conversation_id=%s AND is_deleted=0 AND status IN ('pending','approved') LIMIT 1",
+    [
+     [
+      "approvals",
+      "ref",
+      "uk_approval_dedupe",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0428": {
+  "source": "scripts/reconcile_generation_receipts.py:52",
+  "key": "eabaa58399aff802c4cd",
+  "function": "main",
+  "baseline": "SQL-0410",
+  "engine": "MySQL",
+  "decision": "原请求对账后才能修正生成回执，迟到结果不能复活父任务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id",
+  "variants": [
+   [
+    "UPDATE conversations SET workspace=%s WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "conversations",
+      "range",
+      "uk_conversation_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ }
+}

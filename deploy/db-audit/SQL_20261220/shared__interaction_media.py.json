@@ -1,0 +1,26 @@
+{
+ "SQL-0700": {
+  "source": "shared/interaction_media.py:147",
+  "key": "9d2108e63ed1c74d7b5f",
+  "function": "assets",
+  "baseline": "SQL-0679",
+  "engine": "MySQL",
+  "decision": "交互卡按所属会话、有效期及版本确认，终态、刷新和回执同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_asset_conversation_name",
+  "variants": [
+   [
+    "SELECT id,name,media_type,object_ref FROM assets WHERE conversation_id=%s AND is_deleted=0 AND id IN (%s,%s) LIMIT 12",
+    [
+     [
+      "assets",
+      "ref",
+      "uk_asset_conversation_name",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ }
+}

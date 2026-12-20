@@ -1,0 +1,650 @@
+{
+ "SQL-0041": {
+  "source": "api/materials.py:26",
+  "key": "ce704dc0c3bafb3edfdb",
+  "function": "recent_sync_nodes",
+  "baseline": "SQL-0038",
+  "engine": "MySQL",
+  "decision": "素材同步状态按节点和版本过滤，分页不能以全量读后截断代替。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_sync_active",
+  "variants": [
+   [
+    "SELECT id,node,service,pid,state,revision,checked_at,error FROM material_sync_status FORCE INDEX(idx_material_sync_active) WHERE is_deleted=0 AND checked_at>NOW(6)-INTERVAL %s SECOND ORDER BY checked_at DESC,id DESC LIMIT %s",
+    [
+     [
+      "material_sync_status",
+      "range",
+      "idx_material_sync_active",
+      1,
+      "Using index condition; Backward index scan"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0042": {
+  "source": "api/materials.py:37",
+  "key": "e2cd2de91d872557ece8",
+  "function": "active_indexer_count",
+  "baseline": "SQL-0039",
+  "engine": "MySQL",
+  "decision": "素材同步状态按节点和版本过滤，分页不能以全量读后截断代替。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_indexer_active",
+  "variants": [
+   [
+    "SELECT id FROM material_indexer_process_status FORCE INDEX(idx_material_indexer_active) WHERE is_deleted=0 AND heartbeat_at>NOW(6)-INTERVAL %s SECOND ORDER BY heartbeat_at DESC,id DESC LIMIT %s",
+    [
+     [
+      "material_indexer_process_status",
+      "index",
+      "idx_material_indexer_active",
+      1,
+      "Using where; Backward index scan; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0043": {
+  "source": "api/materials.py:85",
+  "key": "33a9b9e56919db6c8a34",
+  "function": "item_sync_page",
+  "baseline": "SQL-0040",
+  "engine": "MySQL",
+  "decision": "素材同步状态按节点和版本过滤，分页不能以全量读后截断代替。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_process_item",
+  "variants": [
+   [
+    "SELECT node,state,last_access_at,error FROM material_process_cache_status WHERE item_id=%s AND item_version=%s AND is_deleted=0 AND node IN (%s,%s)",
+    [
+     [
+      "material_process_cache_status",
+      "ref",
+      "idx_material_process_item",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0044": {
+  "source": "api/materials.py:96",
+  "key": "8b1dd0c330d1f66df6c4",
+  "function": "item",
+  "baseline": "SQL-0041",
+  "engine": "MySQL",
+  "decision": "素材与版本可见性分开，文件和历史按稳定游标取页。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_item_key(item_key=) / idx_material_ready_list(is_deleted=) / idx_material_list(is_deleted=)",
+  "variants": [
+   [
+    "SELECT id AS row_id,current_version,item_key AS id,kind,slug,entity_id,title,description,tags,readiness,metadata,package_ref,preview_ref,file_count,size_bytes,owner_id,revision,ctime AS created_at,mtime AS updated_at,deleted_at,created_by_name,last_uploaded_by FROM material_items WHERE item_key=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0045": {
+  "source": "api/materials.py:129",
+  "key": "1cce725714d667511f9d",
+  "function": "listing",
+  "baseline": "SQL-0042",
+  "engine": "MySQL",
+  "decision": "素材与版本可见性分开，文件和历史按稳定游标取页。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_list",
+  "variants": [
+   [
+    "SELECT id AS row_id,item_key AS id,kind,slug,entity_id,title,description,tags,readiness,file_count,size_bytes,owner_id,revision,preview_ref,ctime AS created_at,mtime AS updated_at,created_by_name,last_uploaded_by FROM material_items WHERE is_deleted=0 AND id IN (%s,%s)",
+    [
+     [
+      "material_items",
+      "ref",
+      "idx_material_list",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0046": {
+  "source": "api/materials.py:139",
+  "key": "5bd8a6816b64dbb29d93",
+  "function": "listing",
+  "baseline": "SQL-0043",
+  "engine": "MySQL",
+  "decision": "素材与版本可见性分开，文件和历史按稳定游标取页。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_kind_list,idx_material_kind_ready_list,idx_material_list,idx_material_ready_list",
+  "variants": [
+   [
+    "SELECT id AS row_id,item_key AS id,kind,slug,entity_id,title,description,tags,readiness,file_count,size_bytes,owner_id,revision,preview_ref,ctime AS created_at,mtime AS updated_at,created_by_name,last_uploaded_by FROM material_items FORCE INDEX(idx_material_list) WHERE is_deleted=0 ORDER BY material_items.mtime DESC,material_items.id DESC LIMIT %s",
+    [
+     [
+      "material_items",
+      "ref",
+      "idx_material_list",
+      1,
+      "Backward index scan"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id,item_key AS id,kind,slug,entity_id,title,description,tags,readiness,file_count,size_bytes,owner_id,revision,preview_ref,ctime AS created_at,mtime AS updated_at,created_by_name,last_uploaded_by FROM material_items FORCE INDEX(idx_material_list) WHERE is_deleted=0 AND (mtime<%s OR (mtime=%s AND id<%s)) ORDER BY material_items.mtime DESC,material_items.id DESC LIMIT %s",
+    [
+     [
+      "material_items",
+      "range",
+      "idx_material_list",
+      2,
+      "Using index condition; Backward index scan"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id,item_key AS id,kind,slug,entity_id,title,description,tags,readiness,file_count,size_bytes,owner_id,revision,preview_ref,ctime AS created_at,mtime AS updated_at,created_by_name,last_uploaded_by FROM material_items FORCE INDEX(idx_material_ready_list) WHERE is_deleted=0 AND readiness=%s ORDER BY material_items.mtime DESC,material_items.id DESC LIMIT %s",
+    [
+     [
+      "material_items",
+      "ref",
+      "idx_material_ready_list",
+      1,
+      "Backward index scan"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id,item_key AS id,kind,slug,entity_id,title,description,tags,readiness,file_count,size_bytes,owner_id,revision,preview_ref,ctime AS created_at,mtime AS updated_at,created_by_name,last_uploaded_by FROM material_items FORCE INDEX(idx_material_ready_list) WHERE is_deleted=0 AND readiness=%s AND (mtime<%s OR (mtime=%s AND id<%s)) ORDER BY material_items.mtime DESC,material_items.id DESC LIMIT %s",
+    [
+     [
+      "material_items",
+      "range",
+      "idx_material_ready_list",
+      2,
+      "Using index condition; Backward index scan"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id,item_key AS id,kind,slug,entity_id,title,description,tags,readiness,file_count,size_bytes,owner_id,revision,preview_ref,ctime AS created_at,mtime AS updated_at,created_by_name,last_uploaded_by FROM material_items FORCE INDEX(idx_material_kind_list) WHERE is_deleted=0 AND kind=%s ORDER BY material_items.mtime DESC,material_items.id DESC LIMIT %s",
+    [
+     [
+      "material_items",
+      "ref",
+      "idx_material_kind_list",
+      1,
+      "Backward index scan"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id,item_key AS id,kind,slug,entity_id,title,description,tags,readiness,file_count,size_bytes,owner_id,revision,preview_ref,ctime AS created_at,mtime AS updated_at,created_by_name,last_uploaded_by FROM material_items FORCE INDEX(idx_material_kind_list) WHERE is_deleted=0 AND kind=%s AND (mtime<%s OR (mtime=%s AND id<%s)) ORDER BY material_items.mtime DESC,material_items.id DESC LIMIT %s",
+    [
+     [
+      "material_items",
+      "range",
+      "idx_material_kind_list",
+      2,
+      "Using index condition; Backward index scan"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id,item_key AS id,kind,slug,entity_id,title,description,tags,readiness,file_count,size_bytes,owner_id,revision,preview_ref,ctime AS created_at,mtime AS updated_at,created_by_name,last_uploaded_by FROM material_items FORCE INDEX(idx_material_kind_ready_list) WHERE is_deleted=0 AND kind=%s AND readiness=%s ORDER BY material_items.mtime DESC,material_items.id DESC LIMIT %s",
+    [
+     [
+      "material_items",
+      "ref",
+      "idx_material_kind_ready_list",
+      1,
+      "Backward index scan"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id,item_key AS id,kind,slug,entity_id,title,description,tags,readiness,file_count,size_bytes,owner_id,revision,preview_ref,ctime AS created_at,mtime AS updated_at,created_by_name,last_uploaded_by FROM material_items FORCE INDEX(idx_material_kind_ready_list) WHERE is_deleted=0 AND kind=%s AND readiness=%s AND (mtime<%s OR (mtime=%s AND id<%s)) ORDER BY material_items.mtime DESC,material_items.id DESC LIMIT %s",
+    [
+     [
+      "material_items",
+      "range",
+      "idx_material_kind_ready_list",
+      2,
+      "Using index condition; Backward index scan"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "8"
+ },
+ "SQL-0047": {
+  "source": "api/materials.py:146",
+  "key": "57186e6bcc63d7141589",
+  "function": "listing",
+  "baseline": "SQL-0044",
+  "engine": "MySQL",
+  "decision": "素材与版本可见性分开，文件和历史按稳定游标取页。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_release_scope",
+  "variants": [
+   [
+    "SELECT current_revision,item_count,kind_counts FROM material_release_state WHERE scope_key='global' AND is_deleted=0",
+    [
+     [
+      "material_release_state",
+      "const",
+      "uk_material_release_scope",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "9"
+ },
+ "SQL-0048": {
+  "source": "api/materials.py:161",
+  "key": "06f76139a7c35f803c0c",
+  "function": "item_file_page",
+  "baseline": "SQL-0045",
+  "engine": "MySQL",
+  "decision": "素材与版本可见性分开，文件和历史按稳定游标取页。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_item_file",
+  "variants": [
+   [
+    "SELECT id,file_seq,path,size_bytes AS size FROM material_item_files WHERE item_id=%s AND item_version=%s AND is_deleted=0 ORDER BY file_seq,id LIMIT %s",
+    [
+     [
+      "material_item_files",
+      "ref",
+      "uk_material_item_file",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0049": {
+  "source": "api/materials.py:171",
+  "key": "53f164186f94a795b929",
+  "function": "item_history_page",
+  "baseline": "SQL-0046",
+  "engine": "MySQL",
+  "decision": "素材与版本可见性分开，文件和历史按稳定游标取页。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_history_item",
+  "variants": [
+   [
+    "SELECT id,actor_name,revision,action,ctime AS created_at FROM material_upload_history WHERE item_key=%s AND is_deleted=0 ORDER BY ctime DESC,id DESC LIMIT %s",
+    [
+     [
+      "material_upload_history",
+      "ref",
+      "idx_material_history_item",
+      1,
+      "Using where; Backward index scan"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0050": {
+  "source": "api/materials.py:184",
+  "key": "bd1708d320b16d7b617a",
+  "function": "detail",
+  "baseline": "SQL-0047",
+  "engine": "MySQL",
+  "decision": "素材与版本可见性分开，文件和历史按稳定游标取页。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_search_scope",
+  "variants": [
+   [
+    "SELECT active_collection,applied_revision,state,error FROM material_search_index_state WHERE scope_key='global' AND is_deleted=0",
+    [
+     [
+      "material_search_index_state",
+      "const",
+      "uk_material_search_scope",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0051": {
+  "source": "api/materials.py:213",
+  "key": "0dbd9b2e6d9e3dd99fa5",
+  "function": "item_history",
+  "baseline": "SQL-0048",
+  "engine": "MySQL",
+  "decision": "素材与版本可见性分开，文件和历史按稳定游标取页。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_item_key(item_key=) / idx_material_ready_list(is_deleted=) / idx_material_list(is_deleted=)",
+  "variants": [
+   [
+    "SELECT id FROM material_items WHERE item_key=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0052": {
+  "source": "api/materials.py:221",
+  "key": "e144daffa706c419bbe7",
+  "function": "upload_record",
+  "baseline": "SQL-0049",
+  "engine": "MySQL",
+  "decision": "上传结果须对应原操作，管理页含跨用户数据，入口必须验权。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_account_id(id=) / idx_account_active(is_deleted=,id=)",
+  "variants": [
+   [
+    "SELECT username FROM accounts WHERE id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0053": {
+  "source": "api/materials.py:222",
+  "key": "603ace3847ac16175653",
+  "function": "upload_record",
+  "baseline": "SQL-0050",
+  "engine": "MySQL",
+  "decision": "上传结果须对应原操作，管理页含跨用户数据，入口必须验权。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_material_upload_attempt(attempt_key)",
+  "variants": [
+   [
+    "INSERT INTO material_upload_attempts(attempt_key,actor_id,actor_name,filename,status) VALUES(%s,%s,%s,%s,'receiving')",
+    [
+     [
+      "material_upload_attempts",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0054": {
+  "source": "api/materials.py:228",
+  "key": "f84a2cdb89bfe1e6e28f",
+  "function": "upload_result",
+  "baseline": "SQL-0051",
+  "engine": "MySQL",
+  "decision": "上传结果须对应原操作，管理页含跨用户数据，入口必须验权。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_upload_attempt",
+  "variants": [
+   [
+    "UPDATE material_upload_attempts SET status=%s,size_bytes=%s,item_key=%s,error=%s,mtime=NOW(6) WHERE attempt_key=%s AND is_deleted=0 AND status<>'completed'",
+    [
+     [
+      "material_upload_attempts",
+      "range",
+      "uk_material_upload_attempt",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0055": {
+  "source": "api/materials.py:239",
+  "key": "9afd0a0000f0683f42bd",
+  "function": "publish_uploaded",
+  "baseline": "SQL-0052",
+  "engine": "MySQL",
+  "decision": "上传结果须对应原操作，管理页含跨用户数据，入口必须验权。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_upload_attempt",
+  "variants": [
+   [
+    "UPDATE material_upload_attempts SET status='completed',size_bytes=%s,item_key=%s,error=NULL,mtime=NOW(6) WHERE attempt_key=%s AND status='validating' AND is_deleted=0",
+    [
+     [
+      "material_upload_attempts",
+      "range",
+      "uk_material_upload_attempt",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0056": {
+  "source": "api/materials.py:322",
+  "key": "d5efaa124f98732b54a7",
+  "function": "upload_records",
+  "baseline": "SQL-0053",
+  "engine": "MySQL",
+  "decision": "上传结果须对应原操作，管理页含跨用户数据，入口必须验权。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_upload_actor,idx_material_upload_list",
+  "variants": [
+   [
+    "SELECT id AS row_id,ctime AS created_at,filename LIKE %s AS filename_matches,IF(status IN ('receiving','validating') AND mtime<NOW(6)-INTERVAL %s SECOND,'interrupted',status) AS status  FROM material_upload_attempts FORCE INDEX(idx_material_upload_list) WHERE is_deleted=0 ORDER BY material_upload_attempts.ctime DESC,material_upload_attempts.id DESC LIMIT %s",
+    [
+     [
+      "material_upload_attempts",
+      "ref",
+      "idx_material_upload_list",
+      1,
+      "Backward index scan"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id,ctime AS created_at,filename LIKE %s AS filename_matches,IF(status IN ('receiving','validating') AND mtime<NOW(6)-INTERVAL %s SECOND,'interrupted',status) AS status  FROM material_upload_attempts FORCE INDEX(idx_material_upload_actor) WHERE is_deleted=0 AND actor_id=%s ORDER BY material_upload_attempts.ctime DESC,material_upload_attempts.id DESC LIMIT %s",
+    [
+     [
+      "material_upload_attempts",
+      "ref",
+      "idx_material_upload_actor",
+      1,
+      "Using where; Backward index scan"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "11"
+ },
+ "SQL-0057": {
+  "source": "api/materials.py:331",
+  "key": "f416513ffe4b2f8c60c8",
+  "function": "upload_records",
+  "baseline": "SQL-0054",
+  "engine": "MySQL",
+  "decision": "上传结果须对应原操作，管理页含跨用户数据，入口必须验权。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT id AS row_id,attempt_key AS id,actor_name,filename,size_bytes,item_key AS item_id,error,ctime AS created_at,mtime AS updated_at, IF(status IN ('receiving','validating') AND mtime<NOW(6)-INTERVAL %s SECOND,'interrupted',status) AS status FROM material_upload_attempts FORCE INDEX(PRIMARY) WHERE id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "material_upload_attempts",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id,attempt_key AS id,actor_name,filename,size_bytes,item_key AS item_id,error,ctime AS created_at,mtime AS updated_at, IF(status IN ('receiving','validating') AND mtime<NOW(6)-INTERVAL %s SECOND,'interrupted',status) AS status FROM material_upload_attempts FORCE INDEX(PRIMARY) WHERE id IN (%s,%s) AND is_deleted=0 AND actor_id=%s",
+    [
+     [
+      "material_upload_attempts",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "9"
+ },
+ "SQL-0058": {
+  "source": "api/materials.py:337",
+  "key": "f7e6cb96db299f21f792",
+  "function": "upload_records",
+  "baseline": "SQL-0055",
+  "engine": "MySQL",
+  "decision": "上传结果须对应原操作，管理页含跨用户数据，入口必须验权。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_upload_actor,idx_material_upload_list",
+  "variants": [
+   [
+    "SELECT id AS row_id,attempt_key AS id,actor_name,filename,size_bytes,item_key AS item_id,error,ctime AS created_at,mtime AS updated_at, IF(status IN ('receiving','validating') AND mtime<NOW(6)-INTERVAL %s SECOND,'interrupted',status) AS status  FROM material_upload_attempts FORCE INDEX(idx_material_upload_list) WHERE is_deleted=0 ORDER BY material_upload_attempts.ctime DESC,material_upload_attempts.id DESC LIMIT %s",
+    [
+     [
+      "material_upload_attempts",
+      "ref",
+      "idx_material_upload_list",
+      1,
+      "Backward index scan"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id,attempt_key AS id,actor_name,filename,size_bytes,item_key AS item_id,error,ctime AS created_at,mtime AS updated_at, IF(status IN ('receiving','validating') AND mtime<NOW(6)-INTERVAL %s SECOND,'interrupted',status) AS status  FROM material_upload_attempts FORCE INDEX(idx_material_upload_actor) WHERE is_deleted=0 AND actor_id=%s ORDER BY material_upload_attempts.ctime DESC,material_upload_attempts.id DESC LIMIT %s",
+    [
+     [
+      "material_upload_attempts",
+      "ref",
+      "idx_material_upload_actor",
+      1,
+      "Using where; Backward index scan"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0059": {
+  "source": "api/materials.py:364",
+  "key": "e20d2c41b6d56180ab70",
+  "function": "examples",
+  "baseline": "SQL-0056",
+  "engine": "MySQL",
+  "decision": "示例下载与同步观测只读，节点状态不能代替发布事实。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_example_kind_page",
+  "variants": [
+   [
+    "SELECT id,kind,title,description,filename FROM material_examples FORCE INDEX(idx_material_example_kind_page) WHERE is_deleted=0 ORDER BY kind,id LIMIT %s",
+    [
+     [
+      "material_examples",
+      "ref",
+      "idx_material_example_kind_page",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0060": {
+  "source": "api/materials.py:374",
+  "key": "b06d2d22ff95370aaaed",
+  "function": "example_download",
+  "baseline": "SQL-0057",
+  "engine": "MySQL",
+  "decision": "示例下载与同步观测只读，节点状态不能代替发布事实。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_example_kind(kind=) / idx_material_example_kind_page(is_deleted=,kind=) / idx_material_example_list(is_deleted=)",
+  "variants": [
+   [
+    "SELECT filename,object_ref FROM material_examples WHERE kind=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0061": {
+  "source": "api/materials.py:406",
+  "key": "047f89b43bf90345537d",
+  "function": "sync_status",
+  "baseline": "SQL-0058",
+  "engine": "MySQL",
+  "decision": "示例下载与同步观测只读，节点状态不能代替发布事实。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_sync_page",
+  "variants": [
+   [
+    "SELECT id,node,revision,checked_at,synced_at,error,service,pid,state,(state<>'stopped' AND checked_at>NOW(6)-INTERVAL %s SECOND) AS active FROM material_sync_status FORCE INDEX(idx_material_sync_page) WHERE is_deleted=0 AND service>'' ORDER BY service,node,id LIMIT %s",
+    [
+     [
+      "material_sync_status",
+      "range",
+      "idx_material_sync_page",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0062": {
+  "source": "api/materials.py:418",
+  "key": "40efc84c069aaeb23756",
+  "function": "sync_status",
+  "baseline": "SQL-0059",
+  "engine": "MySQL",
+  "decision": "示例下载与同步观测只读，节点状态不能代替发布事实。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_indexer_page",
+  "variants": [
+   [
+    "SELECT id,node,pid,state,active_collection,applied_revision,lease_until,error,heartbeat_at,heartbeat_at>NOW(6)-INTERVAL %s SECOND AS active FROM material_indexer_process_status FORCE INDEX(idx_material_indexer_page) WHERE is_deleted=0 ORDER BY node,id LIMIT %s",
+    [
+     [
+      "material_indexer_process_status",
+      "ref",
+      "idx_material_indexer_page",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ }
+}

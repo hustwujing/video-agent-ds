@@ -1,0 +1,177 @@
+{
+ "SQL-0946": {
+  "source": "shared/material_sync.py:36",
+  "key": "00b26dc8ea7fd3e456f8",
+  "function": "validate_candidate",
+  "baseline": "SQL-0925",
+  "engine": "MySQL",
+  "decision": "同步按发布代次校验，废弃节点不能覆盖新状态。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_release_scope",
+  "variants": [
+   [
+    "SELECT current_revision FROM material_release_state WHERE scope_key='global' AND is_deleted=0",
+    [
+     [
+      "material_release_state",
+      "const",
+      "uk_material_release_scope",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0947": {
+  "source": "shared/material_sync.py:39",
+  "key": "49131dd845ee5808f171",
+  "function": "validate_candidate",
+  "baseline": "SQL-0926",
+  "engine": "MySQL",
+  "decision": "同步按发布代次校验，废弃节点不能覆盖新状态。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_search_doc_key",
+  "variants": [
+   [
+    "SELECT doc_key,item_id FROM material_search_documents WHERE doc_key IN (%s,%s)",
+    [
+     [
+      "material_search_documents",
+      "range",
+      "uk_material_search_doc_key",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0948": {
+  "source": "shared/material_sync.py:42",
+  "key": "64077dd72f77f4d990a0",
+  "function": "validate_candidate",
+  "baseline": "SQL-0927",
+  "engine": "MySQL",
+  "decision": "同步按发布代次校验，废弃节点不能覆盖新状态。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_slug(kind=,slug=) / uk_material_entity(kind=,entity_id=)",
+  "variants": [
+   [
+    "(SELECT id FROM material_items FORCE INDEX(uk_material_slug) WHERE kind=%s AND slug=%s) UNION ALL (SELECT id FROM material_items FORCE INDEX(uk_material_entity) WHERE kind=%s AND entity_id=%s)",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ],
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0949": {
+  "source": "shared/material_sync.py:100",
+  "key": "1a9f9a1dc6f502571b7b",
+  "function": "Synchronizer.close",
+  "baseline": "SQL-0928",
+  "engine": "MySQL",
+  "decision": "同步按发布代次校验，废弃节点不能覆盖新状态。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_sync_node",
+  "variants": [
+   [
+    "UPDATE material_sync_status SET is_deleted=1,mtime=NOW(6) WHERE node=%s",
+    [
+     [
+      "material_sync_status",
+      "range",
+      "uk_material_sync_node",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0950": {
+  "source": "shared/material_sync.py:105",
+  "key": "b699ea2a5aae63a02b52",
+  "function": "Synchronizer.report",
+  "baseline": "SQL-0929",
+  "engine": "MySQL",
+  "decision": "同步按发布代次校验，废弃节点不能覆盖新状态。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_material_sync_node(node)",
+  "variants": [
+   [
+    "INSERT INTO material_sync_status(node,revision,service,pid,state,error,checked_at,synced_at) VALUES(%s,%s,%s,%s,%s,%s,NOW(6),IF(%s,NOW(6),NULL)) ON DUPLICATE KEY UPDATE revision=VALUES(revision),service=VALUES(service),pid=VALUES(pid),state=VALUES(state),error=VALUES(error),checked_at=NOW(6),synced_at=IF(%s,NOW(6),synced_at),is_deleted=0,mtime=NOW(6)",
+    [
+     [
+      "material_sync_status",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0951": {
+  "source": "shared/material_sync.py:169",
+  "key": "44d20e302005879e27d5",
+  "function": "retire_cache_status",
+  "baseline": "SQL-0930",
+  "engine": "MySQL",
+  "decision": "同步按发布代次校验，废弃节点不能覆盖新状态。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 关注 单次批处理受 LIMIT 约束，持续清理仍需监控积压",
+  "access": "idx_material_process_active",
+  "variants": [
+   [
+    "UPDATE material_process_cache_status FORCE INDEX(idx_material_process_active) SET is_deleted=1,mtime=NOW(6) WHERE node=%s AND is_deleted=0 ORDER BY id LIMIT 128",
+    [
+     [
+      "material_process_cache_status",
+      "range",
+      "idx_material_process_active",
+      1,
+      "Using where; Using temporary"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0952": {
+  "source": "shared/material_sync.py:192",
+  "key": "205359c7767bea0ab474",
+  "function": "collect_abandoned",
+  "baseline": "SQL-0931",
+  "engine": "MySQL",
+  "decision": "同步按发布代次校验，废弃节点不能覆盖新状态。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_sync_node",
+  "variants": [
+   [
+    "UPDATE material_sync_status SET is_deleted=1,mtime=NOW(6) WHERE node=%s",
+    [
+     [
+      "material_sync_status",
+      "range",
+      "uk_material_sync_node",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ }
+}

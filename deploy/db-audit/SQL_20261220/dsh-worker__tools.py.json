@@ -1,0 +1,337 @@
+{
+ "SQL-0073": {
+  "source": "dsh-worker/tools.py:501",
+  "key": "0b70cdc009d16ef3a904",
+  "function": "Tools._call",
+  "baseline": "SQL-0071",
+  "engine": "MySQL",
+  "decision": "导演工具按轮次与调用键去重，回执应与业务提交一致。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id(id=) / ix_media_conversation_phase(conversation_id=,is_deleted=) / ix_media_conversation_active(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT id FROM media_jobs WHERE id=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0074": {
+  "source": "dsh-worker/tools.py:504",
+  "key": "bc6dd9ad82e4547c7f60",
+  "function": "Tools._call",
+  "baseline": "SQL-0072",
+  "engine": "MySQL",
+  "decision": "导演工具按轮次与调用键去重，回执应与业务提交一致。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id(id=) / ix_media_conversation_phase(conversation_id=,is_deleted=) / ix_media_conversation_active(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT id FROM media_jobs WHERE id=%s AND conversation_id=%s AND kind='agent_edit' AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0075": {
+  "source": "dsh-worker/tools.py:562",
+  "key": "fc3e213c389f63dd8d37",
+  "function": "Tools._call",
+  "baseline": "SQL-0073",
+  "engine": "MySQL",
+  "decision": "导演工具按轮次与调用键去重，回执应与业务提交一致。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_asset_conversation_id",
+  "variants": [
+   [
+    "SELECT id,name,media_type FROM assets WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "assets",
+      "range",
+      "ix_asset_conversation_id",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0076": {
+  "source": "dsh-worker/tools.py:568",
+  "key": "354eb2ed78a2df393d64",
+  "function": "Tools._call",
+  "baseline": "SQL-0074",
+  "engine": "MySQL",
+  "decision": "导演工具按轮次与调用键去重，回执应与业务提交一致。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id(id=) / ix_media_conversation_phase(conversation_id=,is_deleted=) / ix_media_conversation_active(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT status,kind,result FROM media_jobs WHERE id=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0077": {
+  "source": "dsh-worker/tools.py:637",
+  "key": "6e33a7c4a233358c3b32",
+  "function": "Tools.approved_generation_args",
+  "baseline": "SQL-0075",
+  "engine": "MySQL",
+  "decision": "审批绑定当前会话、运行及版本，改稿后旧确认失效。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_approval_id(id=) / ix_approval_conv(conversation_id=,is_deleted=) / uk_approval_dedupe(conversation_id=)",
+  "variants": [
+   [
+    "SELECT run_id,phase,scope FROM approvals WHERE id=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0078": {
+  "source": "dsh-worker/tools.py:655",
+  "key": "2f2929dde1c8f7bea368",
+  "function": "Tools.resolve_text_file",
+  "baseline": "SQL-0076",
+  "engine": "MySQL",
+  "decision": "审批绑定当前会话、运行及版本，改稿后旧确认失效。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_asset_id(id=) / ix_asset_conversation_id(conversation_id=,is_deleted=,id=) / ix_asset_conversation_name_page(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT name,media_type,object_ref FROM assets WHERE conversation_id=%s AND id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0079": {
+  "source": "dsh-worker/tools.py:815",
+  "key": "0e9488cbc0aaa903d9b6",
+  "function": "Tools.import_plan_assets",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "持有效会话租约，参数最多 MAX_INPUT_FILES，按 ID 批取后按输入去重顺序重新组装。漏项、非媒体或跨会话在对象读取前拒绝。",
+  "access": "资产业务唯一 id",
+  "variants": [
+   [
+    "SELECT id,name,media_type,object_ref FROM assets WHERE conversation_id=%s AND is_deleted=0 AND id IN (%s,%s)",
+    [
+     [
+      "assets",
+      "ref",
+      "uk_asset_conversation_name",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0080": {
+  "source": "dsh-worker/tools.py:894",
+  "key": "a33f1433a57e5ddb46d3",
+  "function": "Tools.plan",
+  "baseline": "SQL-0078",
+  "engine": "MySQL",
+  "decision": "审批绑定当前会话、运行及版本，改稿后旧确认失效。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_tool_receipt(turn_id=,call_key=)",
+  "variants": [
+   [
+    "SELECT result FROM tool_receipts WHERE turn_id=%s AND call_key=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "45"
+ },
+ "SQL-0081": {
+  "source": "dsh-worker/tools.py:1091",
+  "key": "3cbe8d354b641ee743b5",
+  "function": "Tools.plan",
+  "baseline": "SQL-0079",
+  "engine": "MySQL",
+  "decision": "审批绑定当前会话、运行及版本，改稿后旧确认失效。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id",
+  "variants": [
+   [
+    "UPDATE conversations SET workspace=%s,active_run=%s,library_revision=%s WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "conversations",
+      "range",
+      "uk_conversation_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "34"
+ },
+ "SQL-0082": {
+  "source": "dsh-worker/tools.py:1108",
+  "key": "095020bbd18dc7024df2",
+  "function": "Tools.plan",
+  "baseline": "SQL-0080",
+  "engine": "MySQL",
+  "decision": "审批绑定当前会话、运行及版本，改稿后旧确认失效。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(pk_id) / uk_tool_receipt(turn_id,call_key)",
+  "variants": [
+   [
+    "INSERT INTO tool_receipts(turn_id,call_key,result,conversation_id) VALUES (%s,%s,%s,%s)",
+    [
+     [
+      "tool_receipts",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0083": {
+  "source": "dsh-worker/tools.py:1152",
+  "key": "094f5c6814ffb45d8273",
+  "function": "Tools.editable_approval",
+  "baseline": "SQL-0081",
+  "engine": "MySQL",
+  "decision": "审批绑定当前会话、运行及版本，改稿后旧确认失效。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_approval_id(id=) / ix_approval_conv(conversation_id=,is_deleted=) / uk_approval_dedupe(conversation_id=)",
+  "variants": [
+   [
+    "SELECT id,status,run_id,phase,scope,summary FROM approvals WHERE id=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0084": {
+  "source": "dsh-worker/tools.py:1375",
+  "key": "d22812d090b6e86c3432",
+  "function": "Tools.approval",
+  "baseline": "SQL-0082",
+  "engine": "MySQL",
+  "decision": "审批绑定当前会话、运行及版本，改稿后旧确认失效。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_approval_dedupe(conversation_id=,dedupe_key=) / ix_approval_conv(conversation_id=,is_deleted=) / ix_approval_run_status(conversation_id=)",
+  "variants": [
+   [
+    "SELECT id,scope,status FROM approvals WHERE conversation_id=%s AND dedupe_key=%s AND is_deleted=0 LIMIT 2",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0085": {
+  "source": "dsh-worker/tools.py:1382",
+  "key": "bd31f0c233cc42e89d56",
+  "function": "Tools.approval",
+  "baseline": "SQL-0083",
+  "engine": "MySQL",
+  "decision": "审批绑定当前会话、运行及版本，改稿后旧确认失效。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 验证 状态查询对照中未见与 C7 相同的扫描放大，仅限 statusprobe.json 的指定分布与参数",
+  "access": "ix_approval_conv",
+  "variants": [
+   [
+    "SELECT id FROM approvals FORCE INDEX(ix_approval_conv) WHERE conversation_id=%s AND status IN ('pending','approved') AND is_deleted=0 ORDER BY id LIMIT %s",
+    [
+     [
+      "approvals",
+      "index",
+      "ix_approval_conv",
+      1,
+      "Using where; Using index; Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0086": {
+  "source": "dsh-worker/tools.py:1386",
+  "key": "392899864e7ac1a477e4",
+  "function": "Tools.approval",
+  "baseline": "SQL-0084",
+  "engine": "MySQL",
+  "decision": "审批绑定当前会话、运行及版本，改稿后旧确认失效。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(pk_id) / uk_approval_id(id) / uk_approval_dedupe(conversation_id,dedupe_key)",
+  "variants": [
+   [
+    "INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+    [
+     [
+      "approvals",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ }
+}

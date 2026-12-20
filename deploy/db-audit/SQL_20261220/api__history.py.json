@@ -1,0 +1,194 @@
+{
+ "SQL-0006": {
+  "source": "api/history.py:23",
+  "key": "b8cc00752ef13f75bdf0",
+  "function": "hydrate",
+  "baseline": "SQL-0006",
+  "engine": "MySQL",
+  "decision": "事件和历史按会话序号读，补齐关联状态要绑定同一会话并控制字节数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_turn_dedupe",
+  "variants": [
+   [
+    "SELECT id,status FROM turns WHERE conversation_id=%s AND is_deleted=0 AND id IN (%s,%s)",
+    [
+     [
+      "turns",
+      "ref",
+      "uk_turn_dedupe",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0007": {
+  "source": "api/history.py:34",
+  "key": "bf8b00e114844b8a291f",
+  "function": "hydrate",
+  "baseline": "SQL-0007",
+  "engine": "MySQL",
+  "decision": "事件和历史按会话序号读，补齐关联状态要绑定同一会话并控制字节数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_approval_dedupe",
+  "variants": [
+   [
+    "SELECT id,status FROM approvals WHERE conversation_id=%s AND is_deleted=0 AND id IN (%s,%s)",
+    [
+     [
+      "approvals",
+      "ref",
+      "uk_approval_dedupe",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0008": {
+  "source": "api/history.py:41",
+  "key": "cab965a2d513b0844703",
+  "function": "hydrate",
+  "baseline": "SQL-0008",
+  "engine": "MySQL",
+  "decision": "事件和历史按会话序号读，补齐关联状态要绑定同一会话并控制字节数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_interaction_dedupe",
+  "variants": [
+   [
+    "SELECT *,UNIX_TIMESTAMP(expires_at)*1000 AS expires_ms FROM interaction_gates WHERE conversation_id=%s AND is_deleted=0 AND gate_id IN (%s,%s) LIMIT %s",
+    [
+     [
+      "interaction_gates",
+      "ref",
+      "uk_interaction_dedupe",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0009": {
+  "source": "api/history.py:53",
+  "key": "a1a59a8060cc316816f6",
+  "function": "window",
+  "baseline": "SQL-0009",
+  "engine": "MySQL",
+  "decision": "事件和历史按会话序号读，补齐关联状态要绑定同一会话并控制字节数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=) / ix_owner_created(owner_id=,is_deleted=) / ix_conversation_owner_lease(owner_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT id,next_seq FROM conversations WHERE id=%s AND owner_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0010": {
+  "source": "api/history.py:68",
+  "key": "7a0840eb824f99931ea6",
+  "function": "window",
+  "baseline": "SQL-0010",
+  "engine": "MySQL",
+  "decision": "事件和历史按会话序号读，补齐关联状态要绑定同一会话并控制字节数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 验证 状态查询对照中未见与 C7 相同的扫描放大，仅限 statusprobe.json 的指定分布与参数",
+  "access": "ix_turn_active",
+  "variants": [
+   [
+    "SELECT id,status FROM turns FORCE INDEX(ix_turn_active) WHERE conversation_id=%s AND is_deleted=0 AND status IN ('queued','running') ORDER BY sequence_id LIMIT %s",
+    [
+     [
+      "turns",
+      "range",
+      "ix_turn_active",
+      2,
+      "Using index condition; Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0011": {
+  "source": "api/history.py:70",
+  "key": "3e36eee0930c589874a1",
+  "function": "window",
+  "baseline": "SQL-0011",
+  "engine": "MySQL",
+  "decision": "事件和历史按会话序号读，补齐关联状态要绑定同一会话并控制字节数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 验证 状态查询对照中未见与 C7 相同的扫描放大，仅限 statusprobe.json 的指定分布与参数",
+  "access": "ix_media_conversation_active",
+  "variants": [
+   [
+    "SELECT id,status,UNIX_TIMESTAMP(created_at)*1000 AS queued_at,UNIX_TIMESTAMP(started_at)*1000 AS processing_started_at,TIMESTAMPDIFF(MICROSECOND,created_at,started_at)/1000 AS queue_wait_ms FROM media_jobs FORCE INDEX(ix_media_conversation_active) WHERE conversation_id=%s AND is_deleted=0 AND status IN ('queued','running') ORDER BY created_at LIMIT %s",
+    [
+     [
+      "media_jobs",
+      "range",
+      "ix_media_conversation_active",
+      2,
+      "Using index condition; Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0012": {
+  "source": "api/history.py:71",
+  "key": "de72c7dacbd84fb02065",
+  "function": "window",
+  "baseline": "SQL-0012",
+  "engine": "MySQL",
+  "decision": "事件和历史按会话序号读，补齐关联状态要绑定同一会话并控制字节数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_approval_conv",
+  "variants": [
+   [
+    "SELECT id FROM approvals FORCE INDEX(ix_approval_conv) WHERE conversation_id=%s AND is_deleted=0 AND status='pending' ORDER BY id LIMIT %s",
+    [
+     [
+      "approvals",
+      "ref",
+      "ix_approval_conv",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0013": {
+  "source": "api/history.py:73",
+  "key": "cbb5d830d7388e861f12",
+  "function": "window",
+  "baseline": "SQL-0013",
+  "engine": "MySQL",
+  "decision": "事件和历史按会话序号读，补齐关联状态要绑定同一会话并控制字节数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 验证 状态查询对照中未见与 C7 相同的扫描放大，仅限 statusprobe.json 的指定分布与参数",
+  "access": "idx_interaction_active",
+  "variants": [
+   [
+    "SELECT *,UNIX_TIMESTAMP(expires_at)*1000 AS expires_ms FROM interaction_gates FORCE INDEX(idx_interaction_active) WHERE conversation_id=%s AND state IN ('pending','refreshing') AND is_deleted=0 ORDER BY id LIMIT 2",
+    [
+     [
+      "interaction_gates",
+      "range",
+      "idx_interaction_active",
+      2,
+      "Using index condition; Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ }
+}

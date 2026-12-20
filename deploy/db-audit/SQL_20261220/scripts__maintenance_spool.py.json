@@ -1,0 +1,153 @@
+{
+ "SQL-0184": {
+  "source": "scripts/maintenance_spool.py:17",
+  "key": "0b0ddb099c42ae0d0611",
+  "function": "spool",
+  "baseline": null,
+  "engine": "SQLite",
+  "decision": "本地私有单连接，键由桶和 JSON 身份组成。缓存目标 4 MiB，最多 4194304 页。遍历器逐行产出，失败丢弃临时库，不向远程重放。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "PRAGMA cache_size=-4096",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0185": {
+  "source": "scripts/maintenance_spool.py:18",
+  "key": "66c226e44cf3d21cf216",
+  "function": "spool",
+  "baseline": null,
+  "engine": "SQLite",
+  "decision": "本地私有单连接，键由桶和 JSON 身份组成。缓存目标 4 MiB，最多 4194304 页。遍历器逐行产出，失败丢弃临时库，不向远程重放。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "PRAGMA max_page_count=4194304",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0186": {
+  "source": "scripts/maintenance_spool.py:19",
+  "key": "fdabbe24e99894daef1e",
+  "function": "spool",
+  "baseline": null,
+  "engine": "SQLite",
+  "decision": "本地私有单连接，键由桶和 JSON 身份组成。缓存目标 4 MiB，最多 4194304 页。遍历器逐行产出，失败丢弃临时库，不向远程重放。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "CREATE TABLE entries (bucket TEXT, key TEXT, value TEXT, PRIMARY KEY(bucket,key)) WITHOUT ROWID",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0187": {
+  "source": "scripts/maintenance_spool.py:45",
+  "key": "8a2a35dc41c733c4bfe2",
+  "function": "DiskMap.__len__",
+  "baseline": null,
+  "engine": "SQLite",
+  "decision": "本地私有单连接，键由桶和 JSON 身份组成。缓存目标 4 MiB，最多 4194304 页。遍历器逐行产出，失败丢弃临时库，不向远程重放。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "SELECT COUNT(*) FROM entries WHERE bucket=?",
+    [
+     [
+      3,
+      0,
+      0,
+      "SEARCH entries USING PRIMARY KEY (bucket=?)"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0188": {
+  "source": "scripts/maintenance_spool.py:48",
+  "key": "910c323b6081ec05c1fe",
+  "function": "DiskMap.__iter__",
+  "baseline": null,
+  "engine": "SQLite",
+  "decision": "本地私有单连接，键由桶和 JSON 身份组成。缓存目标 4 MiB，最多 4194304 页。遍历器逐行产出，失败丢弃临时库，不向远程重放。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "SELECT key FROM entries WHERE bucket=? ORDER BY key",
+    [
+     [
+      3,
+      0,
+      0,
+      "SEARCH entries USING PRIMARY KEY (bucket=?)"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0189": {
+  "source": "scripts/maintenance_spool.py:53",
+  "key": "ef1e5549d629a6df5d99",
+  "function": "DiskMap.__getitem__",
+  "baseline": null,
+  "engine": "SQLite",
+  "decision": "本地私有单连接，键由桶和 JSON 身份组成。缓存目标 4 MiB，最多 4194304 页。遍历器逐行产出，失败丢弃临时库，不向远程重放。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "SELECT value FROM entries WHERE bucket=? AND key=?",
+    [
+     [
+      2,
+      0,
+      0,
+      "SEARCH entries USING PRIMARY KEY (bucket=? AND key=?)"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0190": {
+  "source": "scripts/maintenance_spool.py:60",
+  "key": "7f3bf4cf8bd782f02de3",
+  "function": "DiskMap.__setitem__",
+  "baseline": null,
+  "engine": "SQLite",
+  "decision": "本地私有单连接，键由桶和 JSON 身份组成。缓存目标 4 MiB，最多 4194304 页。遍历器逐行产出，失败丢弃临时库，不向远程重放。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "INSERT OR REPLACE INTO entries(bucket,key,value) VALUES(?,?,?)",
+    [
+     "sqlite opcodes",
+     21
+    ]
+   ]
+  ]
+ },
+ "SQL-0191": {
+  "source": "scripts/maintenance_spool.py:64",
+  "key": "7199f9970e169b1fc6fa",
+  "function": "DiskMap.__delitem__",
+  "baseline": null,
+  "engine": "SQLite",
+  "decision": "本地私有单连接，键由桶和 JSON 身份组成。缓存目标 4 MiB，最多 4194304 页。遍历器逐行产出，失败丢弃临时库，不向远程重放。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "DELETE FROM entries WHERE bucket=? AND key=?",
+    [
+     [
+      3,
+      0,
+      0,
+      "SEARCH entries USING PRIMARY KEY (bucket=? AND key=?)"
+     ]
+    ]
+   ]
+  ]
+ }
+}

@@ -1,0 +1,1139 @@
+{
+ "SQL-1070": {
+  "source": "shared/media_queue.py:28",
+  "key": "e18a5353778eea5f6e38",
+  "function": "_lock_owner",
+  "baseline": "SQL-1045",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_media_owner_usage(owner_id)",
+  "variants": [
+   [
+    "INSERT INTO media_owner_usage(owner_id) VALUES(%s) ON DUPLICATE KEY UPDATE running_count=IF(is_deleted=1,0,running_count),is_deleted=0",
+    [
+     [
+      "media_owner_usage",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "305"
+ },
+ "SQL-1071": {
+  "source": "shared/media_queue.py:31",
+  "key": "32037108d3744826da68",
+  "function": "_lock_owner",
+  "baseline": "SQL-1046",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_media_owner_queue(category,owner_id)",
+  "variants": [
+   [
+    "INSERT INTO media_owner_queue(category,owner_id) VALUES(%s,%s) ON DUPLICATE KEY UPDATE ready_count=IF(is_deleted=1,0,ready_count),admission_ready_count=IF(is_deleted=1,0,admission_ready_count),continuation_ready_count=IF(is_deleted=1,0,continuation_ready_count),running_count=IF(is_deleted=1,0,running_count),eligible_admission=IF(is_deleted=1,0,eligible_admission),eligible_continuation=IF(is_deleted=1,0,eligible_continuation),admission_head_job_id=IF(is_deleted=1,NULL,admission_head_job_id),admission_head_next_at=IF(is_deleted=1,NULL,admission_head_next_at),continuation_head_job_id=IF(is_deleted=1,NULL,continuation_head_job_id),continuation_head_next_at=IF(is_deleted=1,NULL,continuation_head_next_at),is_deleted=0",
+    [
+     [
+      "media_owner_queue",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "305"
+ },
+ "SQL-1072": {
+  "source": "shared/media_queue.py:43",
+  "key": "54823474bfc879574cdd",
+  "function": "_lock_owner",
+  "baseline": "SQL-1047",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_owner_usage(owner_id=)",
+  "variants": [
+   [
+    "SELECT * FROM media_owner_usage WHERE owner_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "406"
+ },
+ "SQL-1073": {
+  "source": "shared/media_queue.py:45",
+  "key": "87e360c650449f7729a5",
+  "function": "_lock_owner",
+  "baseline": "SQL-1048",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_media_owner_lock",
+  "variants": [
+   [
+    "SELECT * FROM media_owner_queue FORCE INDEX(idx_media_owner_lock) WHERE owner_id=%s AND is_deleted=0 ORDER BY id LIMIT %s FOR UPDATE",
+    [
+     [
+      "media_owner_queue",
+      "ref",
+      "idx_media_owner_lock",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "405"
+ },
+ "SQL-1074": {
+  "source": "shared/media_queue.py:57",
+  "key": "baa7696f4c19be2ca856",
+  "function": "_refresh_owner",
+  "baseline": "SQL-1049",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_media_job_owner",
+  "variants": [
+   [
+    "SELECT job_id,next_at FROM media_job_queue FORCE INDEX(idx_media_job_owner) WHERE owner_id=%s AND category=%s AND phase_class=%s AND state='ready' AND is_deleted=0 ORDER BY next_at,id LIMIT 1",
+    [
+     [
+      "media_job_queue",
+      "ref",
+      "idx_media_job_owner",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "398"
+ },
+ "SQL-1075": {
+  "source": "shared/media_queue.py:61",
+  "key": "1b889c1809c179ba3a20",
+  "function": "_refresh_owner",
+  "baseline": "SQL-1050",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_owner_queue",
+  "variants": [
+   [
+    "UPDATE media_owner_queue SET admission_head_job_id=%s,admission_head_next_at=%s,mtime=NOW(6) WHERE category=%s AND owner_id=%s AND is_deleted=0",
+    [
+     [
+      "media_owner_queue",
+      "range",
+      "uk_media_owner_queue",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE media_owner_queue SET continuation_head_job_id=%s,continuation_head_next_at=%s,mtime=NOW(6) WHERE category=%s AND owner_id=%s AND is_deleted=0",
+    [
+     [
+      "media_owner_queue",
+      "range",
+      "uk_media_owner_queue",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "398"
+ },
+ "SQL-1076": {
+  "source": "shared/media_queue.py:63",
+  "key": "e8305ff4a45672306440",
+  "function": "_refresh_owner",
+  "baseline": "SQL-1051",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_media_owner_lock",
+  "variants": [
+   [
+    "UPDATE media_owner_queue SET eligible_admission=(admission_ready_count>0 AND %s),eligible_continuation=(continuation_ready_count>0),mtime=NOW(6) WHERE owner_id=%s AND is_deleted=0",
+    [
+     [
+      "media_owner_queue",
+      "range",
+      "idx_media_owner_lock",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "404"
+ },
+ "SQL-1077": {
+  "source": "shared/media_queue.py:71",
+  "key": "1a657c7f46e6c81fdddf",
+  "function": "enqueue",
+  "baseline": "SQL-1052",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_resource_usage",
+  "variants": [
+   [
+    "UPDATE media_resource_usage SET active_count=active_count+1 WHERE resource=%s AND is_deleted=0",
+    [
+     [
+      "media_resource_usage",
+      "range",
+      "uk_media_resource_usage",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1078": {
+  "source": "shared/media_queue.py:75",
+  "key": "5147217e8e8f76fdb651",
+  "function": "enqueue",
+  "baseline": "SQL-1053",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_media_job_queue(job_id)",
+  "variants": [
+   [
+    "INSERT INTO media_job_queue(job_id,category,owner_id,state,phase_class,resource,next_at,deadline) VALUES(%s,%s,%s,'ready',%s,%s,%s,%s)",
+    [
+     [
+      "media_job_queue",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "305"
+ },
+ "SQL-1079": {
+  "source": "shared/media_queue.py:79",
+  "key": "1b2be3e4091b543f28f8",
+  "function": "enqueue",
+  "baseline": "SQL-1054",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE media_owner_queue SET ready_count=ready_count+1,admission_ready_count=admission_ready_count+%s,continuation_ready_count=continuation_ready_count+%s,running_count=running_count+%s WHERE id=%s",
+    [
+     [
+      "media_owner_queue",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "305"
+ },
+ "SQL-1080": {
+  "source": "shared/media_queue.py:83",
+  "key": "48e883fd18f4f1e4a559",
+  "function": "enqueue",
+  "baseline": "SQL-1055",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE media_owner_usage SET running_count=running_count+1 WHERE id=%s",
+    [
+     [
+      "media_owner_usage",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "17"
+ },
+ "SQL-1081": {
+  "source": "shared/media_queue.py:84",
+  "key": "65b8f52179df499da11f",
+  "function": "enqueue",
+  "baseline": "SQL-1056",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_queue_usage",
+  "variants": [
+   [
+    "UPDATE media_queue_usage SET running_count=running_count+1 WHERE category=%s AND is_deleted=0",
+    [
+     [
+      "media_queue_usage",
+      "range",
+      "uk_media_queue_usage",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "17"
+ },
+ "SQL-1082": {
+  "source": "shared/media_queue.py:85",
+  "key": "d229e023a0e7d012b5ce",
+  "function": "enqueue",
+  "baseline": "SQL-1057",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_resource_usage",
+  "variants": [
+   [
+    "UPDATE media_resource_usage SET active_count=active_count+1 WHERE resource=%s AND is_deleted=0",
+    [
+     [
+      "media_resource_usage",
+      "range",
+      "uk_media_resource_usage",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "11"
+ },
+ "SQL-1083": {
+  "source": "shared/media_queue.py:92",
+  "key": "d137915928c56c74111b",
+  "function": "_owner_candidates",
+  "baseline": "SQL-1058",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_media_owner_admission",
+  "variants": [
+   [
+    "SELECT admission_head_job_id AS job_id FROM media_owner_queue FORCE INDEX(idx_media_owner_admission) WHERE category=%s AND eligible_admission=1 AND admission_head_next_at<=NOW(6) AND is_deleted=0 ORDER BY admission_head_next_at,last_started,id LIMIT %s",
+    [
+     [
+      "media_owner_queue",
+      "range",
+      "idx_media_owner_admission",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "122"
+ },
+ "SQL-1084": {
+  "source": "shared/media_queue.py:96",
+  "key": "7d9d749c074bb78f569b",
+  "function": "_owner_candidates",
+  "baseline": "SQL-1059",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_media_owner_continuation",
+  "variants": [
+   [
+    "SELECT continuation_head_job_id AS job_id FROM media_owner_queue FORCE INDEX(idx_media_owner_continuation) WHERE category=%s AND eligible_continuation=1 AND continuation_head_next_at<=NOW(6) AND is_deleted=0 ORDER BY continuation_head_next_at,last_started,id LIMIT %s",
+    [
+     [
+      "media_owner_queue",
+      "range",
+      "idx_media_owner_continuation",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "60"
+ },
+ "SQL-1085": {
+  "source": "shared/media_queue.py:121",
+  "key": "1d20c9350f6953ad6672",
+  "function": "poll",
+  "baseline": "SQL-1060",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_media_job_deadline,idx_media_job_lease,idx_media_owner_admission,idx_media_owner_continuation",
+  "variants": [
+   [
+    "(SELECT 'lease' AS reason,owner_id FROM media_job_queue FORCE INDEX(idx_media_job_lease) WHERE state='leased' AND is_deleted=0 AND lease_until<=NOW(6) ORDER BY lease_until,id LIMIT 1) UNION ALL (SELECT 'deadline' AS reason,owner_id FROM media_job_queue FORCE INDEX(idx_media_job_deadline) WHERE state='ready' AND is_deleted=0 AND deadline<=NOW(6) ORDER BY deadline,id LIMIT 1) UNION ALL (SELECT 'ready' AS reason,owner_id FROM media_owner_queue FORCE INDEX(idx_media_owner_continuation) WHERE category=%s AND eligible_continuation=1 AND continuation_head_next_at<=NOW(6) AND is_deleted=0 ORDER BY continuation_head_next_at,last_started,id LIMIT 1) UNION ALL (SELECT 'ready' AS reason,owner_id FROM media_owner_queue FORCE INDEX(idx_media_owner_admission) WHERE category=%s AND eligible_admission=1 AND admission_head_next_at<=NOW(6) AND is_deleted=0 ORDER BY admission_head_next_at,last_started,id LIMIT 1)",
+    [
+     [
+      "media_job_queue",
+      "range",
+      "idx_media_job_lease",
+      1,
+      "Using index condition"
+     ],
+     [
+      "media_job_queue",
+      "range",
+      "idx_media_job_deadline",
+      1,
+      "Using index condition"
+     ],
+     [
+      "media_owner_queue",
+      "range",
+      "idx_media_owner_continuation",
+      1,
+      "Using index condition; Using where"
+     ],
+     [
+      "media_owner_queue",
+      "range",
+      "idx_media_owner_admission",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "174"
+ },
+ "SQL-1086": {
+  "source": "shared/media_queue.py:141",
+  "key": "75949c8a02862263e4dd",
+  "function": "expired",
+  "baseline": "SQL-1061",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_media_job_deadline",
+  "variants": [
+   [
+    "SELECT job_id FROM media_job_queue FORCE INDEX(idx_media_job_deadline) WHERE state='ready' AND is_deleted=0 AND category=%s AND phase_class='admission' AND deadline IS NOT NULL AND deadline<=NOW(6) ORDER BY deadline,id LIMIT %s",
+    [
+     [
+      "media_job_queue",
+      "range",
+      "idx_media_job_deadline",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-1087": {
+  "source": "shared/media_queue.py:151",
+  "key": "c3cced5220a288cc5450",
+  "function": "recover_expired",
+  "baseline": "SQL-1062",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_media_job_lease",
+  "variants": [
+   [
+    "SELECT job_id FROM media_job_queue FORCE INDEX(idx_media_job_lease) WHERE state='leased' AND is_deleted=0 AND lease_until<=NOW(6) ORDER BY lease_until,id LIMIT 1",
+    [
+     [
+      "media_job_queue",
+      "range",
+      "idx_media_job_lease",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-1088": {
+  "source": "shared/media_queue.py:155",
+  "key": "7082321b18e58e53a47d",
+  "function": "recover_expired",
+  "baseline": "SQL-1063",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_job_queue(job_id=) / idx_media_job_lease(state=,is_deleted=,lease_until<=) / idx_media_job_deadline(state=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT id,category,owner_id,phase_class FROM media_job_queue WHERE job_id=%s AND state='leased' AND is_deleted=0 AND lease_until<=NOW(6)",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-1089": {
+  "source": "shared/media_queue.py:159",
+  "key": "3743c6741cbac94a4468",
+  "function": "recover_expired",
+  "baseline": "SQL-1064",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id=) / idx_media_job_lease(state=,is_deleted=,lease_until<=) / idx_media_job_deadline(state=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT id,category,owner_id,phase_class FROM media_job_queue WHERE id=%s AND state='leased' AND is_deleted=0 AND lease_until<=NOW(6) FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-1090": {
+  "source": "shared/media_queue.py:162",
+  "key": "e0c5bfd65df9a3227af3",
+  "function": "recover_expired",
+  "baseline": "SQL-1065",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE media_job_queue SET state='ready',phase_class='continuation',lease_token=NULL,lease_until=NULL WHERE id=%s",
+    [
+     [
+      "media_job_queue",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-1091": {
+  "source": "shared/media_queue.py:163",
+  "key": "9ec6b7bbb54672a15e7f",
+  "function": "recover_expired",
+  "baseline": "SQL-1066",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE media_owner_queue SET ready_count=ready_count+1,continuation_ready_count=continuation_ready_count+1 WHERE id=%s",
+    [
+     [
+      "media_owner_queue",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-1092": {
+  "source": "shared/media_queue.py:170",
+  "key": "55f354daafcd809db75d",
+  "function": "start",
+  "baseline": "SQL-1067",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_job_queue(job_id=) / idx_media_job_lease(state=,is_deleted=) / idx_media_job_deadline(state=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT * FROM media_job_queue WHERE job_id=%s AND state='ready' AND phase_class=%s AND is_deleted=0 AND next_at<=NOW(6) FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "135"
+ },
+ "SQL-1093": {
+  "source": "shared/media_queue.py:175",
+  "key": "9be9f9f5c660f0fd26b7",
+  "function": "start",
+  "baseline": "SQL-1068",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE media_job_queue SET next_at=NOW(6)+INTERVAL %s SECOND WHERE id=%s",
+    [
+     [
+      "media_job_queue",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1094": {
+  "source": "shared/media_queue.py:178",
+  "key": "7e9c28c9219069782526",
+  "function": "start",
+  "baseline": "SQL-1069",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_queue_usage(category=)",
+  "variants": [
+   [
+    "SELECT * FROM media_queue_usage WHERE category=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "134"
+ },
+ "SQL-1095": {
+  "source": "shared/media_queue.py:192",
+  "key": "29f012276d45ff94e629",
+  "function": "start",
+  "baseline": "SQL-1070",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_resource_usage(resource=)",
+  "variants": [
+   [
+    "SELECT * FROM media_resource_usage WHERE resource=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1096": {
+  "source": "shared/media_queue.py:194",
+  "key": "b42a1377abd01421d5b4",
+  "function": "start",
+  "baseline": "SQL-1071",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE media_job_queue SET state='leased',lease_token=%s,lease_until=%s WHERE id=%s",
+    [
+     [
+      "media_job_queue",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "134"
+ },
+ "SQL-1097": {
+  "source": "shared/media_queue.py:195",
+  "key": "a876a9f2ed95488f3d70",
+  "function": "start",
+  "baseline": "SQL-1072",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE media_owner_queue SET ready_count=ready_count-1,admission_ready_count=admission_ready_count-%s,continuation_ready_count=continuation_ready_count-%s,running_count=running_count+%s,last_started=NOW(6) WHERE id=%s",
+    [
+     [
+      "media_owner_queue",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "134"
+ },
+ "SQL-1098": {
+  "source": "shared/media_queue.py:200",
+  "key": "e97ec1f3d11284d0ef45",
+  "function": "start",
+  "baseline": "SQL-1073",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE media_owner_usage SET running_count=running_count+1 WHERE id=%s",
+    [
+     [
+      "media_owner_usage",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "116"
+ },
+ "SQL-1099": {
+  "source": "shared/media_queue.py:201",
+  "key": "0eebe54b650c5503ee63",
+  "function": "start",
+  "baseline": "SQL-1074",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE media_queue_usage SET running_count=running_count+1 WHERE id=%s",
+    [
+     [
+      "media_queue_usage",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "116"
+ },
+ "SQL-1100": {
+  "source": "shared/media_queue.py:202",
+  "key": "df31de8b7c232d19df07",
+  "function": "start",
+  "baseline": "SQL-1075",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE media_resource_usage SET active_count=active_count+1 WHERE id=%s",
+    [
+     [
+      "media_resource_usage",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1101": {
+  "source": "shared/media_queue.py:209",
+  "key": "24fc685fac9c68eaac6f",
+  "function": "pause",
+  "baseline": "SQL-1076",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_job_queue(job_id=)",
+  "variants": [
+   [
+    "SELECT id,state FROM media_job_queue WHERE job_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "12"
+ },
+ "SQL-1102": {
+  "source": "shared/media_queue.py:211",
+  "key": "028a245077ed8612138c",
+  "function": "pause",
+  "baseline": "SQL-1077",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE media_job_queue SET state='ready',phase_class='continuation',next_at=%s,lease_token=NULL,lease_until=NULL WHERE id=%s",
+    [
+     [
+      "media_job_queue",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "12"
+ },
+ "SQL-1103": {
+  "source": "shared/media_queue.py:213",
+  "key": "92e89f2d636800e33f65",
+  "function": "pause",
+  "baseline": "SQL-1078",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE media_owner_queue SET ready_count=ready_count+1,continuation_ready_count=continuation_ready_count+1 WHERE id=%s",
+    [
+     [
+      "media_owner_queue",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "12"
+ },
+ "SQL-1104": {
+  "source": "shared/media_queue.py:219",
+  "key": "828e77a6f49fae6d873c",
+  "function": "finish",
+  "baseline": "SQL-1079",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_job_queue(job_id=)",
+  "variants": [
+   [
+    "SELECT id,state,phase_class,resource FROM media_job_queue WHERE job_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "79"
+ },
+ "SQL-1105": {
+  "source": "shared/media_queue.py:221",
+  "key": "7a0194ea7fdb99979ec8",
+  "function": "finish",
+  "baseline": "SQL-1080",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_queue_usage(category=)",
+  "variants": [
+   [
+    "SELECT * FROM media_queue_usage WHERE category=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "79"
+ },
+ "SQL-1106": {
+  "source": "shared/media_queue.py:222",
+  "key": "4e9f80639f6323c6a008",
+  "function": "finish",
+  "baseline": "SQL-1081",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE media_job_queue SET state='done',is_deleted=1,lease_token=NULL,lease_until=NULL WHERE id=%s",
+    [
+     [
+      "media_job_queue",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "79"
+ },
+ "SQL-1107": {
+  "source": "shared/media_queue.py:224",
+  "key": "04e27fecccbcf29a638b",
+  "function": "finish",
+  "baseline": "SQL-1082",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE media_owner_queue SET ready_count=ready_count-1,admission_ready_count=admission_ready_count-%s,continuation_ready_count=continuation_ready_count-%s WHERE id=%s AND ready_count>0",
+    [
+     [
+      "media_owner_queue",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1108": {
+  "source": "shared/media_queue.py:228",
+  "key": "d4088900cfc929bdb4b7",
+  "function": "finish",
+  "baseline": "SQL-1083",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE media_owner_queue SET running_count=running_count-1 WHERE id=%s AND running_count>0",
+    [
+     [
+      "media_owner_queue",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "79"
+ },
+ "SQL-1109": {
+  "source": "shared/media_queue.py:230",
+  "key": "98612984dcd978c17e30",
+  "function": "finish",
+  "baseline": "SQL-1084",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE media_owner_usage SET running_count=running_count-1 WHERE id=%s AND running_count>0",
+    [
+     [
+      "media_owner_usage",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "79"
+ },
+ "SQL-1110": {
+  "source": "shared/media_queue.py:233",
+  "key": "586b56da7d7ae592ef47",
+  "function": "finish",
+  "baseline": "SQL-1085",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE media_queue_usage SET running_count=running_count-1 WHERE id=%s AND running_count>0",
+    [
+     [
+      "media_queue_usage",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "79"
+ },
+ "SQL-1111": {
+  "source": "shared/media_queue.py:236",
+  "key": "2e011996080f7bb0b300",
+  "function": "finish",
+  "baseline": "SQL-1086",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_resource_usage",
+  "variants": [
+   [
+    "UPDATE media_resource_usage SET active_count=active_count-1 WHERE resource=%s AND active_count>0 AND is_deleted=0",
+    [
+     [
+      "media_resource_usage",
+      "range",
+      "uk_media_resource_usage",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1112": {
+  "source": "shared/media_queue.py:242",
+  "key": "2a7b7c354621fa6db1e1",
+  "function": "cancel_queued",
+  "baseline": "SQL-1087",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_job_queue(job_id=)",
+  "variants": [
+   [
+    "SELECT id,phase_class,state FROM media_job_queue WHERE job_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "45"
+ },
+ "SQL-1113": {
+  "source": "shared/media_queue.py:245",
+  "key": "16a26d89a6d549ed3e4a",
+  "function": "cancel_queued",
+  "baseline": "SQL-1088",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE media_owner_queue SET ready_count=ready_count-1,admission_ready_count=admission_ready_count-%s,continuation_ready_count=continuation_ready_count-%s WHERE id=%s",
+    [
+     [
+      "media_owner_queue",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "45"
+ },
+ "SQL-1114": {
+  "source": "shared/media_queue.py:249",
+  "key": "ca7b37ef4e900c258f07",
+  "function": "cancel_queued",
+  "baseline": "SQL-1089",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE media_job_queue SET state='done',is_deleted=1,lease_token=NULL,lease_until=NULL WHERE id=%s",
+    [
+     [
+      "media_job_queue",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "45"
+ },
+ "SQL-1115": {
+  "source": "shared/media_queue.py:256",
+  "key": "d8a3443e1e13f39387e4",
+  "function": "cleanup_done",
+  "baseline": "SQL-1090",
+  "engine": "MySQL",
+  "decision": "媒体队列按账号和资源计数，失租接管或取消只能返还一次。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_resource_usage",
+  "variants": [
+   [
+    "UPDATE media_resource_usage SET active_count=active_count-1 WHERE resource=%s AND active_count>0 AND is_deleted=0",
+    [
+     [
+      "media_resource_usage",
+      "range",
+      "uk_media_resource_usage",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ }
+}

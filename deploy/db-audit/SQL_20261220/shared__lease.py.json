@@ -1,0 +1,266 @@
+{
+ "SQL-0722": {
+  "source": "shared/lease.py:22",
+  "key": "065cadfe6afb541c94ba",
+  "function": "heartbeat.renew",
+  "baseline": "SQL-0701",
+  "engine": "MySQL",
+  "decision": "权威租约与队列投影一起续期，过期不能续活，终态清理另判。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "参见分支计划（无简单等值前缀）",
+  "variants": [
+   [
+    "SELECT NOW(6)+INTERVAL %s SECOND AS until_at",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "No tables used"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0723": {
+  "source": "shared/lease.py:24",
+  "key": "52e7a17e78c26199b6bc",
+  "function": "heartbeat.renew",
+  "baseline": "SQL-0702",
+  "engine": "MySQL",
+  "decision": "权威租约与队列投影一起续期，过期不能续活，终态清理另判。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id",
+  "variants": [
+   [
+    "UPDATE conversations SET lease_until=%s WHERE id=%s AND lease=%s AND lease_until>NOW(6) AND is_deleted=0",
+    [
+     [
+      "conversations",
+      "range",
+      "uk_conversation_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0724": {
+  "source": "shared/lease.py:27",
+  "key": "a46ddc1e250d9516ec7c",
+  "function": "heartbeat.renew",
+  "baseline": "SQL-0703",
+  "engine": "MySQL",
+  "decision": "权威租约与队列投影一起续期，过期不能续活，终态清理另判。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_director_conversation",
+  "variants": [
+   [
+    "UPDATE director_conversation_queue SET lease_until=%s,mtime=NOW(6) WHERE conversation_id=%s AND lease_token=%s AND state='running' AND is_deleted=0",
+    [
+     [
+      "director_conversation_queue",
+      "range",
+      "uk_director_conversation",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0725": {
+  "source": "shared/lease.py:32",
+  "key": "2b78c6cc9a482a239b27",
+  "function": "heartbeat.renew",
+  "baseline": "SQL-0704",
+  "engine": "MySQL",
+  "decision": "权威租约与队列投影一起续期，过期不能续活，终态清理另判。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "参见分支计划（无简单等值前缀）",
+  "variants": [
+   [
+    "SELECT NOW(6)+INTERVAL %s SECOND AS until_at",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "No tables used"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "13"
+ },
+ "SQL-0726": {
+  "source": "shared/lease.py:34",
+  "key": "280fcecdf92c594783dd",
+  "function": "heartbeat.renew",
+  "baseline": "SQL-0705",
+  "engine": "MySQL",
+  "decision": "权威租约与队列投影一起续期，过期不能续活，终态清理另判。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id",
+  "variants": [
+   [
+    "UPDATE media_jobs SET lease_until=%s WHERE id=%s AND lease=%s AND lease_until>NOW(6) AND is_deleted=0 AND NOT (phase='allocating' AND allocation_deadline IS NOT NULL AND allocation_deadline<=UNIX_TIMESTAMP())",
+    [
+     [
+      "media_jobs",
+      "range",
+      "uk_media_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0727": {
+  "source": "shared/lease.py:42",
+  "key": "af2dad28d3a3c37884f5",
+  "function": "heartbeat.renew",
+  "baseline": "SQL-0706",
+  "engine": "MySQL",
+  "decision": "权威租约与队列投影一起续期，过期不能续活，终态清理另判。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_job_queue",
+  "variants": [
+   [
+    "UPDATE media_job_queue SET lease_until=%s,mtime=NOW(6) WHERE job_id=%s AND lease_token=%s AND state='leased' AND is_deleted=0",
+    [
+     [
+      "media_job_queue",
+      "range",
+      "uk_media_job_queue",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "12"
+ },
+ "SQL-0728": {
+  "source": "shared/lease.py:48",
+  "key": "a4f73772c7add7c4b7cf",
+  "function": "heartbeat.renew",
+  "baseline": "SQL-0707",
+  "engine": "MySQL",
+  "decision": "权威租约与队列投影一起续期，过期不能续活，终态清理另判。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id(id=)",
+  "variants": [
+   [
+    "SELECT status,phase FROM media_jobs WHERE id=%s AND lease=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0729": {
+  "source": "shared/lease.py:51",
+  "key": "8edb59d7319b3f64a650",
+  "function": "heartbeat.renew",
+  "baseline": "SQL-0708",
+  "engine": "MySQL",
+  "decision": "权威租约与队列投影一起续期，过期不能续活，终态清理另判。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id",
+  "variants": [
+   [
+    "UPDATE media_jobs SET lease_until=NOW(6) WHERE id=%s AND lease=%s AND lease_until>NOW(6) AND phase='allocating' AND allocation_deadline IS NOT NULL AND allocation_deadline<=UNIX_TIMESTAMP() AND is_deleted=0",
+    [
+     [
+      "media_jobs",
+      "range",
+      "uk_media_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0730": {
+  "source": "shared/lease.py:59",
+  "key": "efa2215e4ea1db0f17ca",
+  "function": "heartbeat.renew",
+  "baseline": "SQL-0709",
+  "engine": "MySQL",
+  "decision": "权威租约与队列投影一起续期，过期不能续活，终态清理另判。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_job_queue",
+  "variants": [
+   [
+    "UPDATE media_job_queue SET lease_until=NOW(6),mtime=NOW(6) WHERE job_id=%s AND lease_token=%s AND state='leased' AND is_deleted=0",
+    [
+     [
+      "media_job_queue",
+      "range",
+      "uk_media_job_queue",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0731": {
+  "source": "shared/lease.py:67",
+  "key": "87e56898b53787003815",
+  "function": "heartbeat.renew",
+  "baseline": "SQL-0710",
+  "engine": "MySQL",
+  "decision": "权威租约与队列投影一起续期，过期不能续活，终态清理另判。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id(id=)",
+  "variants": [
+   [
+    "SELECT conversation_id FROM media_jobs WHERE id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "12"
+ },
+ "SQL-0732": {
+  "source": "shared/lease.py:69",
+  "key": "894daca7696bfab6ec27",
+  "function": "heartbeat.renew",
+  "baseline": "SQL-0711",
+  "engine": "MySQL",
+  "decision": "权威租约与队列投影一起续期，过期不能续活，终态清理另判。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT owner_id,next_seq,director_turn_id FROM conversations WHERE id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "13"
+ }
+}

@@ -1,0 +1,143 @@
+{
+ "SQL-0387": {
+  "source": "scripts/migrate_v6_materials.py:68",
+  "key": "ab85daf736c1ad148e25",
+  "function": "inspect_current",
+  "baseline": "SQL-0369",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。素材与创作计划按原始版本和内容摘要迁移，证据缺失应拒绝",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0388": {
+  "source": "scripts/migrate_v6_materials.py:69",
+  "key": "ff82b3ac5f0c5e35ba42",
+  "function": "inspect_current",
+  "baseline": "SQL-0370",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。素材与创作计划按原始版本和内容摘要迁移，证据缺失应拒绝",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0389": {
+  "source": "scripts/migrate_v6_materials.py:70",
+  "key": "426111444e1abec78caa",
+  "function": "inspect_current",
+  "baseline": "SQL-0371",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。素材与创作计划按原始版本和内容摘要迁移，证据缺失应拒绝",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0390": {
+  "source": "scripts/migrate_v6_materials.py:71",
+  "key": "f45170dd6f2b145e3706",
+  "function": "inspect_current",
+  "baseline": "SQL-0372",
+  "engine": "MySQL",
+  "decision": "素材与创作计划按原始版本和内容摘要迁移，证据缺失应拒绝。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_release_scope",
+  "variants": [
+   [
+    "SELECT current_revision,item_count,kind_counts FROM material_release_state WHERE scope_key='global' AND is_deleted=0",
+    [
+     [
+      "material_release_state",
+      "const",
+      "uk_material_release_scope",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0391": {
+  "source": "scripts/migrate_v6_materials.py:78",
+  "key": "9a657f248b1128fc1157",
+  "function": "inspect_current",
+  "baseline": "SQL-0373",
+  "engine": "MySQL",
+  "decision": "素材与创作计划按原始版本和内容摘要迁移，证据缺失应拒绝。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_entity,uk_material_slug",
+  "variants": [
+   [
+    "SELECT id,item_key,kind,slug,entity_id,current_version,owner_id,package_ref,is_deleted,revision,mtime FROM material_items FORCE INDEX(uk_material_slug) WHERE kind='blueprint' AND slug IN (%s,%s) LIMIT 46",
+    [
+     [
+      "material_items",
+      "range",
+      "uk_material_slug",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ],
+   [
+    "SELECT id,item_key,kind,slug,entity_id,current_version,owner_id,package_ref,is_deleted,revision,mtime FROM material_items FORCE INDEX(uk_material_entity) WHERE kind='blueprint' AND entity_id IN (%s,%s) LIMIT 46",
+    [
+     [
+      "material_items",
+      "range",
+      "uk_material_entity",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0392": {
+  "source": "scripts/migrate_v6_materials.py:210",
+  "key": "41096fec9d5da4768046",
+  "function": "read_rows",
+  "baseline": "SQL-0374",
+  "engine": "MySQL",
+  "decision": "素材与创作计划按原始版本和内容摘要迁移，证据缺失应拒绝。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT id,item_key,kind,slug,entity_id,current_version,owner_id,package_ref,is_deleted,revision,mtime FROM material_items WHERE id IN (%s,%s) LIMIT 23",
+    [
+     [
+      "material_items",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0393": {
+  "source": "scripts/migrate_v6_materials.py:271",
+  "key": "56ca246434528fe8b69c",
+  "function": "commit_one",
+  "baseline": "SQL-0375",
+  "engine": "MySQL",
+  "decision": "素材与创作计划按原始版本和内容摘要迁移，证据缺失应拒绝。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id=)",
+  "variants": [
+   [
+    "SELECT id,item_key,kind,slug,entity_id,current_version,owner_id,package_ref,is_deleted,revision,mtime FROM material_items WHERE id=%s FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ }
+}

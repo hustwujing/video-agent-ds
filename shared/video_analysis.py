@@ -380,8 +380,7 @@ def submit(cid, lease, turn, operation):
     from . import media
     if operation['action'] in {'get','cancel'}:
         with db.tx() as cur:
-            turns.assert_running(cur,cid,turn,lease)
-            parent = db.fence(cur,cid,lease)
+            parent = turns.assert_running(cur,cid,turn,lease)
             task = read(cur,cid,operation['task_id'],lock=operation['action']=='cancel')
             if task['owner_id'] != parent['owner_id']:raise failure('video_analysis_owner_mismatch','原解析任务归属不符')
             if operation['action']=='cancel':

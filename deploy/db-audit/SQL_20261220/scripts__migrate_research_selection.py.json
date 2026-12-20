@@ -1,0 +1,391 @@
+{
+ "SQL-0320": {
+  "source": "scripts/migrate_research_selection.py:26",
+  "key": "5b4501a2e5a4226536e8",
+  "function": "install",
+  "baseline": "SQL-0308",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "26"
+ },
+ "SQL-0321": {
+  "source": "scripts/migrate_research_selection.py:29",
+  "key": "cd131776b0d18bc48f1e",
+  "function": "install",
+  "baseline": "SQL-0309",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0322": {
+  "source": "scripts/migrate_research_selection.py:31",
+  "key": "35ddba7d0b32dac2cc1f",
+  "function": "install",
+  "baseline": "SQL-0310",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "52"
+ },
+ "SQL-0323": {
+  "source": "scripts/migrate_research_selection.py:32",
+  "key": "77f71a5a7d1917198d00",
+  "function": "install",
+  "baseline": "SQL-0311",
+  "engine": "MySQL",
+  "decision": "停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY,catalog_id,name,schema_id",
+  "variants": [
+   [
+    "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s",
+    [
+     [
+      "cat",
+      "index",
+      "name",
+      1,
+      "Using index"
+     ],
+     [
+      "sch",
+      "eq_ref",
+      "catalog_id",
+      1,
+      "Using index"
+     ],
+     [
+      "tbl",
+      "eq_ref",
+      "schema_id",
+      1,
+      "Using where"
+     ],
+     [
+      "col",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using index"
+     ],
+     [
+      "ts",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using index"
+     ],
+     [
+      "stat",
+      "const",
+      "PRIMARY",
+      1,
+      "Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "52"
+ },
+ "SQL-0324": {
+  "source": "scripts/migrate_research_selection.py:34",
+  "key": "5acd44d57b8eb459e426",
+  "function": "install",
+  "baseline": "SQL-0312",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "49"
+ },
+ "SQL-0325": {
+  "source": "scripts/migrate_research_selection.py:37",
+  "key": "823a6dd1075a5b63c10f",
+  "function": "install",
+  "baseline": "SQL-0313",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "52"
+ },
+ "SQL-0326": {
+  "source": "scripts/migrate_research_selection.py:38",
+  "key": "7b38930a1a6d48462665",
+  "function": "install",
+  "baseline": "SQL-0314",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0327": {
+  "source": "scripts/migrate_research_selection.py:50",
+  "key": "1d7206a71861a17e0335",
+  "function": "historical_group",
+  "baseline": "SQL-0315",
+  "engine": "MySQL",
+  "decision": "历史候选和已选证据须成组一致，重入不能改原选择。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_research_candidate_group",
+  "variants": [
+   [
+    "SELECT group_id,ref_token FROM research_selection_candidates WHERE conversation_id=%s AND ref_token IN (%s,%s) AND is_deleted=0 ORDER BY id LIMIT %s",
+    [
+     [
+      "research_selection_candidates",
+      "ref",
+      "idx_research_candidate_group",
+      1,
+      "Using index condition; Using where; Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "20"
+ },
+ "SQL-0328": {
+  "source": "scripts/migrate_research_selection.py:59",
+  "key": "0b648f6b972aa7dbbbdc",
+  "function": "historical_group",
+  "baseline": "SQL-0316",
+  "engine": "MySQL",
+  "decision": "历史候选和已选证据须成组一致，重入不能改原选择。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_research_group_page",
+  "variants": [
+   [
+    "SELECT group_id,modality FROM research_selection_groups WHERE conversation_id=%s AND group_id IN (%s,%s) AND is_deleted=0 LIMIT %s",
+    [
+     [
+      "research_selection_groups",
+      "ref",
+      "idx_research_group_page",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "20"
+ },
+ "SQL-0329": {
+  "source": "scripts/migrate_research_selection.py:64",
+  "key": "4f39c8f2f9f3ee6b05ba",
+  "function": "historical_group",
+  "baseline": "SQL-0317",
+  "engine": "MySQL",
+  "decision": "历史候选和已选证据须成组一致，重入不能改原选择。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_research_group",
+  "variants": [
+   [
+    "UPDATE research_selection_groups SET state='pending',confirmation_gate_id=NULL,confirmation_revision=NULL,mtime=NOW(6) WHERE conversation_id=%s AND group_id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "research_selection_groups",
+      "range",
+      "uk_research_group",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0330": {
+  "source": "scripts/migrate_research_selection.py:66",
+  "key": "54417f141a33a4bbef8a",
+  "function": "historical_group",
+  "baseline": "SQL-0318",
+  "engine": "MySQL",
+  "decision": "历史候选和已选证据须成组一致，重入不能改原选择。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_research_candidate",
+  "variants": [
+   [
+    "UPDATE research_selection_candidates SET selected=0,usable=1,mtime=NOW(6) WHERE conversation_id=%s AND group_id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "research_selection_candidates",
+      "range",
+      "uk_research_candidate",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0331": {
+  "source": "scripts/migrate_research_selection.py:74",
+  "key": "daa658adbe4bbcf9bf35",
+  "function": "apply",
+  "baseline": "SQL-0319",
+  "engine": "MySQL",
+  "decision": "历史候选和已选证据须成组一致，重入不能改原选择。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_runtime_protocol(protocol=)",
+  "variants": [
+   [
+    "SELECT state FROM runtime_protocol_state WHERE protocol=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "25"
+ },
+ "SQL-0332": {
+  "source": "scripts/migrate_research_selection.py:82",
+  "key": "d991f45b709db744a3c4",
+  "function": "apply",
+  "baseline": "SQL-0320",
+  "engine": "MySQL",
+  "decision": "历史候选和已选证据须成组一致，重入不能改原选择。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_runtime_protocol(protocol)",
+  "variants": [
+   [
+    "INSERT INTO runtime_protocol_state(protocol,state) VALUES(%s,'ready') ON DUPLICATE KEY UPDATE state='ready',is_deleted=0",
+    [
+     [
+      "runtime_protocol_state",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "10"
+ },
+ "SQL-0333": {
+  "source": "scripts/migrate_research_selection.py:91",
+  "key": "0d6c9af23a612827c78d",
+  "function": "project_history",
+  "baseline": "SQL-0321",
+  "engine": "MySQL",
+  "decision": "历史候选和已选证据须成组一致，重入不能改原选择。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_media_claim",
+  "variants": [
+   [
+    "SELECT pk_id,id,conversation_id,turn_id,kind,payload,result FROM media_jobs WHERE pk_id>%s AND kind IN ('image_search','reference_discover') AND status='completed' AND is_deleted=0 ORDER BY pk_id LIMIT %s",
+    [
+     [
+      "media_jobs",
+      "ref",
+      "ix_media_claim",
+      1,
+      "Using index condition; Using where; Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "38"
+ },
+ "SQL-0334": {
+  "source": "scripts/migrate_research_selection.py:96",
+  "key": "d7e28d3661935f082298",
+  "function": "project_history",
+  "baseline": "SQL-0322",
+  "engine": "MySQL",
+  "decision": "历史候选和已选证据须成组一致，重入不能改原选择。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_research_job_modality",
+  "variants": [
+   [
+    "SELECT discovery_job_id FROM research_selection_groups WHERE discovery_job_id IN (%s,%s) LIMIT %s",
+    [
+     [
+      "research_selection_groups",
+      "index",
+      "uk_research_job_modality",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "19"
+ },
+ "SQL-0335": {
+  "source": "scripts/migrate_research_selection.py:99",
+  "key": "53717e6631cb3044d96e",
+  "function": "project_history",
+  "baseline": "SQL-0323",
+  "engine": "MySQL",
+  "decision": "历史候选和已选证据须成组一致，重入不能改原选择。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_owner_created",
+  "variants": [
+   [
+    "SELECT id FROM conversations WHERE id IN (%s,%s) AND is_deleted=0 LIMIT %s",
+    [
+     [
+      "conversations",
+      "index",
+      "ix_owner_created",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "19"
+ },
+ "SQL-0336": {
+  "source": "scripts/migrate_research_selection.py:111",
+  "key": "7674cb3191ea393adb96",
+  "function": "project_history",
+  "baseline": "SQL-0324",
+  "engine": "MySQL",
+  "decision": "历史候选和已选证据须成组一致，重入不能改原选择。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT id,gate_id,conversation_id,turn_id,revision,state,content,response FROM interaction_gates WHERE id>%s AND is_deleted=0 ORDER BY id LIMIT %s",
+    [
+     [
+      "interaction_gates",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "40"
+ },
+ "SQL-0337": {
+  "source": "scripts/migrate_research_selection.py:137",
+  "key": "0089bc34e8c19551b810",
+  "function": "project_history",
+  "baseline": "SQL-0325",
+  "engine": "MySQL",
+  "decision": "历史候选和已选证据须成组一致，重入不能改原选择。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_research_group_pending",
+  "variants": [
+   [
+    "SELECT conversation_id,COUNT(*) AS pending FROM research_selection_groups WHERE state='pending' AND is_deleted=0 GROUP BY conversation_id HAVING COUNT(*)>%s LIMIT 1",
+    [
+     [
+      "research_selection_groups",
+      "index",
+      "idx_research_group_pending",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "19"
+ }
+}

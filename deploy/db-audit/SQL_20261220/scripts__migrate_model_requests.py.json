@@ -1,0 +1,116 @@
+{
+ "SQL-0298": {
+  "source": "scripts/migrate_model_requests.py:16",
+  "key": "51e290bd7564f34e0ef2",
+  "function": "apply",
+  "baseline": "SQL-0286",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0299": {
+  "source": "scripts/migrate_model_requests.py:19",
+  "key": "258aa81ae07902b3b520",
+  "function": "apply",
+  "baseline": "SQL-0287",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0300": {
+  "source": "scripts/migrate_model_requests.py:21",
+  "key": "7c16c74ba9fdee599d6f",
+  "function": "apply",
+  "baseline": "SQL-0288",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0301": {
+  "source": "scripts/migrate_model_requests.py:23",
+  "key": "f44df3ce2fbf4d8a5828",
+  "function": "apply",
+  "baseline": "SQL-0289",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0302": {
+  "source": "scripts/migrate_model_requests.py:24",
+  "key": "43a4e1d98ae121efdb07",
+  "function": "apply",
+  "baseline": "SQL-0290",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0303": {
+  "source": "scripts/migrate_model_requests.py:29",
+  "key": "eecabdf60c2d31700d78",
+  "function": "apply",
+  "baseline": "SQL-0291",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0304": {
+  "source": "scripts/migrate_model_requests.py:30",
+  "key": "34db1a9d6d6c8910d05f",
+  "function": "apply",
+  "baseline": "SQL-0292",
+  "engine": "MySQL",
+  "decision": "停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_gateway_capacity(scope_key)",
+  "variants": [
+   [
+    "INSERT IGNORE INTO model_gateway_capacity(scope_key) VALUES('global')",
+    [
+     [
+      "model_gateway_capacity",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0305": {
+  "source": "scripts/migrate_model_requests.py:31",
+  "key": "470a28f8e0514573b1b0",
+  "function": "apply",
+  "baseline": "SQL-0293",
+  "engine": "MySQL",
+  "decision": "停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_gateway_capacity",
+  "variants": [
+   [
+    "SELECT id FROM model_gateway_capacity WHERE scope_key='global' AND is_deleted=0 LIMIT 1",
+    [
+     [
+      "model_gateway_capacity",
+      "const",
+      "uk_gateway_capacity",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ }
+}

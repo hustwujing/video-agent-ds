@@ -1,0 +1,421 @@
+{
+ "SQL-1117": {
+  "source": "shared/model_requests.py:20",
+  "key": "15c53ecdf4efd7ac88d3",
+  "function": "reserve",
+  "baseline": "SQL-1092",
+  "engine": "MySQL",
+  "decision": "网关准入和原请求身份持久化，超时按未知处理，迟到只补原账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_gateway_capacity",
+  "variants": [
+   [
+    "SELECT id FROM model_gateway_capacity WHERE scope_key='global' AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      "model_gateway_capacity",
+      "const",
+      "uk_gateway_capacity",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "20"
+ },
+ "SQL-1118": {
+  "source": "shared/model_requests.py:22",
+  "key": "9c1928103750e21158eb",
+  "function": "reserve",
+  "baseline": "SQL-1093",
+  "engine": "MySQL",
+  "decision": "网关准入和原请求身份持久化，超时按未知处理，迟到只补原账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_sandbox_agent_job(job_id=)",
+  "variants": [
+   [
+    "SELECT requests_left,tokens_left,conversation_id FROM sandbox_agent_jobs WHERE job_id=%s AND execution_id=%s AND capability_hash=%s AND auth_harness=%s AND auth_expires_at>UNIX_TIMESTAMP() AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "20"
+ },
+ "SQL-1119": {
+  "source": "shared/model_requests.py:30",
+  "key": "8053f1010980e68b77d0",
+  "function": "reserve",
+  "baseline": "SQL-1094",
+  "engine": "MySQL",
+  "decision": "网关准入和原请求身份持久化，超时按未知处理，迟到只补原账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_gateway_job_state",
+  "variants": [
+   [
+    "(SELECT id FROM model_gateway_requests FORCE INDEX(ix_gateway_job_state) WHERE job_id=%s AND state=%s LIMIT 1) UNION ALL (SELECT id FROM model_gateway_requests FORCE INDEX(ix_gateway_job_state) WHERE job_id=%s AND state=%s LIMIT 1) UNION ALL (SELECT id FROM model_gateway_requests FORCE INDEX(ix_gateway_job_state) WHERE job_id=%s AND state=%s LIMIT 1)",
+    [
+     [
+      "model_gateway_requests",
+      "ref",
+      "ix_gateway_job_state",
+      1,
+      "Using where; Using index"
+     ],
+     [
+      "model_gateway_requests",
+      "ref",
+      "ix_gateway_job_state",
+      1,
+      "Using where; Using index"
+     ],
+     [
+      "model_gateway_requests",
+      "ref",
+      "ix_gateway_job_state",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "20"
+ },
+ "SQL-1120": {
+  "source": "shared/model_requests.py:33",
+  "key": "20d59b632f4a406735c0",
+  "function": "reserve",
+  "baseline": "SQL-1095",
+  "engine": "MySQL",
+  "decision": "网关准入和原请求身份持久化，超时按未知处理，迟到只补原账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_gateway_execution_hash",
+  "variants": [
+   [
+    "SELECT state FROM model_gateway_requests WHERE execution_id=%s AND request_hash=%s ORDER BY id DESC LIMIT 1",
+    [
+     [
+      "model_gateway_requests",
+      "ref",
+      "ix_gateway_execution_hash",
+      1,
+      "Using where; Backward index scan"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "14"
+ },
+ "SQL-1121": {
+  "source": "shared/model_requests.py:39",
+  "key": "676bb0de91a599c42807",
+  "function": "reserve",
+  "baseline": "SQL-1096",
+  "engine": "MySQL",
+  "decision": "网关准入和原请求身份持久化，超时按未知处理，迟到只补原账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_gateway_pending",
+  "variants": [
+   [
+    "SELECT COUNT(*) AS n FROM ((SELECT id FROM model_gateway_requests FORCE INDEX(ix_gateway_pending) WHERE state=%s LIMIT %s) UNION ALL (SELECT id FROM model_gateway_requests FORCE INDEX(ix_gateway_pending) WHERE state=%s LIMIT %s)) AS bounded",
+    [
+     [
+      "<derived2>",
+      "ALL",
+      null,
+      4,
+      null
+     ],
+     [
+      "model_gateway_requests",
+      "ref",
+      "ix_gateway_pending",
+      1,
+      "Using index"
+     ],
+     [
+      "model_gateway_requests",
+      "ref",
+      "ix_gateway_pending",
+      1,
+      "Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "14"
+ },
+ "SQL-1122": {
+  "source": "shared/model_requests.py:50",
+  "key": "7811a2e59c805dd433d4",
+  "function": "reserve",
+  "baseline": "SQL-1097",
+  "engine": "MySQL",
+  "decision": "网关准入和原请求身份持久化，超时按未知处理，迟到只补原账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_gateway_request(request_id)",
+  "variants": [
+   [
+    "INSERT INTO model_gateway_requests(request_id,job_id,conversation_id,execution_id,harness,request_hash,state,reserved_tokens,unconfirmed_until) VALUES(%s,%s,%s,%s,%s,%s,'started',%s,NOW(6)+INTERVAL %s SECOND)",
+    [
+     [
+      "model_gateway_requests",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "13"
+ },
+ "SQL-1123": {
+  "source": "shared/model_requests.py:55",
+  "key": "c7b709031e072578c3b2",
+  "function": "reserve",
+  "baseline": "SQL-1098",
+  "engine": "MySQL",
+  "decision": "网关准入和原请求身份持久化，超时按未知处理，迟到只补原账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_sandbox_agent_job",
+  "variants": [
+   [
+    "UPDATE sandbox_agent_jobs SET requests_left=requests_left-1,tokens_left=tokens_left-%s WHERE job_id=%s AND is_deleted=0",
+    [
+     [
+      "sandbox_agent_jobs",
+      "range",
+      "uk_sandbox_agent_job",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "13"
+ },
+ "SQL-1124": {
+  "source": "shared/model_requests.py:66",
+  "key": "d8ae9fd914635b240bf3",
+  "function": "finish",
+  "baseline": "SQL-1099",
+  "engine": "MySQL",
+  "decision": "网关准入和原请求身份持久化，超时按未知处理，迟到只补原账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_gateway_request(request_id=)",
+  "variants": [
+   [
+    "SELECT job_id FROM model_gateway_requests WHERE request_id=%s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-1125": {
+  "source": "shared/model_requests.py:71",
+  "key": "869e061d83ced89e657a",
+  "function": "finish",
+  "baseline": "SQL-1100",
+  "engine": "MySQL",
+  "decision": "网关准入和原请求身份持久化，超时按未知处理，迟到只补原账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_sandbox_agent_job(job_id=)",
+  "variants": [
+   [
+    "SELECT pk_id FROM sandbox_agent_jobs WHERE job_id=%s FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-1126": {
+  "source": "shared/model_requests.py:73",
+  "key": "029cadd54942f6e579e5",
+  "function": "finish",
+  "baseline": "SQL-1101",
+  "engine": "MySQL",
+  "decision": "网关准入和原请求身份持久化，超时按未知处理，迟到只补原账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_gateway_request(request_id=)",
+  "variants": [
+   [
+    "SELECT * FROM model_gateway_requests WHERE request_id=%s FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-1127": {
+  "source": "shared/model_requests.py:78",
+  "key": "c694e4438a3112a5ba35",
+  "function": "finish",
+  "baseline": "SQL-1102",
+  "engine": "MySQL",
+  "decision": "网关准入和原请求身份持久化，超时按未知处理，迟到只补原账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE model_gateway_requests SET actual_tokens=COALESCE(actual_tokens,%s) WHERE id=%s",
+    [
+     [
+      "model_gateway_requests",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1128": {
+  "source": "shared/model_requests.py:83",
+  "key": "736c68e76474325fc6dc",
+  "function": "finish",
+  "baseline": "SQL-1103",
+  "engine": "MySQL",
+  "decision": "网关准入和原请求身份持久化，超时按未知处理，迟到只补原账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_sandbox_agent_job",
+  "variants": [
+   [
+    "UPDATE sandbox_agent_jobs SET tokens_left=GREATEST(0,tokens_left+%s) WHERE job_id=%s",
+    [
+     [
+      "sandbox_agent_jobs",
+      "range",
+      "uk_sandbox_agent_job",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1129": {
+  "source": "shared/model_requests.py:85",
+  "key": "c90abccdd400b20ae6fa",
+  "function": "finish",
+  "baseline": "SQL-1104",
+  "engine": "MySQL",
+  "decision": "网关准入和原请求身份持久化，超时按未知处理，迟到只补原账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE model_gateway_requests SET state=%s,actual_tokens=%s,error_code=%s WHERE id=%s",
+    [
+     [
+      "model_gateway_requests",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-1130": {
+  "source": "shared/model_requests.py:94",
+  "key": "d38f9c0f378df8e5c2a9",
+  "function": "expire_one",
+  "baseline": "SQL-1105",
+  "engine": "MySQL",
+  "decision": "网关准入和原请求身份持久化，超时按未知处理，迟到只补原账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_gateway_expiry",
+  "variants": [
+   [
+    "(SELECT id,job_id,request_id,unconfirmed_until FROM model_gateway_requests FORCE INDEX(ix_gateway_expiry) WHERE state=%s AND unconfirmed_until<=NOW(6) ORDER BY unconfirmed_until,id LIMIT 1 FOR UPDATE SKIP LOCKED) UNION ALL (SELECT id,job_id,request_id,unconfirmed_until FROM model_gateway_requests FORCE INDEX(ix_gateway_expiry) WHERE state=%s AND unconfirmed_until<=NOW(6) ORDER BY unconfirmed_until,id LIMIT 1 FOR UPDATE SKIP LOCKED)",
+    [
+     [
+      "model_gateway_requests",
+      "range",
+      "ix_gateway_expiry",
+      1,
+      "Using index condition"
+     ],
+     [
+      "model_gateway_requests",
+      "range",
+      "ix_gateway_expiry",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-1131": {
+  "source": "shared/model_requests.py:97",
+  "key": "70b9cacb8c077d799243",
+  "function": "expire_one",
+  "baseline": "SQL-1106",
+  "engine": "MySQL",
+  "decision": "网关准入和原请求身份持久化，超时按未知处理，迟到只补原账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE model_gateway_requests SET state='expired_unknown',review_at=NOW(6),error_code='model_outcome_unknown' WHERE id=%s",
+    [
+     [
+      "model_gateway_requests",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-1132": {
+  "source": "shared/model_requests.py:107",
+  "key": "ae436b80d47cc01012a1",
+  "function": "record_identity",
+  "baseline": "SQL-1107",
+  "engine": "MySQL",
+  "decision": "网关准入和原请求身份持久化，超时按未知处理，迟到只补原账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_gateway_request",
+  "variants": [
+   [
+    "UPDATE model_gateway_requests SET provider_request_id=COALESCE(provider_request_id,%s) WHERE request_id=%s",
+    [
+     [
+      "model_gateway_requests",
+      "range",
+      "uk_gateway_request",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ }
+}

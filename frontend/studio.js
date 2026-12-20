@@ -3313,10 +3313,28 @@ function displayAssetName(name) {
   return name.replace(/^([0-9a-f]{32}-|[0-9a-f]{8}-\d+-)/, "");
 }
 
-async function createLiveTab(payload = {}) {
+// Coalesce double clicks and retain the request id across a lost response.
+const pendingCreations = new Map();
+function createLiveTab(payload = {}) {
+  const key = JSON.stringify(payload);
+  const previous = pendingCreations.get(key);
+  if (previous?.promise) return previous.promise;
+  const entry = previous || {id: payload.request_id || uid()};
+  entry.promise = openNewConversation({...payload, request_id: entry.id})
+    .then(tab => { pendingCreations.delete(key); return tab; })
+    .finally(() => { entry.promise = null; });
+  pendingCreations.set(key, entry);
+  for (const [oldKey, item] of pendingCreations) {
+    if (pendingCreations.size <= 24) break;
+    if (!item.promise) pendingCreations.delete(oldKey);
+  }
+  return entry.promise;
+}
+
+async function openNewConversation(payload) {
   const row = await BackendAdapter.createConversation(payload);
-  const tab = createTab({id: row.id, title: row.title});
-  S.tabs.unshift(tab);
+  const tab = S.tabs.find(t => t.id === row.id) || createTab({id: row.id, title: row.title});
+  if (!S.tabs.includes(tab)) S.tabs.unshift(tab);
   hydrateHomepageProjects();
   await BackendAdapter.switchConversation(tab.id);
   S.tabs=S.tabs.filter((value,index)=>index<(S.conversationPaging?.page_size || 24)||value.id===S.activeTabId||value.history.some(item=>['sending','waiting'].includes(item.delivery)));

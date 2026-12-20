@@ -95,19 +95,43 @@ def presets(cursor:str|None=None,page_size:int=0,paged:bool=False,uid: str = Dep
     return {**pack(rows,size),'next_cursor':next_cursor} if paged else rows[:size]
 
 
+def _workspace_page(cur, cid, cursor, size, *, runs=False):
+    fields = ("id,path,SUBSTRING_INDEX(SUBSTRING(path,6),'/',1) AS run_id" if runs
+              else "id,path,object_ref AS ref")
+    index = 'ix_workspace_runs' if runs else 'idx_conversation_workspace_page'
+    scope = "conversation_id=%s AND is_deleted=0" + (" AND run_path=1" if runs else "")
+    op, order = ('<', ' DESC') if runs else ('>', '')
+    args = [cid]
+    if cursor:
+        path, ident = decode_cursor(cursor, 2)
+        try:
+            ident = int(ident)
+            if not isinstance(path, str) or len(path) > 4096:
+                raise ValueError()
+        except (TypeError, ValueError):
+            raise HTTPException(422, '分页游标无效，请从第一页重新浏览') from None
+        args.extend([path,path,ident])
+    # Match the original full-path collation even when 512-character
+    # prefixes collide. Only exceptional long paths need a bounded filesort.
+    for column in ('page_path', 'path'):
+        if column == 'page_path' and cursor and len(path) >= 512:
+            continue
+        where = scope
+        if cursor:
+            where += f' AND ({column}{op}%s OR ({column}=%s AND id{op}%s))'
+        cur.execute(f'SELECT {fields} FROM conversation_workspace_files FORCE INDEX({index}) '
+                    f'WHERE {where} ORDER BY {column}{order},id{order} LIMIT %s', (*args,size+1))
+        rows = cur.fetchall()
+        if column == 'path' or all(len(row['path']) < 512 for row in rows):
+            return rows
+
+
 @router.get("/conversations/{cid}/runs")
 def list_runs(cid: str,cursor:str|None=None,page_size:int=0,paged:bool=False,uid: str = Depends(owner)):
-    size=bounds(page_size);where="conversation_id=%s AND is_deleted=0 AND path REGEXP '^runs/[^/]+/run_state[.]json$'";args=[cid]
-    if cursor:
-        path,row_id=decode_cursor(cursor,2)
-        try:row_id=int(row_id)
-        except (TypeError,ValueError):raise HTTPException(422,'分页游标无效，请从第一页重新浏览') from None
-        where+=' AND (path<%s OR (path=%s AND id<%s))';args.extend([path,path,row_id])
+    size = bounds(page_size)
     with db.tx() as cur:
         authorize(cur,cid,uid)
-        cur.execute("SELECT id,path,SUBSTRING_INDEX(SUBSTRING(path,6),'/',1) AS run_id FROM conversation_workspace_files WHERE "+where+
-                    " ORDER BY path DESC,id DESC LIMIT %s",(*args,size+1))
-        rows=cur.fetchall()
+        rows = _workspace_page(cur, cid, cursor, size, runs=True)
     result=pack(rows,size);result['next_cursor']=encode_cursor(rows[size-1]['path'],rows[size-1]['id']) if result['has_more'] else None
     for row in result['items']:row.pop('id');row.pop('path')
     return result if paged else result['items']
@@ -223,23 +247,15 @@ def workspace_media(cid: str, path: str, request: Request, download: bool = Fals
 @router.get("/conversations/{cid}/files")
 def list_files(cid: str,asset_cursor:str|None=None,workspace_cursor:str|None=None,assets_done:bool=False,workspace_done:bool=False,
                page_size:int=0,paged:bool=False,uid: str = Depends(owner)):
-    size=bounds(page_size);asset_where='conversation_id=%s AND is_deleted=0';asset_args=[cid];workspace_where='conversation_id=%s AND is_deleted=0';workspace_args=[cid]
+    size=bounds(page_size);asset_where='conversation_id=%s AND is_deleted=0';asset_args=[cid]
     if asset_cursor:
         name,ident=decode_cursor(asset_cursor,2);asset_where+=' AND (name>%s OR (name=%s AND id>%s))';asset_args.extend([name,name,ident])
-    if workspace_cursor:
-        path,ident=decode_cursor(workspace_cursor,2)
-        try:ident=int(ident)
-        except (TypeError,ValueError):raise HTTPException(422,'分页游标无效，请从第一页重新浏览') from None
-        workspace_where+=' AND (path>%s OR (path=%s AND id>%s))';workspace_args.extend([path,path,ident])
     with db.tx() as cur:
         authorize(cur,cid,uid)
         if assets_done:assets=[]
         else:
             cur.execute("SELECT id,name,media_type,object_ref FROM assets FORCE INDEX(ix_asset_conversation_name_page) WHERE "+asset_where+" ORDER BY name,id LIMIT %s",(*asset_args,size+1));assets=cur.fetchall()
-        if workspace_done:files=[]
-        else:
-            cur.execute("SELECT id,path,object_ref AS ref FROM conversation_workspace_files WHERE "+workspace_where+
-                        " ORDER BY path,id LIMIT %s",(*workspace_args,size+1));files=cur.fetchall()
+        files = [] if workspace_done else _workspace_page(cur,cid,workspace_cursor,size)
     next_assets_done=assets_done or len(assets)<=size;next_workspace_done=workspace_done or len(files)<=size
     more=not (next_assets_done and next_workspace_done)
     result={'workspace':[file_info(row['path'],db.decode(row['ref'])) for row in files[:size]],

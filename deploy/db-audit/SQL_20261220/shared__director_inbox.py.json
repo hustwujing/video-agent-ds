@@ -1,0 +1,217 @@
+{
+ "SQL-0611": {
+  "source": "shared/director_inbox.py:18",
+  "key": "27feefcbda198e553ae2",
+  "function": "reserve",
+  "baseline": "SQL-0591",
+  "engine": "MySQL",
+  "decision": "追加输入须附属当前导演，关闭与续期不能吞掉新消息。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_turn_inbox",
+  "variants": [
+   [
+    "SELECT id,source,payload,trace_id,sequence_id,root_turn_id,root_queued_at,created_at<NOW(6)-INTERVAL %s SECOND AS expired,UNIX_TIMESTAMP(created_at)*1000 AS queued_at,UNIX_TIMESTAMP(NOW(6))*1000 AS processing_started_at,TIMESTAMPDIFF(MICROSECOND,created_at,NOW(6))/1000 AS queue_wait_ms FROM turns FORCE INDEX(ix_turn_inbox) WHERE conversation_id=%s AND source='user' AND status='queued' AND is_deleted=0 ORDER BY sequence_id LIMIT 1 FOR UPDATE",
+    [
+     [
+      "turns",
+      "ref",
+      "ix_turn_inbox",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "101"
+ },
+ "SQL-0612": {
+  "source": "shared/director_inbox.py:32",
+  "key": "f0f3513b7bb4381cbe0d",
+  "function": "reserve",
+  "baseline": "SQL-0592",
+  "engine": "MySQL",
+  "decision": "追加输入须附属当前导演，关闭与续期不能吞掉新消息。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_turn_id",
+  "variants": [
+   [
+    "UPDATE turns SET status='failed' WHERE id=%s AND status='queued' AND is_deleted=0",
+    [
+     [
+      "turns",
+      "range",
+      "uk_turn_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0613": {
+  "source": "shared/director_inbox.py:40",
+  "key": "cc35e5e5f79badf57ca7",
+  "function": "reserve",
+  "baseline": "SQL-0593",
+  "engine": "MySQL",
+  "decision": "追加输入须附属当前导演，关闭与续期不能吞掉新消息。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_turn_id",
+  "variants": [
+   [
+    "UPDATE turns SET status='running',native_message_id=%s,origin_turn_id=%s WHERE id=%s AND status='queued' AND is_deleted=0",
+    [
+     [
+      "turns",
+      "range",
+      "uk_turn_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "101"
+ },
+ "SQL-0614": {
+  "source": "shared/director_inbox.py:50",
+  "key": "d742a558b52c2e63ae8b",
+  "function": "acknowledge",
+  "baseline": "SQL-0594",
+  "engine": "MySQL",
+  "decision": "追加输入须附属当前导演，关闭与续期不能吞掉新消息。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_turn_id",
+  "variants": [
+   [
+    "UPDATE turns SET native_message_id=%s WHERE id=%s AND conversation_id=%s AND origin_turn_id=%s AND native_message_id=%s AND status='running' AND is_deleted=0",
+    [
+     [
+      "turns",
+      "range",
+      "uk_turn_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "101"
+ },
+ "SQL-0615": {
+  "source": "shared/director_inbox.py:66",
+  "key": "710bbf8651d3483b5497",
+  "function": "reject_closed",
+  "baseline": "SQL-0595",
+  "engine": "MySQL",
+  "decision": "追加输入须附属当前导演，关闭与续期不能吞掉新消息。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_turn_id",
+  "variants": [
+   [
+    "UPDATE turns SET status='queued',native_message_id=NULL,origin_turn_id=NULL WHERE id=%s AND conversation_id=%s AND origin_turn_id=%s AND native_message_id=%s AND status='running' AND cancel_requested IS NULL AND is_deleted=0",
+    [
+     [
+      "turns",
+      "range",
+      "uk_turn_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0616": {
+  "source": "shared/director_inbox.py:75",
+  "key": "d616f17aa1a3fb9cb692",
+  "function": "finish_attached",
+  "baseline": "SQL-0596",
+  "engine": "MySQL",
+  "decision": "持父会话锁限 QUEUE_OWNER_LIMIT。先检查原父轮、追加回执与取消标志，按终态分组写回，行数不符整笔回滚，未确认追加按中断处理。",
+  "access": "ix_turn_inbox",
+  "variants": [
+   [
+    "SELECT id,native_message_id,origin_turn_id,root_turn_id,root_queued_at,cancel_requested,UNIX_TIMESTAMP(NOW(6))*1000 AS ended_at FROM turns FORCE INDEX(ix_turn_inbox) WHERE conversation_id=%s AND source='user' AND status='running' AND is_deleted=0 ORDER BY sequence_id LIMIT %s FOR UPDATE",
+    [
+     [
+      "turns",
+      "ref",
+      "ix_turn_inbox",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "44"
+ },
+ "SQL-0617": {
+  "source": "shared/director_inbox.py:86",
+  "key": "b0e4c22b2e052c68ba85",
+  "function": "finish_attached",
+  "baseline": "SQL-0597",
+  "engine": "MySQL",
+  "decision": "持父会话锁限 QUEUE_OWNER_LIMIT。先检查原父轮、追加回执与取消标志，按终态分组写回，行数不符整笔回滚，未确认追加按中断处理。",
+  "access": "ix_event_turn_kind",
+  "variants": [
+   [
+    "SELECT turn_id,payload FROM conversation_events FORCE INDEX(ix_event_turn_kind) WHERE conversation_id=%s AND turn_id IN (%s,%s) AND is_deleted=0 AND kind='turn.started' LIMIT %s",
+    [
+     [
+      "conversation_events",
+      "range",
+      "ix_event_turn_kind",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "13"
+ },
+ "SQL-0618": {
+  "source": "shared/director_inbox.py:115",
+  "key": "7607ea3a7695148f149a",
+  "function": "finish_attached",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "持父会话锁限 QUEUE_OWNER_LIMIT。先检查原父轮、追加回执与取消标志，按终态分组写回，行数不符整笔回滚，未确认追加按中断处理。",
+  "access": "uk_turn_id",
+  "variants": [
+   [
+    "UPDATE turns SET status=%s WHERE conversation_id=%s AND status='running' AND is_deleted=0 AND id IN (%s,%s)",
+    [
+     [
+      "turns",
+      "range",
+      "uk_turn_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0619": {
+  "source": "shared/director_inbox.py:127",
+  "key": "182489ffc69872428613",
+  "function": "renew_activity",
+  "baseline": "SQL-0599",
+  "engine": "MySQL",
+  "decision": "追加输入须附属当前导演，关闭与续期不能吞掉新消息。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_turn_inbox",
+  "variants": [
+   [
+    "SELECT id,origin_turn_id,native_message_id FROM turns FORCE INDEX(ix_turn_inbox) WHERE conversation_id=%s AND source='user' AND status='running' AND is_deleted=0 ORDER BY sequence_id LIMIT %s",
+    [
+     [
+      "turns",
+      "ref",
+      "ix_turn_inbox",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ }
+}

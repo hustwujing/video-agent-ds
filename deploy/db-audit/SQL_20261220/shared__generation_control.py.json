@@ -1,0 +1,50 @@
+{
+ "SQL-0690": {
+  "source": "shared/generation_control.py:28",
+  "key": "f98ed493ccf0a180cfe5",
+  "function": "WaveControl.observe",
+  "baseline": "SQL-0669",
+  "engine": "MySQL",
+  "decision": "进度、授权及执行代次绑定当前任务，过期操作不能回写。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id(id=)",
+  "variants": [
+   [
+    "SELECT cancel_requested FROM media_jobs WHERE id=%s AND lease=%s AND lease_until>NOW(6) AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "100"
+ },
+ "SQL-0691": {
+  "source": "shared/generation_control.py:38",
+  "key": "d33137d059464b140f88",
+  "function": "WaveControl.observe",
+  "baseline": "SQL-0670",
+  "engine": "MySQL",
+  "decision": "进度、授权及执行代次绑定当前任务，过期操作不能回写。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_provider_request",
+  "variants": [
+   [
+    "SELECT request_key,media_kind,item_id,task_id,state,receipt FROM provider_attempts WHERE job_id=%s AND is_deleted=0 ORDER BY request_key LIMIT %s",
+    [
+     [
+      "provider_attempts",
+      "ref",
+      "uk_provider_request",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "17"
+ }
+}

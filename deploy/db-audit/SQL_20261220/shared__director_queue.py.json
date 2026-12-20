@@ -1,0 +1,777 @@
+{
+ "SQL-0637": {
+  "source": "shared/director_queue.py:17",
+  "key": "629a6de60862025f82bb",
+  "function": "deadline",
+  "baseline": "SQL-0616",
+  "engine": "MySQL",
+  "decision": "导演调度按账号和会话推进，抢占、取消、过期及重入不得重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_turn_id(id=)",
+  "variants": [
+   [
+    "SELECT created_at FROM turns WHERE id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0638": {
+  "source": "shared/director_queue.py:24",
+  "key": "45d374bdff6734aa856b",
+  "function": "owner",
+  "baseline": "SQL-0617",
+  "engine": "MySQL",
+  "decision": "导演调度按账号和会话推进，抢占、取消、过期及重入不得重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_director_owner(owner_id)",
+  "variants": [
+   [
+    "INSERT IGNORE INTO director_owner_queue(owner_id) VALUES(%s)",
+    [
+     [
+      "director_owner_queue",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "348"
+ },
+ "SQL-0639": {
+  "source": "shared/director_queue.py:26",
+  "key": "ce79b57b15f1e3ee42f9",
+  "function": "owner",
+  "baseline": "SQL-0618",
+  "engine": "MySQL",
+  "decision": "导演调度按账号和会话推进，抢占、取消、过期及重入不得重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_director_owner(owner_id=)",
+  "variants": [
+   [
+    "SELECT * FROM director_owner_queue WHERE owner_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "350"
+ },
+ "SQL-0640": {
+  "source": "shared/director_queue.py:41",
+  "key": "7baedb45aed1c939215b",
+  "function": "_owner_delta",
+  "baseline": "SQL-0619",
+  "engine": "MySQL",
+  "decision": "导演调度按账号和会话推进，抢占、取消、过期及重入不得重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE director_owner_queue SET ready_count=ready_count+%s,priority_ready_count=priority_ready_count+%s,running_count=running_count+%s,eligible=(running_count<%s AND ready_count>0),priority_eligible=(running_count<%s AND priority_ready_count>0),normal_eligible=(running_count<%s AND ready_count>priority_ready_count),mtime=NOW(6),last_started=NOW(6) WHERE id=%s AND running_count+%s>=0 AND ready_count+%s>=0 AND priority_ready_count+%s>=0 AND priority_ready_count+%s<=ready_count+%s",
+    [
+     [
+      "director_owner_queue",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "266"
+ },
+ "SQL-0641": {
+  "source": "shared/director_queue.py:48",
+  "key": "3fae4beab0875c3a815c",
+  "function": "_priority",
+  "baseline": "SQL-0620",
+  "engine": "MySQL",
+  "decision": "导演调度按账号和会话推进，抢占、取消、过期及重入不得重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 验证 状态查询对照中未见与 C7 相同的扫描放大，仅限 statusprobe.json 的指定分布与参数",
+  "access": "ix_turn_priority",
+  "variants": [
+   [
+    "SELECT id FROM turns FORCE INDEX(ix_turn_priority) WHERE conversation_id=%s AND is_deleted=0 AND queue_class=1 AND status IN ('queued','running') LIMIT 1",
+    [
+     [
+      "turns",
+      "range",
+      "ix_turn_priority",
+      2,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "9"
+ },
+ "SQL-0642": {
+  "source": "shared/director_queue.py:55",
+  "key": "c209a517ae9276b2d6e1",
+  "function": "enqueue",
+  "baseline": "SQL-0621",
+  "engine": "MySQL",
+  "decision": "导演调度按账号和会话推进，抢占、取消、过期及重入不得重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_director_conversation(conversation_id=)",
+  "variants": [
+   [
+    "SELECT id,is_deleted,state,is_priority FROM director_conversation_queue WHERE conversation_id=%s FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "326"
+ },
+ "SQL-0643": {
+  "source": "shared/director_queue.py:61",
+  "key": "ff105f5e6433dd3c7cb0",
+  "function": "enqueue",
+  "baseline": "SQL-0622",
+  "engine": "MySQL",
+  "decision": "导演调度按账号和会话推进，抢占、取消、过期及重入不得重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE director_conversation_queue SET is_priority=1,mtime=NOW(6) WHERE id=%s",
+    [
+     [
+      "director_conversation_queue",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-0644": {
+  "source": "shared/director_queue.py:67",
+  "key": "7532b225b0e7ad6f9b73",
+  "function": "enqueue",
+  "baseline": "SQL-0623",
+  "engine": "MySQL",
+  "decision": "导演调度按账号和会话推进，抢占、取消、过期及重入不得重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE director_conversation_queue SET owner_id=%s,head_turn_id=%s,head_sequence_id=%s,state='ready',is_priority=%s,deadline=%s,lease_token=NULL,lease_until=NULL,is_deleted=0,mtime=NOW(6) WHERE id=%s",
+    [
+     [
+      "director_conversation_queue",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "12"
+ },
+ "SQL-0645": {
+  "source": "shared/director_queue.py:71",
+  "key": "8dc885e4f2b21093c785",
+  "function": "enqueue",
+  "baseline": "SQL-0624",
+  "engine": "MySQL",
+  "decision": "导演调度按账号和会话推进，抢占、取消、过期及重入不得重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_director_conversation(conversation_id)",
+  "variants": [
+   [
+    "INSERT INTO director_conversation_queue(conversation_id,owner_id,head_turn_id,head_sequence_id,is_priority,deadline) VALUES(%s,%s,%s,%s,%s,%s)",
+    [
+     [
+      "director_conversation_queue",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "190"
+ },
+ "SQL-0646": {
+  "source": "shared/director_queue.py:82",
+  "key": "c36129c8ec73d987f736",
+  "function": "poll",
+  "baseline": "SQL-0625",
+  "engine": "MySQL",
+  "decision": "导演调度按账号和会话推进，抢占、取消、过期及重入不得重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_director_normal_owner,idx_director_priority_owner,idx_director_ready_deadline,idx_director_running_lease",
+  "variants": [
+   [
+    "(SELECT 'lease' AS reason,owner_id FROM director_conversation_queue FORCE INDEX(idx_director_running_lease) WHERE state='running' AND is_deleted=0 AND lease_until<=NOW(6) ORDER BY lease_until,id LIMIT 1) UNION ALL (SELECT 'deadline' AS reason,owner_id FROM director_conversation_queue FORCE INDEX(idx_director_ready_deadline) WHERE state='ready' AND is_deleted=0 AND deadline<=NOW(6) ORDER BY deadline,id LIMIT 1) UNION ALL (SELECT 'ready' AS reason,owner_id FROM director_owner_queue FORCE INDEX(idx_director_normal_owner) WHERE normal_eligible=1 AND is_deleted=0 ORDER BY last_started,id LIMIT 1) UNION ALL (SELECT 'ready' AS reason,owner_id FROM director_owner_queue FORCE INDEX(idx_director_priority_owner) WHERE priority_eligible=1 AND is_deleted=0 ORDER BY last_started,id LIMIT 1)",
+    [
+     [
+      "director_conversation_queue",
+      "range",
+      "idx_director_running_lease",
+      1,
+      "Using index condition"
+     ],
+     [
+      "director_conversation_queue",
+      "range",
+      "idx_director_ready_deadline",
+      1,
+      "Using index condition"
+     ],
+     [
+      "director_owner_queue",
+      "ref",
+      "idx_director_normal_owner",
+      1,
+      null
+     ],
+     [
+      "director_owner_queue",
+      "ref",
+      "idx_director_priority_owner",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "68"
+ },
+ "SQL-0647": {
+  "source": "shared/director_queue.py:95",
+  "key": "1504d6ba1791cb7eaf1a",
+  "function": "select_ready",
+  "baseline": "SQL-0626",
+  "engine": "MySQL",
+  "decision": "导演调度按账号和会话推进，抢占、取消、过期及重入不得重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_director_ready_deadline",
+  "variants": [
+   [
+    "SELECT id,owner_id FROM director_conversation_queue FORCE INDEX(idx_director_ready_deadline) WHERE state='ready' AND is_deleted=0 AND deadline IS NOT NULL AND deadline<=NOW(6) ORDER BY deadline,id LIMIT 1",
+    [
+     [
+      "director_conversation_queue",
+      "range",
+      "idx_director_ready_deadline",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "62"
+ },
+ "SQL-0648": {
+  "source": "shared/director_queue.py:101",
+  "key": "f636a5375eaba6abf9c4",
+  "function": "select_ready",
+  "baseline": "SQL-0627",
+  "engine": "MySQL",
+  "decision": "导演调度按账号和会话推进，抢占、取消、过期及重入不得重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id=) / idx_director_ready_deadline(state=,is_deleted=,deadline<=) / idx_director_running_lease(state=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT * FROM director_conversation_queue WHERE id=%s AND state='ready' AND is_deleted=0 AND deadline<=NOW(6) FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0649": {
+  "source": "shared/director_queue.py:109",
+  "key": "54451b2c2d71cc449aae",
+  "function": "select_ready",
+  "baseline": "SQL-0628",
+  "engine": "MySQL",
+  "decision": "导演调度按账号和会话推进，抢占、取消、过期及重入不得重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_director_normal_owner,idx_director_priority_owner",
+  "variants": [
+   [
+    "SELECT * FROM director_owner_queue FORCE INDEX(idx_director_priority_owner) WHERE priority_eligible=1 AND running_count<%s AND is_deleted=0 ORDER BY last_started,id LIMIT 1 FOR UPDATE SKIP LOCKED",
+    [
+     [
+      "director_owner_queue",
+      "ref",
+      "idx_director_priority_owner",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "SELECT * FROM director_owner_queue FORCE INDEX(idx_director_normal_owner) WHERE normal_eligible=1 AND running_count<%s AND is_deleted=0 ORDER BY last_started,id LIMIT 1 FOR UPDATE SKIP LOCKED",
+    [
+     [
+      "director_owner_queue",
+      "ref",
+      "idx_director_normal_owner",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "66"
+ },
+ "SQL-0650": {
+  "source": "shared/director_queue.py:115",
+  "key": "5157683e6a831395db7f",
+  "function": "select_ready",
+  "baseline": "SQL-0629",
+  "engine": "MySQL",
+  "decision": "导演调度按账号和会话推进，抢占、取消、过期及重入不得重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_director_priority_head",
+  "variants": [
+   [
+    "SELECT * FROM director_conversation_queue FORCE INDEX(idx_director_priority_head) WHERE owner_id=%s AND state='ready' AND is_deleted=0 AND is_priority=%s ORDER BY head_sequence_id,id LIMIT 1 FOR UPDATE SKIP LOCKED",
+    [
+     [
+      "director_conversation_queue",
+      "ref",
+      "idx_director_priority_head",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "59"
+ },
+ "SQL-0651": {
+  "source": "shared/director_queue.py:129",
+  "key": "2e2f5ad94177d2a49b9c",
+  "function": "discard_ready",
+  "baseline": "SQL-0630",
+  "engine": "MySQL",
+  "decision": "导演调度按账号和会话推进，抢占、取消、过期及重入不得重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE director_conversation_queue SET is_deleted=1,lease_token=NULL,lease_until=NULL,mtime=NOW(6) WHERE id=%s AND state='ready' AND is_deleted=0",
+    [
+     [
+      "director_conversation_queue",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0652": {
+  "source": "shared/director_queue.py:138",
+  "key": "58b4a87f750312dd7972",
+  "function": "retire_deleted",
+  "baseline": "SQL-0631",
+  "engine": "MySQL",
+  "decision": "导演调度按账号和会话推进，抢占、取消、过期及重入不得重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT owner_id,is_deleted FROM conversations WHERE id=%s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "7"
+ },
+ "SQL-0653": {
+  "source": "shared/director_queue.py:143",
+  "key": "5014afbc674e2287c04c",
+  "function": "retire_deleted",
+  "baseline": "SQL-0632",
+  "engine": "MySQL",
+  "decision": "导演调度按账号和会话推进，抢占、取消、过期及重入不得重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_director_conversation(conversation_id=)",
+  "variants": [
+   [
+    "SELECT * FROM director_conversation_queue WHERE conversation_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "7"
+ },
+ "SQL-0654": {
+  "source": "shared/director_queue.py:153",
+  "key": "b879c85da087ef64d015",
+  "function": "recover_expired",
+  "baseline": "SQL-0633",
+  "engine": "MySQL",
+  "decision": "导演调度按账号和会话推进，抢占、取消、过期及重入不得重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_director_running_lease",
+  "variants": [
+   [
+    "SELECT id,owner_id FROM director_conversation_queue FORCE INDEX(idx_director_running_lease) WHERE state='running' AND is_deleted=0 AND lease_until<=NOW(6) ORDER BY lease_until,id LIMIT 1",
+    [
+     [
+      "director_conversation_queue",
+      "range",
+      "idx_director_running_lease",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0655": {
+  "source": "shared/director_queue.py:161",
+  "key": "dd34b5d9e667a5e77091",
+  "function": "recover_expired",
+  "baseline": "SQL-0634",
+  "engine": "MySQL",
+  "decision": "导演调度按账号和会话推进，抢占、取消、过期及重入不得重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id=) / idx_director_running_lease(state=,is_deleted=,lease_until<=) / idx_director_ready_deadline(state=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT * FROM director_conversation_queue WHERE id=%s AND state='running' AND is_deleted=0 AND lease_until<=NOW(6) FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0656": {
+  "source": "shared/director_queue.py:166",
+  "key": "b1f01c20a8f128a037e5",
+  "function": "recover_expired",
+  "baseline": "SQL-0635",
+  "engine": "MySQL",
+  "decision": "导演调度按账号和会话推进，抢占、取消、过期及重入不得重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE director_conversation_queue SET state='ready',lease_token=NULL,lease_until=NULL,mtime=NOW(6) WHERE id=%s",
+    [
+     [
+      "director_conversation_queue",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0657": {
+  "source": "shared/director_queue.py:168",
+  "key": "1ebdfb2614ff77d1cefa",
+  "function": "recover_expired",
+  "baseline": "SQL-0636",
+  "engine": "MySQL",
+  "decision": "导演调度按账号和会话推进，抢占、取消、过期及重入不得重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_director_usage",
+  "variants": [
+   [
+    "UPDATE director_queue_usage SET running_count=running_count-1,mtime=NOW(6) WHERE scope_key='global' AND is_deleted=0 AND running_count>=1",
+    [
+     [
+      "director_queue_usage",
+      "range",
+      "uk_director_usage",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0658": {
+  "source": "shared/director_queue.py:175",
+  "key": "3fc14a3e076f7c23351b",
+  "function": "start",
+  "baseline": "SQL-0637",
+  "engine": "MySQL",
+  "decision": "导演调度按账号和会话推进，抢占、取消、过期及重入不得重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_director_usage",
+  "variants": [
+   [
+    "SELECT * FROM director_queue_usage WHERE scope_key='global' AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      "director_queue_usage",
+      "const",
+      "uk_director_usage",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "54"
+ },
+ "SQL-0659": {
+  "source": "shared/director_queue.py:179",
+  "key": "53217a6418fb45bb7c82",
+  "function": "start",
+  "baseline": "SQL-0638",
+  "engine": "MySQL",
+  "decision": "导演调度按账号和会话推进，抢占、取消、过期及重入不得重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE director_conversation_queue SET state='running',lease_token=%s,lease_until=%s,mtime=NOW(6) WHERE id=%s AND state='ready'",
+    [
+     [
+      "director_conversation_queue",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "54"
+ },
+ "SQL-0660": {
+  "source": "shared/director_queue.py:184",
+  "key": "4466216210b12ada4a6b",
+  "function": "start",
+  "baseline": "SQL-0639",
+  "engine": "MySQL",
+  "decision": "导演调度按账号和会话推进，抢占、取消、过期及重入不得重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE director_queue_usage SET running_count=running_count+1,mtime=NOW(6) WHERE id=%s",
+    [
+     [
+      "director_queue_usage",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "54"
+ },
+ "SQL-0661": {
+  "source": "shared/director_queue.py:190",
+  "key": "d88cdbfb6511c3ea00a5",
+  "function": "advance",
+  "baseline": "SQL-0640",
+  "engine": "MySQL",
+  "decision": "导演调度按账号和会话推进，抢占、取消、过期及重入不得重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_director_conversation(conversation_id=)",
+  "variants": [
+   [
+    "SELECT * FROM director_conversation_queue WHERE conversation_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "50"
+ },
+ "SQL-0662": {
+  "source": "shared/director_queue.py:194",
+  "key": "1a26c14ff69d5738f986",
+  "function": "advance",
+  "baseline": "SQL-0641",
+  "engine": "MySQL",
+  "decision": "导演调度按账号和会话推进，抢占、取消、过期及重入不得重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_turn_active",
+  "variants": [
+   [
+    "SELECT id,sequence_id,source,created_at FROM turns FORCE INDEX(ix_turn_active) WHERE conversation_id=%s AND status='queued' AND is_deleted=0 ORDER BY sequence_id LIMIT 1 FOR UPDATE",
+    [
+     [
+      "turns",
+      "ref",
+      "ix_turn_active",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "50"
+ },
+ "SQL-0663": {
+  "source": "shared/director_queue.py:200",
+  "key": "abbbba90f75bec8803e0",
+  "function": "advance",
+  "baseline": "SQL-0642",
+  "engine": "MySQL",
+  "decision": "导演调度按账号和会话推进，抢占、取消、过期及重入不得重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE director_conversation_queue SET head_turn_id=%s,head_sequence_id=%s,state='ready',is_priority=%s,lease_token=NULL,lease_until=NULL,deadline=%s,mtime=NOW(6) WHERE id=%s",
+    [
+     [
+      "director_conversation_queue",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "7"
+ },
+ "SQL-0664": {
+  "source": "shared/director_queue.py:204",
+  "key": "a6fb7aff8a5d7272f693",
+  "function": "advance",
+  "baseline": "SQL-0643",
+  "engine": "MySQL",
+  "decision": "导演调度按账号和会话推进，抢占、取消、过期及重入不得重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE director_conversation_queue SET is_deleted=1,lease_token=NULL,lease_until=NULL,mtime=NOW(6) WHERE id=%s",
+    [
+     [
+      "director_conversation_queue",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "43"
+ },
+ "SQL-0665": {
+  "source": "shared/director_queue.py:207",
+  "key": "7ac0898672e4fdf64924",
+  "function": "advance",
+  "baseline": "SQL-0644",
+  "engine": "MySQL",
+  "decision": "导演调度按账号和会话推进，抢占、取消、过期及重入不得重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_director_usage",
+  "variants": [
+   [
+    "UPDATE director_queue_usage SET running_count=running_count-1,mtime=NOW(6) WHERE scope_key='global' AND is_deleted=0 AND running_count>=1",
+    [
+     [
+      "director_queue_usage",
+      "range",
+      "uk_director_usage",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "39"
+ },
+ "SQL-0666": {
+  "source": "shared/director_queue.py:218",
+  "key": "59d5ceacdc386dd60e0e",
+  "function": "queued_cancel_many",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "已锁原会话，批量移除后只处理一次队头和优先级。仅原队头在本批时推进，失败回滚计数与状态。",
+  "access": "会话队列唯一键",
+  "variants": [
+   [
+    "SELECT * FROM director_conversation_queue WHERE conversation_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0667": {
+  "source": "shared/director_queue.py:227",
+  "key": "918fa433d965e286a52d",
+  "function": "queued_cancel_many",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "已锁原会话，批量移除后只处理一次队头和优先级。仅原队头在本批时推进，失败回滚计数与状态。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE director_conversation_queue SET is_priority=%s,mtime=NOW(6) WHERE id=%s",
+    [
+     [
+      "director_conversation_queue",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ]
+ }
+}

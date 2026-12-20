@@ -1,0 +1,299 @@
+{
+ "SQL-0406": {
+  "source": "scripts/observe_active_conversations.py:69",
+  "key": "99ac37bea6446432200a",
+  "function": "main",
+  "baseline": "SQL-0388",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。观察脚本只读，不参与调度，异常请求列表按时间和主键续页",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0407": {
+  "source": "scripts/observe_active_conversations.py:70",
+  "key": "04ad9284d239e893c174",
+  "function": "main",
+  "baseline": "SQL-0389",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。观察脚本只读，不参与调度，异常请求列表按时间和主键续页",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0408": {
+  "source": "scripts/observe_active_conversations.py:71",
+  "key": "9879d9d998df202e1dc5",
+  "function": "main",
+  "baseline": "SQL-0390",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。观察脚本只读，不参与调度，异常请求列表按时间和主键续页",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0409": {
+  "source": "scripts/observe_active_conversations.py:72",
+  "key": "fe9d6a98f2f600f3c2f2",
+  "function": "main",
+  "baseline": "SQL-0391",
+  "engine": "MySQL",
+  "decision": "观察脚本只读，不参与调度，异常请求列表按时间和主键续页。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_turn_queue",
+  "variants": [
+   [
+    "SELECT id,conversation_id,source,status,created_at,sequence_id FROM turns FORCE INDEX(ix_turn_queue) WHERE status IN ('queued','running') AND is_deleted=0 ORDER BY status,created_at,sequence_id LIMIT %s",
+    [
+     [
+      "turns",
+      "range",
+      "ix_turn_queue",
+      2,
+      "Using index condition; Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0410": {
+  "source": "scripts/observe_active_conversations.py:74",
+  "key": "3d454ed6dbc6fa2d7350",
+  "function": "main",
+  "baseline": "SQL-0392",
+  "engine": "MySQL",
+  "decision": "观察脚本只读，不参与调度，异常请求列表按时间和主键续页。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_media_claim",
+  "variants": [
+   [
+    "SELECT id,conversation_id,kind,status,phase,created_at,started_at,finished_at,next_at,queue_deadline,allocation_deadline,execution_deadline,mtime FROM media_jobs FORCE INDEX(ix_media_claim) WHERE status IN ('queued','running') AND is_deleted=0 ORDER BY status,next_at,id LIMIT %s",
+    [
+     [
+      "media_jobs",
+      "range",
+      "ix_media_claim",
+      2,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0411": {
+  "source": "scripts/observe_active_conversations.py:77",
+  "key": "ff675cfe5c5163997d35",
+  "function": "main",
+  "baseline": "SQL-0393",
+  "engine": "MySQL",
+  "decision": "观察脚本只读，不参与调度，异常请求列表按时间和主键续页。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_media_finished",
+  "variants": [
+   [
+    "SELECT COALESCE(MIN(pk_id),0) first_pk FROM media_jobs FORCE INDEX(ix_media_finished) WHERE finished_at>=NOW(6)-INTERVAL %s SECOND AND is_deleted=0",
+    [
+     [
+      "media_jobs",
+      "index",
+      "ix_media_finished",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0412": {
+  "source": "scripts/observe_active_conversations.py:81",
+  "key": "fc2b21f467e0711077ab",
+  "function": "main",
+  "baseline": "SQL-0394",
+  "engine": "MySQL",
+  "decision": "观察脚本只读，不参与调度，异常请求列表按时间和主键续页。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT pk_id AS last_pk FROM media_jobs FORCE INDEX(PRIMARY) WHERE is_deleted IN (0,1) ORDER BY pk_id DESC LIMIT 1",
+    [
+     [
+      "media_jobs",
+      "index",
+      "PRIMARY",
+      1,
+      "Using where; Backward index scan"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0413": {
+  "source": "scripts/observe_active_conversations.py:85",
+  "key": "376b755e733b69632a8a",
+  "function": "main",
+  "baseline": "SQL-0395",
+  "engine": "MySQL",
+  "decision": "观察脚本只读，不参与调度，异常请求列表按时间和主键续页。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT pk_id,id,conversation_id,kind,status,phase,finished_at,mtime,is_deleted FROM media_jobs FORCE INDEX(PRIMARY) WHERE pk_id>%s AND is_deleted IN (0,1) ORDER BY pk_id LIMIT %s",
+    [
+     [
+      "media_jobs",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0414": {
+  "source": "scripts/observe_active_conversations.py:91",
+  "key": "57bc3ed8400f778ff141",
+  "function": "main",
+  "baseline": "SQL-0396",
+  "engine": "MySQL",
+  "decision": "观察脚本只读，不参与调度，异常请求列表按时间和主键续页。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id",
+  "variants": [
+   [
+    "SELECT pk_id,id,conversation_id,kind,status,phase,finished_at,mtime,is_deleted FROM media_jobs WHERE id IN %s AND is_deleted IN (0,1) LIMIT %s",
+    [
+     [
+      "media_jobs",
+      "range",
+      "uk_media_id",
+      2,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0415": {
+  "source": "scripts/observe_active_conversations.py:96",
+  "key": "6084e93780d98300700a",
+  "function": "main",
+  "baseline": "SQL-0397",
+  "engine": "MySQL",
+  "decision": "观察脚本只读，不参与调度，异常请求列表按时间和主键续页。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT sequence_id FROM turns FORCE INDEX(PRIMARY) WHERE is_deleted IN (0,1) ORDER BY sequence_id DESC LIMIT %s",
+    [
+     [
+      "turns",
+      "index",
+      "PRIMARY",
+      1,
+      "Using where; Backward index scan"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0416": {
+  "source": "scripts/observe_active_conversations.py:99",
+  "key": "6856aa33011e6ec47fcd",
+  "function": "main",
+  "baseline": "SQL-0398",
+  "engine": "MySQL",
+  "decision": "观察脚本只读，不参与调度，异常请求列表按时间和主键续页。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT sequence_id,id,conversation_id,source,status,created_at,mtime,is_deleted FROM turns FORCE INDEX(PRIMARY) WHERE sequence_id>%s AND is_deleted IN (0,1) ORDER BY sequence_id LIMIT %s",
+    [
+     [
+      "turns",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0417": {
+  "source": "scripts/observe_active_conversations.py:104",
+  "key": "af7134bd413690d9687a",
+  "function": "main",
+  "baseline": "SQL-0399",
+  "engine": "MySQL",
+  "decision": "观察脚本只读，不参与调度，异常请求列表按时间和主键续页。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_turn_id",
+  "variants": [
+   [
+    "SELECT sequence_id,id,conversation_id,source,status,created_at,mtime,is_deleted FROM turns WHERE id IN %s AND is_deleted IN (0,1) LIMIT %s",
+    [
+     [
+      "turns",
+      "range",
+      "uk_turn_id",
+      2,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0418": {
+  "source": "scripts/observe_active_conversations.py:128",
+  "key": "f831486d90d5b79117bd",
+  "function": "main",
+  "baseline": "SQL-0400",
+  "engine": "MySQL",
+  "decision": "观察脚本只读，不参与调度，异常请求列表按时间和主键续页。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_event_live",
+  "variants": [
+   [
+    "SELECT seq,kind,turn_id,ref_type,ref_id,ctime FROM conversation_events FORCE INDEX(ix_event_live) WHERE conversation_id=%s AND is_deleted=0 ORDER BY seq DESC LIMIT %s",
+    [
+     [
+      "conversation_events",
+      "ref",
+      "ix_event_live",
+      1,
+      "Using where; Backward index scan"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "8"
+ },
+ "SQL-0419": {
+  "source": "scripts/observe_active_conversations.py:136",
+  "key": "c6ce86005d9b995de415",
+  "function": "main",
+  "baseline": "SQL-0401",
+  "engine": "MySQL",
+  "decision": "观察脚本只读，不参与调度，异常请求列表按时间和主键续页。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_discovery_pending",
+  "variants": [
+   [
+    "SELECT job_id,request_key,kind,state,is_deleted,ctime,mtime FROM discovery_model_attempts FORCE INDEX(idx_discovery_pending) WHERE state IN ('started','unknown') ORDER BY state,id LIMIT %s",
+    [
+     [
+      "discovery_model_attempts",
+      "range",
+      "idx_discovery_pending",
+      2,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ }
+}

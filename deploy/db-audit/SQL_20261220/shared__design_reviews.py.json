@@ -1,0 +1,218 @@
+{
+ "SQL-0593": {
+  "source": "shared/design_reviews.py:40",
+  "key": "f8481c48f9f2e40862f4",
+  "function": "sync",
+  "baseline": "SQL-0573",
+  "engine": "MySQL",
+  "decision": "定妆审核绑定内容版本与原任务，旧回执不得覆盖返修。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_design_review_run",
+  "variants": [
+   [
+    "SELECT id,target_id,base_hash,content_hash,state,source_job_id FROM design_review_states FORCE INDEX(idx_design_review_run) WHERE conversation_id=%s AND run_id=%s AND is_deleted=0 ORDER BY id LIMIT %s",
+    [
+     [
+      "design_review_states",
+      "ref",
+      "idx_design_review_run",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "250"
+ },
+ "SQL-0594": {
+  "source": "shared/design_reviews.py:56",
+  "key": "c6b91179fda6da6bbbfb",
+  "function": "sync",
+  "baseline": "SQL-0574",
+  "engine": "MySQL",
+  "decision": "定妆审核绑定内容版本与原任务，旧回执不得覆盖返修。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_design_review(conversation_id,run_id,target_id)",
+  "variants": [
+   [
+    "INSERT INTO design_review_states(conversation_id,run_id,target_id,base_hash,content_hash,object_ref,media_type,source_job_id) VALUES(%s,%s,%s,%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE base_hash=VALUES(base_hash),content_hash=VALUES(content_hash),object_ref=VALUES(object_ref),media_type=VALUES(media_type),source_job_id=VALUES(source_job_id),state='pending',confirmation_gate_id=NULL,confirmation_revision=NULL,confirmation_turn_id=NULL,is_deleted=0,mtime=NOW(6)",
+    [
+     [
+      "design_review_states",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "12"
+ },
+ "SQL-0595": {
+  "source": "shared/design_reviews.py:62",
+  "key": "6d40c564ab8b0c62994f",
+  "function": "sync",
+  "baseline": "SQL-0575",
+  "engine": "MySQL",
+  "decision": "定妆审核绑定内容版本与原任务，旧回执不得覆盖返修。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_design_review",
+  "variants": [
+   [
+    "UPDATE design_review_states SET is_deleted=1,mtime=NOW(6) WHERE conversation_id=%s AND id IN %s AND is_deleted=0",
+    [
+     [
+      "design_review_states",
+      "range",
+      "uk_design_review",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0596": {
+  "source": "shared/design_reviews.py:74",
+  "key": "a7213952daf6d49bbf60",
+  "function": "selected",
+  "baseline": "SQL-0576",
+  "engine": "MySQL",
+  "decision": "定妆审核绑定内容版本与原任务，旧回执不得覆盖返修。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_design_review_pending",
+  "variants": [
+   [
+    "SELECT target_id,content_hash,state,source_job_id,media_type,CASE WHEN OCTET_LENGTH(object_ref)<=16384 THEN object_ref END AS object_ref FROM design_review_states WHERE conversation_id=%s AND run_id=%s AND target_id IN %s AND is_deleted=0 LIMIT %s",
+    [
+     [
+      "design_review_states",
+      "ref",
+      "idx_design_review_pending",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "56"
+ },
+ "SQL-0597": {
+  "source": "shared/design_reviews.py:124",
+  "key": "f62546138f56bd8a2b4d",
+  "function": "decide",
+  "baseline": "SQL-0577",
+  "engine": "MySQL",
+  "decision": "定妆审核绑定内容版本与原任务，旧回执不得覆盖返修。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_design_review_pending",
+  "variants": [
+   [
+    "UPDATE design_review_states SET state=%s,confirmation_gate_id=%s,confirmation_revision=%s,confirmation_turn_id=NULL,mtime=NOW(6) WHERE conversation_id=%s AND run_id=%s AND target_id IN %s AND is_deleted=0",
+    [
+     [
+      "design_review_states",
+      "range",
+      "idx_design_review_pending",
+      1,
+      "Using where; Using temporary"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "15"
+ },
+ "SQL-0598": {
+  "source": "shared/design_reviews.py:134",
+  "key": "5252b2bc0719c9f1a6d1",
+  "function": "user_input",
+  "baseline": "SQL-0578",
+  "engine": "MySQL",
+  "decision": "定妆审核绑定内容版本与原任务，旧回执不得覆盖返修。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_design_review_pending",
+  "variants": [
+   [
+    "SELECT id,target_id,content_hash FROM design_review_states FORCE INDEX(idx_design_review_pending) WHERE conversation_id=%s AND run_id=%s AND state='pending' AND is_deleted=0 ORDER BY id LIMIT %s",
+    [
+     [
+      "design_review_states",
+      "ref",
+      "idx_design_review_pending",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "7"
+ },
+ "SQL-0599": {
+  "source": "shared/design_reviews.py:142",
+  "key": "185b5067b0af83949d38",
+  "function": "user_input",
+  "baseline": "SQL-0579",
+  "engine": "MySQL",
+  "decision": "定妆审核绑定内容版本与原任务，旧回执不得覆盖返修。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_design_review",
+  "variants": [
+   [
+    "UPDATE design_review_states SET state=%s,confirmation_turn_id=%s,confirmation_gate_id=NULL,confirmation_revision=NULL,mtime=NOW(6) WHERE conversation_id=%s AND id IN %s AND state='pending' AND is_deleted=0",
+    [
+     [
+      "design_review_states",
+      "range",
+      "uk_design_review",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0600": {
+  "source": "shared/design_reviews.py:151",
+  "key": "07a8b32815eb124f3961",
+  "function": "pending",
+  "baseline": "SQL-0580",
+  "engine": "MySQL",
+  "decision": "定妆审核绑定内容版本与原任务，旧回执不得覆盖返修。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_design_review_pending",
+  "variants": [
+   [
+    "SELECT target_id,source_job_id FROM design_review_states FORCE INDEX(idx_design_review_pending) WHERE conversation_id=%s AND run_id=%s AND state='pending' AND is_deleted=0 ORDER BY id LIMIT 3",
+    [
+     [
+      "design_review_states",
+      "ref",
+      "idx_design_review_pending",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "41"
+ },
+ "SQL-0601": {
+  "source": "shared/design_reviews.py:160",
+  "key": "649a24f4b7f4ed7feaea",
+  "function": "require_reviewed",
+  "baseline": "SQL-0581",
+  "engine": "MySQL",
+  "decision": "定妆审核绑定内容版本与原任务，旧回执不得覆盖返修。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 验证 状态查询对照中未见与 C7 相同的扫描放大，仅限 statusprobe.json 的指定分布与参数",
+  "access": "ix_media_conversation_active",
+  "variants": [
+   [
+    "SELECT run_id,kind,generation_domain FROM media_jobs FORCE INDEX(ix_media_conversation_active) WHERE conversation_id=%s AND is_deleted=0 AND status IN ('queued','running') ORDER BY status,created_at,id LIMIT 3",
+    [
+     [
+      "media_jobs",
+      "range",
+      "ix_media_conversation_active",
+      2,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "18"
+ }
+}

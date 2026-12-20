@@ -18,8 +18,8 @@ class Interactions(unittest.TestCase):
         with db.tx() as cur:
             cur.execute('SELECT conversation_id,owner_id,turn_id FROM media_jobs WHERE id=%s', (jid,))
             row = cur.fetchone()
-            cur.execute("UPDATE conversations SET lease=%s,lease_until=NOW(6)+INTERVAL 5 MINUTE WHERE id=%s",
-                        (lease, row['conversation_id']))
+            cur.execute("UPDATE conversations SET lease=%s,lease_until=NOW(6)+INTERVAL 5 MINUTE,director_turn_id=%s WHERE id=%s",
+                        (lease,row['turn_id'],row['conversation_id']))
             cur.execute("UPDATE turns SET status='running' WHERE id=%s", (row['turn_id'],))
         return row['conversation_id'], row['owner_id'], row['turn_id'], lease
 

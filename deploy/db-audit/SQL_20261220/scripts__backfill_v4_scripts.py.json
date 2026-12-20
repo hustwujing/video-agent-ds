@@ -1,0 +1,146 @@
+{
+ "SQL-0138": {
+  "source": "scripts/backfill_v4_scripts.py:60",
+  "key": "1a9e32ecf7486be33957",
+  "function": "backfill",
+  "baseline": "SQL-0134",
+  "engine": "MySQL",
+  "decision": "停写回填只按原键处理，迁移前后核对原始摘要及游标。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT pk_id,id,is_deleted,OCTET_LENGTH(workspace) AS workspace_bytes,CASE WHEN OCTET_LENGTH(workspace)<=%s THEN workspace ELSE NULL END AS workspace FROM conversations WHERE pk_id>%s ORDER BY pk_id LIMIT 1",
+    [
+     [
+      "conversations",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "53"
+ },
+ "SQL-0139": {
+  "source": "scripts/backfill_v4_scripts.py:82",
+  "key": "7bdb74cc60879eeffba4",
+  "function": "backfill",
+  "baseline": "SQL-0135",
+  "engine": "MySQL",
+  "decision": "停写回填只按原键处理，迁移前后核对原始摘要及游标。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT workspace,is_deleted FROM conversations WHERE id=%s FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "13"
+ },
+ "SQL-0140": {
+  "source": "scripts/backfill_v4_scripts.py:86",
+  "key": "23083c72b2d5385a6a19",
+  "function": "backfill",
+  "baseline": "SQL-0136",
+  "engine": "MySQL",
+  "decision": "停写回填只按原键处理，迁移前后核对原始摘要及游标。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_creative_plan(conversation_id=,run_id=) / idx_creative_plan_page(conversation_id=)",
+  "variants": [
+   [
+    "SELECT plan_version,content_hash,script_doc,confirmed_hash FROM creative_plans WHERE conversation_id=%s AND run_id=%s LIMIT 1 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "13"
+ },
+ "SQL-0141": {
+  "source": "scripts/backfill_v4_scripts.py:98",
+  "key": "b670118cb2064a17a859",
+  "function": "backfill",
+  "baseline": "SQL-0137",
+  "engine": "MySQL",
+  "decision": "停写回填只按原键处理，迁移前后核对原始摘要及游标。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_creative_plan",
+  "variants": [
+   [
+    "UPDATE creative_plans SET content_hash=%s,confirmed_hash=%s,mtime=mtime WHERE conversation_id=%s AND run_id=%s AND content_hash=%s",
+    [
+     [
+      "creative_plans",
+      "range",
+      "uk_creative_plan",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0142": {
+  "source": "scripts/backfill_v4_scripts.py:104",
+  "key": "234222595e950c10c94f",
+  "function": "backfill",
+  "baseline": "SQL-0138",
+  "engine": "MySQL",
+  "decision": "停写回填只按原键处理，迁移前后核对原始摘要及游标。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_creative_plan(conversation_id,run_id)",
+  "variants": [
+   [
+    "INSERT INTO creative_plans(conversation_id,run_id,plan_version,content_hash,script_doc,is_deleted) VALUES(%s,%s,%s,%s,%s,%s)",
+    [
+     [
+      "creative_plans",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0143": {
+  "source": "scripts/backfill_v4_scripts.py:108",
+  "key": "a77d556e808977fd1bc7",
+  "function": "backfill",
+  "baseline": "SQL-0139",
+  "engine": "MySQL",
+  "decision": "停写回填只按原键处理，迁移前后核对原始摘要及游标。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_generation_plan(conversation_id,run_id)",
+  "variants": [
+   [
+    "INSERT INTO generation_plans(conversation_id,run_id,plan_version,targets,creative_hash,is_deleted) VALUES(%s,%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE plan_version=VALUES(plan_version),targets=VALUES(targets),creative_hash=VALUES(creative_hash),is_deleted=VALUES(is_deleted)",
+    [
+     [
+      "generation_plans",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "13"
+ }
+}

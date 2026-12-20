@@ -1,0 +1,540 @@
+{
+ "SQL-0509": {
+  "source": "shared/agent_settings.py:10",
+  "key": "3873debd79d978786494",
+  "function": "_account",
+  "baseline": "SQL-0491",
+  "engine": "MySQL",
+  "decision": "账号、会话、角色和操作回执须一致，版本冲突或重复提交不得覆盖新配置。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_account_id(id=) / idx_account_active(is_deleted=,id=)",
+  "variants": [
+   [
+    "SELECT id FROM accounts WHERE id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "65"
+ },
+ "SQL-0510": {
+  "source": "shared/agent_settings.py:17",
+  "key": "4552f95c66760f9b454b",
+  "function": "parent",
+  "baseline": "SQL-0492",
+  "engine": "MySQL",
+  "decision": "账号、会话、角色和操作回执须一致，版本冲突或重复提交不得覆盖新配置。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=) / ix_owner_created(owner_id=,is_deleted=) / ix_conversation_owner_lease(owner_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT id,owner_id FROM conversations WHERE id=%s AND owner_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT id,owner_id FROM conversations WHERE id=%s AND owner_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "33"
+ },
+ "SQL-0511": {
+  "source": "shared/agent_settings.py:32",
+  "key": "b983cf4dde80919eeec8",
+  "function": "_prior",
+  "baseline": "SQL-0493",
+  "engine": "MySQL",
+  "decision": "账号、会话、角色和操作回执须一致，版本冲突或重复提交不得覆盖新配置。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 关注 按账号和请求号取原始收据，不能将回执当权限。读接口另验父会话，写请求还比较摘要",
+  "access": "uk_agent_settings_request(owner_id=,request_id=)",
+  "variants": [
+   [
+    "SELECT request_hash,result FROM agent_settings_receipts WHERE owner_id=%s AND request_id=%s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "61"
+ },
+ "SQL-0512": {
+  "source": "shared/agent_settings.py:43",
+  "key": "cb9400b506e3dff96dcb",
+  "function": "_receipt",
+  "baseline": "SQL-0494",
+  "engine": "MySQL",
+  "decision": "账号、会话、角色和操作回执须一致，版本冲突或重复提交不得覆盖新配置。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_agent_settings_request(owner_id,request_id)",
+  "variants": [
+   [
+    "INSERT INTO agent_settings_receipts(owner_id,conversation_id,request_id,request_hash,result) VALUES(%s,%s,%s,%s,%s)",
+    [
+     [
+      "agent_settings_receipts",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "27"
+ },
+ "SQL-0513": {
+  "source": "shared/agent_settings.py:73",
+  "key": "09661a1869d8524be30e",
+  "function": "read_policy",
+  "baseline": "SQL-0495",
+  "engine": "MySQL",
+  "decision": "编剧三角色策略和个人选择各一次批读，个人版本另按账号、角色及不可变版本校验。仅在已授权父行锁下冻结设置。",
+  "access": "uk_agent_policy_role(role=)",
+  "variants": [
+   [
+    "SELECT revision,default_model,allowed_models,profile_name,prompt_ref FROM agent_model_policies WHERE role=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT revision,default_model,allowed_models,profile_name,prompt_ref FROM agent_model_policies WHERE role=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "522"
+ },
+ "SQL-0514": {
+  "source": "shared/agent_settings.py:99",
+  "key": "8121417a321b7c89075c",
+  "function": "read_profile",
+  "baseline": "SQL-0496",
+  "engine": "MySQL",
+  "decision": "编剧三角色策略和个人选择各一次批读，个人版本另按账号、角色及不可变版本校验。仅在已授权父行锁下冻结设置。",
+  "access": "uk_agent_profile_version(profile_id=,version=) / idx_agent_profile_latest(owner_id=,profile_id=,version=) / idx_agent_profile_owner(owner_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT profile_id,version,role,name,body_ref FROM agent_prompt_profiles WHERE profile_id=%s AND version=%s AND owner_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT profile_id,version,role,name,body_ref FROM agent_prompt_profiles WHERE profile_id=%s AND version=%s AND owner_id=%s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "9"
+ },
+ "SQL-0515": {
+  "source": "shared/agent_settings.py:116",
+  "key": "d70b0db538d40681785f",
+  "function": "resolve",
+  "baseline": "SQL-0497",
+  "engine": "MySQL",
+  "decision": "编剧三角色策略和个人选择各一次批读，个人版本另按账号、角色及不可变版本校验。仅在已授权父行锁下冻结设置。",
+  "access": "uk_conversation_agent_role(conversation_id=,role=) / idx_conversation_agent_page(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT revision,model,profile FROM conversation_agent_settings WHERE conversation_id=%s AND role=%s AND owner_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "484"
+ },
+ "SQL-0516": {
+  "source": "shared/agent_settings.py:130",
+  "key": "0fdf076807b41f187d93",
+  "function": "writer_settings",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "编剧三角色策略和个人选择各一次批读，个人版本另按账号、角色及不可变版本校验。仅在已授权父行锁下冻结设置。",
+  "access": "uk_agent_policy_role",
+  "variants": [
+   [
+    "SELECT role,revision,default_model,allowed_models,profile_name,prompt_ref FROM agent_model_policies WHERE role IN (%s,%s,%s) AND is_deleted=0",
+    [
+     [
+      "agent_model_policies",
+      "range",
+      "uk_agent_policy_role",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0517": {
+  "source": "shared/agent_settings.py:133",
+  "key": "7ad39686bf4a9f311053",
+  "function": "writer_settings",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "编剧三角色策略和个人选择各一次批读，个人版本另按账号、角色及不可变版本校验。仅在已授权父行锁下冻结设置。",
+  "access": "idx_conversation_agent_page",
+  "variants": [
+   [
+    "SELECT role,revision,model,profile FROM conversation_agent_settings WHERE conversation_id=%s AND owner_id=%s AND role IN (%s,%s,%s) AND is_deleted=0",
+    [
+     [
+      "conversation_agent_settings",
+      "ref",
+      "idx_conversation_agent_page",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0518": {
+  "source": "shared/agent_settings.py:168",
+  "key": "8dc946f99f8e56923105",
+  "function": "save_selection",
+  "baseline": "SQL-0498",
+  "engine": "MySQL",
+  "decision": "保存选择先锁会话再锁账号，再核对请求指纹及 revision。账号锁后没有反向等待会话，跨账号和失效授权拒绝。",
+  "access": "uk_conversation_agent_role(conversation_id=,role=) / idx_conversation_agent_page(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT revision FROM conversation_agent_settings WHERE conversation_id=%s AND role=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "12"
+ },
+ "SQL-0519": {
+  "source": "shared/agent_settings.py:174",
+  "key": "8ffecd21410a87baf190",
+  "function": "save_selection",
+  "baseline": "SQL-0499",
+  "engine": "MySQL",
+  "decision": "保存选择先锁会话再锁账号，再核对请求指纹及 revision。账号锁后没有反向等待会话，跨账号和失效授权拒绝。",
+  "access": "uk_conversation_agent_role",
+  "variants": [
+   [
+    "UPDATE conversation_agent_settings SET revision=%s,model=%s,profile=%s WHERE conversation_id=%s AND role=%s AND revision=%s AND is_deleted=0",
+    [
+     [
+      "conversation_agent_settings",
+      "range",
+      "uk_conversation_agent_role",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0520": {
+  "source": "shared/agent_settings.py:179",
+  "key": "1fff06999122037b9d1d",
+  "function": "save_selection",
+  "baseline": "SQL-0500",
+  "engine": "MySQL",
+  "decision": "保存选择先锁会话再锁账号，再核对请求指纹及 revision。账号锁后没有反向等待会话，跨账号和失效授权拒绝。",
+  "access": "PRIMARY(id) / uk_conversation_agent_role(conversation_id,role)",
+  "variants": [
+   [
+    "INSERT INTO conversation_agent_settings(conversation_id,owner_id,role,revision,model,profile) VALUES(%s,%s,%s,1,%s,%s)",
+    [
+     [
+      "conversation_agent_settings",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "10"
+ },
+ "SQL-0521": {
+  "source": "shared/agent_settings.py:207",
+  "key": "8779d5e947825aae8680",
+  "function": "save_policy",
+  "baseline": "SQL-0501",
+  "engine": "MySQL",
+  "decision": "账号、会话、角色和操作回执须一致，版本冲突或重复提交不得覆盖新配置。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_agent_policy_role",
+  "variants": [
+   [
+    "UPDATE agent_model_policies SET revision=%s,default_model=%s,allowed_models=%s,profile_name=%s,prompt_ref=%s,updated_by=%s WHERE role=%s AND revision=%s AND is_deleted=0",
+    [
+     [
+      "agent_model_policies",
+      "range",
+      "uk_agent_policy_role",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0522": {
+  "source": "shared/agent_settings.py:242",
+  "key": "dc35b152a62effdf1f04",
+  "function": "save_profile",
+  "baseline": "SQL-0502",
+  "engine": "MySQL",
+  "decision": "账号、会话、角色和操作回执须一致，版本冲突或重复提交不得覆盖新配置。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_agent_profile_latest",
+  "variants": [
+   [
+    "SELECT version,role,is_deleted FROM agent_prompt_profiles FORCE INDEX(idx_agent_profile_latest) WHERE owner_id=%s AND profile_id=%s ORDER BY version DESC,id DESC LIMIT 1",
+    [
+     [
+      "agent_prompt_profiles",
+      "ref",
+      "idx_agent_profile_latest",
+      1,
+      "Backward index scan"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0523": {
+  "source": "shared/agent_settings.py:252",
+  "key": "d0454f3c8e6235b596a2",
+  "function": "save_profile",
+  "baseline": "SQL-0503",
+  "engine": "MySQL",
+  "decision": "账号、会话、角色和操作回执须一致，版本冲突或重复提交不得覆盖新配置。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_agent_profile_quota",
+  "variants": [
+   [
+    "SELECT id FROM agent_prompt_profiles FORCE INDEX(idx_agent_profile_quota) WHERE owner_id=%s ORDER BY id LIMIT %s",
+    [
+     [
+      "agent_prompt_profiles",
+      "ref",
+      "idx_agent_profile_quota",
+      1,
+      "Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "21"
+ },
+ "SQL-0524": {
+  "source": "shared/agent_settings.py:259",
+  "key": "895c153f65fb0e0b8ade",
+  "function": "save_profile",
+  "baseline": "SQL-0504",
+  "engine": "MySQL",
+  "decision": "账号、会话、角色和操作回执须一致，版本冲突或重复提交不得覆盖新配置。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_agent_profile_version(profile_id,version)",
+  "variants": [
+   [
+    "INSERT INTO agent_prompt_profiles(profile_id,version,owner_id,role,name,body_ref) VALUES(%s,%s,%s,%s,%s,%s)",
+    [
+     [
+      "agent_prompt_profiles",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "14"
+ },
+ "SQL-0525": {
+  "source": "shared/agent_settings.py:275",
+  "key": "43c3dbac27a3ec9e0a74",
+  "function": "archive_profile",
+  "baseline": "SQL-0505",
+  "engine": "MySQL",
+  "decision": "账号、会话、角色和操作回执须一致，版本冲突或重复提交不得覆盖新配置。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_agent_profile_latest",
+  "variants": [
+   [
+    "SELECT version,is_deleted FROM agent_prompt_profiles FORCE INDEX(idx_agent_profile_latest) WHERE owner_id=%s AND profile_id=%s ORDER BY version DESC,id DESC LIMIT 1",
+    [
+     [
+      "agent_prompt_profiles",
+      "ref",
+      "idx_agent_profile_latest",
+      1,
+      "Backward index scan"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0526": {
+  "source": "shared/agent_settings.py:283",
+  "key": "e52c16f5584194ec0c0e",
+  "function": "archive_profile",
+  "baseline": "SQL-0506",
+  "engine": "MySQL",
+  "decision": "账号、会话、角色和操作回执须一致，版本冲突或重复提交不得覆盖新配置。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_agent_profile_latest",
+  "variants": [
+   [
+    "SELECT id FROM agent_prompt_profiles FORCE INDEX(idx_agent_profile_latest) WHERE owner_id=%s AND profile_id=%s ORDER BY version,id LIMIT 1025",
+    [
+     [
+      "agent_prompt_profiles",
+      "ref",
+      "idx_agent_profile_latest",
+      1,
+      "Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0527": {
+  "source": "shared/agent_settings.py:290",
+  "key": "e36ddb0fce670b0197ca",
+  "function": "archive_profile",
+  "baseline": "SQL-0507",
+  "engine": "MySQL",
+  "decision": "账号、会话、角色和操作回执须一致，版本冲突或重复提交不得覆盖新配置。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE agent_prompt_profiles FORCE INDEX(PRIMARY) SET is_deleted=1 WHERE id BETWEEN %s AND %s AND id IN (%s,%s) AND owner_id=%s",
+    [
+     [
+      "agent_prompt_profiles",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0528": {
+  "source": "shared/agent_settings.py:301",
+  "key": "11fd69a3fe8ea8231d06",
+  "function": "list_profiles",
+  "baseline": "SQL-0508",
+  "engine": "MySQL",
+  "decision": "账号、会话、角色和操作回执须一致，版本冲突或重复提交不得覆盖新配置。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_agent_profile_owner",
+  "variants": [
+   [
+    "SELECT id,profile_id,version,role,name,body_ref FROM agent_prompt_profiles FORCE INDEX(idx_agent_profile_owner) WHERE owner_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "agent_prompt_profiles",
+      "range",
+      "idx_agent_profile_owner",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0529": {
+  "source": "shared/agent_settings.py:316",
+  "key": "d1eb390939946286b7ac",
+  "function": "read_receipt",
+  "baseline": "SQL-0509",
+  "engine": "MySQL",
+  "decision": "账号、会话、角色和操作回执须一致，版本冲突或重复提交不得覆盖新配置。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 关注 按账号和请求号取原始收据，不能将回执当权限。读接口另验父会话，写请求还比较摘要",
+  "access": "uk_agent_settings_request(owner_id=,request_id=)",
+  "variants": [
+   [
+    "SELECT conversation_id,result FROM agent_settings_receipts WHERE owner_id=%s AND request_id=%s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ }
+}

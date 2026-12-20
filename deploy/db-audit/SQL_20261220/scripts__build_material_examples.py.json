@@ -1,0 +1,49 @@
+{
+ "SQL-0144": {
+  "source": "scripts/build_material_examples.py:16",
+  "key": "4c34b627f04cae9f6dfc",
+  "function": "main",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "仅允许预设类型与 slug 唯一对，必须活跃。平台包使用 shared，读取和上传之间复核 manifest，错误类型不发布。",
+  "access": "uk_material_slug(kind,slug)",
+  "variants": [
+   [
+    "SELECT * FROM material_items WHERE kind=%s AND slug=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0145": {
+  "source": "scripts/build_material_examples.py:51",
+  "key": "5e6555ad1543db4f38be",
+  "function": "main",
+  "baseline": "SQL-0141",
+  "engine": "MySQL",
+  "decision": "仅允许预设类型与 slug 唯一对，必须活跃。平台包使用 shared，读取和上传之间复核 manifest，错误类型不发布。",
+  "access": "PRIMARY(id) / uk_material_example_kind(kind)",
+  "variants": [
+   [
+    "INSERT INTO material_examples(kind,title,description,filename,object_ref) VALUES(%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE title=VALUES(title),description=VALUES(description),filename=VALUES(filename),object_ref=VALUES(object_ref),is_deleted=0,mtime=NOW(6)",
+    [
+     [
+      "material_examples",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ }
+}

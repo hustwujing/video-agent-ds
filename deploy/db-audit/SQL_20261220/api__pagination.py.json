@@ -1,0 +1,26 @@
+{
+ "SQL-0063": {
+  "source": "api/pagination.py:55",
+  "key": "7af6653a65b78454e43d",
+  "function": "authorize",
+  "baseline": "SQL-0060",
+  "engine": "MySQL",
+  "decision": "工作区、轮次、任务须先校验会话归属，路径和名称排序需处理重名及深页。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=) / ix_owner_created(owner_id=,is_deleted=) / ix_conversation_owner_lease(owner_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT id FROM conversations WHERE id=%s AND owner_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "8"
+ }
+}

@@ -1,0 +1,542 @@
+{
+ "SQL-1296": {
+  "source": "shared/scriptwriters.py:82",
+  "key": "fa2959b675aecc154f84",
+  "function": "read",
+  "baseline": "SQL-1270",
+  "engine": "MySQL",
+  "decision": "编剧任务按操作版本和原请求身份恢复，未知副作用不得重新发起。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_scriptwriter_task(task_id=) / idx_scriptwriter_conversation(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT task_id,status,revision,artifact_version,content_hash,session_ref,effective_settings,request_count,reserved_tokens,reserved_seconds,confirmed_artifact_version,confirmed_hash,confirmation_gate_id FROM scriptwriter_tasks WHERE task_id=%s AND conversation_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT task_id,status,revision,artifact_version,content_hash,session_ref,effective_settings,request_count,reserved_tokens,reserved_seconds,confirmed_artifact_version,confirmed_hash,confirmation_gate_id FROM scriptwriter_tasks WHERE task_id=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "94"
+ },
+ "SQL-1297": {
+  "source": "shared/scriptwriters.py:93",
+  "key": "a7d764e1b1100ac7efd7",
+  "function": "_prior",
+  "baseline": "SQL-1271",
+  "engine": "MySQL",
+  "decision": "编剧任务按操作版本和原请求身份恢复，未知副作用不得重新发起。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_scriptwriter_operation(input_id=,call_key=) / idx_scriptwriter_operation_conversation(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT task_id,revision,action,state,side_effect_state,input_ref,response_ref,result_ref,lease_token,model_request_id,error_code,failure,artifact_version FROM scriptwriter_operations WHERE input_id=%s AND call_key=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "86"
+ },
+ "SQL-1298": {
+  "source": "shared/scriptwriters.py:114",
+  "key": "f7d4cc3a74f62cb0882c",
+  "function": "_original",
+  "baseline": "SQL-1272",
+  "engine": "MySQL",
+  "decision": "编剧任务按操作版本和原请求身份恢复，未知副作用不得重新发起。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_scriptwriter_revision(task_id=,revision=) / uk_scriptwriter_artifact(task_id=)",
+  "variants": [
+   [
+    "SELECT task_id,revision,action,state,side_effect_state,input_ref,response_ref,result_ref,lease_token,model_request_id,error_code,failure,artifact_version FROM scriptwriter_operations WHERE task_id=%s AND revision=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-1299": {
+  "source": "shared/scriptwriters.py:126",
+  "key": "732039d3d129860dbc29",
+  "function": "_original",
+  "baseline": "SQL-1273",
+  "engine": "MySQL",
+  "decision": "编剧任务按操作版本和原请求身份恢复，未知副作用不得重新发起。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_director_model_request(request_id=)",
+  "variants": [
+   [
+    "SELECT state,error_code FROM director_model_requests WHERE request_id=%s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1300": {
+  "source": "shared/scriptwriters.py:137",
+  "key": "6c504a19ee2456fddd5d",
+  "function": "_original",
+  "baseline": "SQL-1274",
+  "engine": "MySQL",
+  "decision": "编剧任务按操作版本和原请求身份恢复，未知副作用不得重新发起。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_scriptwriter_revision",
+  "variants": [
+   [
+    "UPDATE scriptwriter_operations SET state=%s,side_effect_state=%s,error_code=%s,failure=%s WHERE task_id=%s AND revision=%s AND lease_token=%s AND state=%s AND is_deleted=0",
+    [
+     [
+      "scriptwriter_operations",
+      "range",
+      "uk_scriptwriter_revision",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1301": {
+  "source": "shared/scriptwriters.py:143",
+  "key": "1ac90219650826281ae7",
+  "function": "_original",
+  "baseline": "SQL-1275",
+  "engine": "MySQL",
+  "decision": "编剧任务按操作版本和原请求身份恢复，未知副作用不得重新发起。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_scriptwriter_task",
+  "variants": [
+   [
+    "UPDATE scriptwriter_tasks SET status=%s WHERE task_id=%s AND revision=%s AND status='working'",
+    [
+     [
+      "scriptwriter_tasks",
+      "range",
+      "uk_scriptwriter_task",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1302": {
+  "source": "shared/scriptwriters.py:164",
+  "key": "942456e9d50582144df0",
+  "function": "prepare",
+  "baseline": "SQL-1276",
+  "engine": "MySQL",
+  "decision": "编剧任务按操作版本和原请求身份恢复，未知副作用不得重新发起。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_scriptwriter_artifact(task_id=,artifact_version=) / uk_scriptwriter_revision(task_id=)",
+  "variants": [
+   [
+    "SELECT task_id,revision,action,state,side_effect_state,input_ref,response_ref,result_ref,lease_token,model_request_id,error_code,failure,artifact_version FROM scriptwriter_operations WHERE task_id=%s AND artifact_version=%s AND state='completed' AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-1303": {
+  "source": "shared/scriptwriters.py:231",
+  "key": "40ba8b826f807e20ee4d",
+  "function": "reserve",
+  "baseline": "SQL-1277",
+  "engine": "MySQL",
+  "decision": "编剧任务按操作版本和原请求身份恢复，未知副作用不得重新发起。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_scriptwriter_conversation",
+  "variants": [
+   [
+    "SELECT id FROM scriptwriter_tasks FORCE INDEX(idx_scriptwriter_conversation) WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT %s",
+    [
+     [
+      "scriptwriter_tasks",
+      "ref",
+      "idx_scriptwriter_conversation",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "25"
+ },
+ "SQL-1304": {
+  "source": "shared/scriptwriters.py:236",
+  "key": "a492e53a29bc08380119",
+  "function": "reserve",
+  "baseline": "SQL-1278",
+  "engine": "MySQL",
+  "decision": "编剧任务按操作版本和原请求身份恢复，未知副作用不得重新发起。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_scriptwriter_task(task_id)",
+  "variants": [
+   [
+    "INSERT INTO scriptwriter_tasks(task_id,conversation_id,status,effective_settings) VALUES(%s,%s,'working',%s)",
+    [
+     [
+      "scriptwriter_tasks",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "24"
+ },
+ "SQL-1305": {
+  "source": "shared/scriptwriters.py:255",
+  "key": "d46864770a61d6414e2a",
+  "function": "reserve",
+  "baseline": "SQL-1279",
+  "engine": "MySQL",
+  "decision": "编剧任务按操作版本和原请求身份恢复，未知副作用不得重新发起。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_scriptwriter_task",
+  "variants": [
+   [
+    "UPDATE scriptwriter_tasks SET revision=%s,status='working',request_count=request_count+%s,reserved_tokens=reserved_tokens+%s,reserved_seconds=reserved_seconds+%s WHERE task_id=%s",
+    [
+     [
+      "scriptwriter_tasks",
+      "range",
+      "uk_scriptwriter_task",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "32"
+ },
+ "SQL-1306": {
+  "source": "shared/scriptwriters.py:258",
+  "key": "d18642a36745bdd5ed62",
+  "function": "reserve",
+  "baseline": "SQL-1280",
+  "engine": "MySQL",
+  "decision": "编剧任务按操作版本和原请求身份恢复，未知副作用不得重新发起。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_scriptwriter_operation(input_id,call_key) / uk_scriptwriter_revision(task_id,revision) / uk_scriptwriter_artifact(task_id,artifact_version)",
+  "variants": [
+   [
+    "INSERT INTO scriptwriter_operations(task_id,revision,conversation_id,input_id,lease_token,call_key,action,state,input_ref) VALUES(%s,%s,%s,%s,%s,%s,%s,'reserved',%s)",
+    [
+     [
+      "scriptwriter_operations",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "32"
+ },
+ "SQL-1307": {
+  "source": "shared/scriptwriters.py:271",
+  "key": "296f954a04b0f0d8ff30",
+  "function": "started",
+  "baseline": "SQL-1281",
+  "engine": "MySQL",
+  "decision": "编剧任务按操作版本和原请求身份恢复，未知副作用不得重新发起。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_scriptwriter_revision",
+  "variants": [
+   [
+    "UPDATE scriptwriter_operations SET state='started',side_effect_state='unknown',model_request_id=%s WHERE task_id=%s AND revision=%s AND lease_token=%s AND state='reserved' AND action IN ('create','reply','revise') AND is_deleted=0",
+    [
+     [
+      "scriptwriter_operations",
+      "range",
+      "uk_scriptwriter_revision",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "23"
+ },
+ "SQL-1308": {
+  "source": "shared/scriptwriters.py:281",
+  "key": "ac9fd809ff003c3a6479",
+  "function": "response_receipt",
+  "baseline": "SQL-1282",
+  "engine": "MySQL",
+  "decision": "编剧任务按操作版本和原请求身份恢复，未知副作用不得重新发起。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_scriptwriter_revision(task_id=,revision=) / uk_scriptwriter_artifact(task_id=)",
+  "variants": [
+   [
+    "SELECT model_request_id,response_ref FROM scriptwriter_operations WHERE task_id=%s AND revision=%s AND lease_token=%s FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "18"
+ },
+ "SQL-1309": {
+  "source": "shared/scriptwriters.py:292",
+  "key": "dc063c837c5cfaadf7b0",
+  "function": "response_receipt",
+  "baseline": "SQL-1283",
+  "engine": "MySQL",
+  "decision": "编剧任务按操作版本和原请求身份恢复，未知副作用不得重新发起。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_scriptwriter_revision",
+  "variants": [
+   [
+    "UPDATE scriptwriter_operations SET response_ref=%s,side_effect_state='completed' WHERE task_id=%s AND revision=%s AND lease_token=%s",
+    [
+     [
+      "scriptwriter_operations",
+      "range",
+      "uk_scriptwriter_revision",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "16"
+ },
+ "SQL-1310": {
+  "source": "shared/scriptwriters.py:300",
+  "key": "d97977880fc53e2c97f3",
+  "function": "receipt",
+  "baseline": "SQL-1284",
+  "engine": "MySQL",
+  "decision": "编剧任务按操作版本和原请求身份恢复，未知副作用不得重新发起。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_scriptwriter_revision(task_id=,revision=) / uk_scriptwriter_artifact(task_id=)",
+  "variants": [
+   [
+    "SELECT action,state,side_effect_state,result_ref FROM scriptwriter_operations WHERE task_id=%s AND revision=%s AND lease_token=%s FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "10"
+ },
+ "SQL-1311": {
+  "source": "shared/scriptwriters.py:321",
+  "key": "95295222ba0495be947b",
+  "function": "receipt",
+  "baseline": "SQL-1285",
+  "engine": "MySQL",
+  "decision": "编剧任务按操作版本和原请求身份恢复，未知副作用不得重新发起。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_scriptwriter_revision",
+  "variants": [
+   [
+    "UPDATE scriptwriter_operations SET state=%s,side_effect_state=%s,result_ref=%s,artifact_version=%s,error_code=%s,failure=%s WHERE task_id=%s AND revision=%s AND lease_token=%s",
+    [
+     [
+      "scriptwriter_operations",
+      "range",
+      "uk_scriptwriter_revision",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "7"
+ },
+ "SQL-1312": {
+  "source": "shared/scriptwriters.py:341",
+  "key": "75d3de8cbe025394f953",
+  "function": "_publish_task",
+  "baseline": "SQL-1286",
+  "engine": "MySQL",
+  "decision": "编剧任务按操作版本和原请求身份恢复，未知副作用不得重新发起。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_scriptwriter_task",
+  "variants": [
+   [
+    "UPDATE scriptwriter_tasks SET status=%s,session_ref=%s,artifact_version=%s,content_hash=%s,confirmed_artifact_version=0,confirmed_hash=NULL,confirmation_gate_id=NULL WHERE task_id=%s AND revision=%s AND is_deleted=0",
+    [
+     [
+      "scriptwriter_tasks",
+      "range",
+      "uk_scriptwriter_task",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "24"
+ },
+ "SQL-1313": {
+  "source": "shared/scriptwriters.py:356",
+  "key": "f5cb11b237f6a3b55288",
+  "function": "publish",
+  "baseline": "SQL-1287",
+  "engine": "MySQL",
+  "decision": "编剧任务按操作版本和原请求身份恢复，未知副作用不得重新发起。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_scriptwriter_revision",
+  "variants": [
+   [
+    "UPDATE scriptwriter_operations SET state='completed',side_effect_state=%s,result_ref=%s,artifact_version=%s,error_code=NULL,failure=NULL WHERE task_id=%s AND revision=%s AND lease_token=%s AND action=%s AND state=%s AND is_deleted=0",
+    [
+     [
+      "scriptwriter_operations",
+      "range",
+      "uk_scriptwriter_revision",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "22"
+ },
+ "SQL-1314": {
+  "source": "shared/scriptwriters.py:374",
+  "key": "9216406c8339404bc934",
+  "function": "recover_result",
+  "baseline": "SQL-1288",
+  "engine": "MySQL",
+  "decision": "编剧任务按操作版本和原请求身份恢复，未知副作用不得重新发起。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_scriptwriter_revision(task_id=,revision=) / uk_scriptwriter_artifact(task_id=)",
+  "variants": [
+   [
+    "SELECT state,result_ref,artifact_version FROM scriptwriter_operations WHERE task_id=%s AND revision=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-1315": {
+  "source": "shared/scriptwriters.py:383",
+  "key": "a023ac18f7ce3df7e5cd",
+  "function": "recover_result",
+  "baseline": "SQL-1289",
+  "engine": "MySQL",
+  "decision": "编剧任务按操作版本和原请求身份恢复，未知副作用不得重新发起。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_scriptwriter_revision",
+  "variants": [
+   [
+    "UPDATE scriptwriter_operations SET artifact_version=%s WHERE task_id=%s AND revision=%s AND is_deleted=0",
+    [
+     [
+      "scriptwriter_operations",
+      "range",
+      "uk_scriptwriter_revision",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-1316": {
+  "source": "shared/scriptwriters.py:394",
+  "key": "9af2a02fa5daaf18e7c5",
+  "function": "fail",
+  "baseline": "SQL-1290",
+  "engine": "MySQL",
+  "decision": "编剧任务按操作版本和原请求身份恢复，未知副作用不得重新发起。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_scriptwriter_revision(task_id=,revision=) / uk_scriptwriter_artifact(task_id=)",
+  "variants": [
+   [
+    "SELECT state FROM scriptwriter_operations WHERE task_id=%s AND revision=%s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-1317": {
+  "source": "shared/scriptwriters.py:399",
+  "key": "b74a9d8810b4fc4a88a7",
+  "function": "fail",
+  "baseline": "SQL-1291",
+  "engine": "MySQL",
+  "decision": "编剧任务按操作版本和原请求身份恢复，未知副作用不得重新发起。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_scriptwriter_task",
+  "variants": [
+   [
+    "UPDATE scriptwriter_tasks SET status=%s WHERE task_id=%s AND revision=%s AND status='working' AND is_deleted=0",
+    [
+     [
+      "scriptwriter_tasks",
+      "range",
+      "uk_scriptwriter_task",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ }
+}

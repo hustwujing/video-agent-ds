@@ -1,0 +1,338 @@
+{
+ "SQL-0579": {
+  "source": "shared/db.py:134",
+  "key": "3ff9ac750ed56dfe69db",
+  "function": "event",
+  "baseline": "SQL-0559",
+  "engine": "MySQL",
+  "decision": "事件序号、审批失效、入队去重及计数同事务，回滚不唤醒。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_turn_id(id=) / ix_turn_priority(conversation_id=,is_deleted=) / ix_turn_conversation(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT source FROM turns WHERE id=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "100"
+ },
+ "SQL-0580": {
+  "source": "shared/db.py:138",
+  "key": "21fbff1d50cd043e256b",
+  "function": "event",
+  "baseline": "SQL-0560",
+  "engine": "MySQL",
+  "decision": "事件序号、审批失效、入队去重及计数同事务，回滚不唤醒。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT next_seq,owner_id,UNIX_TIMESTAMP(NOW(6))*1000 AS event_at FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "689"
+ },
+ "SQL-0581": {
+  "source": "shared/db.py:142",
+  "key": "f02fc04977c393456ab7",
+  "function": "event",
+  "baseline": "SQL-0561",
+  "engine": "MySQL",
+  "decision": "事件序号、审批失效、入队去重及计数同事务，回滚不唤醒。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id",
+  "variants": [
+   [
+    "UPDATE conversations SET next_seq=next_seq+1,latest_media_seq=%s WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "conversations",
+      "range",
+      "uk_conversation_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "78"
+ },
+ "SQL-0582": {
+  "source": "shared/db.py:144",
+  "key": "ec18058d0b4cdc1ab18e",
+  "function": "event",
+  "baseline": "SQL-0562",
+  "engine": "MySQL",
+  "decision": "事件序号、审批失效、入队去重及计数同事务，回滚不唤醒。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id",
+  "variants": [
+   [
+    "UPDATE conversations SET next_seq=next_seq+1 WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "conversations",
+      "range",
+      "uk_conversation_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "681"
+ },
+ "SQL-0583": {
+  "source": "shared/db.py:149",
+  "key": "1e12741d6b6087662b1b",
+  "function": "event",
+  "baseline": "SQL-0563",
+  "engine": "MySQL",
+  "decision": "事件序号、审批失效、入队去重及计数同事务，回滚不唤醒。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(pk_id) / uk_event_sequence(conversation_id,seq)",
+  "variants": [
+   [
+    "INSERT INTO conversation_events(conversation_id,seq,turn_id,kind,ref_type,ref_id,payload) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+    [
+     [
+      "conversation_events",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "688"
+ },
+ "SQL-0584": {
+  "source": "shared/db.py:175",
+  "key": "3fd32d173213c35cabd0",
+  "function": "approval_invalidated_events",
+  "baseline": "SQL-0564",
+  "engine": "MySQL",
+  "decision": "事件序号、审批失效、入队去重及计数同事务，回滚不唤醒。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT next_seq,UNIX_TIMESTAMP(NOW(6))*1000 AS event_at FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "9"
+ },
+ "SQL-0585": {
+  "source": "shared/db.py:187",
+  "key": "a217e11515646012265c",
+  "function": "approval_invalidated_events",
+  "baseline": "SQL-0565",
+  "engine": "MySQL",
+  "decision": "事件序号、审批失效、入队去重及计数同事务，回滚不唤醒。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id",
+  "variants": [
+   [
+    "UPDATE conversations SET next_seq=next_seq+%s WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "conversations",
+      "range",
+      "uk_conversation_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "9"
+ },
+ "SQL-0586": {
+  "source": "shared/db.py:189",
+  "key": "2621778dea1a4726a12f",
+  "function": "approval_invalidated_events",
+  "baseline": "SQL-0566",
+  "engine": "MySQL",
+  "decision": "事件序号、审批失效、入队去重及计数同事务，回滚不唤醒。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(pk_id) / uk_event_sequence(conversation_id,seq)",
+  "variants": [
+   [
+    "INSERT INTO conversation_events(conversation_id,seq,turn_id,kind,ref_type,ref_id,payload) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+    [
+     [
+      "conversation_events",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "9"
+ },
+ "SQL-0587": {
+  "source": "shared/db.py:200",
+  "key": "daca7e6086002ba4f1f1",
+  "function": "enqueue",
+  "baseline": "SQL-0567",
+  "engine": "MySQL",
+  "decision": "事件序号、审批失效、入队去重及计数同事务，回滚不唤醒。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_turn_dedupe(conversation_id=,dedupe_key=) / ix_turn_priority(conversation_id=,is_deleted=) / ix_turn_conversation(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT id,source,payload FROM turns WHERE conversation_id=%s AND dedupe_key=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "268"
+ },
+ "SQL-0588": {
+  "source": "shared/db.py:210",
+  "key": "fe1139ee4fb531848a8f",
+  "function": "enqueue",
+  "baseline": "SQL-0568",
+  "engine": "MySQL",
+  "decision": "事件序号、审批失效、入队去重及计数同事务，回滚不唤醒。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT owner_id,active_run FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "318"
+ },
+ "SQL-0589": {
+  "source": "shared/db.py:224",
+  "key": "be04461d482ebaae0d30",
+  "function": "enqueue",
+  "baseline": "SQL-0569",
+  "engine": "MySQL",
+  "decision": "事件序号、审批失效、入队去重及计数同事务，回滚不唤醒。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(sequence_id) / uk_turn_id(id) / uk_turn_dedupe(conversation_id,dedupe_key)",
+  "variants": [
+   [
+    "INSERT INTO turns (id,conversation_id,owner_id,dedupe_key,source,payload,trace_id,origin_turn_id,root_turn_id,root_queued_at,queue_class,priority_reason) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE id=id",
+    [
+     [
+      "turns",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "255"
+ },
+ "SQL-0590": {
+  "source": "shared/db.py:229",
+  "key": "dbe17966430c2e479f36",
+  "function": "enqueue",
+  "baseline": "SQL-0570",
+  "engine": "MySQL",
+  "decision": "事件序号、审批失效、入队去重及计数同事务，回滚不唤醒。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_turn_dedupe(conversation_id=,dedupe_key=) / ix_turn_priority(conversation_id=,is_deleted=) / ix_turn_conversation(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT id,source,payload,sequence_id,queue_class,UNIX_TIMESTAMP(created_at)*1000 AS queued_at FROM turns WHERE conversation_id=%s AND dedupe_key=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "317"
+ },
+ "SQL-0591": {
+  "source": "shared/db.py:243",
+  "key": "6f1874bbd4a6fc6a3175",
+  "function": "enqueue",
+  "baseline": "SQL-0571",
+  "engine": "MySQL",
+  "decision": "事件序号、审批失效、入队去重及计数同事务，回滚不唤醒。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_turn_id",
+  "variants": [
+   [
+    "UPDATE turns SET root_queued_at=%s WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "turns",
+      "range",
+      "uk_turn_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "165"
+ },
+ "SQL-0592": {
+  "source": "shared/db.py:265",
+  "key": "94ed72d2020284fea3d0",
+  "function": "fence",
+  "baseline": "SQL-0572",
+  "engine": "MySQL",
+  "decision": "拒绝失效会话租约，父行先于子任务加锁。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=) / ix_conversation_lease_owner(lease_until>)",
+  "variants": [
+   [
+    "SELECT * FROM conversations WHERE id=%s AND lease=%s AND lease_until>NOW(6) AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "543"
+ }
+}

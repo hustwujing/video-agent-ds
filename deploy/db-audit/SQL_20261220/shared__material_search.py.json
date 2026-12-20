@@ -1,0 +1,170 @@
+{
+ "SQL-0939": {
+  "source": "shared/material_search.py:434",
+  "key": "d3fe0b3015b7f61a6472",
+  "function": "current_entities",
+  "baseline": "SQL-0918",
+  "engine": "MySQL",
+  "decision": "检索命中后回查当前版本和可见性，防旧索引复活删除项。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_search_active_page",
+  "variants": [
+   [
+    "SELECT doc_key,item_id,item_version,doc_hash FROM material_search_documents WHERE doc_key IN (%s,%s) AND is_deleted=0 LIMIT %s",
+    [
+     [
+      "material_search_documents",
+      "ref",
+      "idx_material_search_active_page",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "25"
+ },
+ "SQL-0940": {
+  "source": "shared/material_search.py:496",
+  "key": "c1da9a34e689060a7681",
+  "function": "get_document",
+  "baseline": "SQL-0919",
+  "engine": "MySQL",
+  "decision": "检索命中后回查当前版本和可见性，防旧索引复活删除项。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_search_doc_key(doc_key=) / idx_material_search_active_page(is_deleted=)",
+  "variants": [
+   [
+    "SELECT item_id,item_version FROM material_search_documents WHERE doc_key=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0941": {
+  "source": "shared/material_search.py:498",
+  "key": "01a0588a44e641d8eed0",
+  "function": "get_document",
+  "baseline": "SQL-0920",
+  "engine": "MySQL",
+  "decision": "检索命中后回查当前版本和可见性，防旧索引复活删除项。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_item_version(item_id=,item_version=)",
+  "variants": [
+   [
+    "SELECT descriptor FROM material_item_versions WHERE item_id=%s AND item_version=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0942": {
+  "source": "shared/material_search.py:509",
+  "key": "cfa1db4ca8dbbae41b60",
+  "function": "current_documents",
+  "baseline": "SQL-0921",
+  "engine": "MySQL",
+  "decision": "检索命中后回查当前版本和可见性，防旧索引复活删除项。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_search_entity_page",
+  "variants": [
+   [
+    "SELECT id,doc_key,item_id,item_version FROM material_search_documents FORCE INDEX(idx_material_search_entity_page) WHERE entity_type=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "material_search_documents",
+      "range",
+      "idx_material_search_entity_page",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0943": {
+  "source": "shared/material_search.py:514",
+  "key": "f37605431fce5637c176",
+  "function": "current_documents",
+  "baseline": "SQL-0922",
+  "engine": "MySQL",
+  "decision": "检索命中后回查当前版本和可见性，防旧索引复活删除项。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_item_version",
+  "variants": [
+   [
+    "SELECT item_id,item_version,descriptor FROM material_item_versions WHERE (item_id,item_version) IN ((%s,%s),(%s,%s)) AND is_deleted=0",
+    [
+     [
+      "material_item_versions",
+      "range",
+      "uk_material_item_version",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0944": {
+  "source": "shared/material_search.py:534",
+  "key": "3eb0ae4edd412499c0c8",
+  "function": "ready_state",
+  "baseline": "SQL-0923",
+  "engine": "MySQL",
+  "decision": "检索命中后回查当前版本和可见性，防旧索引复活删除项。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_release_scope",
+  "variants": [
+   [
+    "SELECT current_revision FROM material_release_state WHERE scope_key='global' AND is_deleted=0",
+    [
+     [
+      "material_release_state",
+      "const",
+      "uk_material_release_scope",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "17"
+ },
+ "SQL-0945": {
+  "source": "shared/material_search.py:535",
+  "key": "027aeb51b96cc10822b0",
+  "function": "ready_state",
+  "baseline": "SQL-0924",
+  "engine": "MySQL",
+  "decision": "检索命中后回查当前版本和可见性，防旧索引复活删除项。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_search_scope",
+  "variants": [
+   [
+    "SELECT active_collection,schema_version,analyzer_version,applied_revision,state,error FROM material_search_index_state WHERE scope_key='global' AND is_deleted=0",
+    [
+     [
+      "material_search_index_state",
+      "const",
+      "uk_material_search_scope",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "17"
+ }
+}

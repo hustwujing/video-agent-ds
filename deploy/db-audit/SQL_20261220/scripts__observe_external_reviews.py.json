@@ -1,0 +1,108 @@
+{
+ "SQL-0420": {
+  "source": "scripts/observe_external_reviews.py:27",
+  "key": "dddce4e9f7f48467794f",
+  "function": "page",
+  "baseline": "SQL-0402",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。观察脚本只读，不参与调度，异常请求列表按时间和主键续页",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "8"
+ },
+ "SQL-0421": {
+  "source": "scripts/observe_external_reviews.py:28",
+  "key": "f96f91a7ee031e9954ed",
+  "function": "page",
+  "baseline": "SQL-0403",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。观察脚本只读，不参与调度，异常请求列表按时间和主键续页",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "8"
+ },
+ "SQL-0422": {
+  "source": "scripts/observe_external_reviews.py:30",
+  "key": "ffc3e5011b6943ab9965",
+  "function": "page",
+  "baseline": "SQL-0404",
+  "engine": "MySQL",
+  "decision": "观察脚本只读，不参与调度，异常请求列表按时间和主键续页。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "参见分支计划（无简单等值前缀）",
+  "variants": [
+   [
+    "SELECT NOW(6) AS deadline",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "No tables used"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-0423": {
+  "source": "scripts/observe_external_reviews.py:32",
+  "key": "499621f5714762253a97",
+  "function": "page",
+  "baseline": "SQL-0405",
+  "engine": "MySQL",
+  "decision": "观察脚本只读，不参与调度，异常请求列表按时间和主键续页。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_allocation_review,ix_director_model_review,ix_gateway_review,ix_provider_review",
+  "variants": [
+   [
+    "SELECT id,input_id,request_id,state,provider_request_id,unconfirmed_until,review_at,error_code,is_deleted FROM director_model_requests FORCE INDEX(ix_director_model_review) WHERE review_at<=%s AND (review_at>%s OR (review_at=%s AND id>%s)) ORDER BY review_at,id LIMIT %s",
+    [
+     [
+      "director_model_requests",
+      "range",
+      "ix_director_model_review",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ],
+   [
+    "SELECT id,job_id,request_id,harness,state,provider_request_id,unconfirmed_until,review_at,error_code,is_deleted FROM model_gateway_requests FORCE INDEX(ix_gateway_review) WHERE review_at<=%s AND (review_at>%s OR (review_at=%s AND id>%s)) ORDER BY review_at,id LIMIT %s",
+    [
+     [
+      "model_gateway_requests",
+      "range",
+      "ix_gateway_review",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ],
+   [
+    "SELECT pk_id,job_id,request_key,media_kind,state,task_id,unconfirmed_until,review_at,review_reason,is_deleted FROM provider_attempts FORCE INDEX(ix_provider_review) WHERE review_at<=%s AND (review_at>%s OR (review_at=%s AND pk_id>%s)) ORDER BY review_at,pk_id LIMIT %s",
+    [
+     [
+      "provider_attempts",
+      "range",
+      "ix_provider_review",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ],
+   [
+    "SELECT id,job_id,attempt_no,allocation_token,sandbox_id,state,unconfirmed_until,review_at,review_reason,cleanup_receipt,is_deleted FROM sandbox_allocation_attempts FORCE INDEX(ix_allocation_review) WHERE review_at<=%s AND (review_at>%s OR (review_at=%s AND id>%s)) ORDER BY review_at,id LIMIT %s",
+    [
+     [
+      "sandbox_allocation_attempts",
+      "range",
+      "ix_allocation_review",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "8"
+ }
+}

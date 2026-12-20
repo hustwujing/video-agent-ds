@@ -1,0 +1,26 @@
+{
+ "SQL-0682": {
+  "source": "shared/edit_runtime.py:17",
+  "key": "63f68879d08eb1c0b465",
+  "function": "profile",
+  "baseline": "SQL-0661",
+  "engine": "MySQL",
+  "decision": "编辑使用运行时绑定配置，避免跨任务覆盖。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_edit_profile_runner",
+  "variants": [
+   [
+    "SELECT capabilities FROM edit_runtime_profiles WHERE runner=%s AND is_deleted=0 ORDER BY checked_at DESC LIMIT 1",
+    [
+     [
+      "edit_runtime_profiles",
+      "ref",
+      "ix_edit_profile_runner",
+      1,
+      "Using where; Backward index scan"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ }
+}

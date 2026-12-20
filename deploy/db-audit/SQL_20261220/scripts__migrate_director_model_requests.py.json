@@ -1,0 +1,116 @@
+{
+ "SQL-0226": {
+  "source": "scripts/migrate_director_model_requests.py:16",
+  "key": "cb6967fb6ef2a9b8f581",
+  "function": "apply",
+  "baseline": "SQL-0214",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。离线安装协议前先阻断旧写入，精确验证历史结构，禁止接受未知漂移",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0227": {
+  "source": "scripts/migrate_director_model_requests.py:19",
+  "key": "5ed300d0ba85fa6a845b",
+  "function": "apply",
+  "baseline": "SQL-0215",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。离线安装协议前先阻断旧写入，精确验证历史结构，禁止接受未知漂移",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0228": {
+  "source": "scripts/migrate_director_model_requests.py:21",
+  "key": "88947c3341049e699f45",
+  "function": "apply",
+  "baseline": "SQL-0216",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。离线安装协议前先阻断旧写入，精确验证历史结构，禁止接受未知漂移",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0229": {
+  "source": "scripts/migrate_director_model_requests.py:23",
+  "key": "c2486b49b4c5a2c4b727",
+  "function": "apply",
+  "baseline": "SQL-0217",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。离线安装协议前先阻断旧写入，精确验证历史结构，禁止接受未知漂移",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0230": {
+  "source": "scripts/migrate_director_model_requests.py:24",
+  "key": "3f17b77b73e8baece95a",
+  "function": "apply",
+  "baseline": "SQL-0218",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。离线安装协议前先阻断旧写入，精确验证历史结构，禁止接受未知漂移",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0231": {
+  "source": "scripts/migrate_director_model_requests.py:29",
+  "key": "a2faeb8a35d07594a9fa",
+  "function": "apply",
+  "baseline": "SQL-0219",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。离线安装协议前先阻断旧写入，精确验证历史结构，禁止接受未知漂移",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0232": {
+  "source": "scripts/migrate_director_model_requests.py:30",
+  "key": "5ef2aea92bd4229fb964",
+  "function": "apply",
+  "baseline": "SQL-0220",
+  "engine": "MySQL",
+  "decision": "离线安装协议前先阻断旧写入，精确验证历史结构，禁止接受未知漂移。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_director_model_capacity(scope_key)",
+  "variants": [
+   [
+    "INSERT IGNORE INTO director_model_capacity(scope_key) VALUES('global')",
+    [
+     [
+      "director_model_capacity",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0233": {
+  "source": "scripts/migrate_director_model_requests.py:31",
+  "key": "86a21ffebc5c9df7c411",
+  "function": "apply",
+  "baseline": "SQL-0221",
+  "engine": "MySQL",
+  "decision": "离线安装协议前先阻断旧写入，精确验证历史结构，禁止接受未知漂移。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_director_model_capacity",
+  "variants": [
+   [
+    "SELECT id FROM director_model_capacity WHERE scope_key='global' AND is_deleted=0 LIMIT 1",
+    [
+     [
+      "director_model_capacity",
+      "const",
+      "uk_director_model_capacity",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ }
+}

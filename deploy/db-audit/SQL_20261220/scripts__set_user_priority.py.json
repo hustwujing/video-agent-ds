@@ -1,0 +1,98 @@
+{
+ "SQL-0455": {
+  "source": "scripts/set_user_priority.py:13",
+  "key": "65c8e89b3b93010561b3",
+  "function": "set_priority",
+  "baseline": "SQL-0437",
+  "engine": "MySQL",
+  "decision": "账号优先级及版本同事务写入，缓存仅作提示。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_account_id(id=) / idx_account_active(is_deleted=,id=)",
+  "variants": [
+   [
+    "SELECT id FROM accounts WHERE id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0456": {
+  "source": "scripts/set_user_priority.py:16",
+  "key": "8248389b2d58d49320c4",
+  "function": "set_priority",
+  "baseline": "SQL-0438",
+  "engine": "MySQL",
+  "decision": "账号优先级及版本同事务写入，缓存仅作提示。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_account_id",
+  "variants": [
+   [
+    "UPDATE accounts SET message_priority=%s,priority_version=priority_version+1 WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "accounts",
+      "range",
+      "uk_account_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0457": {
+  "source": "scripts/set_user_priority.py:18",
+  "key": "91481b7bd5263c383931",
+  "function": "set_priority",
+  "baseline": "SQL-0439",
+  "engine": "MySQL",
+  "decision": "账号优先级及版本同事务写入，缓存仅作提示。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_account_id(id=) / idx_account_active(is_deleted=,id=)",
+  "variants": [
+   [
+    "SELECT id,username,message_priority,priority_version FROM accounts WHERE id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0458": {
+  "source": "scripts/set_user_priority.py:31",
+  "key": "83e68e950e6cd258b76f",
+  "function": "",
+  "baseline": "SQL-0440",
+  "engine": "MySQL",
+  "decision": "账号优先级及版本同事务写入，缓存仅作提示。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_account_id(id=) / idx_account_active(is_deleted=,id=)",
+  "variants": [
+   [
+    "SELECT id,username,message_priority,priority_version FROM accounts WHERE id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ }
+}

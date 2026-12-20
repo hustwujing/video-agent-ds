@@ -1,0 +1,35 @@
+{
+ "SQL-0317": {
+  "source": "scripts/migrate_provider_deletion_guard.py:12",
+  "key": "a7f2f33def7fb7d1fd6b",
+  "function": "apply",
+  "baseline": "SQL-0305",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0318": {
+  "source": "scripts/migrate_provider_deletion_guard.py:13",
+  "key": "5879e817dd1d29a44018",
+  "function": "apply",
+  "baseline": "SQL-0306",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0319": {
+  "source": "scripts/migrate_provider_deletion_guard.py:22",
+  "key": "a30407ee4c0a1c34ab73",
+  "function": "apply",
+  "baseline": "SQL-0307",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "1"
+ }
+}

@@ -1,0 +1,26 @@
+{
+ "SQL-1355": {
+  "source": "shared/task_sources.py:19",
+  "key": "1b8600cf56cfebe66ea6",
+  "function": "capture",
+  "baseline": "SQL-1329",
+  "engine": "MySQL",
+  "decision": "捕获任务原始来源，禁止用当前可变配置替代。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_turn_id(id=) / ix_turn_priority(conversation_id=,is_deleted=) / ix_turn_conversation(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT id,source,JSON_EXTRACT(payload,'$.text') AS text FROM turns WHERE id=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "14"
+ }
+}

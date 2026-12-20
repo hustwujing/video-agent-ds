@@ -1,0 +1,138 @@
+{
+ "SQL-1154": {
+  "source": "shared/provider_capacity.py:14",
+  "key": "9a0b33e98d4fc4d96236",
+  "function": "blocked",
+  "baseline": "SQL-1129",
+  "engine": "MySQL",
+  "decision": "供应商原单跨归档保留，未决限制删除与容量，迟到结果不能恢复父会话。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(pk_id) / uk_media_admission_resource(resource)",
+  "variants": [
+   [
+    "INSERT INTO media_admission(resource) VALUES ('provider') ON DUPLICATE KEY UPDATE resource=resource,is_deleted=0",
+    [
+     [
+      "media_admission",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "118"
+ },
+ "SQL-1155": {
+  "source": "shared/provider_capacity.py:16",
+  "key": "5d7e66f406f2786ef212",
+  "function": "blocked",
+  "baseline": "SQL-1130",
+  "engine": "MySQL",
+  "decision": "供应商原单跨归档保留，未决限制删除与容量，迟到结果不能恢复父会话。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_admission_resource(resource=)",
+  "variants": [
+   [
+    "SELECT resource FROM media_admission WHERE resource='provider' AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "118"
+ },
+ "SQL-1156": {
+  "source": "shared/provider_capacity.py:37",
+  "key": "b9fe356827662353c28f",
+  "function": "blocked",
+  "baseline": "SQL-1131",
+  "engine": "MySQL",
+  "decision": "供应商原单跨归档保留，未决限制删除与容量，迟到结果不能恢复父会话。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 验证 状态查询对照中未见与 C7 相同的扫描放大，仅限 statusprobe.json 的指定分布与参数",
+  "access": "ix_provider_created,ix_provider_domain_created,ix_provider_domain_state,ix_provider_state",
+  "variants": [
+   [
+    "SELECT COUNT(*) AS n FROM (SELECT pk_id FROM provider_attempts FORCE INDEX(ix_provider_state) WHERE state IN ('submitting','accepted','unknown') LIMIT %s) AS bounded",
+    [
+     [
+      "<derived2>",
+      "ALL",
+      null,
+      2,
+      null
+     ],
+     [
+      "provider_attempts",
+      "index",
+      "ix_provider_state",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT COUNT(*) AS n FROM (SELECT pk_id FROM provider_attempts FORCE INDEX(ix_provider_domain_state) WHERE media_kind=%s AND state IN ('submitting','accepted','unknown') LIMIT %s) AS bounded",
+    [
+     [
+      "<derived2>",
+      "ALL",
+      null,
+      2,
+      null
+     ],
+     [
+      "provider_attempts",
+      "index",
+      "ix_provider_domain_state",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT COUNT(*) AS n FROM (SELECT pk_id FROM provider_attempts FORCE INDEX(ix_provider_created) WHERE created_at>=NOW(6)-INTERVAL 1 MINUTE LIMIT %s) AS bounded",
+    [
+     [
+      "<derived2>",
+      "ALL",
+      null,
+      2,
+      null
+     ],
+     [
+      "provider_attempts",
+      "index",
+      "ix_provider_created",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT COUNT(*) AS n FROM (SELECT pk_id FROM provider_attempts FORCE INDEX(ix_provider_domain_created) WHERE media_kind=%s AND created_at>=NOW(6)-INTERVAL 1 MINUTE LIMIT %s) AS bounded",
+    [
+     [
+      "<derived2>",
+      "ALL",
+      null,
+      2,
+      null
+     ],
+     [
+      "provider_attempts",
+      "index",
+      "ix_provider_domain_created",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "240"
+ }
+}

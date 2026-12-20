@@ -1,0 +1,609 @@
+{
+ "SQL-0791": {
+  "source": "shared/material_export_delivery.py:23",
+  "key": "7ca4220e0c0dee2b10d7",
+  "function": "reserve",
+  "baseline": "SQL-0770",
+  "engine": "MySQL",
+  "decision": "导出投递保留原对象身份，分片上传、未知结果和重试先查原收据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_export_transfer_job(job_key)",
+  "variants": [
+   [
+    "INSERT INTO material_export_transfers(job_key) VALUES(%s)",
+    [
+     [
+      "material_export_transfers",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "42"
+ },
+ "SQL-0792": {
+  "source": "shared/material_export_delivery.py:30",
+  "key": "ca724e1ea24b211de563",
+  "function": "stage_local",
+  "baseline": "SQL-0771",
+  "engine": "MySQL",
+  "decision": "导出投递保留原对象身份，分片上传、未知结果和重试先查原收据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id=) / idx_export_queue(status=,is_deleted=,id=) / idx_export_lease(status=,is_deleted=,lease_until>)",
+  "variants": [
+   [
+    "SELECT id FROM material_export_jobs WHERE id=%s AND lease=%s AND status='running' AND is_deleted=0 AND cancel_requested=0 AND lease_until>NOW(6) AND deadline_at>NOW(6) FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0793": {
+  "source": "shared/material_export_delivery.py:33",
+  "key": "6556ebf9eb0aa12b6169",
+  "function": "stage_local",
+  "baseline": "SQL-0772",
+  "engine": "MySQL",
+  "decision": "导出投递保留原对象身份，分片上传、未知结果和重试先查原收据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_export_transfer_job",
+  "variants": [
+   [
+    "UPDATE material_export_transfers SET local_ref=%s WHERE job_key=%s AND state='packing'",
+    [
+     [
+      "material_export_transfers",
+      "range",
+      "uk_export_transfer_job",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0794": {
+  "source": "shared/material_export_delivery.py:38",
+  "key": "57b23157b9f0f7a8a405",
+  "function": "local_upload",
+  "baseline": "SQL-0773",
+  "engine": "MySQL",
+  "decision": "导出投递保留原对象身份，分片上传、未知结果和重试先查原收据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id=) / idx_export_queue(status=) / idx_export_lease(status=)",
+  "variants": [
+   [
+    "SELECT id FROM material_export_jobs WHERE id=%s AND lease=%s AND status='running' AND lease_until>NOW(6) AND deadline_at>NOW(6) AND cancel_requested=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0795": {
+  "source": "shared/material_export_delivery.py:40",
+  "key": "fe291560a765f4cb3443",
+  "function": "local_upload",
+  "baseline": "SQL-0774",
+  "engine": "MySQL",
+  "decision": "导出投递保留原对象身份，分片上传、未知结果和重试先查原收据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_export_transfer_job",
+  "variants": [
+   [
+    "UPDATE material_export_transfers SET local_pending=%s,local_upload_id=COALESCE(%s,local_upload_id) WHERE job_key=%s AND state='packing'",
+    [
+     [
+      "material_export_transfers",
+      "range",
+      "uk_export_transfer_job",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0796": {
+  "source": "shared/material_export_delivery.py:46",
+  "key": "7025fafecddc76a56d2c",
+  "function": "packed",
+  "baseline": "SQL-0775",
+  "engine": "MySQL",
+  "decision": "导出投递保留原对象身份，分片上传、未知结果和重试先查原收据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_export_transfer_job",
+  "variants": [
+   [
+    "UPDATE material_export_transfers SET state=IF(local_ref IS NULL,'done','queued'),discard=%s,next_at=IF(%s OR local_pending=1,NOW(6)+INTERVAL %s SECOND,NOW(6)) WHERE job_key=%s AND state='packing'",
+    [
+     [
+      "material_export_transfers",
+      "range",
+      "uk_export_transfer_job",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "34"
+ },
+ "SQL-0797": {
+  "source": "shared/material_export_delivery.py:52",
+  "key": "085594e0f9cdec823302",
+  "function": "retained",
+  "baseline": "SQL-0776",
+  "engine": "MySQL",
+  "decision": "导出投递保留原对象身份，分片上传、未知结果和重试先查原收据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_export_transfer_retained",
+  "variants": [
+   [
+    "SELECT id FROM material_export_transfers FORCE INDEX(idx_export_transfer_retained) WHERE retained=1 ORDER BY id LIMIT %s",
+    [
+     [
+      "material_export_transfers",
+      "ref",
+      "idx_export_transfer_retained",
+      1,
+      "Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "60"
+ },
+ "SQL-0798": {
+  "source": "shared/material_export_delivery.py:61",
+  "key": "f8830d291708f7afc044",
+  "function": "claim",
+  "baseline": "SQL-0777",
+  "engine": "MySQL",
+  "decision": "导出投递保留原对象身份，分片上传、未知结果和重试先查原收据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_export_transfer_lease,idx_export_transfer_ready",
+  "variants": [
+   [
+    "(SELECT id FROM material_export_transfers FORCE INDEX(idx_export_transfer_ready) WHERE ready=1 AND next_at<=NOW(6) ORDER BY next_at,id LIMIT 1) UNION ALL (SELECT id FROM material_export_transfers FORCE INDEX(idx_export_transfer_lease) WHERE state='running' AND is_deleted=0 AND lease_until<=NOW(6) ORDER BY lease_until,id LIMIT 1)",
+    [
+     [
+      "material_export_transfers",
+      "index",
+      "idx_export_transfer_ready",
+      1,
+      "Using where; Using index"
+     ],
+     [
+      "material_export_transfers",
+      "index",
+      "idx_export_transfer_lease",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "43"
+ },
+ "SQL-0799": {
+  "source": "shared/material_export_delivery.py:66",
+  "key": "372483a5c547a7a34ab2",
+  "function": "claim",
+  "baseline": "SQL-0778",
+  "engine": "MySQL",
+  "decision": "导出投递保留原对象身份，分片上传、未知结果和重试先查原收据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_export_transfer_lease",
+  "variants": [
+   [
+    "SELECT id,attempts FROM material_export_transfers FORCE INDEX(idx_export_transfer_lease) WHERE state='running' AND is_deleted=0 AND lease_until<=NOW(6) ORDER BY lease_until,id LIMIT 64",
+    [
+     [
+      "material_export_transfers",
+      "range",
+      "idx_export_transfer_lease",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "37"
+ },
+ "SQL-0800": {
+  "source": "shared/material_export_delivery.py:71",
+  "key": "85039600d67f199a82fb",
+  "function": "claim",
+  "baseline": "SQL-0779",
+  "engine": "MySQL",
+  "decision": "导出投递保留原对象身份，分片上传、未知结果和重试先查原收据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE material_export_transfers SET state=IF(attempts>=%s,'failed','retry'),lease=NULL,lease_until=NULL,next_at=NOW(6)+INTERVAL %s SECOND,error=%s WHERE id IN (%s,%s)",
+    [
+     [
+      "material_export_transfers",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0801": {
+  "source": "shared/material_export_delivery.py:75",
+  "key": "9a01b15bc4742acf7d07",
+  "function": "claim",
+  "baseline": "SQL-0780",
+  "engine": "MySQL",
+  "decision": "导出投递保留原对象身份，分片上传、未知结果和重试先查原收据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_export_transfer_state",
+  "variants": [
+   [
+    "SELECT id FROM material_export_transfers FORCE INDEX(idx_export_transfer_state) WHERE state='running' AND is_deleted=0 ORDER BY id LIMIT %s",
+    [
+     [
+      "material_export_transfers",
+      "ref",
+      "idx_export_transfer_state",
+      1,
+      "Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "37"
+ },
+ "SQL-0802": {
+  "source": "shared/material_export_delivery.py:78",
+  "key": "272c28ba8e8639b26ed7",
+  "function": "claim",
+  "baseline": "SQL-0781",
+  "engine": "MySQL",
+  "decision": "导出投递保留原对象身份，分片上传、未知结果和重试先查原收据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_export_transfer_ready",
+  "variants": [
+   [
+    "SELECT id,job_key,state,local_ref,local_upload_id,local_pending,boss_ref,verified,discard,attempts,upload_id,lease,lease_until,deadline_at,next_at FROM material_export_transfers FORCE INDEX(idx_export_transfer_ready) WHERE ready=1 AND next_at<=NOW(6) ORDER BY next_at,id LIMIT 1 FOR UPDATE",
+    [
+     [
+      "material_export_transfers",
+      "range",
+      "idx_export_transfer_ready",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "35"
+ },
+ "SQL-0803": {
+  "source": "shared/material_export_delivery.py:83",
+  "key": "52327420f87dd9215d7d",
+  "function": "claim",
+  "baseline": "SQL-0782",
+  "engine": "MySQL",
+  "decision": "导出投递保留原对象身份，分片上传、未知结果和重试先查原收据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE material_export_transfers SET state='running',attempts=attempts+1,lease=%s,lease_until=NOW(6)+INTERVAL %s SECOND,deadline_at=NOW(6)+INTERVAL %s SECOND WHERE id=%s",
+    [
+     [
+      "material_export_transfers",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "30"
+ },
+ "SQL-0804": {
+  "source": "shared/material_export_delivery.py:85",
+  "key": "48afd5ac7aef7ecde6e0",
+  "function": "claim",
+  "baseline": "SQL-0783",
+  "engine": "MySQL",
+  "decision": "导出投递保留原对象身份，分片上传、未知结果和重试先查原收据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id=)",
+  "variants": [
+   [
+    "SELECT id,job_key,state,local_ref,local_upload_id,local_pending,boss_ref,verified,discard,attempts,upload_id,lease,lease_until,deadline_at,next_at FROM material_export_transfers WHERE id=%s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "30"
+ },
+ "SQL-0805": {
+  "source": "shared/material_export_delivery.py:91",
+  "key": "377ab62ab677b5866b48",
+  "function": "heartbeat",
+  "baseline": "SQL-0784",
+  "engine": "MySQL",
+  "decision": "导出投递保留原对象身份，分片上传、未知结果和重试先查原收据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE material_export_transfers SET lease_until=NOW(6)+INTERVAL %s SECOND WHERE id=%s AND lease=%s AND state='running' AND is_deleted=0 AND lease_until>NOW(6) AND deadline_at>NOW(6)",
+    [
+     [
+      "material_export_transfers",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "19"
+ },
+ "SQL-0806": {
+  "source": "shared/material_export_delivery.py:101",
+  "key": "5214f2946ef21f7ef779",
+  "function": "target",
+  "baseline": "SQL-0785",
+  "engine": "MySQL",
+  "decision": "导出投递保留原对象身份，分片上传、未知结果和重试先查原收据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id=) / idx_export_transfer_state(state=,is_deleted=,id=) / idx_export_transfer_lease(state=,is_deleted=,lease_until>)",
+  "variants": [
+   [
+    "SELECT boss_ref FROM material_export_transfers WHERE id=%s AND lease=%s AND state='running' AND is_deleted=0 AND lease_until>NOW(6) AND deadline_at>NOW(6) FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0807": {
+  "source": "shared/material_export_delivery.py:107",
+  "key": "aef3c1e9db2a887b3a5d",
+  "function": "target",
+  "baseline": "SQL-0786",
+  "engine": "MySQL",
+  "decision": "导出投递保留原对象身份，分片上传、未知结果和重试先查原收据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE material_export_transfers SET boss_ref=%s WHERE id=%s",
+    [
+     [
+      "material_export_transfers",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0808": {
+  "source": "shared/material_export_delivery.py:114",
+  "key": "2b003061910f494b8094",
+  "function": "multipart",
+  "baseline": "SQL-0787",
+  "engine": "MySQL",
+  "decision": "导出投递保留原对象身份，分片上传、未知结果和重试先查原收据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE material_export_transfers SET upload_id=%s WHERE id=%s AND lease=%s AND state='running' AND is_deleted=0 AND lease_until>NOW(6) AND deadline_at>NOW(6)",
+    [
+     [
+      "material_export_transfers",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0809": {
+  "source": "shared/material_export_delivery.py:124",
+  "key": "fb08d71614576dd155b5",
+  "function": "verified",
+  "baseline": "SQL-0788",
+  "engine": "MySQL",
+  "decision": "导出投递保留原对象身份，分片上传、未知结果和重试先查原收据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_export_job(job_key=)",
+  "variants": [
+   [
+    "SELECT id,status,result_ref FROM material_export_jobs WHERE job_key=%s FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "14"
+ },
+ "SQL-0810": {
+  "source": "shared/material_export_delivery.py:126",
+  "key": "205542d39ee2cb74df84",
+  "function": "verified",
+  "baseline": "SQL-0789",
+  "engine": "MySQL",
+  "decision": "导出投递保留原对象身份，分片上传、未知结果和重试先查原收据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id=) / idx_export_transfer_state(state=,is_deleted=,id=) / idx_export_transfer_lease(state=,is_deleted=,lease_until>)",
+  "variants": [
+   [
+    "SELECT local_ref,boss_ref FROM material_export_transfers WHERE id=%s AND lease=%s AND state='running' AND is_deleted=0 AND lease_until>NOW(6) AND deadline_at>NOW(6) FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "14"
+ },
+ "SQL-0811": {
+  "source": "shared/material_export_delivery.py:132",
+  "key": "2d71e2f1107970428b8a",
+  "function": "verified",
+  "baseline": "SQL-0790",
+  "engine": "MySQL",
+  "decision": "导出投递保留原对象身份，分片上传、未知结果和重试先查原收据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE material_export_jobs SET result_ref=%s WHERE id=%s",
+    [
+     [
+      "material_export_jobs",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "12"
+ },
+ "SQL-0812": {
+  "source": "shared/material_export_delivery.py:133",
+  "key": "9c2acca4a77c3ffa9c22",
+  "function": "verified",
+  "baseline": "SQL-0791",
+  "engine": "MySQL",
+  "decision": "导出投递保留原对象身份，分片上传、未知结果和重试先查原收据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE material_export_transfers SET verified=1,state='queued',attempts=0,next_at=NOW(6),lease=NULL,lease_until=NULL,error=NULL WHERE id=%s",
+    [
+     [
+      "material_export_transfers",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "12"
+ },
+ "SQL-0813": {
+  "source": "shared/material_export_delivery.py:171",
+  "key": "1c26da51181133784877",
+  "function": "finished",
+  "baseline": "SQL-0792",
+  "engine": "MySQL",
+  "decision": "导出投递保留原对象身份，分片上传、未知结果和重试先查原收据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE material_export_transfers SET state='done',lease=NULL,lease_until=NULL,error=NULL WHERE id=%s AND lease=%s AND state='running' AND is_deleted=0 AND lease_until>NOW(6) AND deadline_at>NOW(6) AND (verified=1 OR discard=1)",
+    [
+     [
+      "material_export_transfers",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0814": {
+  "source": "shared/material_export_delivery.py:183",
+  "key": "0caf89015f8758f0e411",
+  "function": "failed",
+  "baseline": "SQL-0793",
+  "engine": "MySQL",
+  "decision": "导出投递保留原对象身份，分片上传、未知结果和重试先查原收据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE material_export_transfers SET state=IF(attempts>=%s,'failed','retry'),next_at=NOW(6)+INTERVAL %s SECOND,error=%s,lease=NULL,lease_until=NULL WHERE id=%s AND lease=%s AND state='running' AND is_deleted=0 AND lease_until>NOW(6) AND deadline_at>NOW(6)",
+    [
+     [
+      "material_export_transfers",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0815": {
+  "source": "shared/material_export_delivery.py:191",
+  "key": "8ada41ca7bded68cec60",
+  "function": "retry",
+  "baseline": "SQL-0794",
+  "engine": "MySQL",
+  "decision": "导出投递保留原对象身份，分片上传、未知结果和重试先查原收据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_export_transfer_job",
+  "variants": [
+   [
+    "UPDATE material_export_transfers SET state='retry',attempts=0,next_at=NOW(6),error=NULL WHERE job_key=%s AND state='failed' AND is_deleted=0",
+    [
+     [
+      "material_export_transfers",
+      "range",
+      "uk_export_transfer_job",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ }
+}

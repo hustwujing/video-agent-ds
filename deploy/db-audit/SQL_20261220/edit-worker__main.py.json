@@ -1,0 +1,26 @@
+{
+ "SQL-0118": {
+  "source": "edit-worker/main.py:285",
+  "key": "0ee481ebbeccfa0adb92",
+  "function": "execute_pinned_job",
+  "baseline": "SQL-0116",
+  "engine": "MySQL",
+  "decision": "固定任务与检索轮次检查取消、剩余时间及租约。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT workspace FROM conversations WHERE id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "9"
+ }
+}

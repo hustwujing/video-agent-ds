@@ -1,0 +1,674 @@
+{
+ "SQL-0090": {
+  "source": "edit-worker/aliyun.py:50",
+  "key": "a7712a0b409d063dd6e0",
+  "function": "owned",
+  "baseline": "SQL-0088",
+  "engine": "MySQL",
+  "decision": "任务与沙箱必须对应活租约，过期持有者不得提交结果。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id(id=)",
+  "variants": [
+   [
+    "SELECT * FROM media_jobs WHERE id=%s AND lease=%s AND lease_until>NOW(6) AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-0091": {
+  "source": "edit-worker/aliyun.py:62",
+  "key": "6d4529945ea57815974a",
+  "function": "owned",
+  "baseline": "SQL-0089",
+  "engine": "MySQL",
+  "decision": "任务与沙箱必须对应活租约，过期持有者不得提交结果。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_allocation_attempt(job_id=,attempt_no=)",
+  "variants": [
+   [
+    "SELECT state FROM sandbox_allocation_attempts WHERE job_id=%s AND attempt_no=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0092": {
+  "source": "edit-worker/aliyun.py:66",
+  "key": "3d5b1c5bba8534d3793c",
+  "function": "owned",
+  "baseline": "SQL-0090",
+  "engine": "MySQL",
+  "decision": "任务与沙箱必须对应活租约，过期持有者不得提交结果。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id",
+  "variants": [
+   [
+    "UPDATE media_jobs SET phase=%s WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "media_jobs",
+      "range",
+      "uk_media_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0093": {
+  "source": "edit-worker/aliyun.py:73",
+  "key": "ba305a3895c3d437738a",
+  "function": "owned",
+  "baseline": "SQL-0091",
+  "engine": "MySQL",
+  "decision": "任务与沙箱必须对应活租约，过期持有者不得提交结果。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_sandbox_agent_job",
+  "variants": [
+   [
+    "UPDATE sandbox_agent_jobs SET auth_expires_at=%s WHERE job_id=%s AND capability_hash IS NOT NULL AND is_deleted=0",
+    [
+     [
+      "sandbox_agent_jobs",
+      "range",
+      "uk_sandbox_agent_job",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0094": {
+  "source": "edit-worker/aliyun.py:106",
+  "key": "db4a633ab5a232f68cf4",
+  "function": "_preparation_retry_allowed",
+  "baseline": "SQL-0092",
+  "engine": "MySQL",
+  "decision": "分配意图先落库，断连须按原身份对账，清理成功前不释放占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_sandbox_agent_job(job_id=)",
+  "variants": [
+   [
+    "SELECT execution_id FROM sandbox_agent_jobs WHERE job_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0095": {
+  "source": "edit-worker/aliyun.py:110",
+  "key": "ff497dadaf2effd06781",
+  "function": "_preparation_retry_allowed",
+  "baseline": "SQL-0093",
+  "engine": "MySQL",
+  "decision": "分配意图先落库，断连须按原身份对账，清理成功前不释放占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_allocation_attempt(job_id=,attempt_no=)",
+  "variants": [
+   [
+    "SELECT cleanup_receipt FROM sandbox_allocation_attempts WHERE job_id=%s AND attempt_no=%s FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0096": {
+  "source": "edit-worker/aliyun.py:125",
+  "key": "7b6ea921a3dddcab8d91",
+  "function": "_recover_preparation",
+  "baseline": "SQL-0094",
+  "engine": "MySQL",
+  "decision": "分配意图先落库，断连须按原身份对账，清理成功前不释放占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-0097": {
+  "source": "edit-worker/aliyun.py:143",
+  "key": "a714ccddbf52ec700d20",
+  "function": "_recover_preparation",
+  "baseline": "SQL-0095",
+  "engine": "MySQL",
+  "decision": "分配意图先落库，断连须按原身份对账，清理成功前不释放占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0098": {
+  "source": "edit-worker/aliyun.py:159",
+  "key": "fe5012c908ef5043331b",
+  "function": "_recover_preparation",
+  "baseline": "SQL-0096",
+  "engine": "MySQL",
+  "decision": "分配意图先落库，断连须按原身份对账，清理成功前不释放占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id",
+  "variants": [
+   [
+    "UPDATE media_jobs SET phase='queued',sandbox_id=NULL,allocation_deadline=NULL,execution_deadline=NULL,sandbox_retries=sandbox_retries+1,lease=NULL,lease_until=NULL,next_at=NOW(6)+INTERVAL %s SECOND WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "media_jobs",
+      "range",
+      "uk_media_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0099": {
+  "source": "edit-worker/aliyun.py:165",
+  "key": "11de1bdb50d0bac30930",
+  "function": "_recover_preparation",
+  "baseline": "SQL-0097",
+  "engine": "MySQL",
+  "decision": "分配意图先落库，断连须按原身份对账，清理成功前不释放占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id(id=)",
+  "variants": [
+   [
+    "SELECT next_at FROM media_jobs WHERE id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0100": {
+  "source": "edit-worker/aliyun.py:186",
+  "key": "cec37ff27876b8daedb7",
+  "function": "allocation",
+  "baseline": "SQL-0098",
+  "engine": "MySQL",
+  "decision": "分配意图先落库，断连须按原身份对账，清理成功前不释放占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_allocation_attempt(job_id=,attempt_no=)",
+  "variants": [
+   [
+    "SELECT * FROM sandbox_allocation_attempts WHERE job_id=%s AND attempt_no=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "36"
+ },
+ "SQL-0101": {
+  "source": "edit-worker/aliyun.py:203",
+  "key": "e200033f38fcd8880d07",
+  "function": "record_creation_rejection",
+  "baseline": "SQL-0099",
+  "engine": "MySQL",
+  "decision": "分配意图先落库，断连须按原身份对账，清理成功前不释放占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_allocation_token(allocation_token=)",
+  "variants": [
+   [
+    "SELECT state,sandbox_id,cleanup_receipt FROM sandbox_allocation_attempts WHERE allocation_token=%s FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "7"
+ },
+ "SQL-0102": {
+  "source": "edit-worker/aliyun.py:216",
+  "key": "a7d8c3d623a51ae9302a",
+  "function": "record_creation_rejection",
+  "baseline": "SQL-0100",
+  "engine": "MySQL",
+  "decision": "分配意图先落库，断连须按原身份对账，清理成功前不释放占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_allocation_token",
+  "variants": [
+   [
+    "UPDATE sandbox_allocation_attempts SET state=IF(state='expired_unknown',state,'retired'),cleanup_receipt=%s,cleanup_token=NULL WHERE allocation_token=%s",
+    [
+     [
+      "sandbox_allocation_attempts",
+      "range",
+      "uk_allocation_token",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "7"
+ },
+ "SQL-0103": {
+  "source": "edit-worker/aliyun.py:229",
+  "key": "4d1152a1b84f8834dc19",
+  "function": "create_sandbox",
+  "baseline": "SQL-0101",
+  "engine": "MySQL",
+  "decision": "分配意图先落库，断连须按原身份对账，清理成功前不释放占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_allocation_attempt(job_id,attempt_no) / uk_allocation_token(allocation_token)",
+  "variants": [
+   [
+    "INSERT INTO sandbox_allocation_attempts(job_id,attempt_no,allocation_token,expires_at,unconfirmed_until) VALUES(%s,%s,%s,%s,NOW(6)+INTERVAL %s SECOND) ON DUPLICATE KEY UPDATE id=id",
+    [
+     [
+      "sandbox_allocation_attempts",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "28"
+ },
+ "SQL-0104": {
+  "source": "edit-worker/aliyun.py:233",
+  "key": "2e3edd2838cd1d864368",
+  "function": "create_sandbox",
+  "baseline": "SQL-0102",
+  "engine": "MySQL",
+  "decision": "分配意图先落库，断连须按原身份对账，清理成功前不释放占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_allocation_attempt(job_id=,attempt_no=)",
+  "variants": [
+   [
+    "SELECT * FROM sandbox_allocation_attempts WHERE job_id=%s AND attempt_no=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "28"
+ },
+ "SQL-0105": {
+  "source": "edit-worker/aliyun.py:248",
+  "key": "40eda7c1adb06c9cab36",
+  "function": "create_sandbox",
+  "baseline": "SQL-0103",
+  "engine": "MySQL",
+  "decision": "分配意图先落库，断连须按原身份对账，清理成功前不释放占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_allocation_token",
+  "variants": [
+   [
+    "UPDATE sandbox_allocation_attempts SET sandbox_id=COALESCE(sandbox_id,%s),expires_at=GREATEST(expires_at,%s),next_cleanup_at=IF(cleanup_token IS NULL,NOW(6),next_cleanup_at) WHERE allocation_token=%s",
+    [
+     [
+      "sandbox_allocation_attempts",
+      "range",
+      "uk_allocation_token",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0106": {
+  "source": "edit-worker/aliyun.py:253",
+  "key": "89b534ed9b9380b4e5b6",
+  "function": "create_sandbox",
+  "baseline": "SQL-0104",
+  "engine": "MySQL",
+  "decision": "分配意图先落库，断连须按原身份对账，清理成功前不释放占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_allocation_token",
+  "variants": [
+   [
+    "UPDATE sandbox_allocation_attempts SET state='retiring',next_cleanup_at=NOW(6) WHERE allocation_token=%s AND state='active'",
+    [
+     [
+      "sandbox_allocation_attempts",
+      "range",
+      "uk_allocation_token",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0107": {
+  "source": "edit-worker/aliyun.py:288",
+  "key": "b47652b8702b13ba97eb",
+  "function": "stage_runner",
+  "baseline": "SQL-0105",
+  "engine": "MySQL",
+  "decision": "分配意图先落库，断连须按原身份对账，清理成功前不释放占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(pk_id) / uk_runtime_profile(template,runner)",
+  "variants": [
+   [
+    "INSERT INTO edit_runtime_profiles(template,runner,capabilities) VALUES(%s,%s,%s) ON DUPLICATE KEY UPDATE capabilities=%s,checked_at=NOW(6),is_deleted=0",
+    [
+     [
+      "edit_runtime_profiles",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0108": {
+  "source": "edit-worker/aliyun.py:341",
+  "key": "8b697525b9d501e8a09f",
+  "function": "claim_cleanup",
+  "baseline": "SQL-0106",
+  "engine": "MySQL",
+  "decision": "分配意图先落库，断连须按原身份对账，清理成功前不释放占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_allocation_attempt(job_id=,attempt_no=)",
+  "variants": [
+   [
+    "SELECT *,next_cleanup_at<=NOW(6) AS due FROM sandbox_allocation_attempts WHERE job_id=%s AND attempt_no=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "39"
+ },
+ "SQL-0109": {
+  "source": "edit-worker/aliyun.py:350",
+  "key": "bad55849c97885edc560",
+  "function": "claim_cleanup",
+  "baseline": "SQL-0107",
+  "engine": "MySQL",
+  "decision": "分配意图先落库，断连须按原身份对账，清理成功前不释放占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE sandbox_allocation_attempts SET state='retiring',cleanup_token=%s,next_cleanup_at=NOW(6)+INTERVAL %s SECOND WHERE id=%s",
+    [
+     [
+      "sandbox_allocation_attempts",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "23"
+ },
+ "SQL-0110": {
+  "source": "edit-worker/aliyun.py:358",
+  "key": "81c2c1230c6031c9fba7",
+  "function": "finish_cleanup",
+  "baseline": "SQL-0108",
+  "engine": "MySQL",
+  "decision": "分配意图先落库，断连须按原身份对账，清理成功前不释放占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id=)",
+  "variants": [
+   [
+    "SELECT *,unconfirmed_until<=NOW(6) AS expired FROM sandbox_allocation_attempts WHERE id=%s FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "21"
+ },
+ "SQL-0111": {
+  "source": "edit-worker/aliyun.py:370",
+  "key": "da99b4779b51b2d5c397",
+  "function": "finish_cleanup",
+  "baseline": "SQL-0109",
+  "engine": "MySQL",
+  "decision": "分配意图先落库，断连须按原身份对账，清理成功前不释放占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE sandbox_allocation_attempts SET state=%s,cleanup_receipt=%s,cleanup_token=NULL,next_cleanup_at=NOW(6)+INTERVAL %s SECOND,review_at=IF(%s,COALESCE(review_at,NOW(6)),review_at),review_reason=IF(%s,%s,review_reason) WHERE id=%s AND cleanup_token=%s",
+    [
+     [
+      "sandbox_allocation_attempts",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "18"
+ },
+ "SQL-0112": {
+  "source": "edit-worker/aliyun.py:406",
+  "key": "921e7f6f5c0030f5bc21",
+  "function": "cleanup_attempts",
+  "baseline": "SQL-0110",
+  "engine": "MySQL",
+  "decision": "分配意图先落库，断连须按原身份对账，清理成功前不释放占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_allocation_cleanup",
+  "variants": [
+   [
+    "SELECT job_id,attempt_no,sandbox_id,expires_at FROM sandbox_allocation_attempts WHERE state='retiring' AND is_deleted=0 AND next_cleanup_at<=NOW(6) ORDER BY next_cleanup_at,id LIMIT 1",
+    [
+     [
+      "sandbox_allocation_attempts",
+      "range",
+      "ix_allocation_cleanup",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-0113": {
+  "source": "edit-worker/aliyun.py:422",
+  "key": "110d67d296a7acc6ed33",
+  "function": "cleanup",
+  "baseline": "SQL-0111",
+  "engine": "MySQL",
+  "decision": "分配意图先落库，断连须按原身份对账，清理成功前不释放占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_media_cleanup_due",
+  "variants": [
+   [
+    "SELECT id,conversation_id,sandbox_id,allocation_deadline,sandbox_retries FROM media_jobs WHERE phase='cleanup' AND is_deleted=0 AND next_at<=NOW(6) AND (lease_until IS NULL OR lease_until<=NOW(6)) ORDER BY next_at LIMIT 1 FOR UPDATE SKIP LOCKED",
+    [
+     [
+      "media_jobs",
+      "range",
+      "ix_media_cleanup_due",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "9"
+ },
+ "SQL-0114": {
+  "source": "edit-worker/aliyun.py:429",
+  "key": "149474448a433dd61712",
+  "function": "cleanup",
+  "baseline": "SQL-0112",
+  "engine": "MySQL",
+  "decision": "分配意图先落库，断连须按原身份对账，清理成功前不释放占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id",
+  "variants": [
+   [
+    "UPDATE media_jobs SET lease=%s,lease_until=NOW(6)+INTERVAL %s SECOND WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "media_jobs",
+      "range",
+      "uk_media_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "7"
+ },
+ "SQL-0115": {
+  "source": "edit-worker/aliyun.py:443",
+  "key": "dde7fefc3a51d05bc0d7",
+  "function": "cleanup",
+  "baseline": "SQL-0113",
+  "engine": "MySQL",
+  "decision": "分配意图先落库，断连须按原身份对账，清理成功前不释放占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "7"
+ },
+ "SQL-0116": {
+  "source": "edit-worker/aliyun.py:446",
+  "key": "6cccb65aa0d2d57736dc",
+  "function": "cleanup",
+  "baseline": "SQL-0114",
+  "engine": "MySQL",
+  "decision": "分配意图先落库，断连须按原身份对账，清理成功前不释放占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id",
+  "variants": [
+   [
+    "UPDATE media_jobs SET phase=%s,lease=NULL,lease_until=NULL,next_at=NOW(6)+INTERVAL %s SECOND WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "media_jobs",
+      "range",
+      "uk_media_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "7"
+ },
+ "SQL-0117": {
+  "source": "edit-worker/aliyun.py:451",
+  "key": "e7f0ab15c7f7f8c60365",
+  "function": "cleanup",
+  "baseline": "SQL-0115",
+  "engine": "MySQL",
+  "decision": "分配意图先落库，断连须按原身份对账，清理成功前不释放占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_allocation_attempt(job_id=,attempt_no=)",
+  "variants": [
+   [
+    "SELECT state,cleanup_receipt FROM sandbox_allocation_attempts WHERE job_id=%s AND attempt_no=%s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ }
+}

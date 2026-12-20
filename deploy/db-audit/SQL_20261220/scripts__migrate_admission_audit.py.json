@@ -1,0 +1,197 @@
+{
+ "SQL-0194": {
+  "source": "scripts/migrate_admission_audit.py:21",
+  "key": "13204d45d428afc7a048",
+  "function": "apply",
+  "baseline": "SQL-0182",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。离线核对完整定义和版本，DDL 隐式提交，失败须重入或恢复副本",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0195": {
+  "source": "scripts/migrate_admission_audit.py:26",
+  "key": "622936e5b31df32fc471",
+  "function": "apply",
+  "baseline": "SQL-0183",
+  "engine": "MySQL",
+  "decision": "离线核对完整定义和版本，DDL 隐式提交，失败须重入或恢复副本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY,catalog_id,name,schema_id",
+  "variants": [
+   [
+    "SELECT ENGINE FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s",
+    [
+     [
+      "cat",
+      "index",
+      "name",
+      1,
+      "Using index"
+     ],
+     [
+      "sch",
+      "eq_ref",
+      "catalog_id",
+      1,
+      "Using index"
+     ],
+     [
+      "tbl",
+      "eq_ref",
+      "schema_id",
+      1,
+      "Using where"
+     ],
+     [
+      "col",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using index"
+     ],
+     [
+      "ts",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using index"
+     ],
+     [
+      "stat",
+      "const",
+      "PRIMARY",
+      1,
+      "Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0196": {
+  "source": "scripts/migrate_admission_audit.py:30",
+  "key": "1d3797b04f8e1d2f4482",
+  "function": "apply",
+  "baseline": "SQL-0184",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。离线核对完整定义和版本，DDL 隐式提交，失败须重入或恢复副本",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0197": {
+  "source": "scripts/migrate_admission_audit.py:32",
+  "key": "35bb7c0396fd37e02f4e",
+  "function": "apply",
+  "baseline": "SQL-0185",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。离线核对完整定义和版本，DDL 隐式提交，失败须重入或恢复副本",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0198": {
+  "source": "scripts/migrate_admission_audit.py:33",
+  "key": "191e0b2a38c01d604f3c",
+  "function": "apply",
+  "baseline": "SQL-0186",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。离线核对完整定义和版本，DDL 隐式提交，失败须重入或恢复副本",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0199": {
+  "source": "scripts/migrate_admission_audit.py:37",
+  "key": "23d162054ef496b99441",
+  "function": "apply",
+  "baseline": "SQL-0187",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。离线核对完整定义和版本，DDL 隐式提交，失败须重入或恢复副本",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0200": {
+  "source": "scripts/migrate_admission_audit.py:40",
+  "key": "0a046d4d2f2d00f99c78",
+  "function": "apply",
+  "baseline": "SQL-0188",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。离线核对完整定义和版本，DDL 隐式提交，失败须重入或恢复副本",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0201": {
+  "source": "scripts/migrate_admission_audit.py:43",
+  "key": "5816454bd50d2ffe9273",
+  "function": "apply",
+  "baseline": "SQL-0189",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。离线核对完整定义和版本，DDL 隐式提交，失败须重入或恢复副本",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0202": {
+  "source": "scripts/migrate_admission_audit.py:46",
+  "key": "4eea68040a1f70a98a03",
+  "function": "apply",
+  "baseline": "SQL-0190",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。离线核对完整定义和版本，DDL 隐式提交，失败须重入或恢复副本",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0203": {
+  "source": "scripts/migrate_admission_audit.py:48",
+  "key": "5936b8dd6d3af6ce4f07",
+  "function": "apply",
+  "baseline": "SQL-0191",
+  "engine": "MySQL",
+  "decision": "离线核对完整定义和版本，DDL 隐式提交，失败须重入或恢复副本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_admission_audit_control(scope_key)",
+  "variants": [
+   [
+    "INSERT IGNORE INTO admission_audit_control(scope_key) VALUES('global')",
+    [
+     [
+      "admission_audit_control",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0204": {
+  "source": "scripts/migrate_admission_audit.py:49",
+  "key": "1e4028aead9704975722",
+  "function": "apply",
+  "baseline": "SQL-0192",
+  "engine": "MySQL",
+  "decision": "离线核对完整定义和版本，DDL 隐式提交，失败须重入或恢复副本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_admission_audit_category(category)",
+  "variants": [
+   [
+    "INSERT IGNORE INTO admission_audit_results(category) VALUES('dialogue'),('generation'),('image_generation'),('editing'),('discovery'),('invalid')",
+    [
+     [
+      "admission_audit_results",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ }
+}

@@ -22,7 +22,7 @@ class DeliveryPersistence(unittest.TestCase):
         uid, cid, tid, lease = [db.ident() for _ in range(4)]
         with db.tx() as cur:
             cur.execute("INSERT INTO accounts(id,username,password_hash) VALUES(%s,%s,'unused')", (uid, uid))
-            cur.execute("INSERT INTO conversations(id,owner_id,title,session_id,lease,lease_until) VALUES(%s,%s,'delivery',%s,%s,NOW(6)+INTERVAL 1 HOUR)", (cid,uid,cid,lease))
+            cur.execute("INSERT INTO conversations(id,owner_id,title,session_id,lease,lease_until,director_turn_id) VALUES(%s,%s,'delivery',%s,%s,NOW(6)+INTERVAL 1 HOUR,%s)", (cid,uid,cid,lease,tid))
             cur.execute("INSERT INTO turns(id,conversation_id,owner_id,dedupe_key,source,payload,status) VALUES(%s,%s,%s,%s,%s,'{}','running')", (tid,cid,uid,tid,source))
         ctx = SimpleNamespace(cid=cid,turn=tid,source=source,root_turn_id=tid,root_queued_at=None,
                               suppress_assistant=False,background_job=None,download_links_sent=False,request=completed_payload())

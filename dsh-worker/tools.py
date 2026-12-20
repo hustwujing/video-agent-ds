@@ -811,10 +811,12 @@ class Tools:
         assets = []
         with db.tx() as cur:
             turns.assert_running(cur, self.cid, self.turn, self.lease)
-            for aid in dict.fromkeys(asset_ids):
-                cur.execute("SELECT name,media_type,object_ref FROM assets WHERE conversation_id=%s AND id=%s AND is_deleted=0",
-                            (self.cid, aid))
-                asset = cur.fetchone()
+            ids = list(dict.fromkeys(asset_ids))
+            cur.execute("SELECT id,name,media_type,object_ref FROM assets WHERE conversation_id=%s "
+                        "AND is_deleted=0 AND id IN (" + ",".join(["%s"] * len(ids)) + ")", (self.cid, *ids))
+            found = {row["id"]: row for row in cur.fetchall()}
+            for aid in ids:
+                asset = found.get(aid)
                 if not asset:
                     raise ValueError("当前对话找不到指定附件")
                 if not asset["media_type"].startswith(("image/", "video/", "audio/")):

@@ -1,0 +1,290 @@
+{
+ "SQL-1183": {
+  "source": "shared/sandbox_agents.py:33",
+  "key": "07b94294add0d523669d",
+  "function": "update",
+  "baseline": "SQL-1158",
+  "engine": "MySQL",
+  "decision": "沙箱事件和权限绑定任务版本与租约，撤销后旧进程不能回写。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "8"
+ },
+ "SQL-1184": {
+  "source": "shared/sandbox_agents.py:35",
+  "key": "32f21688b5685cc85f24",
+  "function": "update",
+  "baseline": "SQL-1159",
+  "engine": "MySQL",
+  "decision": "沙箱事件和权限绑定任务版本与租约，撤销后旧进程不能回写。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id(id=) / ix_media_conversation_phase(conversation_id=,is_deleted=) / ix_media_conversation_active(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT m.status,m.cancel_requested,m.payload,m.draft_workspace FROM media_jobs m WHERE m.id=%s AND m.conversation_id=%s AND m.is_deleted=0 AND m.kind='agent_edit' FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "8"
+ },
+ "SQL-1185": {
+  "source": "shared/sandbox_agents.py:47",
+  "key": "7730f3b748e75dfc45bc",
+  "function": "update",
+  "baseline": "SQL-1160",
+  "engine": "MySQL",
+  "decision": "沙箱事件和权限绑定任务版本与租约，撤销后旧进程不能回写。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_sandbox_update_turn(job_id=,turn_id=) / uk_sandbox_agent_update(job_id=)",
+  "variants": [
+   [
+    "SELECT revision,payload FROM sandbox_agent_updates WHERE job_id=%s AND turn_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "7"
+ },
+ "SQL-1186": {
+  "source": "shared/sandbox_agents.py:50",
+  "key": "5b8dde367d3fb5d841f8",
+  "function": "update",
+  "baseline": "SQL-1161",
+  "engine": "MySQL",
+  "decision": "沙箱事件和权限绑定任务版本与租约，撤销后旧进程不能回写。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_sandbox_agent_job(job_id=)",
+  "variants": [
+   [
+    "SELECT revision FROM sandbox_agent_jobs WHERE job_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "7"
+ },
+ "SQL-1187": {
+  "source": "shared/sandbox_agents.py:60",
+  "key": "0e6281dac191a6416d2a",
+  "function": "update",
+  "baseline": "SQL-1162",
+  "engine": "MySQL",
+  "decision": "沙箱事件和权限绑定任务版本与租约，撤销后旧进程不能回写。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_sandbox_agent_update",
+  "variants": [
+   [
+    "SELECT payload FROM sandbox_agent_updates WHERE job_id=%s AND is_deleted=0 ORDER BY revision LIMIT %s",
+    [
+     [
+      "sandbox_agent_updates",
+      "ref",
+      "uk_sandbox_agent_update",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "7"
+ },
+ "SQL-1188": {
+  "source": "shared/sandbox_agents.py:89",
+  "key": "20b975f3b302f3702175",
+  "function": "update",
+  "baseline": "SQL-1163",
+  "engine": "MySQL",
+  "decision": "沙箱事件和权限绑定任务版本与租约，撤销后旧进程不能回写。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_sandbox_agent_job",
+  "variants": [
+   [
+    "UPDATE sandbox_agent_jobs SET revision=revision+1 WHERE job_id=%s AND is_deleted=0",
+    [
+     [
+      "sandbox_agent_jobs",
+      "range",
+      "uk_sandbox_agent_job",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-1189": {
+  "source": "shared/sandbox_agents.py:90",
+  "key": "1ced6cd5be78f5570cd6",
+  "function": "update",
+  "baseline": "SQL-1164",
+  "engine": "MySQL",
+  "decision": "沙箱事件和权限绑定任务版本与租约，撤销后旧进程不能回写。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_sandbox_agent_job(job_id=)",
+  "variants": [
+   [
+    "SELECT revision FROM sandbox_agent_jobs WHERE job_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-1190": {
+  "source": "shared/sandbox_agents.py:92",
+  "key": "7e3a11e0d55e0380b12c",
+  "function": "update",
+  "baseline": "SQL-1165",
+  "engine": "MySQL",
+  "decision": "沙箱事件和权限绑定任务版本与租约，撤销后旧进程不能回写。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(pk_id) / uk_sandbox_agent_update(job_id,revision) / uk_sandbox_update_turn(job_id,turn_id)",
+  "variants": [
+   [
+    "INSERT INTO sandbox_agent_updates(job_id,revision,turn_id,payload,conversation_id) VALUES (%s,%s,%s,%s,%s)",
+    [
+     [
+      "sandbox_agent_updates",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-1191": {
+  "source": "shared/sandbox_agents.py:142",
+  "key": "f02fe157fb90c796b04c",
+  "function": "commit_events",
+  "baseline": "SQL-1166",
+  "engine": "MySQL",
+  "decision": "沙箱事件和权限绑定任务版本与租约，撤销后旧进程不能回写。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-1192": {
+  "source": "shared/sandbox_agents.py:147",
+  "key": "9548e0882837613bb66c",
+  "function": "commit_events",
+  "baseline": "SQL-1167",
+  "engine": "MySQL",
+  "decision": "沙箱事件和权限绑定任务版本与租约，撤销后旧进程不能回写。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_sandbox_agent_job(job_id=)",
+  "variants": [
+   [
+    "SELECT event_cursor,last_issue,execution_revision,execution_id FROM sandbox_agent_jobs WHERE job_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-1193": {
+  "source": "shared/sandbox_agents.py:208",
+  "key": "bb4385590fd0fa22b7dd",
+  "function": "commit_events",
+  "baseline": "SQL-1168",
+  "engine": "MySQL",
+  "decision": "沙箱事件和权限绑定任务版本与租约，撤销后旧进程不能回写。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_sandbox_agent_job",
+  "variants": [
+   [
+    "UPDATE sandbox_agent_jobs SET last_issue=%s WHERE job_id=%s AND is_deleted=0",
+    [
+     [
+      "sandbox_agent_jobs",
+      "range",
+      "uk_sandbox_agent_job",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1194": {
+  "source": "shared/sandbox_agents.py:210",
+  "key": "ec1a191a1d04bc19aed3",
+  "function": "commit_events",
+  "baseline": "SQL-1169",
+  "engine": "MySQL",
+  "decision": "沙箱事件和权限绑定任务版本与租约，撤销后旧进程不能回写。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_sandbox_agent_job",
+  "variants": [
+   [
+    "UPDATE sandbox_agent_jobs SET event_cursor=%s WHERE job_id=%s AND is_deleted=0",
+    [
+     [
+      "sandbox_agent_jobs",
+      "range",
+      "uk_sandbox_agent_job",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ }
+}

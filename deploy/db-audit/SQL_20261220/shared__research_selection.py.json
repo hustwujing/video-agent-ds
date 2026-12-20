@@ -1,0 +1,506 @@
+{
+ "SQL-1162": {
+  "source": "shared/research_selection.py:35",
+  "key": "cb663553fc755609e742",
+  "function": "available_budget",
+  "baseline": "SQL-1137",
+  "engine": "MySQL",
+  "decision": "候选组、预算、选择和解析授权同源，重放不得额外消耗额度。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_research_group_page",
+  "variants": [
+   [
+    "SELECT id FROM research_selection_groups WHERE conversation_id=%s AND state='pending' AND is_deleted=0 ORDER BY id LIMIT %s",
+    [
+     [
+      "research_selection_groups",
+      "ref",
+      "idx_research_group_page",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "31"
+ },
+ "SQL-1163": {
+  "source": "shared/research_selection.py:75",
+  "key": "450f363d7731c4cc5f70",
+  "function": "record_completion",
+  "baseline": "SQL-1138",
+  "engine": "MySQL",
+  "decision": "候选组、预算、选择和解析授权同源，重放不得额外消耗额度。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_research_group(group_id) / uk_research_job_modality(discovery_job_id,modality)",
+  "variants": [
+   [
+    "INSERT INTO research_selection_groups(group_id,conversation_id,discovery_job_id,discovery_turn_id,modality,purpose,state) VALUES(%s,%s,%s,%s,%s,%s,%s)",
+    [
+     [
+      "research_selection_groups",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "51"
+ },
+ "SQL-1164": {
+  "source": "shared/research_selection.py:78",
+  "key": "2695d275d033407ab6f2",
+  "function": "record_completion",
+  "baseline": "SQL-1139",
+  "engine": "MySQL",
+  "decision": "候选组、预算、选择和解析授权同源，重放不得额外消耗额度。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 关注 已用 executemany 批写，视频候选最多 5，图片最多 12。原问题在媒体结果和附件的逐条写入",
+  "access": "PRIMARY(id) / uk_research_candidate(group_id,ref_token)",
+  "variants": [
+   [
+    "INSERT INTO research_selection_candidates(conversation_id,group_id,ref_token) VALUES(%s,%s,%s)",
+    [
+     [
+      "research_selection_candidates",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "51"
+ },
+ "SQL-1165": {
+  "source": "shared/research_selection.py:88",
+  "key": "d911425c10585bfbf8d8",
+  "function": "_matching",
+  "baseline": "SQL-1140",
+  "engine": "MySQL",
+  "decision": "候选组、预算、选择和解析授权同源，重放不得额外消耗额度。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_research_candidate_token",
+  "variants": [
+   [
+    "SELECT group_id,ref_token,selected FROM research_selection_candidates FORCE INDEX(idx_research_candidate_token) WHERE conversation_id=%s AND ref_token IN (%s,%s) AND usable=1 AND is_deleted=0 ORDER BY id LIMIT %s",
+    [
+     [
+      "research_selection_candidates",
+      "range",
+      "idx_research_candidate_token",
+      1,
+      "Using index condition; Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "17"
+ },
+ "SQL-1166": {
+  "source": "shared/research_selection.py:96",
+  "key": "298e4a579152a1fa6310",
+  "function": "_matching",
+  "baseline": "SQL-1141",
+  "engine": "MySQL",
+  "decision": "候选组、预算、选择和解析授权同源，重放不得额外消耗额度。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_research_group_page",
+  "variants": [
+   [
+    "SELECT group_id,state,modality FROM research_selection_groups WHERE conversation_id=%s AND group_id IN (%s,%s) AND is_deleted=0 ORDER BY id LIMIT %s",
+    [
+     [
+      "research_selection_groups",
+      "ref",
+      "idx_research_group_page",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "14"
+ },
+ "SQL-1167": {
+  "source": "shared/research_selection.py:121",
+  "key": "bbad96046e354a2c0cd9",
+  "function": "bind_card",
+  "baseline": "SQL-1142",
+  "engine": "MySQL",
+  "decision": "候选组、预算、选择和解析授权同源，重放不得额外消耗额度。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_research_group(group_id=) / idx_research_group_page(conversation_id=,is_deleted=) / idx_research_group_purpose(conversation_id=)",
+  "variants": [
+   [
+    "SELECT group_id,state,modality FROM research_selection_groups WHERE conversation_id=%s AND group_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "19"
+ },
+ "SQL-1168": {
+  "source": "shared/research_selection.py:123",
+  "key": "627c92d4f3a3dda261c5",
+  "function": "bind_card",
+  "baseline": "SQL-1143",
+  "engine": "MySQL",
+  "decision": "候选组、预算、选择和解析授权同源，重放不得额外消耗额度。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_research_candidate",
+  "variants": [
+   [
+    "SELECT group_id,ref_token,selected FROM research_selection_candidates WHERE conversation_id=%s AND group_id=%s AND is_deleted=0 ORDER BY id LIMIT %s",
+    [
+     [
+      "research_selection_candidates",
+      "ref",
+      "uk_research_candidate",
+      1,
+      "Using where; Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "19"
+ },
+ "SQL-1169": {
+  "source": "shared/research_selection.py:133",
+  "key": "98c14d83d515ac18c394",
+  "function": "bind_card",
+  "baseline": "SQL-1144",
+  "engine": "MySQL",
+  "decision": "候选组、预算、选择和解析授权同源，重放不得额外消耗额度。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_research_candidate",
+  "variants": [
+   [
+    "SELECT ref_token FROM research_selection_candidates WHERE conversation_id=%s AND group_id=%s AND is_deleted=0 ORDER BY id LIMIT %s",
+    [
+     [
+      "research_selection_candidates",
+      "ref",
+      "uk_research_candidate",
+      1,
+      "Using where; Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1170": {
+  "source": "shared/research_selection.py:137",
+  "key": "15e37296e19a4e6a5121",
+  "function": "bind_card",
+  "baseline": "SQL-1145",
+  "engine": "MySQL",
+  "decision": "候选组、预算、选择和解析授权同源，重放不得额外消耗额度。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_research_candidate",
+  "variants": [
+   [
+    "SELECT ref_token FROM research_selection_candidates WHERE conversation_id=%s AND group_id=%s AND is_deleted=0 ORDER BY id LIMIT %s",
+    [
+     [
+      "research_selection_candidates",
+      "ref",
+      "uk_research_candidate",
+      1,
+      "Using where; Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1171": {
+  "source": "shared/research_selection.py:142",
+  "key": "f64774f6d7248ae5803e",
+  "function": "bind_card",
+  "baseline": "SQL-1146",
+  "engine": "MySQL",
+  "decision": "候选组、预算、选择和解析授权同源，重放不得额外消耗额度。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_research_candidate(group_id,ref_token)",
+  "variants": [
+   [
+    "INSERT INTO research_selection_candidates(conversation_id,group_id,ref_token) VALUES(%s,%s,%s)",
+    [
+     [
+      "research_selection_candidates",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1172": {
+  "source": "shared/research_selection.py:147",
+  "key": "f7a4715fb8149221d7ed",
+  "function": "bind_card",
+  "baseline": "SQL-1147",
+  "engine": "MySQL",
+  "decision": "候选组、预算、选择和解析授权同源，重放不得额外消耗额度。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_research_group",
+  "variants": [
+   [
+    "UPDATE research_selection_groups SET state='replaced',replaced_by=%s,mtime=NOW(6) WHERE conversation_id=%s AND group_id=%s AND state IN ('available','pending','selected') AND is_deleted=0",
+    [
+     [
+      "research_selection_groups",
+      "range",
+      "uk_research_group",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1173": {
+  "source": "shared/research_selection.py:150",
+  "key": "80ef854daf7cacfb3e07",
+  "function": "bind_card",
+  "baseline": "SQL-1148",
+  "engine": "MySQL",
+  "decision": "候选组、预算、选择和解析授权同源，重放不得额外消耗额度。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_research_candidate",
+  "variants": [
+   [
+    "UPDATE research_selection_candidates SET usable=0,mtime=NOW(6) WHERE conversation_id=%s AND group_id=%s AND is_deleted=0",
+    [
+     [
+      "research_selection_candidates",
+      "range",
+      "uk_research_candidate",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1174": {
+  "source": "shared/research_selection.py:160",
+  "key": "7c4341db998104dd7e62",
+  "function": "decide",
+  "baseline": "SQL-1149",
+  "engine": "MySQL",
+  "decision": "候选组、预算、选择和解析授权同源，重放不得额外消耗额度。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_research_group",
+  "variants": [
+   [
+    "UPDATE research_selection_groups SET state=%s,confirmation_gate_id=%s,confirmation_revision=%s,mtime=NOW(6) WHERE conversation_id=%s AND group_id=%s AND state IN ('available','pending','selected','skipped') AND is_deleted=0",
+    [
+     [
+      "research_selection_groups",
+      "range",
+      "uk_research_group",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "44"
+ },
+ "SQL-1175": {
+  "source": "shared/research_selection.py:164",
+  "key": "97c1190efd436657030f",
+  "function": "decide",
+  "baseline": "SQL-1150",
+  "engine": "MySQL",
+  "decision": "候选组、预算、选择和解析授权同源，重放不得额外消耗额度。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_research_candidate",
+  "variants": [
+   [
+    "UPDATE research_selection_candidates SET selected=0,usable=0,mtime=NOW(6) WHERE conversation_id=%s AND group_id=%s AND is_deleted=0",
+    [
+     [
+      "research_selection_candidates",
+      "range",
+      "uk_research_candidate",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "44"
+ },
+ "SQL-1176": {
+  "source": "shared/research_selection.py:167",
+  "key": "896b9caf9139736c0d88",
+  "function": "decide",
+  "baseline": "SQL-1151",
+  "engine": "MySQL",
+  "decision": "候选组、预算、选择和解析授权同源，重放不得额外消耗额度。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_research_candidate_token",
+  "variants": [
+   [
+    "UPDATE research_selection_candidates SET usable=0,mtime=NOW(6) WHERE conversation_id=%s AND ref_token IN (%s,%s) AND selected=1 AND usable=1 AND is_deleted=0",
+    [
+     [
+      "research_selection_candidates",
+      "range",
+      "idx_research_candidate_token",
+      1,
+      "Using where; Using temporary"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "40"
+ },
+ "SQL-1177": {
+  "source": "shared/research_selection.py:168",
+  "key": "89d104d46c3f694a50fd",
+  "function": "decide",
+  "baseline": "SQL-1152",
+  "engine": "MySQL",
+  "decision": "候选组、预算、选择和解析授权同源，重放不得额外消耗额度。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_research_candidate",
+  "variants": [
+   [
+    "UPDATE research_selection_candidates SET selected=1,usable=1,mtime=NOW(6) WHERE conversation_id=%s AND group_id=%s AND ref_token IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "research_selection_candidates",
+      "range",
+      "uk_research_candidate",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "40"
+ },
+ "SQL-1178": {
+  "source": "shared/research_selection.py:181",
+  "key": "ce8d2f9cfd6280873e2b",
+  "function": "authorize_video_analysis",
+  "baseline": "SQL-1153",
+  "engine": "MySQL",
+  "decision": "候选组、预算、选择和解析授权同源，重放不得额外消耗额度。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_research_group",
+  "variants": [
+   [
+    "UPDATE research_selection_groups SET state='selected',mtime=NOW(6) WHERE conversation_id=%s AND group_id=%s AND state IN ('available','pending','selected') AND is_deleted=0",
+    [
+     [
+      "research_selection_groups",
+      "range",
+      "uk_research_group",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "13"
+ },
+ "SQL-1179": {
+  "source": "shared/research_selection.py:184",
+  "key": "428edfa1134efda38738",
+  "function": "authorize_video_analysis",
+  "baseline": "SQL-1154",
+  "engine": "MySQL",
+  "decision": "候选组、预算、选择和解析授权同源，重放不得额外消耗额度。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_research_candidate_token",
+  "variants": [
+   [
+    "UPDATE research_selection_candidates SET usable=0,mtime=NOW(6) WHERE conversation_id=%s AND ref_token=%s AND selected=1 AND usable=1 AND is_deleted=0",
+    [
+     [
+      "research_selection_candidates",
+      "range",
+      "idx_research_candidate_token",
+      1,
+      "Using where; Using temporary"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "11"
+ },
+ "SQL-1180": {
+  "source": "shared/research_selection.py:185",
+  "key": "425d4f772c5c3e2563f8",
+  "function": "authorize_video_analysis",
+  "baseline": "SQL-1155",
+  "engine": "MySQL",
+  "decision": "候选组、预算、选择和解析授权同源，重放不得额外消耗额度。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_research_candidate",
+  "variants": [
+   [
+    "UPDATE research_selection_candidates SET selected=(ref_token=%s OR (selected=1 AND usable=1)),usable=(ref_token=%s OR (selected=1 AND usable=1)),mtime=NOW(6) WHERE conversation_id=%s AND group_id=%s AND is_deleted=0",
+    [
+     [
+      "research_selection_candidates",
+      "range",
+      "uk_research_candidate",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "11"
+ },
+ "SQL-1181": {
+  "source": "shared/research_selection.py:256",
+  "key": "c37c7997a1eb2ca526de",
+  "function": "require_plan",
+  "baseline": "SQL-1156",
+  "engine": "MySQL",
+  "decision": "候选组、预算、选择和解析授权同源，重放不得额外消耗额度。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_research_group_page",
+  "variants": [
+   [
+    "SELECT group_id FROM research_selection_groups WHERE conversation_id=%s AND state='pending' AND is_deleted=0 ORDER BY id LIMIT 1",
+    [
+     [
+      "research_selection_groups",
+      "ref",
+      "idx_research_group_page",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "51"
+ },
+ "SQL-1182": {
+  "source": "shared/research_selection.py:264",
+  "key": "5d659559f75fa2d13c06",
+  "function": "require_plan",
+  "baseline": "SQL-1157",
+  "engine": "MySQL",
+  "decision": "候选组、预算、选择和解析授权同源，重放不得额外消耗额度。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 验证 遍历操作遇到首个适用项即退出，查询最多一次。",
+  "access": "idx_research_group_page",
+  "variants": [
+   [
+    "SELECT group_id FROM research_selection_groups WHERE conversation_id=%s AND purpose='character_art' AND state='selected' AND is_deleted=0 ORDER BY id LIMIT 1",
+    [
+     [
+      "research_selection_groups",
+      "ref",
+      "idx_research_group_page",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ }
+}

@@ -1,0 +1,26 @@
+{
+ "SQL-0001": {
+  "source": "api/agent_settings.py:131",
+  "key": "0ac7310d598bea80fe83",
+  "function": "read_selection",
+  "baseline": "SQL-0001",
+  "engine": "MySQL",
+  "decision": "角色选择按账号与会话隔离，历史配置须匹配角色。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_agent_role(conversation_id=,role=) / idx_conversation_agent_page(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT revision,model,profile FROM conversation_agent_settings WHERE conversation_id=%s AND role=%s AND owner_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ }
+}

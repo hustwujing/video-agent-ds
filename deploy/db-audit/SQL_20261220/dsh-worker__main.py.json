@@ -1,0 +1,32 @@
+{
+ "SQL-0072": {
+  "source": "dsh-worker/main.py:233",
+  "key": "89d8a19dd17709ee1c76",
+  "function": "execute_turn",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "同会话 queued 和 running 分支各取一条 agent_edit。复用会话活动索引，额外 kind 条件仍可能检查该会话全部活跃项，不访问历史终态。",
+  "access": "ix_media_conversation_active",
+  "variants": [
+   [
+    "(SELECT id FROM media_jobs FORCE INDEX(ix_media_conversation_active) WHERE conversation_id=%s AND is_deleted=0 AND status=%s AND kind='agent_edit' LIMIT 1) UNION ALL (SELECT id FROM media_jobs FORCE INDEX(ix_media_conversation_active) WHERE conversation_id=%s AND is_deleted=0 AND status=%s AND kind='agent_edit' LIMIT 1) LIMIT 1",
+    [
+     [
+      "media_jobs",
+      "ref",
+      "ix_media_conversation_active",
+      1,
+      "Using index condition; Using where"
+     ],
+     [
+      "media_jobs",
+      "ref",
+      "ix_media_conversation_active",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ]
+ }
+}

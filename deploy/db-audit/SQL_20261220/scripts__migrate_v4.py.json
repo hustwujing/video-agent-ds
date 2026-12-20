@@ -1,0 +1,381 @@
+{
+ "SQL-0372": {
+  "source": "scripts/migrate_v4.py:17",
+  "key": "9991b8798bc046c13929",
+  "function": "preflight_triggers",
+  "baseline": "SQL-0354",
+  "engine": "MySQL",
+  "decision": "兼容安装索引、分镜和准入定义，验证临时预期表、触发器与历史变体。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY,catalog_id,name,schema_id",
+  "variants": [
+   [
+    "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='runtime_protocol_state' LIMIT 1",
+    [
+     [
+      "cat",
+      "index",
+      "name",
+      1,
+      "Using index"
+     ],
+     [
+      "sch",
+      "eq_ref",
+      "catalog_id",
+      1,
+      "Using index"
+     ],
+     [
+      "tbl",
+      "eq_ref",
+      "schema_id",
+      1,
+      "Using where"
+     ],
+     [
+      "col",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using index"
+     ],
+     [
+      "ts",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using index"
+     ],
+     [
+      "stat",
+      "const",
+      "PRIMARY",
+      1,
+      "Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "30"
+ },
+ "SQL-0373": {
+  "source": "scripts/migrate_v4.py:21",
+  "key": "8540b72953aa00a541ad",
+  "function": "preflight_triggers",
+  "baseline": "SQL-0355",
+  "engine": "MySQL",
+  "decision": "兼容安装索引、分镜和准入定义，验证临时预期表、触发器与历史变体。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_runtime_protocol",
+  "variants": [
+   [
+    "SELECT state FROM runtime_protocol_state WHERE protocol='v4' AND is_deleted=0 LIMIT 1",
+    [
+     [
+      "runtime_protocol_state",
+      "const",
+      "uk_runtime_protocol",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "21"
+ },
+ "SQL-0374": {
+  "source": "scripts/migrate_v4.py:43",
+  "key": "8712725186ecc1ebac78",
+  "function": "install_discovery_structure",
+  "baseline": "SQL-0356",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。兼容安装索引、分镜和准入定义，验证临时预期表、触发器与历史变体",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "30"
+ },
+ "SQL-0375": {
+  "source": "scripts/migrate_v4.py:50",
+  "key": "8581c49b7d4a718629b5",
+  "function": "install_discovery_structure",
+  "baseline": "SQL-0357",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。兼容安装索引、分镜和准入定义，验证临时预期表、触发器与历史变体",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "29"
+ },
+ "SQL-0376": {
+  "source": "scripts/migrate_v4.py:51",
+  "key": "38b7ea986c5f8731edcd",
+  "function": "install_discovery_structure",
+  "baseline": "SQL-0358",
+  "engine": "MySQL",
+  "decision": "兼容安装索引、分镜和准入定义，验证临时预期表、触发器与历史变体。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_runtime_protocol(protocol)",
+  "variants": [
+   [
+    "INSERT INTO runtime_protocol_state(protocol,state) VALUES('v4','migrating') ON DUPLICATE KEY UPDATE state='migrating',is_deleted=0",
+    [
+     [
+      "runtime_protocol_state",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "29"
+ },
+ "SQL-0377": {
+  "source": "scripts/migrate_v4.py:56",
+  "key": "f89ad17a834e4d56b3a6",
+  "function": "install_discovery_structure",
+  "baseline": "SQL-0359",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。兼容安装索引、分镜和准入定义，验证临时预期表、触发器与历史变体",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "87"
+ },
+ "SQL-0378": {
+  "source": "scripts/migrate_v4.py:60",
+  "key": "96fee5f1657fe4f0dea0",
+  "function": "install_discovery_structure",
+  "baseline": "SQL-0360",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。兼容安装索引、分镜和准入定义，验证临时预期表、触发器与历史变体",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "10"
+ },
+ "SQL-0379": {
+  "source": "scripts/migrate_v4.py:62",
+  "key": "5828fcb5e43953a2e685",
+  "function": "install_discovery_structure",
+  "baseline": "SQL-0361",
+  "engine": "MySQL",
+  "decision": "兼容安装索引、分镜和准入定义，验证临时预期表、触发器与历史变体。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY,catalog_id,index_id,name,schema_id,schema_name,table_id",
+  "variants": [
+   [
+    "SELECT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='queue_admission_usage' AND INDEX_NAME='idx_queue_admission_nonzero' LIMIT 1",
+    [
+     [
+      "cat",
+      "index",
+      "name",
+      1,
+      "Using index"
+     ],
+     [
+      "sch",
+      "eq_ref",
+      "catalog_id",
+      1,
+      "Using index"
+     ],
+     [
+      "tbl",
+      "eq_ref",
+      "schema_id",
+      1,
+      "Using where"
+     ],
+     [
+      "idx",
+      "eq_ref",
+      "table_id",
+      1,
+      "Using where"
+     ],
+     [
+      "coll",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using index"
+     ],
+     [
+      "icu",
+      "ref",
+      "index_id",
+      4,
+      "Using where"
+     ],
+     [
+      "col",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      null
+     ],
+     [
+      "stat",
+      "eq_ref",
+      "schema_name",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "29"
+ },
+ "SQL-0380": {
+  "source": "scripts/migrate_v4.py:65",
+  "key": "62b19ae24a16654383cd",
+  "function": "install_discovery_structure",
+  "baseline": "SQL-0362",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。兼容安装索引、分镜和准入定义，验证临时预期表、触发器与历史变体",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "9"
+ },
+ "SQL-0381": {
+  "source": "scripts/migrate_v4.py:68",
+  "key": "bd7445932cb25de14e10",
+  "function": "install_discovery_structure",
+  "baseline": "SQL-0363",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。兼容安装索引、分镜和准入定义，验证临时预期表、触发器与历史变体",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "100"
+ },
+ "SQL-0382": {
+  "source": "scripts/migrate_v4.py:69",
+  "key": "17e839ecbfbcb3f77a18",
+  "function": "install_discovery_structure",
+  "baseline": "SQL-0364",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。兼容安装索引、分镜和准入定义，验证临时预期表、触发器与历史变体",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "100"
+ },
+ "SQL-0383": {
+  "source": "scripts/migrate_v4.py:71",
+  "key": "7085bdd44d5f3672a493",
+  "function": "install_discovery_structure",
+  "baseline": "SQL-0365",
+  "engine": "MySQL",
+  "decision": "兼容安装索引、分镜和准入定义，验证临时预期表、触发器与历史变体。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_media_queue_usage(category)",
+  "variants": [
+   [
+    "INSERT INTO media_queue_usage(category,running_count,is_deleted) VALUES('discovery',0,0) ON DUPLICATE KEY UPDATE is_deleted=0",
+    [
+     [
+      "media_queue_usage",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "29"
+ },
+ "SQL-0384": {
+  "source": "scripts/migrate_v4.py:81",
+  "key": "6dc0237cb2a5b7d5e3ef",
+  "function": "rebuild_admission",
+  "baseline": "SQL-0366",
+  "engine": "MySQL",
+  "decision": "兼容安装索引、分镜和准入定义，验证临时预期表、触发器与历史变体。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_queue_admission_scope",
+  "variants": [
+   [
+    "UPDATE queue_admission_usage SET active_count=0 WHERE category IN ('image_generation','generation','editing','discovery')",
+    [
+     [
+      "queue_admission_usage",
+      "range",
+      "uk_queue_admission_scope",
+      4,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "24"
+ },
+ "SQL-0385": {
+  "source": "scripts/migrate_v4.py:84",
+  "key": "5db2ce82f26afd147797",
+  "function": "rebuild_admission",
+  "baseline": "SQL-0367",
+  "engine": "MySQL",
+  "decision": "兼容安装索引、分镜和准入定义，验证临时预期表、触发器与历史变体。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_media_admission_age,ix_media_claim",
+  "variants": [
+   [
+    "INSERT INTO queue_admission_usage(category,owner_id,active_count) SELECT admission_category,'global',COUNT(*) FROM media_jobs WHERE is_deleted=0 AND status IN ('queued','running') GROUP BY admission_category ON DUPLICATE KEY UPDATE active_count=VALUES(active_count)",
+    [
+     [
+      "queue_admission_usage",
+      "ALL",
+      null,
+      null,
+      null
+     ],
+     [
+      "media_jobs",
+      "index",
+      "ix_media_admission_age",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ],
+   [
+    "INSERT INTO queue_admission_usage(category,owner_id,active_count) SELECT admission_category,owner_id,COUNT(*) FROM media_jobs WHERE is_deleted=0 AND status IN ('queued','running') GROUP BY admission_category,owner_id ON DUPLICATE KEY UPDATE active_count=VALUES(active_count)",
+    [
+     [
+      "queue_admission_usage",
+      "ALL",
+      null,
+      null,
+      null
+     ],
+     [
+      "media_jobs",
+      "range",
+      "ix_media_claim",
+      2,
+      "Using index condition; Using temporary"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "48"
+ },
+ "SQL-0386": {
+  "source": "scripts/migrate_v4.py:121",
+  "key": "9347571ca6372c6beb61",
+  "function": "apply",
+  "baseline": "SQL-0368",
+  "engine": "MySQL",
+  "decision": "兼容安装索引、分镜和准入定义，验证临时预期表、触发器与历史变体。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_runtime_protocol",
+  "variants": [
+   [
+    "UPDATE runtime_protocol_state SET state='ready' WHERE protocol='v4' AND state='migrating' AND is_deleted=0",
+    [
+     [
+      "runtime_protocol_state",
+      "range",
+      "uk_runtime_protocol",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "23"
+ }
+}

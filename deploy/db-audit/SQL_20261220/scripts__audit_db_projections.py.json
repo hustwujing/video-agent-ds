@@ -1,0 +1,604 @@
+{
+ "SQL-0121": {
+  "source": "scripts/audit_db_projections.py:27",
+  "key": "34adba79c72a45c329f4",
+  "function": "offline_reader.Reader.execute",
+  "baseline": "SQL-0119",
+  "engine": "MySQL",
+  "decision": "仅限停写核对。每次取至多 500，父项按批回查，异常样例每类 100。汇总可扫全库，连接分批释放，审计临时表不是修复依据。",
+  "access": "参见分支计划（无简单等值前缀）",
+  "variants": [
+   [
+    "SELECT NOW(6) AS observed_at",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "No tables used"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0122": {
+  "source": "scripts/audit_db_projections.py:41",
+  "key": "f66ede5ce302cb2ae154",
+  "function": "pages",
+  "baseline": "SQL-0120",
+  "engine": "MySQL",
+  "decision": "十个离线遍历入口改用批量关联，原全表逐项找父行路径移除。仅限停写核对。每次取至多 500，父项按批回查，异常样例每类 100。汇总可扫全库，连接分批释放，审计临时表不是修复依据。",
+  "access": "PRIMARY,idx_material_task_active,idx_material_usage_active,uk_conversation_id,uk_media_id",
+  "variants": [
+   [
+    "SELECT sequence_id,id,conversation_id,owner_id,source,status,created_at,queue_class FROM turns WHERE sequence_id>%s AND (is_deleted=0 AND status IN ('queued','running')) ORDER BY sequence_id LIMIT %s",
+    [
+     [
+      "turns",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "SELECT id,conversation_id,owner_id,head_turn_id,state,lease_token,lease_until,deadline,is_priority FROM director_conversation_queue WHERE id>%s AND (is_deleted=0) ORDER BY id LIMIT %s",
+    [
+     [
+      "director_conversation_queue",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "SELECT id,owner_id,ready_count,running_count,eligible,priority_ready_count,priority_eligible,normal_eligible FROM director_owner_queue WHERE id>%s AND (is_deleted=0) ORDER BY id LIMIT %s",
+    [
+     [
+      "director_owner_queue",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "SELECT id,owner_id,conversation_id,kind,generation_domain FROM media_jobs WHERE id>%s AND (is_deleted=0 AND status IN ('queued','running')) ORDER BY id LIMIT %s",
+    [
+     [
+      "media_jobs",
+      "range",
+      "uk_media_id",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ],
+   [
+    "SELECT id,category,owner_id,active_count FROM queue_admission_usage WHERE id>%s AND (1=1) ORDER BY id LIMIT %s",
+    [
+     [
+      "queue_admission_usage",
+      "index",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "SELECT id,owner_id,lease,lease_until,director_turn_id FROM conversations WHERE id>%s AND (is_deleted=0 AND lease IS NOT NULL) ORDER BY id LIMIT %s",
+    [
+     [
+      "conversations",
+      "range",
+      "uk_conversation_id",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ],
+   [
+    "SELECT id,item_id,item_version,ref_type,task_id,conversation_id FROM material_task_refs WHERE id>%s AND (active=1 AND is_deleted=0) ORDER BY id LIMIT %s",
+    [
+     [
+      "material_task_refs",
+      "ref",
+      "idx_material_task_active",
+      1,
+      "Using index condition; Using filesort"
+     ]
+    ]
+   ],
+   [
+    "SELECT id,item_id,item_version FROM conversation_material_refs WHERE id>%s AND (is_deleted=0) ORDER BY id LIMIT %s",
+    [
+     [
+      "conversation_material_refs",
+      "index",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "SELECT id,item_id,item_version,active_count,retained_count FROM material_version_usage WHERE id>%s AND (is_deleted=0) ORDER BY id LIMIT %s",
+    [
+     [
+      "material_version_usage",
+      "ref",
+      "idx_material_usage_active",
+      1,
+      "Using index condition; Using filesort"
+     ]
+    ]
+   ],
+   [
+    "SELECT id,item_id,item_version,doc_key FROM material_search_documents WHERE id>%s AND (is_deleted=0) ORDER BY id LIMIT %s",
+    [
+     [
+      "material_search_documents",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "36"
+ },
+ "SQL-0123": {
+  "source": "scripts/audit_db_projections.py:70",
+  "key": "ef18d390c76087405bcd",
+  "function": "_audit",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "仅限停写核对。每次取至多 500，父项按批回查，异常样例每类 100。汇总可扫全库，连接分批释放，审计临时表不是修复依据。",
+  "access": "见目标表、键定义及初始化前置条件",
+  "variants": [
+   [
+    "SELECT NOW(6) AS observed_at",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "No tables used"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0124": {
+  "source": "scripts/audit_db_projections.py:81",
+  "key": "fbda59ffe6636983b7b3",
+  "function": "_audit",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "仅限停写核对。每次取至多 500，父项按批回查，异常样例每类 100。汇总可扫全库，连接分批释放，审计临时表不是修复依据。",
+  "access": "uk_conversation_id",
+  "variants": [
+   [
+    "SELECT id,owner_id,lease,lease_until,director_turn_id FROM conversations WHERE is_deleted=0 AND id IN (%s,%s)",
+    [
+     [
+      "conversations",
+      "range",
+      "uk_conversation_id",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0125": {
+  "source": "scripts/audit_db_projections.py:125",
+  "key": "186bf9891f62395cc48f",
+  "function": "_audit",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "仅限停写核对。每次取至多 500，父项按批回查，异常样例每类 100。汇总可扫全库，连接分批释放，审计临时表不是修复依据。",
+  "access": "uk_director_usage",
+  "variants": [
+   [
+    "SELECT running_count FROM director_queue_usage WHERE scope_key='global' AND is_deleted=0",
+    [
+     [
+      "director_queue_usage",
+      "const",
+      "uk_director_usage",
+      1,
+      null
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0126": {
+  "source": "scripts/audit_db_projections.py:132",
+  "key": "8bc3ae45302554df4c9e",
+  "function": "_audit",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "仅限停写核对。每次取至多 500，父项按批回查，异常样例每类 100。汇总可扫全库，连接分批释放，审计临时表不是修复依据。",
+  "access": "ix_owner_created",
+  "variants": [
+   [
+    "SELECT id,owner_id FROM conversations WHERE is_deleted=0 AND id IN (%s,%s)",
+    [
+     [
+      "conversations",
+      "index",
+      "ix_owner_created",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0127": {
+  "source": "scripts/audit_db_projections.py:146",
+  "key": "1ef552ec4fac10c809df",
+  "function": "_audit",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "仅限停写核对。每次取至多 500，父项按批回查，异常样例每类 100。汇总可扫全库，连接分批释放，审计临时表不是修复依据。",
+  "access": "uk_media_dedupe,uk_turn_dedupe",
+  "variants": [
+   [
+    "SELECT COUNT(*) n FROM conversation_activity_state a WHERE a.is_deleted=0 AND (a.queued_turns<>(SELECT COUNT(*) FROM turns t WHERE t.conversation_id=a.conversation_id AND t.is_deleted=0 AND t.status='queued') OR a.running_turns<>(SELECT COUNT(*) FROM turns t WHERE t.conversation_id=a.conversation_id AND t.is_deleted=0 AND t.status='running') OR a.queued_media<>(SELECT COUNT(*) FROM media_jobs m WHERE m.conversation_id=a.conversation_id AND m.is_deleted=0 AND m.status='queued') OR a.running_media<>(SELECT COUNT(*) FROM media_jobs m WHERE m.conversation_id=a.conversation_id AND m.is_deleted=0 AND m.status='running'))",
+    [
+     [
+      "a",
+      "ALL",
+      null,
+      1,
+      "Using where"
+     ],
+     [
+      "m",
+      "ref",
+      "uk_media_dedupe",
+      1,
+      "Using where"
+     ],
+     [
+      "m",
+      "ref",
+      "uk_media_dedupe",
+      1,
+      "Using where"
+     ],
+     [
+      "t",
+      "ref",
+      "uk_turn_dedupe",
+      1,
+      "Using where"
+     ],
+     [
+      "t",
+      "ref",
+      "uk_turn_dedupe",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0128": {
+  "source": "scripts/audit_db_projections.py:153",
+  "key": "6e802979033f13e4b11a",
+  "function": "_audit",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "仅限停写核对。每次取至多 500，父项按批回查，异常样例每类 100。汇总可扫全库，连接分批释放，审计临时表不是修复依据。",
+  "access": "ix_media_claim,uk_media_job_queue",
+  "variants": [
+   [
+    "SELECT COUNT(*) n FROM media_jobs m WHERE m.is_deleted=0 AND m.status IN ('queued','running') AND NOT EXISTS (SELECT 1 FROM media_job_queue q WHERE q.job_id=m.id AND q.is_deleted=0)",
+    [
+     [
+      "m",
+      "index",
+      "ix_media_claim",
+      1,
+      "Using where; Using index"
+     ],
+     [
+      "q",
+      "eq_ref",
+      "uk_media_job_queue",
+      1,
+      "Using where; Not exists"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0129": {
+  "source": "scripts/audit_db_projections.py:157",
+  "key": "b3689730ac1576670f84",
+  "function": "_audit",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "仅限停写核对。每次取至多 500，父项按批回查，异常样例每类 100。汇总可扫全库，连接分批释放，审计临时表不是修复依据。",
+  "access": "uk_media_id",
+  "variants": [
+   [
+    "SELECT COUNT(*) n FROM media_job_queue q WHERE q.is_deleted=0 AND NOT EXISTS (SELECT 1 FROM media_jobs m WHERE m.id=q.job_id AND m.is_deleted=0 AND m.status IN ('queued','running'))",
+    [
+     [
+      "q",
+      "ALL",
+      null,
+      1,
+      "Using where"
+     ],
+     [
+      "m",
+      "eq_ref",
+      "uk_media_id",
+      1,
+      "Using where; Not exists"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0130": {
+  "source": "scripts/audit_db_projections.py:161",
+  "key": "d427ca11a61bb28baf2d",
+  "function": "_audit",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "仅限停写核对。每次取至多 500，父项按批回查，异常样例每类 100。汇总可扫全库，连接分批释放，审计临时表不是修复依据。",
+  "access": "ix_media_claim",
+  "variants": [
+   [
+    "SELECT COUNT(*) n FROM media_owner_usage u WHERE u.is_deleted=0 AND u.running_count<>(SELECT COUNT(*) FROM media_jobs m WHERE m.owner_id=u.owner_id AND m.is_deleted=0 AND m.status='running')",
+    [
+     [
+      "u",
+      "ALL",
+      null,
+      1,
+      "Using where"
+     ],
+     [
+      "m",
+      "ref",
+      "ix_media_claim",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0131": {
+  "source": "scripts/audit_db_projections.py:165",
+  "key": "63d9daa28d18b86f5e05",
+  "function": "_audit",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "仅限停写核对。每次取至多 500，父项按批回查，异常样例每类 100。汇总可扫全库，连接分批释放，审计临时表不是修复依据。",
+  "access": "ix_archive_conversation_workspace_files",
+  "variants": [
+   [
+    "SELECT (SELECT COALESCE(SUM(JSON_LENGTH(workspace)),0) FROM conversations WHERE is_deleted=0) authority,(SELECT COUNT(*) FROM conversation_workspace_files WHERE is_deleted=0) projection",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "No tables used"
+     ],
+     [
+      "conversation_workspace_files",
+      "index",
+      "ix_archive_conversation_workspace_files",
+      1,
+      "Using where; Using index"
+     ],
+     [
+      "conversations",
+      "ALL",
+      null,
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0132": {
+  "source": "scripts/audit_db_projections.py:169",
+  "key": "14ed7af80a28f56805ac",
+  "function": "_audit",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "仅限停写核对。每次取至多 500，父项按批回查，异常样例每类 100。汇总可扫全库，连接分批释放，审计临时表不是修复依据。",
+  "access": "ix_sse_active_scope",
+  "variants": [
+   [
+    "SELECT (SELECT COUNT(*)*3 FROM sse_connections WHERE is_deleted=0) authority,(SELECT COALESCE(SUM(active_count),0) FROM sse_quota_usage WHERE is_deleted=0) projection",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "No tables used"
+     ],
+     [
+      "sse_quota_usage",
+      "ALL",
+      null,
+      1,
+      "Using where"
+     ],
+     [
+      "sse_connections",
+      "index",
+      "ix_sse_active_scope",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0133": {
+  "source": "scripts/audit_db_projections.py:190",
+  "key": "f481009811b62e60f6ec",
+  "function": "_audit",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "仅限停写核对。每次取至多 500，父项按批回查，异常样例每类 100。汇总可扫全库，连接分批释放，审计临时表不是修复依据。",
+  "access": "ix_approval_conv,ix_media_conversation_active,uk_turn_id",
+  "variants": [
+   [
+    "SELECT id,conversation_id,status FROM turns WHERE id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "turns",
+      "range",
+      "uk_turn_id",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ],
+   [
+    "SELECT id,conversation_id,status FROM media_jobs WHERE id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "media_jobs",
+      "index",
+      "ix_media_conversation_active",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id,conversation_id,status FROM approvals WHERE id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "approvals",
+      "index",
+      "ix_approval_conv",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0134": {
+  "source": "scripts/audit_db_projections.py:215",
+  "key": "1040d3593794e61a6518",
+  "function": "_audit",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "仅限停写核对。每次取至多 500，父项按批回查，异常样例每类 100。汇总可扫全库，连接分批释放，审计临时表不是修复依据。",
+  "access": "uk_material_item_version",
+  "variants": [
+   [
+    "SELECT item_id,item_version FROM material_item_versions WHERE is_deleted=0 AND (item_id,item_version) IN ((%s,%s),(%s,%s))",
+    [
+     [
+      "material_item_versions",
+      "range",
+      "uk_material_item_version",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0135": {
+  "source": "scripts/audit_db_projections.py:224",
+  "key": "d51251a1521e2c5732e9",
+  "function": "_audit",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "仅限停写核对。每次取至多 500，父项按批回查，异常样例每类 100。汇总可扫全库，连接分批释放，审计临时表不是修复依据。",
+  "access": "idx_material_list",
+  "variants": [
+   [
+    "SELECT id,current_version FROM material_items WHERE is_deleted=0 AND id IN (%s,%s)",
+    [
+     [
+      "material_items",
+      "ref",
+      "idx_material_list",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0136": {
+  "source": "scripts/audit_db_projections.py:230",
+  "key": "62027caa743eee43156c",
+  "function": "_audit",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "仅限停写核对。每次取至多 500，父项按批回查，异常样例每类 100。汇总可扫全库，连接分批释放，审计临时表不是修复依据。",
+  "access": "uk_material_release_scope",
+  "variants": [
+   [
+    "SELECT current_revision FROM material_release_state WHERE scope_key='global' AND is_deleted=0",
+    [
+     [
+      "material_release_state",
+      "const",
+      "uk_material_release_scope",
+      1,
+      null
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0137": {
+  "source": "scripts/audit_db_projections.py:231",
+  "key": "c50a4d811daa27a1c42c",
+  "function": "_audit",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "仅限停写核对。每次取至多 500，父项按批回查，异常样例每类 100。汇总可扫全库，连接分批释放，审计临时表不是修复依据。",
+  "access": "uk_material_search_scope",
+  "variants": [
+   [
+    "SELECT applied_revision,state FROM material_search_index_state WHERE scope_key='global' AND is_deleted=0",
+    [
+     [
+      "material_search_index_state",
+      "const",
+      "uk_material_search_scope",
+      1,
+      null
+     ]
+    ]
+   ]
+  ]
+ }
+}

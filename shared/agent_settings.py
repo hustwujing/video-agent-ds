@@ -73,7 +73,10 @@ def read_policy(cur, role, *, lock=False):
     cur.execute('SELECT revision,default_model,allowed_models,profile_name,prompt_ref '
                 'FROM agent_model_policies WHERE role=%s AND is_deleted=0'
                 + (' FOR UPDATE' if lock else ''), (role,))
-    row = cur.fetchone()
+    return _decode_policy(role, cur.fetchone())
+
+
+def _decode_policy(role, row):
     if not row:
         raise policy.rejected('agent_policy_missing', '模型设置尚未完成初始化')
     if row['revision'] == 0:
@@ -121,6 +124,27 @@ def resolve(cur, conversation, role, *, check_policy=None):
     return policy.effective(role, current, selected, profile)
 
 
+def writer_settings(cur, conversation):
+    """Freeze all three roles under the same authorized conversation lock."""
+    roles = ('script_writer', 'image', 'video')
+    cur.execute('SELECT role,revision,default_model,allowed_models,profile_name,prompt_ref '
+                'FROM agent_model_policies WHERE role IN (%s,%s,%s) AND is_deleted=0', roles)
+    policies = {r.pop('role'):r for r in cur.fetchall()}
+    cur.execute('SELECT role,revision,model,profile FROM conversation_agent_settings '
+                'WHERE conversation_id=%s AND owner_id=%s AND role IN (%s,%s,%s) AND is_deleted=0',
+                (conversation['id'],conversation['owner_id'],*roles))
+    selections = {r.pop('role'):r for r in cur.fetchall()}
+    result = {}
+    for role in roles:
+        selected = selections.get(role, {})
+        selected['profile'] = db.decode(selected.get('profile'))
+        profile = None
+        if value('USER_PROMPT_PROFILES_ENABLED') and selected['profile']:
+            profile = read_profile(cur, conversation['owner_id'], role, selected['profile'])
+        result[role] = policy.effective(role, _decode_policy(role, policies.get(role)), selected, profile)
+    return result
+
+
 def save_selection(owner_id, cid, role, *, model, profile, expected_revision, request_id):
     role = policy.role_name(role)
     model = policy.model_name(model) if model is not None else None
@@ -128,8 +152,8 @@ def save_selection(owner_id, cid, role, *, model, profile, expected_revision, re
     expected_revision = _revision(expected_revision)
     digest = _request(request_id, ['conversation', cid, role, model, profile, expected_revision])
     with db.tx() as cur:
-        _account(cur, owner_id)
         conversation = parent(cur, owner_id, cid, lock=True)
+        _account(cur, owner_id)
         original = _prior(cur, owner_id, request_id, digest)
         if original is not None:
             return original

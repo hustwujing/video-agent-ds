@@ -1,0 +1,98 @@
+{
+ "SQL-0161": {
+  "source": "scripts/convert_media_workspace.py:15",
+  "key": "56a39b2257bb17f73809",
+  "function": "pages",
+  "baseline": "SQL-0157",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT pk_id,id,conversation_id,kind,payload,draft_workspace,status,phase,started_at,lease FROM media_jobs WHERE pk_id>%s AND is_deleted=0 AND status IN ('queued','running') AND kind IN ('reference_analyze','reference_discover','image_search') ORDER BY pk_id LIMIT %s",
+    [
+     [
+      "media_jobs",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "30"
+ },
+ "SQL-0162": {
+  "source": "scripts/convert_media_workspace.py:26",
+  "key": "57fa745f66d3d96bdf30",
+  "function": "pages",
+  "baseline": "SQL-0158",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_discovery_job",
+  "variants": [
+   [
+    "SELECT job_id FROM discovery_model_attempts WHERE job_id IN (%s,%s) LIMIT 1",
+    [
+     [
+      "discovery_model_attempts",
+      "index",
+      "idx_discovery_job",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "9"
+ },
+ "SQL-0163": {
+  "source": "scripts/convert_media_workspace.py:68",
+  "key": "41bb571ddb392d06f4c1",
+  "function": "convert",
+  "baseline": "SQL-0159",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 验证 更新伴随触发器执行，按本连接新事件中第一条顶层语句核对，排除触发器的嵌套写入。见 p36.proof。",
+  "access": "uk_media_id",
+  "variants": [
+   [
+    "UPDATE media_jobs SET payload=%s,mtime=mtime WHERE id=%s AND payload=CAST(%s AS JSON) AND status='queued' AND phase='queued' AND started_at IS NULL AND lease IS NULL AND is_deleted=0",
+    [
+     [
+      "media_jobs",
+      "range",
+      "uk_media_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0164": {
+  "source": "scripts/convert_media_workspace.py:72",
+  "key": "5097e5d489bb7a4dc0b0",
+  "function": "convert",
+  "baseline": "SQL-0160",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT id,conversation_id,payload FROM media_jobs WHERE id IN (%s,%s) ORDER BY pk_id",
+    [
+     [
+      "media_jobs",
+      "index",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ }
+}

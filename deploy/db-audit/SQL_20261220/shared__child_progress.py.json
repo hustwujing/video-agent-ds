@@ -1,0 +1,38 @@
+{
+ "SQL-0564": {
+  "source": "shared/child_progress.py:76",
+  "key": "e9da1cd7844f27ecd796",
+  "function": "Progress.__call__",
+  "baseline": "SQL-0544",
+  "engine": "MySQL",
+  "decision": "子任务进度同时校验租约、版本和原请求身份。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_storyboard_revision(task_id=,revision=)",
+  "variants": [
+   [
+    "SELECT state,lease_token,model_request_id,UNIX_TIMESTAMP(NOW(6))*1000 AS progress_at FROM storyboard_operations WHERE task_id=%s AND revision=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT state,lease_token,model_request_id,UNIX_TIMESTAMP(NOW(6))*1000 AS progress_at FROM scriptwriter_operations WHERE task_id=%s AND revision=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ }
+}

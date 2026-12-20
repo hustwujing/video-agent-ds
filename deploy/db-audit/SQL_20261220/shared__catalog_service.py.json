@@ -1,0 +1,98 @@
+{
+ "SQL-0545": {
+  "source": "shared/catalog_service.py:28",
+  "key": "e8097fba8e459cadc1c0",
+  "function": "add_preview_urls",
+  "baseline": "SQL-0525",
+  "engine": "MySQL",
+  "decision": "素材预览和槽位按版本批取，解码前要限制大小。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_list",
+  "variants": [
+   [
+    "SELECT id,item_key,current_version,JSON_TYPE(JSON_EXTRACT(preview_ref,'$.ref'))='OBJECT' AS has_preview FROM material_items WHERE id IN %s AND is_deleted=0 LIMIT %s",
+    [
+     [
+      "material_items",
+      "ref",
+      "idx_material_list",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0546": {
+  "source": "shared/catalog_service.py:60",
+  "key": "116727d2a2b61056fddb",
+  "function": "add_slots",
+  "baseline": "SQL-0526",
+  "engine": "MySQL",
+  "decision": "素材预览和槽位按版本批取，解码前要限制大小。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_item_version",
+  "variants": [
+   [
+    "SELECT item_id,item_version,OCTET_LENGTH(COALESCE(JSON_EXTRACT(descriptor,'$.metadata.slots'),JSON_ARRAY())) AS bytes FROM material_item_versions FORCE INDEX(uk_material_item_version) WHERE (item_id,item_version) IN %s AND is_deleted=0 LIMIT %s",
+    [
+     [
+      "material_item_versions",
+      "range",
+      "uk_material_item_version",
+      2,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0547": {
+  "source": "shared/catalog_service.py:67",
+  "key": "2c4195a9198e26084165",
+  "function": "add_slots",
+  "baseline": "SQL-0527",
+  "engine": "MySQL",
+  "decision": "素材预览和槽位按版本批取，解码前要限制大小。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_item_version",
+  "variants": [
+   [
+    "SELECT item_id,item_version,CASE WHEN OCTET_LENGTH(COALESCE(JSON_EXTRACT(descriptor,'$.metadata.slots'),JSON_ARRAY()))<=%s THEN COALESCE(JSON_EXTRACT(descriptor,'$.metadata.slots'),JSON_ARRAY()) END AS slots FROM material_item_versions FORCE INDEX(uk_material_item_version) WHERE (item_id,item_version) IN %s AND is_deleted=0 LIMIT %s",
+    [
+     [
+      "material_item_versions",
+      "range",
+      "uk_material_item_version",
+      2,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0548": {
+  "source": "shared/catalog_service.py:114",
+  "key": "1f669848bb47300f1c4e",
+  "function": "get_version",
+  "baseline": "SQL-0528",
+  "engine": "MySQL",
+  "decision": "素材预览和槽位按版本批取，解码前要限制大小。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_item_version(item_id=,item_version=)",
+  "variants": [
+   [
+    "SELECT descriptor FROM material_item_versions WHERE item_id=%s AND item_version=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ }
+}

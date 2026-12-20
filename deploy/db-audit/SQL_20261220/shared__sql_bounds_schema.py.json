@@ -1,0 +1,72 @@
+{
+ "SQL-1318": {
+  "source": "shared/sql_bounds_schema.py:32",
+  "key": "f67b785eaa6cabcf6f4b",
+  "function": "verify",
+  "baseline": "SQL-1292",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。启动前核对索引和生成表达式",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "220"
+ },
+ "SQL-1319": {
+  "source": "shared/sql_bounds_schema.py:38",
+  "key": "089a7fa24a0e36151576",
+  "function": "verify",
+  "baseline": "SQL-1293",
+  "engine": "MySQL",
+  "decision": "启动前核对索引和生成表达式。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY,catalog_id,name,schema_id,table_id",
+  "variants": [
+   [
+    "SELECT GENERATION_EXPRESSION,COLUMN_TYPE,EXTRA FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='conversation_events' AND COLUMN_NAME='progress_item_hash'",
+    [
+     [
+      "cat",
+      "index",
+      "name",
+      1,
+      "Using index"
+     ],
+     [
+      "sch",
+      "eq_ref",
+      "catalog_id",
+      1,
+      "Using index"
+     ],
+     [
+      "tbl",
+      "eq_ref",
+      "schema_id",
+      1,
+      "Using where"
+     ],
+     [
+      "col",
+      "eq_ref",
+      "table_id",
+      1,
+      "Using where"
+     ],
+     [
+      "coll",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      null
+     ],
+     [
+      "cs",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "99"
+ }
+}

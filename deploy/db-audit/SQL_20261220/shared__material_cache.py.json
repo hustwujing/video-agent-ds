@@ -1,0 +1,479 @@
+{
+ "SQL-0767": {
+  "source": "shared/material_cache.py:36",
+  "key": "0eb6c017225861670f6f",
+  "function": "_initialize",
+  "baseline": "SQL-0746",
+  "engine": "SQLite",
+  "decision": "本地版本缓存可重建，空间计数须原子，清理按 LRU 和活引用保护。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "PRAGMA journal_mode=WAL",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0768": {
+  "source": "shared/material_cache.py:36",
+  "key": "379b1f160bf4c1a26799",
+  "function": "_initialize",
+  "baseline": "SQL-0747",
+  "engine": "SQLite",
+  "decision": "本地版本缓存可重建，空间计数须原子，清理按 LRU 和活引用保护。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "PRAGMA synchronous=FULL",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0769": {
+  "source": "shared/material_cache.py:36",
+  "key": "35489d68291380591ca5",
+  "function": "_initialize",
+  "baseline": "SQL-0748",
+  "engine": "SQLite",
+  "decision": "本地版本缓存可重建，空间计数须原子，清理按 LRU 和活引用保护。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "PRAGMA busy_timeout=5000",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0770": {
+  "source": "shared/material_cache.py:37",
+  "key": "10ea9dcdc62787a5e052",
+  "function": "_initialize",
+  "baseline": "SQL-0749",
+  "engine": "SQLite",
+  "decision": "本地版本缓存可重建，空间计数须原子，清理按 LRU 和活引用保护。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "CREATE TABLE IF NOT EXISTS cache_meta(schema_version INTEGER NOT NULL,reconciled_at INTEGER NOT NULL,total_ready_bytes INTEGER NOT NULL); CREATE TABLE IF NOT EXISTS package_cache(id INTEGER PRIMARY KEY AUTOINCREMENT,item_id INTEGER NOT NULL,item_version INTEGER NOT NULL, content_sha256 TEXT NOT NULL,package_path TEXT NOT NULL,size_bytes INTEGER NOT NULL DEFAULT 0,state TEXT NOT NULL, last_access_at INTEGER NOT NULL,download_started_at INTEGER,ready_at INTEGER,retry_after INTEGER,error_code TEXT,error_message TEXT, UNIQUE(item_id,item_version)); CREATE INDEX IF NOT EXISTS ix_package_cache_lru ON package_cache(state,last_access_at,id);",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0771": {
+  "source": "shared/material_cache.py:46",
+  "key": "b23ab89ea664aa0c930e",
+  "function": "_initialize",
+  "baseline": "SQL-0750",
+  "engine": "SQLite",
+  "decision": "本地版本缓存可重建，空间计数须原子，清理按 LRU 和活引用保护。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "PRAGMA user_version",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0772": {
+  "source": "shared/material_cache.py:50",
+  "key": "a9e150f8c15c91245bec",
+  "function": "_initialize",
+  "baseline": "SQL-0751",
+  "engine": "SQLite",
+  "decision": "本地版本缓存可重建，空间计数须原子，清理按 LRU 和活引用保护。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "DELETE FROM cache_meta",
+    [
+     "sqlite opcodes",
+     5
+    ]
+   ]
+  ]
+ },
+ "SQL-0773": {
+  "source": "shared/material_cache.py:51",
+  "key": "9500d4df1de9a8317cbe",
+  "function": "_initialize",
+  "baseline": "SQL-0752",
+  "engine": "SQLite",
+  "decision": "本地版本缓存可重建，空间计数须原子，清理按 LRU 和活引用保护。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "INSERT INTO cache_meta(rowid,schema_version,reconciled_at,total_ready_bytes) VALUES(1,?,?,COALESCE((SELECT SUM(size_bytes) FROM package_cache WHERE state='ready'),0))",
+    [
+     [
+      6,
+      0,
+      0,
+      "SCALAR SUBQUERY 1"
+     ],
+     [
+      12,
+      6,
+      0,
+      "SEARCH package_cache USING INDEX ix_package_cache_lru (state=?)"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0774": {
+  "source": "shared/material_cache.py:57",
+  "key": "0660c40df797bb9f84ae",
+  "function": "_initialize",
+  "baseline": "SQL-0753",
+  "engine": "SQLite",
+  "decision": "本地版本缓存可重建，空间计数须原子，清理按 LRU 和活引用保护。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "CREATE TRIGGER IF NOT EXISTS cache_bytes_insert AFTER INSERT ON package_cache BEGIN SELECT RAISE(ABORT,'cache byte projection missing') WHERE NOT EXISTS(SELECT 1 FROM cache_meta WHERE rowid=1); UPDATE cache_meta SET total_ready_bytes=total_ready_bytes+(CASE WHEN NEW.state='ready' THEN NEW.size_bytes ELSE 0 END) WHERE rowid=1; SELECT RAISE(ABORT,'cache byte projection underflow') WHERE (SELECT total_ready_bytes FROM cache_meta WHERE rowid=1)<0; END",
+    "executescript"
+   ],
+   [
+    "CREATE TRIGGER IF NOT EXISTS cache_bytes_update AFTER UPDATE ON package_cache BEGIN SELECT RAISE(ABORT,'cache byte projection missing') WHERE NOT EXISTS(SELECT 1 FROM cache_meta WHERE rowid=1); UPDATE cache_meta SET total_ready_bytes=total_ready_bytes+((CASE WHEN NEW.state='ready' THEN NEW.size_bytes ELSE 0 END)-(CASE WHEN OLD.state='ready' THEN OLD.size_bytes ELSE 0 END)) WHERE rowid=1; SELECT RAISE(ABORT,'cache byte projection underflow') WHERE (SELECT total_ready_bytes FROM cache_meta WHERE rowid=1)<0; END",
+    "executescript"
+   ],
+   [
+    "CREATE TRIGGER IF NOT EXISTS cache_bytes_delete AFTER DELETE ON package_cache BEGIN SELECT RAISE(ABORT,'cache byte projection missing') WHERE NOT EXISTS(SELECT 1 FROM cache_meta WHERE rowid=1); UPDATE cache_meta SET total_ready_bytes=total_ready_bytes+(-(CASE WHEN OLD.state='ready' THEN OLD.size_bytes ELSE 0 END)) WHERE rowid=1; SELECT RAISE(ABORT,'cache byte projection underflow') WHERE (SELECT total_ready_bytes FROM cache_meta WHERE rowid=1)<0; END",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0775": {
+  "source": "shared/material_cache.py:61",
+  "key": "496e4152006de88e1489",
+  "function": "_initialize",
+  "baseline": "SQL-0754",
+  "engine": "SQLite",
+  "decision": "本地版本缓存可重建，空间计数须原子，清理按 LRU 和活引用保护。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "UPDATE package_cache SET state='error',error_code='interrupted_download',error_message='进程退出时下载尚未完成',retry_after=? WHERE state='downloading'",
+    [
+     [
+      4,
+      0,
+      0,
+      "SEARCH package_cache USING COVERING INDEX ix_package_cache_lru (state=?)"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0776": {
+  "source": "shared/material_cache.py:62",
+  "key": "cf0c45a114aed5b2f1b7",
+  "function": "_initialize",
+  "baseline": "SQL-0755",
+  "engine": "SQLite",
+  "decision": "本地版本缓存可重建，空间计数须原子，清理按 LRU 和活引用保护。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "PRAGMA user_version=2",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0777": {
+  "source": "shared/material_cache.py:63",
+  "key": "ea33ee760544d83e66f6",
+  "function": "_initialize",
+  "baseline": "SQL-0756",
+  "engine": "SQLite",
+  "decision": "本地版本缓存可重建，空间计数须原子，清理按 LRU 和活引用保护。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "PRAGMA quick_check",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0778": {
+  "source": "shared/material_cache.py:90",
+  "key": "6b8ad169da083ecd9b05",
+  "function": "connect",
+  "baseline": "SQL-0757",
+  "engine": "SQLite",
+  "decision": "本地版本缓存可重建，空间计数须原子，清理按 LRU 和活引用保护。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "PRAGMA busy_timeout=5000",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0779": {
+  "source": "shared/material_cache.py:100",
+  "key": "7a6ae7827adc34fd30a4",
+  "function": "report",
+  "baseline": "SQL-0758",
+  "engine": "MySQL",
+  "decision": "本地版本缓存可重建，空间计数须原子，清理按 LRU 和活引用保护。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_material_process_cache(node,item_id,item_version)",
+  "variants": [
+   [
+    "INSERT INTO material_process_cache_status(node,service,pid,item_id,item_version,state,last_access_at,error) VALUES(%s,%s,%s,%s,%s,%s,FROM_UNIXTIME(%s),%s) ON DUPLICATE KEY UPDATE service=VALUES(service),pid=VALUES(pid),state=VALUES(state),last_access_at=VALUES(last_access_at),error=VALUES(error),is_deleted=0,mtime=NOW()",
+    [
+     [
+      "material_process_cache_status",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0780": {
+  "source": "shared/material_cache.py:150",
+  "key": "06a8e36a284876b30ab7",
+  "function": "ensure",
+  "baseline": "SQL-0759",
+  "engine": "MySQL",
+  "decision": "本地版本缓存可重建，空间计数须原子，清理按 LRU 和活引用保护。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_item_version(item_id=,item_version=)",
+  "variants": [
+   [
+    "SELECT descriptor,content_sha256 FROM material_item_versions WHERE item_id=%s AND item_version=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0781": {
+  "source": "shared/material_cache.py:152",
+  "key": "3ba4b190c35bfebddd78",
+  "function": "ensure",
+  "baseline": "SQL-0760",
+  "engine": "MySQL",
+  "decision": "本地版本缓存可重建，空间计数须原子，清理按 LRU 和活引用保护。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_revocation_active",
+  "variants": [
+   [
+    "SELECT 1 FROM material_revocations WHERE item_id=%s AND (item_version IS NULL OR item_version=%s) AND is_deleted=0 LIMIT 1",
+    [
+     [
+      "material_revocations",
+      "ref",
+      "idx_material_revocation_active",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0782": {
+  "source": "shared/material_cache.py:161",
+  "key": "7db8109ec0228644294f",
+  "function": "ensure",
+  "baseline": "SQL-0761",
+  "engine": "SQLite",
+  "decision": "本地版本缓存可重建，空间计数须原子，清理按 LRU 和活引用保护。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "SELECT state,package_path,last_access_at,content_sha256 FROM package_cache WHERE item_id=? AND item_version=?",
+    [
+     [
+      3,
+      0,
+      0,
+      "SEARCH package_cache USING INDEX sqlite_autoindex_package_cache_1 (item_id=? AND item_version=?)"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0783": {
+  "source": "shared/material_cache.py:164",
+  "key": "7fe09d09a169a8b8383b",
+  "function": "ensure",
+  "baseline": "SQL-0762",
+  "engine": "SQLite",
+  "decision": "本地版本缓存可重建，空间计数须原子，清理按 LRU 和活引用保护。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "UPDATE package_cache SET last_access_at=? WHERE item_id=? AND item_version=?",
+    [
+     [
+      5,
+      0,
+      0,
+      "SEARCH package_cache USING INDEX sqlite_autoindex_package_cache_1 (item_id=? AND item_version=?)"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0784": {
+  "source": "shared/material_cache.py:168",
+  "key": "a08090fdbf96d6f2c559",
+  "function": "ensure",
+  "baseline": "SQL-0763",
+  "engine": "SQLite",
+  "decision": "本地版本缓存可重建，空间计数须原子，清理按 LRU 和活引用保护。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "INSERT INTO package_cache(item_id,item_version,content_sha256,package_path,state,last_access_at,download_started_at) VALUES(?,?,?,?, 'downloading',?,?) ON CONFLICT(item_id,item_version) DO UPDATE SET content_sha256=excluded.content_sha256,package_path=excluded.package_path,state='downloading',download_started_at=excluded.download_started_at,error_code=NULL,error_message=NULL",
+    [
+     "sqlite opcodes",
+     229
+    ]
+   ]
+  ]
+ },
+ "SQL-0785": {
+  "source": "shared/material_cache.py:190",
+  "key": "355a56c8cbadf1f7266f",
+  "function": "ensure",
+  "baseline": "SQL-0764",
+  "engine": "SQLite",
+  "decision": "本地版本缓存可重建，空间计数须原子，清理按 LRU 和活引用保护。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "UPDATE package_cache SET state='ready',size_bytes=?,last_access_at=?,ready_at=?,error_code=NULL,error_message=NULL WHERE item_id=? AND item_version=?",
+    [
+     [
+      5,
+      0,
+      0,
+      "SEARCH package_cache USING INDEX sqlite_autoindex_package_cache_1 (item_id=? AND item_version=?)"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0786": {
+  "source": "shared/material_cache.py:196",
+  "key": "c1f5707cdbea2a783f1c",
+  "function": "ensure",
+  "baseline": "SQL-0765",
+  "engine": "SQLite",
+  "decision": "本地版本缓存可重建，空间计数须原子，清理按 LRU 和活引用保护。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "UPDATE package_cache SET state='error',retry_after=?,error_code=?,error_message=? WHERE item_id=? AND item_version=?",
+    [
+     [
+      5,
+      0,
+      0,
+      "SEARCH package_cache USING INDEX sqlite_autoindex_package_cache_1 (item_id=? AND item_version=?)"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0787": {
+  "source": "shared/material_cache.py:227",
+  "key": "b960933cefe5d397a581",
+  "function": "cleanup",
+  "baseline": "SQL-0766",
+  "engine": "SQLite",
+  "decision": "本地版本缓存可重建，空间计数须原子，清理按 LRU 和活引用保护。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "SELECT total_ready_bytes FROM cache_meta WHERE rowid=1",
+    [
+     [
+      2,
+      0,
+      0,
+      "SEARCH cache_meta USING INTEGER PRIMARY KEY (rowid=?)"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0788": {
+  "source": "shared/material_cache.py:230",
+  "key": "c214c2e2a02667d6a839",
+  "function": "cleanup",
+  "baseline": "SQL-0767",
+  "engine": "SQLite",
+  "decision": "本地版本缓存可重建，空间计数须原子，清理按 LRU 和活引用保护。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "SELECT item_id,item_version,package_path,size_bytes,last_access_at FROM package_cache WHERE state='ready' ORDER BY last_access_at,id LIMIT ?",
+    [
+     [
+      7,
+      0,
+      0,
+      "SEARCH package_cache USING INDEX ix_package_cache_lru (state=?)"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0789": {
+  "source": "shared/material_cache.py:242",
+  "key": "7d54607afe57d1396517",
+  "function": "cleanup",
+  "baseline": "SQL-0768",
+  "engine": "SQLite",
+  "decision": "本地版本缓存可重建，空间计数须原子，清理按 LRU 和活引用保护。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "SELECT item_id,item_version,package_path,size_bytes,last_access_at FROM package_cache WHERE item_id=? AND item_version=? AND state='ready'",
+    [
+     [
+      3,
+      0,
+      0,
+      "SEARCH package_cache USING INDEX sqlite_autoindex_package_cache_1 (item_id=? AND item_version=?)"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0790": {
+  "source": "shared/material_cache.py:259",
+  "key": "b58dbc2ead2df07e62c1",
+  "function": "cleanup",
+  "baseline": "SQL-0769",
+  "engine": "SQLite",
+  "decision": "本地版本缓存可重建，空间计数须原子，清理按 LRU 和活引用保护。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "UPDATE package_cache SET state='absent',size_bytes=0,package_path='',last_access_at=? WHERE item_id=? AND item_version=?",
+    [
+     [
+      5,
+      0,
+      0,
+      "SEARCH package_cache USING INDEX sqlite_autoindex_package_cache_1 (item_id=? AND item_version=?)"
+     ]
+    ]
+   ]
+  ]
+ }
+}

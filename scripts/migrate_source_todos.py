@@ -25,7 +25,7 @@ def apply():
     # Check all existing settings and child tables together before any DDL.
     settings.install_tables(TABLES, appended_columns={'storyboard_tasks': STORYBOARD_SETTINGS,
                                                       'material_search_index_builds': INDEX_ENCODER},
-        appended_indexes={'approvals':'ix_approval_run_status (conversation_id,run_id,is_deleted,status,pk_id)'},
+        appended_indexes={'approvals':"ix_approval_run_status (conversation_id,run_id,is_deleted,status,pk_id) COMMENT '按对话和项目查询审批状态'"},
         modified_columns={'research_selection_groups':(RESEARCH_STATE_OLD,RESEARCH_STATE_NEW)})
     settings.initialize_policies()
 

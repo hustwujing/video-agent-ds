@@ -210,13 +210,17 @@ def advance(cur, cid, owner_id, finished_turn):
 
 
 def queued_cancel(cur, cid, owner_id, tid):
+    queued_cancel_many(cur, cid, owner_id, {tid})
+
+
+def queued_cancel_many(cur, cid, owner_id, ids):
     account = owner(cur, owner_id, lock=True)
     cur.execute('SELECT * FROM director_conversation_queue WHERE conversation_id=%s AND is_deleted=0 FOR UPDATE', (cid,))
     row = cur.fetchone()
     if not row:
         return
-    if row['state'] == 'ready' and row['head_turn_id'] == tid:
-        advance(cur, cid, owner_id, tid)
+    if row['state'] == 'ready' and row['head_turn_id'] in ids:
+        advance(cur, cid, owner_id, row['head_turn_id'])
     else:
         high = _priority(cur, cid)
         if high != bool(row['is_priority']):

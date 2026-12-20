@@ -1,0 +1,181 @@
+{
+ "SQL-0482": {
+  "source": "shared/admission.py:23",
+  "key": "e6007392d05b3fa07849",
+  "function": "check",
+  "baseline": "SQL-0464",
+  "engine": "MySQL",
+  "decision": "准入按全局与账号累计，已结束历史不得扩大在线检查。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_queue_admission_scope(category,owner_id)",
+  "variants": [
+   [
+    "INSERT INTO queue_admission_usage(category,owner_id) VALUES(%s,'') ON DUPLICATE KEY UPDATE id=id",
+    [
+     [
+      "queue_admission_usage",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "363"
+ },
+ "SQL-0483": {
+  "source": "shared/admission.py:24",
+  "key": "a1af05e396ea8959b394",
+  "function": "check",
+  "baseline": "SQL-0465",
+  "engine": "MySQL",
+  "decision": "准入按全局与账号累计，已结束历史不得扩大在线检查。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_queue_admission_scope(category=,owner_id=)",
+  "variants": [
+   [
+    "SELECT active_count FROM queue_admission_usage WHERE category=%s AND owner_id='' FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "363"
+ },
+ "SQL-0484": {
+  "source": "shared/admission.py:26",
+  "key": "47262402b38ffc81e6fa",
+  "function": "check",
+  "baseline": "SQL-0466",
+  "engine": "MySQL",
+  "decision": "准入按全局与账号累计，已结束历史不得扩大在线检查。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_queue_admission_scope(category=,owner_id=)",
+  "variants": [
+   [
+    "SELECT active_count FROM queue_admission_usage WHERE category=%s AND owner_id=%s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "363"
+ },
+ "SQL-0485": {
+  "source": "shared/admission.py:33",
+  "key": "4f2f507661f29dcfea1a",
+  "function": "check",
+  "baseline": "SQL-0467",
+  "engine": "MySQL",
+  "decision": "准入按全局与账号累计，已结束历史不得扩大在线检查。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_turn_queue(status=,source=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT COALESCE(TIMESTAMPDIFF(SECOND,MIN(created_at),NOW(6)),0) AS oldest FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='queued' AND source=%s UNION ALL SELECT COALESCE(TIMESTAMPDIFF(SECOND,MIN(created_at),NOW(6)),0) AS oldest FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='queued' AND source=%s UNION ALL SELECT COALESCE(TIMESTAMPDIFF(SECOND,MIN(created_at),NOW(6)),0) AS oldest FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='queued' AND source=%s UNION ALL SELECT COALESCE(TIMESTAMPDIFF(SECOND,MIN(created_at),NOW(6)),0) AS oldest FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='queued' AND source=%s UNION ALL SELECT COALESCE(TIMESTAMPDIFF(SECOND,MIN(created_at),NOW(6)),0) AS oldest FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='queued' AND source=%s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "No matching min/max row"
+     ],
+     [
+      null,
+      null,
+      null,
+      null,
+      "No matching min/max row"
+     ],
+     [
+      null,
+      null,
+      null,
+      null,
+      "No matching min/max row"
+     ],
+     [
+      null,
+      null,
+      null,
+      null,
+      "No matching min/max row"
+     ],
+     [
+      null,
+      null,
+      null,
+      null,
+      "No matching min/max row"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "265"
+ },
+ "SQL-0486": {
+  "source": "shared/admission.py:36",
+  "key": "11d3cdf5c4f7cc02d9e0",
+  "function": "check",
+  "baseline": "SQL-0468",
+  "engine": "MySQL",
+  "decision": "准入按全局与账号累计，已结束历史不得扩大在线检查。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_media_queue_deadline(status=,is_deleted=,admission_category=) / ix_media_admission_age(admission_category=,status=,is_deleted=) / ix_media_claim(status=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT COALESCE(TIMESTAMPDIFF(SECOND,MIN(created_at),NOW(6)),0) AS oldest FROM media_jobs FORCE INDEX(ix_media_admission_age) WHERE admission_category=%s AND is_deleted=0 AND status='queued'",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "No matching min/max row"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "98"
+ },
+ "SQL-0487": {
+  "source": "shared/admission.py:50",
+  "key": "5f523872d83e49f12e48",
+  "function": "check",
+  "baseline": "SQL-0469",
+  "engine": "MySQL",
+  "decision": "准入按全局与账号累计，已结束历史不得扩大在线检查。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 验证 状态查询对照中未见与 C7 相同的扫描放大，仅限 statusprobe.json 的指定分布与参数",
+  "access": "ix_provider_state",
+  "variants": [
+   [
+    "SELECT COUNT(*) AS n FROM (SELECT pk_id FROM provider_attempts FORCE INDEX (ix_provider_state) WHERE state IN ('submitting','accepted','unknown') LIMIT %s) AS bounded",
+    [
+     [
+      "<derived2>",
+      "ALL",
+      null,
+      2,
+      null
+     ],
+     [
+      "provider_attempts",
+      "index",
+      "ix_provider_state",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "21"
+ }
+}

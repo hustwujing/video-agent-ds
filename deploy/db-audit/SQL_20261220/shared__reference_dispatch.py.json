@@ -1,0 +1,122 @@
+{
+ "SQL-1157": {
+  "source": "shared/reference_dispatch.py:12",
+  "key": "f5da812bd3122e9778e5",
+  "function": "withdraw",
+  "baseline": "SQL-1132",
+  "engine": "MySQL",
+  "decision": "参考调度绑定确认组，撤销或重选不能启动旧候选。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_reference_dispatch_group",
+  "variants": [
+   [
+    "UPDATE reference_analysis_dispatches FORCE INDEX(idx_reference_dispatch_group) SET state='withdrawn',mtime=NOW(6) WHERE conversation_id=%s AND group_id=%s AND state='pending' AND is_deleted=0",
+    [
+     [
+      "reference_analysis_dispatches",
+      "range",
+      "idx_reference_dispatch_group",
+      1,
+      "Using where; Using temporary"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "30"
+ },
+ "SQL-1158": {
+  "source": "shared/reference_dispatch.py:25",
+  "key": "331c85a99e4dcf722cf2",
+  "function": "selected",
+  "baseline": "SQL-1133",
+  "engine": "MySQL",
+  "decision": "参考调度绑定确认组，撤销或重选不能启动旧候选。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_reference_dispatch(conversation_id,ref_id)",
+  "variants": [
+   [
+    "INSERT INTO reference_analysis_dispatches(conversation_id,ref_id,group_id,confirmation_gate_id,confirmation_revision,state) VALUES(%s,%s,%s,%s,%s,'pending') ON DUPLICATE KEY UPDATE group_id=IF(state='attempted',group_id,VALUES(group_id)),confirmation_gate_id=IF(state='attempted',confirmation_gate_id,VALUES(confirmation_gate_id)),confirmation_revision=IF(state='attempted',confirmation_revision,VALUES(confirmation_revision)),state=IF(state='attempted',state,'pending'),mtime=NOW(6)",
+    [
+     [
+      "reference_analysis_dispatches",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "26"
+ },
+ "SQL-1159": {
+  "source": "shared/reference_dispatch.py:37",
+  "key": "a5bfc9c9d66fcbdc8ee1",
+  "function": "allows",
+  "baseline": "SQL-1134",
+  "engine": "MySQL",
+  "decision": "参考调度绑定确认组，撤销或重选不能启动旧候选。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_reference_dispatch(conversation_id=,ref_id=) / idx_reference_dispatch_page(conversation_id=,is_deleted=) / idx_reference_dispatch_pending(conversation_id=)",
+  "variants": [
+   [
+    "SELECT state,confirmation_gate_id,confirmation_revision FROM reference_analysis_dispatches WHERE conversation_id=%s AND ref_id=%s AND is_deleted=0 LIMIT 1",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "23"
+ },
+ "SQL-1160": {
+  "source": "shared/reference_dispatch.py:47",
+  "key": "5973f3e546ec0ede5801",
+  "function": "accepted",
+  "baseline": "SQL-1135",
+  "engine": "MySQL",
+  "decision": "参考调度绑定确认组，撤销或重选不能启动旧候选。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_reference_dispatch(conversation_id,ref_id)",
+  "variants": [
+   [
+    "INSERT INTO reference_analysis_dispatches(conversation_id,ref_id,state,first_job_id) VALUES(%s,%s,'attempted',%s) ON DUPLICATE KEY UPDATE mtime=IF(state='attempted',mtime,NOW(6)),first_job_id=COALESCE(first_job_id,VALUES(first_job_id)),state='attempted'",
+    [
+     [
+      "reference_analysis_dispatches",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "18"
+ },
+ "SQL-1161": {
+  "source": "shared/reference_dispatch.py:55",
+  "key": "cf1176c2a63a365ff186",
+  "function": "pending",
+  "baseline": "SQL-1136",
+  "engine": "MySQL",
+  "decision": "参考调度绑定确认组，撤销或重选不能启动旧候选。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_reference_dispatch_pending",
+  "variants": [
+   [
+    "SELECT ref_id FROM reference_analysis_dispatches FORCE INDEX(idx_reference_dispatch_pending) WHERE conversation_id=%s AND state='pending' AND is_deleted=0 ORDER BY id LIMIT %s",
+    [
+     [
+      "reference_analysis_dispatches",
+      "ref",
+      "idx_reference_dispatch_pending",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "14"
+ }
+}

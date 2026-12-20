@@ -1,0 +1,26 @@
+{
+ "SQL-1133": {
+  "source": "shared/priority_cache.py:188",
+  "key": "4511017666c9dd9121fa",
+  "function": "Refresher.refresh",
+  "baseline": "SQL-1108",
+  "engine": "MySQL",
+  "decision": "优先级版本以数据库为准，缓存失效不能改变业务权限。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_account_priority_refresh",
+  "variants": [
+   [
+    "SELECT pk_id,id,message_priority,priority_version FROM accounts FORCE INDEX(idx_account_priority_refresh) WHERE message_priority=1 AND is_deleted=0 AND pk_id>%s ORDER BY pk_id LIMIT %s",
+    [
+     [
+      "accounts",
+      "range",
+      "idx_account_priority_refresh",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ }
+}

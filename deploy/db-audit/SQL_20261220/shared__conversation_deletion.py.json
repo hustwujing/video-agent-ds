@@ -1,0 +1,1190 @@
+{
+ "SQL-0565": {
+  "source": "shared/conversation_deletion.py:45",
+  "key": "f9b3fb3ac50b82481778",
+  "function": "_page",
+  "baseline": "SQL-0545",
+  "engine": "MySQL",
+  "decision": "36 个动态清理分支逐一核对，四个深历史路径有新覆盖键。每事务一批，使用原表单调主键和会话范围，受 CONVERSATION_DELETE_BATCH_SIZE 限制。仅跳过连续带索引的空页。未决供应商、引用、计数、游标和最终化均按原状态机恢复。",
+  "access": "PRIMARY,idx_agent_settings_receipt_page,idx_catalog_selection_page,idx_conversation_agent_page,idx_design_review_page,idx_discovery_conversation,idx_material_task_conversation,idx_reference_dispatch_page,idx_research_candidate_page,idx_research_group_page,idx_scriptwriter_conversation,idx_scriptwriter_operation_conversation,idx_storyboard_conversation,idx_storyboard_operation_conversation,idx_video_analysis_conversation,idx_video_analysis_operation_conversation,ix_archive_approvals,ix_archive_conversation_events,ix_archive_conversation_workspace_files,ix_archive_media_jobs,ix_asset_upload_scope,ix_director_model_execution,ix_gateway_delete,ix_provider_conversation_state,uk_asset_conversation_name,uk_conversation_material_ref,uk_creative_plan,uk_generation_plan,uk_interaction_dedupe,uk_interaction_receipt,uk_reference_candidate,uk_turn_dedupe",
+  "variants": [
+   [
+    "SELECT id AS pk FROM material_task_refs WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "material_task_refs",
+      "ref",
+      "idx_material_task_conversation",
+      1,
+      "Using where; Using index; Using filesort"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS pk FROM conversation_material_refs WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "conversation_material_refs",
+      "ref",
+      "uk_conversation_material_ref",
+      1,
+      "Using index condition; Using where; Using filesort"
+     ]
+    ]
+   ],
+   [
+    "SELECT pk_id AS pk FROM tool_receipts WHERE conversation_id=%s AND is_deleted=0 AND pk_id>%s ORDER BY pk_id LIMIT %s",
+    [
+     [
+      "tool_receipts",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "SELECT pk_id AS pk FROM provider_attempts WHERE conversation_id=%s AND is_deleted=0 AND pk_id>%s ORDER BY pk_id LIMIT %s",
+    [
+     [
+      "provider_attempts",
+      "ref",
+      "ix_provider_conversation_state",
+      1,
+      "Using index condition; Using where; Using filesort"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS pk FROM discovery_model_attempts WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "discovery_model_attempts",
+      "ref",
+      "idx_discovery_conversation",
+      1,
+      "Using index condition; Using where; Using filesort"
+     ]
+    ]
+   ],
+   [
+    "SELECT pk_id AS pk FROM reference_candidates WHERE conversation_id=%s AND is_deleted=0 AND pk_id>%s ORDER BY pk_id LIMIT %s",
+    [
+     [
+      "reference_candidates",
+      "ref",
+      "uk_reference_candidate",
+      1,
+      "Using index condition; Using where; Using filesort"
+     ]
+    ]
+   ],
+   [
+    "SELECT pk_id AS pk FROM sandbox_agent_updates WHERE conversation_id=%s AND is_deleted=0 AND pk_id>%s ORDER BY pk_id LIMIT %s",
+    [
+     [
+      "sandbox_agent_updates",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS pk FROM model_gateway_requests WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "model_gateway_requests",
+      "index",
+      "ix_gateway_delete",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS pk FROM director_model_requests WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "director_model_requests",
+      "ref",
+      "ix_director_model_execution",
+      1,
+      "Using index condition; Using where; Using filesort"
+     ]
+    ]
+   ],
+   [
+    "SELECT pk_id AS pk FROM sandbox_agent_jobs WHERE conversation_id=%s AND is_deleted=0 AND pk_id>%s ORDER BY pk_id LIMIT %s",
+    [
+     [
+      "sandbox_agent_jobs",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS pk FROM interaction_gates WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "interaction_gates",
+      "ref",
+      "uk_interaction_dedupe",
+      1,
+      "Using index condition; Using where; Using filesort"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS pk FROM interaction_receipts WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "interaction_receipts",
+      "ref",
+      "uk_interaction_receipt",
+      1,
+      "Using index condition; Using where; Using filesort"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS pk FROM creative_plans WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "creative_plans",
+      "ref",
+      "uk_creative_plan",
+      1,
+      "Using index condition; Using where; Using filesort"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS pk FROM generation_plans WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "generation_plans",
+      "ref",
+      "uk_generation_plan",
+      1,
+      "Using index condition; Using where; Using filesort"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS pk FROM conversation_workspace_files FORCE INDEX(ix_archive_conversation_workspace_files) WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "conversation_workspace_files",
+      "index",
+      "ix_archive_conversation_workspace_files",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT pk_id AS pk FROM conversation_events FORCE INDEX(ix_archive_conversation_events) WHERE conversation_id=%s AND is_deleted=0 AND pk_id>%s ORDER BY pk_id LIMIT %s",
+    [
+     [
+      "conversation_events",
+      "index",
+      "ix_archive_conversation_events",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT pk_id AS pk FROM approvals FORCE INDEX(ix_archive_approvals) WHERE conversation_id=%s AND is_deleted=0 AND pk_id>%s ORDER BY pk_id LIMIT %s",
+    [
+     [
+      "approvals",
+      "index",
+      "ix_archive_approvals",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT pk_id AS pk FROM media_jobs FORCE INDEX(ix_archive_media_jobs) WHERE conversation_id=%s AND is_deleted=0 AND pk_id>%s ORDER BY pk_id LIMIT %s",
+    [
+     [
+      "media_jobs",
+      "index",
+      "ix_archive_media_jobs",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT pk_id AS pk FROM asset_uploads WHERE conversation_id=%s AND is_deleted=0 AND pk_id>%s ORDER BY pk_id LIMIT %s",
+    [
+     [
+      "asset_uploads",
+      "ref",
+      "ix_asset_upload_scope",
+      1,
+      "Using where; Using index; Using filesort"
+     ]
+    ]
+   ],
+   [
+    "SELECT pk_id AS pk FROM assets WHERE conversation_id=%s AND is_deleted=0 AND pk_id>%s ORDER BY pk_id LIMIT %s",
+    [
+     [
+      "assets",
+      "ref",
+      "uk_asset_conversation_name",
+      1,
+      "Using index condition; Using where; Using filesort"
+     ]
+    ]
+   ],
+   [
+    "SELECT sequence_id AS pk FROM turns WHERE conversation_id=%s AND is_deleted=0 AND sequence_id>%s ORDER BY sequence_id LIMIT %s",
+    [
+     [
+      "turns",
+      "ref",
+      "uk_turn_dedupe",
+      1,
+      "Using index condition; Using where; Using filesort"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS pk FROM conversation_activity_state WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS pk FROM storyboard_tasks WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "storyboard_tasks",
+      "index",
+      "idx_storyboard_conversation",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS pk FROM storyboard_operations WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "storyboard_operations",
+      "index",
+      "idx_storyboard_operation_conversation",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS pk FROM research_selection_groups FORCE INDEX(idx_research_group_page) WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "research_selection_groups",
+      "index",
+      "idx_research_group_page",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS pk FROM research_selection_candidates FORCE INDEX(idx_research_candidate_page) WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "research_selection_candidates",
+      "index",
+      "idx_research_candidate_page",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS pk FROM conversation_agent_settings FORCE INDEX(idx_conversation_agent_page) WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "conversation_agent_settings",
+      "index",
+      "idx_conversation_agent_page",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS pk FROM agent_settings_receipts FORCE INDEX(idx_agent_settings_receipt_page) WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "agent_settings_receipts",
+      "index",
+      "idx_agent_settings_receipt_page",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS pk FROM scriptwriter_tasks FORCE INDEX(idx_scriptwriter_conversation) WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "scriptwriter_tasks",
+      "index",
+      "idx_scriptwriter_conversation",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS pk FROM scriptwriter_operations FORCE INDEX(idx_scriptwriter_operation_conversation) WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "scriptwriter_operations",
+      "index",
+      "idx_scriptwriter_operation_conversation",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS pk FROM director_context_state FORCE INDEX(uk_director_context_conversation) WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS pk FROM reference_analysis_dispatches FORCE INDEX(idx_reference_dispatch_page) WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "reference_analysis_dispatches",
+      "index",
+      "idx_reference_dispatch_page",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS pk FROM catalog_character_selections FORCE INDEX(idx_catalog_selection_page) WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "catalog_character_selections",
+      "index",
+      "idx_catalog_selection_page",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS pk FROM design_review_states FORCE INDEX(idx_design_review_page) WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "design_review_states",
+      "index",
+      "idx_design_review_page",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS pk FROM video_analysis_tasks FORCE INDEX(idx_video_analysis_conversation) WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "video_analysis_tasks",
+      "index",
+      "idx_video_analysis_conversation",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS pk FROM video_analysis_operations FORCE INDEX(idx_video_analysis_operation_conversation) WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "video_analysis_operations",
+      "index",
+      "idx_video_analysis_operation_conversation",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "169",
+  "mysql_analyze_10000": [
+   "scan provider_attempts 1.0 1",
+   "scan provider_attempts 1.0 1",
+   "scan provider_attempts 1.0 1",
+   "scan provider_attempts 1.0 1",
+   "scan conversation_workspace_files 1.0 51",
+   "scan conversation_workspace_files 51.0 51",
+   "scan conversation_workspace_files 51.0 51",
+   "scan conversation_workspace_files 500.0 500",
+   "scan conversation_workspace_files 500.0 500",
+   "scan conversation_events 500.0 500",
+   "scan conversation_events 500.0 500",
+   "scan approvals 500.0 500",
+   "scan approvals 500.0 500",
+   "scan media_jobs 500.0 500",
+   "scan media_jobs 500.0 500"
+  ]
+ },
+ "SQL-0566": {
+  "source": "shared/conversation_deletion.py:51",
+  "key": "6bb756a4713059c6637e",
+  "function": "enqueue",
+  "baseline": "SQL-0546",
+  "engine": "MySQL",
+  "decision": "每事务一批，使用原表单调主键和会话范围，受 CONVERSATION_DELETE_BATCH_SIZE 限制。仅跳过连续带索引的空页。未决供应商、引用、计数、游标和最终化均按原状态机恢复。",
+  "access": "PRIMARY(id) / uk_conversation_deletion(conversation_id)",
+  "variants": [
+   [
+    "INSERT INTO conversation_deletion_jobs(conversation_id) VALUES(%s) ON DUPLICATE KEY UPDATE state='queued',next_at=NOW(6),is_deleted=0,error=NULL",
+    [
+     [
+      "conversation_deletion_jobs",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "12"
+ },
+ "SQL-0567": {
+  "source": "shared/conversation_deletion.py:66",
+  "key": "59dda98628796cf7d248",
+  "function": "_release_material_batch",
+  "baseline": "SQL-0547",
+  "engine": "MySQL",
+  "decision": "每事务一批，使用原表单调主键和会话范围，受 CONVERSATION_DELETE_BATCH_SIZE 限制。仅跳过连续带索引的空页。未决供应商、引用、计数、游标和最终化均按原状态机恢复。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT item_id,item_version,active FROM material_task_refs FORCE INDEX(PRIMARY) WHERE id>=%s AND id<=%s AND id IN (%s,%s) AND is_deleted=0 ORDER BY id FOR UPDATE",
+    [
+     [
+      "material_task_refs",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "SELECT item_id,item_version FROM conversation_material_refs FORCE INDEX(PRIMARY) WHERE id>=%s AND id<=%s AND id IN (%s,%s) AND is_deleted=0 ORDER BY id FOR UPDATE",
+    [
+     [
+      "conversation_material_refs",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-0568": {
+  "source": "shared/conversation_deletion.py:72",
+  "key": "e133ea26b1505f46fc70",
+  "function": "_release_material_batch",
+  "baseline": "SQL-0548",
+  "engine": "MySQL",
+  "decision": "每事务一批，使用原表单调主键和会话范围，受 CONVERSATION_DELETE_BATCH_SIZE 限制。仅跳过连续带索引的空页。未决供应商、引用、计数、游标和最终化均按原状态机恢复。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE material_task_refs FORCE INDEX(PRIMARY) SET active=0,released_at=COALESCE(released_at,NOW(6)),is_deleted=1,mtime=NOW(6) WHERE id>=%s AND id<=%s AND id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "material_task_refs",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0569": {
+  "source": "shared/conversation_deletion.py:77",
+  "key": "5b483e7c61ee152d9df5",
+  "function": "_release_material_batch",
+  "baseline": "SQL-0549",
+  "engine": "MySQL",
+  "decision": "每事务一批，使用原表单调主键和会话范围，受 CONVERSATION_DELETE_BATCH_SIZE 限制。仅跳过连续带索引的空页。未决供应商、引用、计数、游标和最终化均按原状态机恢复。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE conversation_material_refs FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE id>=%s AND id<=%s AND id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "conversation_material_refs",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0570": {
+  "source": "shared/conversation_deletion.py:87",
+  "key": "ae1edc594ff463e23ad8",
+  "function": "_finalize_one",
+  "baseline": "SQL-0550",
+  "engine": "MySQL",
+  "decision": "每事务一批，使用原表单调主键和会话范围，受 CONVERSATION_DELETE_BATCH_SIZE 限制。仅跳过连续带索引的空页。未决供应商、引用、计数、游标和最终化均按原状态机恢复。",
+  "access": "idx_conversation_deletion_due",
+  "variants": [
+   [
+    "SELECT id,conversation_id FROM conversation_deletion_jobs FORCE INDEX(idx_conversation_deletion_due) WHERE state='finalizing' AND is_deleted=0 AND next_at<=NOW(6) ORDER BY next_at,id LIMIT 1",
+    [
+     [
+      "conversation_deletion_jobs",
+      "range",
+      "idx_conversation_deletion_due",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "164"
+ },
+ "SQL-0571": {
+  "source": "shared/conversation_deletion.py:93",
+  "key": "6d7d8e43c1fc19d5d224",
+  "function": "_finalize_one",
+  "baseline": "SQL-0551",
+  "engine": "MySQL",
+  "decision": "每事务一批，使用原表单调主键和会话范围，受 CONVERSATION_DELETE_BATCH_SIZE 限制。仅跳过连续带索引的空页。未决供应商、引用、计数、游标和最终化均按原状态机恢复。",
+  "access": "uk_conversation_id",
+  "variants": [
+   [
+    "UPDATE conversations SET deletion_state='deleted',mtime=NOW(6) WHERE id=%s AND is_deleted=1",
+    [
+     [
+      "conversations",
+      "range",
+      "uk_conversation_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "8"
+ },
+ "SQL-0572": {
+  "source": "shared/conversation_deletion.py:96",
+  "key": "86bbb246e7520472b9dc",
+  "function": "_finalize_one",
+  "baseline": "SQL-0552",
+  "engine": "MySQL",
+  "decision": "每事务一批，使用原表单调主键和会话范围，受 CONVERSATION_DELETE_BATCH_SIZE 限制。仅跳过连续带索引的空页。未决供应商、引用、计数、游标和最终化均按原状态机恢复。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE conversation_deletion_jobs SET state='done',table_name=NULL,last_pk=0,error=NULL,mtime=NOW(6) WHERE id=%s AND state='finalizing' AND is_deleted=0",
+    [
+     [
+      "conversation_deletion_jobs",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "8"
+ },
+ "SQL-0573": {
+  "source": "shared/conversation_deletion.py:108",
+  "key": "25bd2a2e94e5732d3cf7",
+  "function": "_defer_unresolved",
+  "baseline": "SQL-0553",
+  "engine": "MySQL",
+  "decision": "每事务一批，使用原表单调主键和会话范围，受 CONVERSATION_DELETE_BATCH_SIZE 限制。仅跳过连续带索引的空页。未决供应商、引用、计数、游标和最终化均按原状态机恢复。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE conversation_deletion_jobs SET next_at=NOW(6)+INTERVAL %s SECOND,error='provider_reconciliation_pending',mtime=NOW(6) WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "conversation_deletion_jobs",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0574": {
+  "source": "shared/conversation_deletion.py:119",
+  "key": "8c9d38fef75fcede8eec",
+  "function": "process_one",
+  "baseline": "SQL-0554",
+  "engine": "MySQL",
+  "decision": "每事务一批，使用原表单调主键和会话范围，受 CONVERSATION_DELETE_BATCH_SIZE 限制。仅跳过连续带索引的空页。未决供应商、引用、计数、游标和最终化均按原状态机恢复。",
+  "access": "idx_conversation_deletion_due",
+  "variants": [
+   [
+    "(SELECT id,conversation_id,table_name,last_pk,next_at FROM conversation_deletion_jobs FORCE INDEX(idx_conversation_deletion_due) WHERE state=%s AND is_deleted=0 AND next_at<=NOW(6) ORDER BY next_at,id LIMIT 1 FOR UPDATE SKIP LOCKED) UNION ALL (SELECT id,conversation_id,table_name,last_pk,next_at FROM conversation_deletion_jobs FORCE INDEX(idx_conversation_deletion_due) WHERE state=%s AND is_deleted=0 AND next_at<=NOW(6) ORDER BY next_at,id LIMIT 1 FOR UPDATE SKIP LOCKED)",
+    [
+     [
+      "conversation_deletion_jobs",
+      "range",
+      "idx_conversation_deletion_due",
+      1,
+      "Using index condition"
+     ],
+     [
+      "conversation_deletion_jobs",
+      "range",
+      "idx_conversation_deletion_due",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "163"
+ },
+ "SQL-0575": {
+  "source": "shared/conversation_deletion.py:141",
+  "key": "f4d38c51042d7d6cf14f",
+  "function": "process_one",
+  "baseline": "SQL-0555",
+  "engine": "MySQL",
+  "decision": "每事务一批，使用原表单调主键和会话范围，受 CONVERSATION_DELETE_BATCH_SIZE 限制。仅跳过连续带索引的空页。未决供应商、引用、计数、游标和最终化均按原状态机恢复。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE tool_receipts FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE pk_id>=%s AND pk_id<=%s AND pk_id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "tool_receipts",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE provider_attempts FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE pk_id>=%s AND pk_id<=%s AND pk_id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "provider_attempts",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE discovery_model_attempts FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE id>=%s AND id<=%s AND id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "discovery_model_attempts",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE reference_candidates FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE pk_id>=%s AND pk_id<=%s AND pk_id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "reference_candidates",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE sandbox_agent_updates FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE pk_id>=%s AND pk_id<=%s AND pk_id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "sandbox_agent_updates",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE model_gateway_requests FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE id>=%s AND id<=%s AND id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "model_gateway_requests",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE director_model_requests FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE id>=%s AND id<=%s AND id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "director_model_requests",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE sandbox_agent_jobs FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE pk_id>=%s AND pk_id<=%s AND pk_id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "sandbox_agent_jobs",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE interaction_gates FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE id>=%s AND id<=%s AND id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "interaction_gates",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE interaction_receipts FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE id>=%s AND id<=%s AND id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "interaction_receipts",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE creative_plans FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE id>=%s AND id<=%s AND id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "creative_plans",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE generation_plans FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE id>=%s AND id<=%s AND id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "generation_plans",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE conversation_workspace_files FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE id>=%s AND id<=%s AND id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "conversation_workspace_files",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE conversation_events FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE pk_id>=%s AND pk_id<=%s AND pk_id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "conversation_events",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE approvals FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE pk_id>=%s AND pk_id<=%s AND pk_id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "approvals",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE media_jobs FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE pk_id>=%s AND pk_id<=%s AND pk_id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "media_jobs",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE asset_uploads FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE pk_id>=%s AND pk_id<=%s AND pk_id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "asset_uploads",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE assets FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE pk_id>=%s AND pk_id<=%s AND pk_id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "assets",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE turns FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE sequence_id>=%s AND sequence_id<=%s AND sequence_id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "turns",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE conversation_activity_state FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE id>=%s AND id<=%s AND id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "conversation_activity_state",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE storyboard_tasks FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE id>=%s AND id<=%s AND id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "storyboard_tasks",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE storyboard_operations FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE id>=%s AND id<=%s AND id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "storyboard_operations",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE research_selection_groups FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE id>=%s AND id<=%s AND id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "research_selection_groups",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE research_selection_candidates FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE id>=%s AND id<=%s AND id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "research_selection_candidates",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE conversation_agent_settings FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE id>=%s AND id<=%s AND id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "conversation_agent_settings",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE agent_settings_receipts FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE id>=%s AND id<=%s AND id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "agent_settings_receipts",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE scriptwriter_tasks FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE id>=%s AND id<=%s AND id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "scriptwriter_tasks",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE scriptwriter_operations FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE id>=%s AND id<=%s AND id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "scriptwriter_operations",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE director_context_state FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE id>=%s AND id<=%s AND id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "director_context_state",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE reference_analysis_dispatches FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE id>=%s AND id<=%s AND id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "reference_analysis_dispatches",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE catalog_character_selections FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE id>=%s AND id<=%s AND id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "catalog_character_selections",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE design_review_states FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE id>=%s AND id<=%s AND id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "design_review_states",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE video_analysis_tasks FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE id>=%s AND id<=%s AND id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "video_analysis_tasks",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "UPDATE video_analysis_operations FORCE INDEX(PRIMARY) SET is_deleted=1,mtime=NOW(6) WHERE id>=%s AND id<=%s AND id IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "video_analysis_operations",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "31"
+ },
+ "SQL-0576": {
+  "source": "shared/conversation_deletion.py:144",
+  "key": "eac7a498a0568c744805",
+  "function": "process_one",
+  "baseline": "SQL-0556",
+  "engine": "MySQL",
+  "decision": "每事务一批，使用原表单调主键和会话范围，受 CONVERSATION_DELETE_BATCH_SIZE 限制。仅跳过连续带索引的空页。未决供应商、引用、计数、游标和最终化均按原状态机恢复。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE conversation_deletion_jobs SET state='running',table_name=%s,last_pk=%s,next_at=NOW(6),error=NULL,mtime=NOW(6) WHERE id=%s",
+    [
+     [
+      "conversation_deletion_jobs",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "35"
+ },
+ "SQL-0577": {
+  "source": "shared/conversation_deletion.py:148",
+  "key": "8d24208f4e0d32d957c2",
+  "function": "process_one",
+  "baseline": "SQL-0557",
+  "engine": "MySQL",
+  "decision": "每事务一批，使用原表单调主键和会话范围，受 CONVERSATION_DELETE_BATCH_SIZE 限制。仅跳过连续带索引的空页。未决供应商、引用、计数、游标和最终化均按原状态机恢复。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE conversation_deletion_jobs SET state='running',table_name=%s,last_pk=0,next_at=NOW(6),error=NULL,mtime=NOW(6) WHERE id=%s",
+    [
+     [
+      "conversation_deletion_jobs",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "150"
+ },
+ "SQL-0578": {
+  "source": "shared/conversation_deletion.py:153",
+  "key": "9f84e0eecb08fbb12c02",
+  "function": "process_one",
+  "baseline": "SQL-0558",
+  "engine": "MySQL",
+  "decision": "每事务一批，使用原表单调主键和会话范围，受 CONVERSATION_DELETE_BATCH_SIZE 限制。仅跳过连续带索引的空页。未决供应商、引用、计数、游标和最终化均按原状态机恢复。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE conversation_deletion_jobs SET state='finalizing',table_name=NULL,last_pk=0,next_at=NOW(6),error=NULL,mtime=NOW(6) WHERE id=%s",
+    [
+     [
+      "conversation_deletion_jobs",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "7"
+ }
+}

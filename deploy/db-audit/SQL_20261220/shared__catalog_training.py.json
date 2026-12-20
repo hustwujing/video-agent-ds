@@ -1,0 +1,264 @@
+{
+ "SQL-0549": {
+  "source": "shared/catalog_training.py:21",
+  "key": "67bbf5a9609087f72b3d",
+  "function": "Spool._initialize",
+  "baseline": "SQL-0529",
+  "engine": "SQLite",
+  "decision": "临时训练库按批写入，限制页数、词表和缓存，退出后不得发布半成品。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "PRAGMA cache_size=-8192",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0550": {
+  "source": "shared/catalog_training.py:22",
+  "key": "c1c76b31cd472d87f741",
+  "function": "Spool._initialize",
+  "baseline": "SQL-0530",
+  "engine": "SQLite",
+  "decision": "临时训练库按批写入，限制页数、词表和缓存，退出后不得发布半成品。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "PRAGMA mmap_size=0",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0551": {
+  "source": "shared/catalog_training.py:23",
+  "key": "a2f4c87ae2b1a6099317",
+  "function": "Spool._initialize",
+  "baseline": "SQL-0531",
+  "engine": "SQLite",
+  "decision": "临时训练库按批写入，限制页数、词表和缓存，退出后不得发布半成品。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "PRAGMA temp_store=FILE",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0552": {
+  "source": "shared/catalog_training.py:24",
+  "key": "b0da8753ab6d76763ba8",
+  "function": "Spool._initialize",
+  "baseline": "SQL-0532",
+  "engine": "SQLite",
+  "decision": "临时训练库按批写入，限制页数、词表和缓存，退出后不得发布半成品。参数和函数与逐条复核基线一致，已复验本地实现。 关注 关闭持久化保护的临时库不能当作恢复权威，异常退出后重建",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "PRAGMA journal_mode=OFF",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0553": {
+  "source": "shared/catalog_training.py:25",
+  "key": "c7601bb343fdb3b60e78",
+  "function": "Spool._initialize",
+  "baseline": "SQL-0533",
+  "engine": "SQLite",
+  "decision": "临时训练库按批写入，限制页数、词表和缓存，退出后不得发布半成品。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "PRAGMA page_size",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0554": {
+  "source": "shared/catalog_training.py:27",
+  "key": "94c8f269fa51285c471b",
+  "function": "Spool._initialize",
+  "baseline": "SQL-0534",
+  "engine": "SQLite",
+  "decision": "临时训练库按批写入，限制页数、词表和缓存，退出后不得发布半成品。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "PRAGMA page_count",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0555": {
+  "source": "shared/catalog_training.py:29",
+  "key": "4c2184aeb42a30ab4246",
+  "function": "Spool._initialize",
+  "baseline": "SQL-0535",
+  "engine": "SQLite",
+  "decision": "临时训练库按批写入，限制页数、词表和缓存，退出后不得发布半成品。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "PRAGMA max_page_count=4096",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0556": {
+  "source": "shared/catalog_training.py:30",
+  "key": "d0c3dc62baabf9b17003",
+  "function": "Spool._initialize",
+  "baseline": "SQL-0536",
+  "engine": "SQLite",
+  "decision": "临时训练库按批写入，限制页数、词表和缓存，退出后不得发布半成品。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "CREATE TABLE IF NOT EXISTS semantic_rows( id INTEGER PRIMARY KEY, doc_key TEXT NOT NULL UNIQUE, kind TEXT NOT NULL, tf TEXT NOT NULL); CREATE TABLE IF NOT EXISTS semantic_terms( kind TEXT NOT NULL, token TEXT NOT NULL, df INTEGER NOT NULL, PRIMARY KEY(kind,token)); CREATE INDEX IF NOT EXISTS semantic_terms_frequency ON semantic_terms(kind,df DESC,token); CREATE TABLE IF NOT EXISTS semantic_counts( kind TEXT PRIMARY KEY, n INTEGER NOT NULL, length REAL NOT NULL);",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0557": {
+  "source": "shared/catalog_training.py:44",
+  "key": "db662a34b3f456271c97",
+  "function": "Spool.add",
+  "baseline": "SQL-0537",
+  "engine": "SQLite",
+  "decision": "临时训练库按批写入，限制页数、词表和缓存，退出后不得发布半成品。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "INSERT INTO semantic_rows(doc_key,kind,tf) VALUES (?,?,?)",
+    [
+     "sqlite opcodes",
+     23
+    ]
+   ]
+  ]
+ },
+ "SQL-0558": {
+  "source": "shared/catalog_training.py:46",
+  "key": "f6a9205c113cd953430f",
+  "function": "Spool.add",
+  "baseline": "SQL-0538",
+  "engine": "SQLite",
+  "decision": "临时训练库按批写入，限制页数、词表和缓存，退出后不得发布半成品。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "INSERT INTO semantic_counts(kind,n,length) VALUES (?,1,?) ON CONFLICT(kind) DO UPDATE SET n=n+1,length=length+excluded.length",
+    [
+     "sqlite opcodes",
+     39
+    ]
+   ]
+  ]
+ },
+ "SQL-0559": {
+  "source": "shared/catalog_training.py:50",
+  "key": "f63fff9057be0533976a",
+  "function": "Spool.add",
+  "baseline": "SQL-0539",
+  "engine": "SQLite",
+  "decision": "临时训练库按批写入，限制页数、词表和缓存，退出后不得发布半成品。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "INSERT INTO semantic_terms(kind,token,df) VALUES (?,?,1) ON CONFLICT(kind,token) DO UPDATE SET df=df+1",
+    [
+     "sqlite opcodes",
+     56
+    ]
+   ]
+  ]
+ },
+ "SQL-0560": {
+  "source": "shared/catalog_training.py:63",
+  "key": "94788f7f33b6a18ece64",
+  "function": "Spool.initial_model",
+  "baseline": "SQL-0540",
+  "engine": "SQLite",
+  "decision": "临时训练库按批写入，限制页数、词表和缓存，退出后不得发布半成品。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "SELECT token FROM semantic_terms WHERE kind='all' ORDER BY df DESC,token LIMIT ?",
+    [
+     [
+      6,
+      0,
+      0,
+      "SEARCH semantic_terms USING COVERING INDEX semantic_terms_frequency (kind=?)"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0561": {
+  "source": "shared/catalog_training.py:68",
+  "key": "f4f058d8b84a10a2441a",
+  "function": "Spool.initial_model",
+  "baseline": "SQL-0541",
+  "engine": "SQLite",
+  "decision": "临时训练库按批写入，限制页数、词表和缓存，退出后不得发布半成品。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "SELECT kind,n,length FROM semantic_counts LIMIT 5",
+    [
+     [
+      3,
+      0,
+      0,
+      "SCAN semantic_counts"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0562": {
+  "source": "shared/catalog_training.py:77",
+  "key": "0f6cb2dda3eff75a572e",
+  "function": "Spool.initial_model",
+  "baseline": "SQL-0542",
+  "engine": "SQLite",
+  "decision": "临时训练库按批写入，限制页数、词表和缓存，退出后不得发布半成品。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "SELECT token,df FROM semantic_terms WHERE kind=? AND token IN (?,?)",
+    [
+     [
+      2,
+      0,
+      0,
+      "SEARCH semantic_terms USING COVERING INDEX semantic_terms_frequency (kind=?)"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0563": {
+  "source": "shared/catalog_training.py:90",
+  "key": "e7c5fdebe759b49b77b5",
+  "function": "Spool.blocks",
+  "baseline": "SQL-0543",
+  "engine": "SQLite",
+  "decision": "临时训练库按批写入，限制页数、词表和缓存，退出后不得发布半成品。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "SELECT id,kind,tf FROM semantic_rows WHERE id>? ORDER BY id LIMIT ?",
+    [
+     [
+      6,
+      0,
+      0,
+      "SEARCH semantic_rows USING INTEGER PRIMARY KEY (rowid>?)"
+     ]
+    ]
+   ]
+  ]
+ }
+}

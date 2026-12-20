@@ -1,0 +1,373 @@
+{
+ "SQL-0668": {
+  "source": "shared/discovery_models.py:73",
+  "key": "7d153a9da8d489607532",
+  "function": "reserve",
+  "baseline": "SQL-0647",
+  "engine": "MySQL",
+  "decision": "外部检索模型先登记后调用，未知结果对账前保留占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id(id=)",
+  "variants": [
+   [
+    "SELECT conversation_id FROM media_jobs WHERE id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "48"
+ },
+ "SQL-0669": {
+  "source": "shared/discovery_models.py:77",
+  "key": "73675d0596ec050165b1",
+  "function": "reserve",
+  "baseline": "SQL-0648",
+  "engine": "MySQL",
+  "decision": "外部检索模型先登记后调用，未知结果对账前保留占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "48"
+ },
+ "SQL-0670": {
+  "source": "shared/discovery_models.py:93",
+  "key": "87548049601cf665e710",
+  "function": "reserve",
+  "baseline": "SQL-0649",
+  "engine": "MySQL",
+  "decision": "外部检索模型先登记后调用，未知结果对账前保留占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_discovery_job",
+  "variants": [
+   [
+    "SELECT request_key,call_key,state,response,error FROM discovery_model_attempts FORCE INDEX(idx_discovery_job) WHERE job_id=%s ORDER BY id LIMIT %s FOR UPDATE",
+    [
+     [
+      "discovery_model_attempts",
+      "ref",
+      "idx_discovery_job",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "46"
+ },
+ "SQL-0671": {
+  "source": "shared/discovery_models.py:126",
+  "key": "1cef4c0f7cb2bbc0193b",
+  "function": "reserve",
+  "baseline": "SQL-0650",
+  "engine": "MySQL",
+  "decision": "外部检索模型先登记后调用，未知结果对账前保留占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id(id=)",
+  "variants": [
+   [
+    "SELECT %s-TIMESTAMPDIFF(MICROSECOND,started_at,NOW(6))/1000000 AS remaining FROM media_jobs WHERE id=%s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "26"
+ },
+ "SQL-0672": {
+  "source": "shared/discovery_models.py:139",
+  "key": "85f8860f669af0ebf13a",
+  "function": "reserve",
+  "baseline": "SQL-0651",
+  "engine": "MySQL",
+  "decision": "外部检索模型先登记后调用，未知结果对账前保留占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(pk_id) / uk_media_admission_resource(resource)",
+  "variants": [
+   [
+    "INSERT INTO media_admission(resource) VALUES('discovery_model') ON DUPLICATE KEY UPDATE resource=resource",
+    [
+     [
+      "media_admission",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "25"
+ },
+ "SQL-0673": {
+  "source": "shared/discovery_models.py:141",
+  "key": "40e8ac52fae13787e40e",
+  "function": "reserve",
+  "baseline": "SQL-0652",
+  "engine": "MySQL",
+  "decision": "外部检索模型先登记后调用，未知结果对账前保留占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_admission_resource(resource=)",
+  "variants": [
+   [
+    "SELECT resource FROM media_admission WHERE resource='discovery_model' FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "25"
+ },
+ "SQL-0674": {
+  "source": "shared/discovery_models.py:144",
+  "key": "8571d10d2be008c59291",
+  "function": "reserve",
+  "baseline": "SQL-0653",
+  "engine": "MySQL",
+  "decision": "外部检索模型先登记后调用，未知结果对账前保留占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_discovery_pending",
+  "variants": [
+   [
+    "SELECT COUNT(*) AS n FROM ((SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_pending) WHERE state=%s LIMIT %s) UNION ALL (SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_pending) WHERE state=%s LIMIT %s)) AS bounded",
+    [
+     [
+      "<derived2>",
+      "ALL",
+      null,
+      4,
+      null
+     ],
+     [
+      "discovery_model_attempts",
+      "ref",
+      "idx_discovery_pending",
+      1,
+      "Using index"
+     ],
+     [
+      "discovery_model_attempts",
+      "ref",
+      "idx_discovery_pending",
+      1,
+      "Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "25"
+ },
+ "SQL-0675": {
+  "source": "shared/discovery_models.py:154",
+  "key": "68492c3471bc00a625f4",
+  "function": "reserve",
+  "baseline": "SQL-0654",
+  "engine": "MySQL",
+  "decision": "外部检索模型先登记后调用，未知结果对账前保留占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_discovery_rate",
+  "variants": [
+   [
+    "SELECT COUNT(*) AS n FROM (SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_rate) WHERE ctime>=NOW(6)-INTERVAL 1 MINUTE LIMIT %s) AS bounded",
+    [
+     [
+      "<derived2>",
+      "ALL",
+      null,
+      2,
+      null
+     ],
+     [
+      "discovery_model_attempts",
+      "index",
+      "idx_discovery_rate",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "21"
+ },
+ "SQL-0676": {
+  "source": "shared/discovery_models.py:165",
+  "key": "6aff2d9470d812f1ce07",
+  "function": "reserve",
+  "baseline": "SQL-0655",
+  "engine": "MySQL",
+  "decision": "外部检索模型先登记后调用，未知结果对账前保留占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id",
+  "variants": [
+   [
+    "UPDATE media_jobs SET payload=JSON_SET(payload,%s,%s) WHERE id=%s AND lease=%s",
+    [
+     [
+      "media_jobs",
+      "range",
+      "uk_media_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "8"
+ },
+ "SQL-0677": {
+  "source": "shared/discovery_models.py:167",
+  "key": "630d5ae4aa904db4b278",
+  "function": "reserve",
+  "baseline": "SQL-0656",
+  "engine": "MySQL",
+  "decision": "外部检索模型先登记后调用，未知结果对账前保留占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_discovery_call(job_id,call_key) / uk_discovery_request(job_id,request_key)",
+  "variants": [
+   [
+    "INSERT INTO discovery_model_attempts(conversation_id,job_id,call_key,request_key,kind,state,output_budget,unconfirmed_until) VALUES(%s,%s,%s,%s,%s,'started',%s,NOW(6)+INTERVAL %s SECOND)",
+    [
+     [
+      "discovery_model_attempts",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "19"
+ },
+ "SQL-0678": {
+  "source": "shared/discovery_models.py:187",
+  "key": "fc5a947cd05c8b0b9049",
+  "function": "receipt",
+  "baseline": "SQL-0657",
+  "engine": "MySQL",
+  "decision": "外部检索模型先登记后调用，未知结果对账前保留占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_discovery_call",
+  "variants": [
+   [
+    "UPDATE discovery_model_attempts SET response=COALESCE(response,%s) WHERE job_id=%s AND request_key=%s AND state='expired_unknown'",
+    [
+     [
+      "discovery_model_attempts",
+      "range",
+      "uk_discovery_call",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "15"
+ },
+ "SQL-0679": {
+  "source": "shared/discovery_models.py:190",
+  "key": "fcaca0bdc7c0a093d0da",
+  "function": "receipt",
+  "baseline": "SQL-0658",
+  "engine": "MySQL",
+  "decision": "外部检索模型先登记后调用，未知结果对账前保留占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_discovery_call",
+  "variants": [
+   [
+    "UPDATE discovery_model_attempts SET state=%s,response=%s,error=%s WHERE job_id=%s AND request_key=%s AND state IN ('started','unknown')",
+    [
+     [
+      "discovery_model_attempts",
+      "range",
+      "uk_discovery_call",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "18"
+ },
+ "SQL-0680": {
+  "source": "shared/discovery_models.py:196",
+  "key": "6b82adb112517a348a00",
+  "function": "unresolved_for_conversation",
+  "baseline": "SQL-0659",
+  "engine": "MySQL",
+  "decision": "外部检索模型先登记后调用，未知结果对账前保留占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_discovery_conversation",
+  "variants": [
+   [
+    "SELECT id FROM ((SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_conversation) WHERE conversation_id=%s AND state='started' LIMIT 1) UNION ALL (SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_conversation) WHERE conversation_id=%s AND state='unknown' LIMIT 1)) AS bounded LIMIT 1",
+    [
+     [
+      "<derived2>",
+      "ALL",
+      null,
+      2,
+      null
+     ],
+     [
+      "discovery_model_attempts",
+      "ref",
+      "idx_discovery_conversation",
+      1,
+      "Using where; Using index"
+     ],
+     [
+      "discovery_model_attempts",
+      "ref",
+      "idx_discovery_conversation",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "166"
+ },
+ "SQL-0681": {
+  "source": "shared/discovery_models.py:223",
+  "key": "f1e3f913b0d53e8bc62f",
+  "function": "_invoke",
+  "baseline": "SQL-0660",
+  "engine": "MySQL",
+  "decision": "外部检索模型先登记后调用，未知结果对账前保留占位。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id(id=)",
+  "variants": [
+   [
+    "SELECT kind FROM media_jobs WHERE id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ }
+}

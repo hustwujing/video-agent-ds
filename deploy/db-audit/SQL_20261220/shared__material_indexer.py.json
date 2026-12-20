@@ -1,0 +1,1227 @@
+{
+ "SQL-0856": {
+  "source": "shared/material_indexer.py:74",
+  "key": "fbc8fbc47f1bf37ef915",
+  "function": "Projection.batches",
+  "baseline": "SQL-0835",
+  "engine": "SQLite",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "SELECT id,doc_key,item_id,item_version,doc_hash FROM documents WHERE id>? ORDER BY id LIMIT ?",
+    [
+     [
+      6,
+      0,
+      0,
+      "SEARCH documents USING INTEGER PRIMARY KEY (rowid>?)"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0857": {
+  "source": "shared/material_indexer.py:80",
+  "key": "1630eedf80be8bb70c3a",
+  "function": "Projection.sample",
+  "baseline": "SQL-0836",
+  "engine": "SQLite",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "SELECT doc_key FROM documents ORDER BY id LIMIT ?",
+    [
+     [
+      6,
+      0,
+      0,
+      "SCAN documents"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0858": {
+  "source": "shared/material_indexer.py:98",
+  "key": "463753b3477027d28e32",
+  "function": "Indexer.report",
+  "baseline": "SQL-0837",
+  "engine": "MySQL",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_material_indexer_node(node)",
+  "variants": [
+   [
+    "INSERT INTO material_indexer_process_status(node,pid,state,active_collection,applied_revision,lease_until,error,heartbeat_at) VALUES(%s,%s,%s,%s,%s,%s,%s,NOW(6)) ON DUPLICATE KEY UPDATE pid=VALUES(pid),state=VALUES(state),active_collection=VALUES(active_collection),applied_revision=VALUES(applied_revision),lease_until=VALUES(lease_until),error=VALUES(error),heartbeat_at=NOW(6),is_deleted=0,mtime=NOW(6)",
+    [
+     [
+      "material_indexer_process_status",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "13"
+ },
+ "SQL-0859": {
+  "source": "shared/material_indexer.py:107",
+  "key": "f0a9ca98599be9606661",
+  "function": "Indexer.close",
+  "baseline": "SQL-0838",
+  "engine": "MySQL",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_indexer_node",
+  "variants": [
+   [
+    "UPDATE material_indexer_process_status SET state='stopped',is_deleted=1,heartbeat_at=NOW(6),mtime=NOW(6) WHERE node=%s",
+    [
+     [
+      "material_indexer_process_status",
+      "range",
+      "uk_material_indexer_node",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "15"
+ },
+ "SQL-0860": {
+  "source": "shared/material_indexer.py:108",
+  "key": "b973f29c8ba7ae72f475",
+  "function": "Indexer.close",
+  "baseline": "SQL-0839",
+  "engine": "MySQL",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_search_scope",
+  "variants": [
+   [
+    "UPDATE material_search_index_state SET lease_token=NULL,lease_until=NULL,mtime=NOW(6) WHERE scope_key='global' AND lease_token=%s AND is_deleted=0",
+    [
+     [
+      "material_search_index_state",
+      "range",
+      "uk_material_search_scope",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "15"
+ },
+ "SQL-0861": {
+  "source": "shared/material_indexer.py:114",
+  "key": "56adede2adc50fb6aab3",
+  "function": "Indexer.index_state",
+  "baseline": "SQL-0840",
+  "engine": "MySQL",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_search_scope",
+  "variants": [
+   [
+    "SELECT * FROM material_search_index_state WHERE scope_key='global' AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      "material_search_index_state",
+      "const",
+      "uk_material_search_scope",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "42"
+ },
+ "SQL-0862": {
+  "source": "shared/material_indexer.py:119",
+  "key": "c9a2926cdc86116d2e37",
+  "function": "Indexer.acquire",
+  "baseline": "SQL-0841",
+  "engine": "MySQL",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_search_scope",
+  "variants": [
+   [
+    "UPDATE material_search_index_state SET lease_token=%s,lease_until=NOW(6)+INTERVAL %s SECOND,mtime=NOW(6) WHERE scope_key='global' AND is_deleted=0 AND (lease_token=%s OR lease_until IS NULL OR lease_until<=NOW(6))",
+    [
+     [
+      "material_search_index_state",
+      "range",
+      "uk_material_search_scope",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "16"
+ },
+ "SQL-0863": {
+  "source": "shared/material_indexer.py:123",
+  "key": "8a4f302e1d4f2620e4f5",
+  "function": "Indexer.acquire",
+  "baseline": "SQL-0842",
+  "engine": "MySQL",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_search_scope(scope_key=,is_deleted=) / idx_material_search_lease(lease_until>)",
+  "variants": [
+   [
+    "SELECT * FROM material_search_index_state WHERE scope_key='global' AND lease_token=%s AND lease_until>NOW(6) AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "Impossible WHERE noticed after reading const tables"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "16"
+ },
+ "SQL-0864": {
+  "source": "shared/material_indexer.py:125",
+  "key": "82ae35d0e4aa524abb9e",
+  "function": "Indexer.acquire",
+  "baseline": "SQL-0843",
+  "engine": "MySQL",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE material_search_index_state SET alias_name=%s,rebuild_requested=1,mtime=NOW(6) WHERE id=%s",
+    [
+     [
+      "material_search_index_state",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "11"
+ },
+ "SQL-0865": {
+  "source": "shared/material_indexer.py:131",
+  "key": "37f733d42aaf7ed01169",
+  "function": "Indexer.renew",
+  "baseline": "SQL-0844",
+  "engine": "MySQL",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_search_scope",
+  "variants": [
+   [
+    "UPDATE material_search_index_state SET lease_until=NOW(6)+INTERVAL %s SECOND,mtime=NOW(6) WHERE scope_key='global' AND lease_token=%s AND lease_until>NOW(6) AND is_deleted=0",
+    [
+     [
+      "material_search_index_state",
+      "range",
+      "uk_material_search_scope",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "110"
+ },
+ "SQL-0866": {
+  "source": "shared/material_indexer.py:134",
+  "key": "2a892806eba9e54dac92",
+  "function": "Indexer.renew",
+  "baseline": "SQL-0845",
+  "engine": "MySQL",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_search_scope(scope_key=,is_deleted=) / idx_material_search_lease(lease_until>)",
+  "variants": [
+   [
+    "SELECT * FROM material_search_index_state WHERE scope_key='global' AND lease_token=%s AND lease_until>NOW(6) AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "Impossible WHERE noticed after reading const tables"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "110"
+ },
+ "SQL-0867": {
+  "source": "shared/material_indexer.py:141",
+  "key": "73b577b57811a689276c",
+  "function": "Indexer.target",
+  "baseline": "SQL-0846",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "34"
+ },
+ "SQL-0868": {
+  "source": "shared/material_indexer.py:142",
+  "key": "f417043b03a2f818f2fa",
+  "function": "Indexer.target",
+  "baseline": "SQL-0847",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "34"
+ },
+ "SQL-0869": {
+  "source": "shared/material_indexer.py:143",
+  "key": "7582f252b6ca8c144462",
+  "function": "Indexer.target",
+  "baseline": "SQL-0848",
+  "engine": "MySQL",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_release_scope",
+  "variants": [
+   [
+    "SELECT current_revision,search_document_count,search_checksum FROM material_release_state WHERE scope_key='global' AND is_deleted=0",
+    [
+     [
+      "material_release_state",
+      "const",
+      "uk_material_release_scope",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "34"
+ },
+ "SQL-0870": {
+  "source": "shared/material_indexer.py:144",
+  "key": "75f4ec42136dd407f796",
+  "function": "Indexer.target",
+  "baseline": "SQL-0849",
+  "engine": "MySQL",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_change_cursor(is_deleted=)",
+  "variants": [
+   [
+    "SELECT COALESCE(MAX(id),0) AS change_id FROM material_release_changes WHERE is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "No matching min/max row"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "34"
+ },
+ "SQL-0871": {
+  "source": "shared/material_indexer.py:154",
+  "key": "6c833506d68ca0b6ae23",
+  "function": "Indexer.due",
+  "baseline": "SQL-0850",
+  "engine": "MySQL",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_search_scope",
+  "variants": [
+   [
+    "SELECT (last_reconcile_at IS NULL OR last_reconcile_at<=NOW(6)-INTERVAL %s SECOND) AS due FROM material_search_index_state WHERE scope_key='global' AND is_deleted=0",
+    [
+     [
+      "material_search_index_state",
+      "const",
+      "uk_material_search_scope",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0872": {
+  "source": "shared/material_indexer.py:162",
+  "key": "316a9f8bdca950bb72ca",
+  "function": "Indexer.snapshot",
+  "baseline": "SQL-0851",
+  "engine": "control",
+  "decision": "同一只读快照先读全局发布和增量高水位。落后时不建文档临时库，全量与增量仍用各自批界，事务内不访问 Milvus。",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "34"
+ },
+ "SQL-0873": {
+  "source": "shared/material_indexer.py:162",
+  "key": "077091bdce4b2a67003a",
+  "function": "Indexer.snapshot",
+  "baseline": "SQL-0852",
+  "engine": "control",
+  "decision": "同一只读快照先读全局发布和增量高水位。落后时不建文档临时库，全量与增量仍用各自批界，事务内不访问 Milvus。",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "34"
+ },
+ "SQL-0874": {
+  "source": "shared/material_indexer.py:163",
+  "key": "800d20b9f64baf721318",
+  "function": "Indexer.snapshot",
+  "baseline": "SQL-0853",
+  "engine": "MySQL",
+  "decision": "同一只读快照先读全局发布和增量高水位。落后时不建文档临时库，全量与增量仍用各自批界，事务内不访问 Milvus。",
+  "access": "uk_material_release_scope",
+  "variants": [
+   [
+    "SELECT current_revision,search_document_count,search_checksum FROM material_release_state WHERE scope_key='global' AND is_deleted=0",
+    [
+     [
+      "material_release_state",
+      "const",
+      "uk_material_release_scope",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "34"
+ },
+ "SQL-0875": {
+  "source": "shared/material_indexer.py:164",
+  "key": "5d17979035a30ab689c2",
+  "function": "Indexer.snapshot",
+  "baseline": "SQL-0854",
+  "engine": "MySQL",
+  "decision": "同一只读快照先读全局发布和增量高水位。落后时不建文档临时库，全量与增量仍用各自批界，事务内不访问 Milvus。",
+  "access": "idx_material_change_cursor(is_deleted=)",
+  "variants": [
+   [
+    "SELECT COALESCE(MAX(id),0) AS change_id FROM material_release_changes WHERE is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "No matching min/max row"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "34"
+ },
+ "SQL-0876": {
+  "source": "shared/material_indexer.py:170",
+  "key": "a1265830bf4c90a351fd",
+  "function": "Indexer.snapshot",
+  "baseline": "SQL-0855",
+  "engine": "MySQL",
+  "decision": "同一只读快照先读全局发布和增量高水位。落后时不建文档临时库，全量与增量仍用各自批界，事务内不访问 Milvus。",
+  "access": "idx_material_change_cursor",
+  "variants": [
+   [
+    "SELECT id,revision,item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_cursor) WHERE is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "material_release_changes",
+      "range",
+      "idx_material_change_cursor",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "13"
+ },
+ "SQL-0877": {
+  "source": "shared/material_indexer.py:176",
+  "key": "fd50e8a4023571cc2932",
+  "function": "Indexer.snapshot",
+  "baseline": "SQL-0856",
+  "engine": "MySQL",
+  "decision": "同一只读快照先读全局发布和增量高水位。落后时不建文档临时库，全量与增量仍用各自批界，事务内不访问 Milvus。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT id,current_version,is_deleted FROM material_items WHERE id IN (%s,%s) LIMIT %s",
+    [
+     [
+      "material_items",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "13"
+ },
+ "SQL-0878": {
+  "source": "shared/material_indexer.py:182",
+  "key": "1d24ca2bdacc6aabf29f",
+  "function": "Indexer.snapshot",
+  "baseline": "SQL-0857",
+  "engine": "SQLite",
+  "decision": "同一只读快照先读全局发布和增量高水位。落后时不建文档临时库，全量与增量仍用各自批界，事务内不访问 Milvus。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "CREATE TABLE documents(id INTEGER PRIMARY KEY,doc_key TEXT NOT NULL UNIQUE,item_id INTEGER NOT NULL,item_version INTEGER NOT NULL,doc_hash TEXT NOT NULL)",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0879": {
+  "source": "shared/material_indexer.py:186",
+  "key": "626e6b7fa1990a7ed18b",
+  "function": "Indexer.snapshot",
+  "baseline": "SQL-0858",
+  "engine": "MySQL",
+  "decision": "同一只读快照先读全局发布和增量高水位。落后时不建文档临时库，全量与增量仍用各自批界，事务内不访问 Milvus。",
+  "access": "idx_material_search_active_page",
+  "variants": [
+   [
+    "SELECT id,doc_key,item_id,item_version,doc_hash FROM material_search_documents FORCE INDEX(idx_material_search_active_page) WHERE is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "material_search_documents",
+      "range",
+      "idx_material_search_active_page",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "60"
+ },
+ "SQL-0880": {
+  "source": "shared/material_indexer.py:188",
+  "key": "bdc0d33441be8cf959a6",
+  "function": "Indexer.snapshot",
+  "baseline": "SQL-0859",
+  "engine": "MySQL",
+  "decision": "同一只读快照先读全局发布和增量高水位。落后时不建文档临时库，全量与增量仍用各自批界，事务内不访问 Milvus。",
+  "access": "idx_material_search_item",
+  "variants": [
+   [
+    "SELECT id,doc_key,item_id,item_version,doc_hash FROM material_search_documents FORCE INDEX(idx_material_search_item) WHERE item_id IN (%s,%s) AND is_deleted=0 AND (item_id>%s OR (item_id=%s AND id>%s)) ORDER BY item_id,id LIMIT %s",
+    [
+     [
+      "material_search_documents",
+      "range",
+      "idx_material_search_item",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "24"
+ },
+ "SQL-0881": {
+  "source": "shared/material_indexer.py:193",
+  "key": "fb90e5aad32361c8fe1d",
+  "function": "Indexer.snapshot",
+  "baseline": "SQL-0860",
+  "engine": "SQLite",
+  "decision": "同一只读快照先读全局发布和增量高水位。落后时不建文档临时库，全量与增量仍用各自批界，事务内不访问 Milvus。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "INSERT INTO documents(id,doc_key,item_id,item_version,doc_hash) VALUES(?,?,?,?,?)",
+    [
+     "sqlite opcodes",
+     30
+    ]
+   ]
+  ]
+ },
+ "SQL-0882": {
+  "source": "shared/material_indexer.py:221",
+  "key": "e7cf90d144f31bf7f30d",
+  "function": "Indexer.documents_for_projection",
+  "baseline": "SQL-0861",
+  "engine": "MySQL",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_item_version",
+  "variants": [
+   [
+    "SELECT item_id,item_version,OCTET_LENGTH(descriptor) AS size FROM material_item_versions WHERE (item_id,item_version) IN ((%s,%s),(%s,%s)) AND is_deleted=0 LIMIT %s",
+    [
+     [
+      "material_item_versions",
+      "range",
+      "uk_material_item_version",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "55"
+ },
+ "SQL-0883": {
+  "source": "shared/material_indexer.py:237",
+  "key": "d5a6a4307d8868eacbc9",
+  "function": "Indexer.documents_for_projection",
+  "baseline": "SQL-0862",
+  "engine": "MySQL",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_item_version",
+  "variants": [
+   [
+    "SELECT item_id,item_version,release_revision,descriptor FROM material_item_versions WHERE (item_id,item_version) IN ((%s,%s),(%s,%s)) AND is_deleted=0 LIMIT %s",
+    [
+     [
+      "material_item_versions",
+      "range",
+      "uk_material_item_version",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "55"
+ },
+ "SQL-0884": {
+  "source": "shared/material_indexer.py:254",
+  "key": "4fd06a295750abfb840e",
+  "function": "Indexer.retire_unpublished",
+  "baseline": "SQL-0863",
+  "engine": "MySQL",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_search_scope(scope_key=,is_deleted=) / idx_material_search_lease(lease_until>)",
+  "variants": [
+   [
+    "SELECT active_collection FROM material_search_index_state WHERE scope_key='global' AND lease_token=%s AND lease_until>NOW(6) AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "Impossible WHERE noticed after reading const tables"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "13"
+ },
+ "SQL-0885": {
+  "source": "shared/material_indexer.py:257",
+  "key": "732686a034397cf7cc8b",
+  "function": "Indexer.retire_unpublished",
+  "baseline": "SQL-0864",
+  "engine": "MySQL",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_search_build_state",
+  "variants": [
+   [
+    "UPDATE material_search_index_builds SET state='abandoned',retired_at=NOW(6),mtime=NOW(6) WHERE state='building' AND is_deleted=0 AND NOT(collection_name<=>%s) ORDER BY id LIMIT 16",
+    [
+     [
+      "material_search_index_builds",
+      "range",
+      "idx_material_search_build_state",
+      1,
+      "Using where; Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "13"
+ },
+ "SQL-0886": {
+  "source": "shared/material_indexer.py:266",
+  "key": "de8a770bcc248a3dcafb",
+  "function": "Indexer.release_retired",
+  "baseline": "SQL-0865",
+  "engine": "MySQL",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_build_retired",
+  "variants": [
+   [
+    "SELECT collection_name,retired_at<=NOW(6)-INTERVAL %s SECOND AS eligible FROM material_search_index_builds FORCE INDEX(idx_material_build_retired) WHERE state=%s AND is_deleted=0 ORDER BY retired_at,id LIMIT 16",
+    [
+     [
+      "material_search_index_builds",
+      "ref",
+      "idx_material_build_retired",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "26"
+ },
+ "SQL-0887": {
+  "source": "shared/material_indexer.py:276",
+  "key": "f6a8b1d0c331747deaee",
+  "function": "Indexer.release_retired",
+  "baseline": "SQL-0866",
+  "engine": "MySQL",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_search_collection",
+  "variants": [
+   [
+    "UPDATE material_search_index_builds SET state='unloaded',mtime=NOW(6) WHERE collection_name=%s AND state=%s AND is_deleted=0",
+    [
+     [
+      "material_search_index_builds",
+      "range",
+      "uk_material_search_collection",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0888": {
+  "source": "shared/material_indexer.py:369",
+  "key": "547c28e0eb3d0a03c537",
+  "function": "Indexer.build_encoder",
+  "baseline": "SQL-0867",
+  "engine": "MySQL",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_search_scope(scope_key=,is_deleted=) / idx_material_search_lease(lease_until>)",
+  "variants": [
+   [
+    "SELECT id FROM material_search_index_state WHERE scope_key='global' AND lease_token=%s AND lease_until>NOW(6) AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "Impossible WHERE noticed after reading const tables"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "12"
+ },
+ "SQL-0889": {
+  "source": "shared/material_indexer.py:373",
+  "key": "853939e903c1063f7537",
+  "function": "Indexer.build_encoder",
+  "baseline": "SQL-0868",
+  "engine": "MySQL",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_search_collection",
+  "variants": [
+   [
+    "UPDATE material_search_index_builds SET encoder_ref=%s WHERE collection_name=%s AND state='building' AND encoder_ref IS NULL AND is_deleted=0",
+    [
+     [
+      "material_search_index_builds",
+      "range",
+      "uk_material_search_collection",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "12"
+ },
+ "SQL-0890": {
+  "source": "shared/material_indexer.py:392",
+  "key": "d6d86c0f7114af194608",
+  "function": "Indexer.apply_active",
+  "baseline": "SQL-0869",
+  "engine": "MySQL",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_search_scope",
+  "variants": [
+   [
+    "UPDATE material_search_index_state SET applied_change_id=%s,applied_revision=IF(%s,%s,applied_revision),document_count=IF(%s,%s,document_count),checksum=IF(%s,%s,checksum),changes_since_rebuild=changes_since_rebuild+%s,state='ready',error=NULL,mtime=NOW(6) WHERE scope_key='global' AND lease_token=%s AND lease_until>NOW(6) AND active_collection=%s AND applied_change_id=%s AND is_deleted=0",
+    [
+     [
+      "material_search_index_state",
+      "range",
+      "uk_material_search_scope",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "11"
+ },
+ "SQL-0891": {
+  "source": "shared/material_indexer.py:400",
+  "key": "7989ab62c5eab50e2448",
+  "function": "Indexer.apply_active",
+  "baseline": "SQL-0870",
+  "engine": "MySQL",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_search_collection",
+  "variants": [
+   [
+    "UPDATE material_search_index_builds SET applied_revision=%s,document_count=%s,checksum=%s,mtime=NOW(6) WHERE collection_name=%s AND state='ready' AND is_deleted=0",
+    [
+     [
+      "material_search_index_builds",
+      "range",
+      "uk_material_search_collection",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "10"
+ },
+ "SQL-0892": {
+  "source": "shared/material_indexer.py:416",
+  "key": "e49124b275fecabb9b59",
+  "function": "Indexer.start_build",
+  "baseline": "SQL-0871",
+  "engine": "MySQL",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_material_search_collection(collection_name)",
+  "variants": [
+   [
+    "INSERT INTO material_search_index_builds(collection_name,schema_version,analyzer_version,base_revision,applied_revision,document_count,checksum,state) VALUES(%s,%s,%s,%s,0,0,'0000000000000000','building') ON DUPLICATE KEY UPDATE schema_version=VALUES(schema_version),analyzer_version=VALUES(analyzer_version),base_revision=VALUES(base_revision),applied_revision=0,document_count=0,checksum='0000000000000000',state='building',error=NULL,ready_at=NULL,retired_at=NULL,is_deleted=0,mtime=NOW(6)",
+    [
+     [
+      "material_search_index_builds",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "12"
+ },
+ "SQL-0893": {
+  "source": "shared/material_indexer.py:420",
+  "key": "aa770df113f8e050d66e",
+  "function": "Indexer.start_build",
+  "baseline": "SQL-0872",
+  "engine": "MySQL",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_search_scope",
+  "variants": [
+   [
+    "UPDATE material_search_index_state SET state='building',error=NULL,mtime=NOW(6) WHERE scope_key='global' AND lease_token=%s AND lease_until>NOW(6) AND is_deleted=0",
+    [
+     [
+      "material_search_index_state",
+      "range",
+      "uk_material_search_scope",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "12"
+ },
+ "SQL-0894": {
+  "source": "shared/material_indexer.py:442",
+  "key": "533c2fff2bed00dc0986",
+  "function": "Indexer.full_rebuild",
+  "baseline": "SQL-0873",
+  "engine": "MySQL",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_search_scope(scope_key=,is_deleted=) / idx_material_search_lease(lease_until>)",
+  "variants": [
+   [
+    "SELECT active_collection FROM material_search_index_state WHERE scope_key='global' AND lease_token=%s AND lease_until>NOW(6) AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "Impossible WHERE noticed after reading const tables"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "12"
+ },
+ "SQL-0895": {
+  "source": "shared/material_indexer.py:446",
+  "key": "fdcdb659fcef2b4c1515",
+  "function": "Indexer.full_rebuild",
+  "baseline": "SQL-0874",
+  "engine": "MySQL",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_search_collection",
+  "variants": [
+   [
+    "UPDATE material_search_index_builds SET state='retired',retired_at=NOW(6),mtime=NOW(6) WHERE collection_name=%s AND state='ready' AND is_deleted=0",
+    [
+     [
+      "material_search_index_builds",
+      "range",
+      "uk_material_search_collection",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0896": {
+  "source": "shared/material_indexer.py:447",
+  "key": "ded5604ef7021d4abf6b",
+  "function": "Indexer.full_rebuild",
+  "baseline": "SQL-0875",
+  "engine": "MySQL",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_search_collection",
+  "variants": [
+   [
+    "UPDATE material_search_index_builds SET applied_revision=%s,document_count=%s,checksum=%s,state='ready',error=NULL,ready_at=NOW(6),mtime=NOW(6) WHERE collection_name=%s AND state='building' AND encoder_ref IS NOT NULL AND is_deleted=0",
+    [
+     [
+      "material_search_index_builds",
+      "range",
+      "uk_material_search_collection",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "12"
+ },
+ "SQL-0897": {
+  "source": "shared/material_indexer.py:450",
+  "key": "d4adef3840f1d6ac0659",
+  "function": "Indexer.full_rebuild",
+  "baseline": "SQL-0876",
+  "engine": "MySQL",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_search_scope",
+  "variants": [
+   [
+    "UPDATE material_search_index_state SET active_collection=%s,schema_version=%s,analyzer_version=%s,base_revision=%s,applied_revision=%s,base_change_id=%s,applied_change_id=%s,document_count=%s,checksum=%s,changes_since_rebuild=0,deletes_since_rebuild=0,state='ready',rebuild_requested=0,error=NULL,last_reconcile_at=NOW(6),last_full_rebuild_at=NOW(6),ready_at=NOW(6),mtime=NOW(6) WHERE scope_key='global' AND lease_token=%s AND lease_until>NOW(6) AND is_deleted=0",
+    [
+     [
+      "material_search_index_state",
+      "range",
+      "uk_material_search_scope",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "12"
+ },
+ "SQL-0898": {
+  "source": "shared/material_indexer.py:472",
+  "key": "ec2f95be5671477c725e",
+  "function": "Indexer.reconcile",
+  "baseline": "SQL-0877",
+  "engine": "MySQL",
+  "decision": "已追平才对账，持有效租约才能更新索引状态。独立清理不受训练阻塞，回收只认原租约和到期条件。",
+  "access": "uk_material_search_scope",
+  "variants": [
+   [
+    "UPDATE material_search_index_state SET state=%s,last_reconcile_at=NOW(6),rebuild_requested=%s,error=%s,mtime=NOW(6) WHERE scope_key='global' AND lease_token=%s AND lease_until>NOW(6) AND is_deleted=0",
+    [
+     [
+      "material_search_index_state",
+      "range",
+      "uk_material_search_scope",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "8"
+ },
+ "SQL-0899": {
+  "source": "shared/material_indexer.py:483",
+  "key": "a1d0bfaf0cb08310952a",
+  "function": "Indexer.sweep_obsolete",
+  "baseline": "SQL-0878",
+  "engine": "MySQL",
+  "decision": "已追平才对账，持有效租约才能更新索引状态。独立清理不受训练阻塞，回收只认原租约和到期条件。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT id,current_version,is_deleted FROM material_items FORCE INDEX(PRIMARY) WHERE id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "material_items",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0900": {
+  "source": "shared/material_indexer.py:505",
+  "key": "1181aa0c12de55944292",
+  "function": "Indexer.cleanup",
+  "baseline": "SQL-0879",
+  "engine": "MySQL",
+  "decision": "已追平才对账，持有效租约才能更新索引状态。独立清理不受训练阻塞，回收只认原租约和到期条件。",
+  "access": "idx_material_indexer_active",
+  "variants": [
+   [
+    "UPDATE material_indexer_process_status SET is_deleted=1,mtime=NOW(6) WHERE is_deleted=0 AND heartbeat_at<NOW(6)-INTERVAL %s SECOND ORDER BY heartbeat_at,id LIMIT %s",
+    [
+     [
+      "material_indexer_process_status",
+      "range",
+      "idx_material_indexer_active",
+      1,
+      "Using where; Using temporary"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0901": {
+  "source": "shared/material_indexer.py:509",
+  "key": "896cece02564c0127a49",
+  "function": "Indexer.cleanup",
+  "baseline": "SQL-0880",
+  "engine": "MySQL",
+  "decision": "已追平才对账，持有效租约才能更新索引状态。独立清理不受训练阻塞，回收只认原租约和到期条件。",
+  "access": "idx_material_build_retired",
+  "variants": [
+   [
+    "SELECT collection_name FROM material_search_index_builds FORCE INDEX(idx_material_build_retired) WHERE state='unloaded' AND is_deleted=0 AND retired_at<NOW(6)-INTERVAL %s SECOND ORDER BY retired_at DESC,id DESC LIMIT %s",
+    [
+     [
+      "material_search_index_builds",
+      "range",
+      "idx_material_build_retired",
+      1,
+      "Using index condition; Backward index scan"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0902": {
+  "source": "shared/material_indexer.py:515",
+  "key": "ade0e65b4c1138c60b6a",
+  "function": "Indexer.cleanup",
+  "baseline": "SQL-0881",
+  "engine": "MySQL",
+  "decision": "已追平才对账，持有效租约才能更新索引状态。独立清理不受训练阻塞，回收只认原租约和到期条件。",
+  "access": "uk_material_search_collection",
+  "variants": [
+   [
+    "UPDATE material_search_index_builds SET is_deleted=1,mtime=NOW(6) WHERE collection_name=%s AND state='unloaded'",
+    [
+     [
+      "material_search_index_builds",
+      "range",
+      "uk_material_search_collection",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0903": {
+  "source": "shared/material_indexer.py:521",
+  "key": "bef650beb30434bd0464",
+  "function": "Indexer.audit_unloaded",
+  "baseline": "SQL-0882",
+  "engine": "MySQL",
+  "decision": "索引读公共版本与租约，全量先定游标，切换后追增删改，旧代清理须避开活跃别名。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_build_retired",
+  "variants": [
+   [
+    "SELECT id,collection_name,retired_at FROM material_search_index_builds FORCE INDEX(idx_material_build_retired) WHERE state='unloaded' AND is_deleted=0 ORDER BY retired_at,id LIMIT 1",
+    [
+     [
+      "material_search_index_builds",
+      "ref",
+      "idx_material_build_retired",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0904": {
+  "source": "shared/material_indexer.py:537",
+  "key": "0f8a1d821df5449ced80",
+  "function": "Indexer.reconcile_usage",
+  "baseline": "SQL-0883",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。核对引用用量时读同一快照，核对失败不得清零或误删",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-0905": {
+  "source": "shared/material_indexer.py:538",
+  "key": "e2aaf7397b9eb06c3ffc",
+  "function": "Indexer.reconcile_usage",
+  "baseline": "SQL-0884",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。核对引用用量时读同一快照，核对失败不得清零或误删",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-0906": {
+  "source": "shared/material_indexer.py:539",
+  "key": "a9dfb6c59a9c1e2c5351",
+  "function": "Indexer.reconcile_usage",
+  "baseline": "SQL-0885",
+  "engine": "MySQL",
+  "decision": "核对引用用量时读同一快照，核对失败不得清零或误删。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT id,item_id,item_version,active_count,retained_count,is_deleted FROM material_version_usage FORCE INDEX(PRIMARY) WHERE id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "material_version_usage",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-0907": {
+  "source": "shared/material_indexer.py:548",
+  "key": "01ef168811913a9c15ad",
+  "function": "Indexer.reconcile_usage",
+  "baseline": "SQL-0886",
+  "engine": "MySQL",
+  "decision": "核对引用用量时读同一快照，核对失败不得清零或误删。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_conversation_material_item,idx_material_task_active",
+  "variants": [
+   [
+    "(SELECT item_id,item_version FROM material_task_refs FORCE INDEX(idx_material_task_active) WHERE item_id=%s AND item_version=%s AND active=1 AND is_deleted=0 ORDER BY id LIMIT 1) UNION ALL (SELECT item_id,item_version FROM material_task_refs FORCE INDEX(idx_material_task_active) WHERE item_id=%s AND item_version=%s AND active=1 AND is_deleted=0 ORDER BY id LIMIT 1)",
+    [
+     [
+      "material_task_refs",
+      "ref",
+      "idx_material_task_active",
+      1,
+      "Using where; Using index"
+     ],
+     [
+      "material_task_refs",
+      "ref",
+      "idx_material_task_active",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ],
+   [
+    "(SELECT item_id,item_version FROM conversation_material_refs FORCE INDEX(idx_conversation_material_item) WHERE item_id=%s AND item_version=%s AND is_deleted=0 ORDER BY id LIMIT 1) UNION ALL (SELECT item_id,item_version FROM conversation_material_refs FORCE INDEX(idx_conversation_material_item) WHERE item_id=%s AND item_version=%s AND is_deleted=0 ORDER BY id LIMIT 1)",
+    [
+     [
+      "conversation_material_refs",
+      "ref",
+      "idx_conversation_material_item",
+      1,
+      "Using where; Using index"
+     ],
+     [
+      "conversation_material_refs",
+      "ref",
+      "idx_conversation_material_item",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0908": {
+  "source": "shared/material_indexer.py:556",
+  "key": "e1419bf736e372d13089",
+  "function": "Indexer.reconcile_usage",
+  "baseline": "SQL-0887",
+  "engine": "MySQL",
+  "decision": "核对引用用量时读同一快照，核对失败不得清零或误删。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_search_scope",
+  "variants": [
+   [
+    "UPDATE material_search_index_state SET usage_reconcile_cursor=%s,last_usage_reconcile_at=IF(%s,NOW(6),last_usage_reconcile_at),mtime=NOW(6) WHERE scope_key='global' AND lease_token=%s AND lease_until>NOW(6) AND is_deleted=0",
+    [
+     [
+      "material_search_index_state",
+      "range",
+      "uk_material_search_scope",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-0909": {
+  "source": "shared/material_indexer.py:581",
+  "key": "3086a87ab72246cc0561",
+  "function": "Indexer.fail",
+  "baseline": "SQL-0888",
+  "engine": "MySQL",
+  "decision": "核对引用用量时读同一快照，核对失败不得清零或误删。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_search_scope",
+  "variants": [
+   [
+    "UPDATE material_search_index_state SET state='error',error=%s,lease_token=NULL,lease_until=NULL,mtime=NOW(6) WHERE scope_key='global' AND lease_token=%s AND lease_until>NOW(6) AND is_deleted=0",
+    [
+     [
+      "material_search_index_state",
+      "range",
+      "uk_material_search_scope",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ }
+}

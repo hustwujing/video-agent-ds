@@ -176,6 +176,7 @@ class Credentials(BaseModel):
 
 
 class Conversation(BaseModel):
+    request_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{8,80}$")
     title: str = Field(default="新对话", min_length=1, max_length=100)
     copy_from: str | None = Field(default=None, max_length=32)
 
@@ -439,6 +440,17 @@ def conversation_info(cid:str,uid:str=Depends(owner)):
 def create(body: Conversation = Depends(conversation_body), uid: str = Depends(owner)):
     cid = db.ident()
     with db.tx() as cur:
+        if body.request_id:
+            digest = db.fingerprint([body.title, body.copy_from])
+            cur.execute('INSERT INTO conversation_create_receipts(owner_id,request_id,request_hash,conversation_id) '
+                        'VALUES(%s,%s,%s,%s) ON DUPLICATE KEY UPDATE id=id', (uid,body.request_id,digest,cid))
+            if not cur.rowcount:
+                cur.execute('SELECT conversation_id,request_hash FROM conversation_create_receipts '
+                            'WHERE owner_id=%s AND request_id=%s', (uid,body.request_id))
+                prior = cur.fetchone()
+                if prior['request_hash'] != digest:
+                    raise HTTPException(409, '同一创建请求不能更改标题或复制来源，请重新发起')
+                return {'id':prior['conversation_id'], 'title':body.title}
         previous = conversation(cur, body.copy_from, uid, lock=True) if body.copy_from else {}
         cur.execute(
             "INSERT INTO conversations(id,owner_id,title,session_id,workspace,active_run,library_revision) VALUES (%s,%s,%s,%s,%s,%s,%s)",
@@ -862,7 +874,10 @@ def image_preview(cid, asset_id, uid, ref):
                     "WHERE id=%s AND conversation_id=%s AND is_deleted=0",
                     (db.encode({"object_ref": preview, "media_type": "image/jpeg"}), asset_id, cid))
         if not cur.rowcount:
-            raise HTTPException(404, "素材不存在")
+            cur.execute('SELECT id FROM assets WHERE id=%s AND conversation_id=%s AND is_deleted=0',
+                        (asset_id, cid))
+            if not cur.fetchone():
+                raise HTTPException(404, "素材不存在")
     return preview, "image/jpeg"
 
 from api.materials import router as material_router

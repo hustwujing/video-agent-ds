@@ -1,0 +1,50 @@
+{
+ "SQL-1195": {
+  "source": "shared/sandbox_authority.py:8",
+  "key": "0a938553e0040a43f438",
+  "function": "revoke",
+  "baseline": "SQL-1170",
+  "engine": "MySQL",
+  "decision": "沙箱事件和权限绑定任务版本与租约，撤销后旧进程不能回写。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_sandbox_agent_job",
+  "variants": [
+   [
+    "UPDATE sandbox_agent_jobs SET capability_hash=NULL,auth_expires_at=NULL WHERE job_id=%s AND is_deleted=0",
+    [
+     [
+      "sandbox_agent_jobs",
+      "range",
+      "uk_sandbox_agent_job",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-1196": {
+  "source": "shared/sandbox_authority.py:22",
+  "key": "77d6a3f2afbab1482f38",
+  "function": "bind",
+  "baseline": "SQL-1171",
+  "engine": "MySQL",
+  "decision": "沙箱事件和权限绑定任务版本与租约，撤销后旧进程不能回写。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_sandbox_agent_job",
+  "variants": [
+   [
+    "UPDATE sandbox_agent_jobs SET execution_id=%s,capability_hash=%s,auth_harness=%s,auth_model=%s,auth_expires_at=%s,conversation_id=COALESCE(conversation_id,%s),last_issue=NULL WHERE job_id=%s AND execution_revision=%s AND execution_id IS NULL AND is_deleted=0",
+    [
+     [
+      "sandbox_agent_jobs",
+      "range",
+      "uk_sandbox_agent_job",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ }
+}

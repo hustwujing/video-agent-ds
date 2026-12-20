@@ -1,0 +1,26 @@
+{
+ "SQL-0537": {
+  "source": "shared/catalog_encoder_store.py:35",
+  "key": "36f4542a3166d9e45b19",
+  "function": "get",
+  "baseline": "SQL-0517",
+  "engine": "MySQL",
+  "decision": "编码器须对应当前发布版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_search_collection(collection_name=)",
+  "variants": [
+   [
+    "SELECT CASE WHEN OCTET_LENGTH(encoder_ref)<=16384 THEN encoder_ref END AS encoder_ref FROM material_search_index_builds WHERE collection_name=%s AND is_deleted=0 LIMIT 1",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "15"
+ }
+}

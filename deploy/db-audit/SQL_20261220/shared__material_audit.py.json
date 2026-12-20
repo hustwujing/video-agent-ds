@@ -1,0 +1,24 @@
+{
+ "SQL-0766": {
+  "source": "shared/material_audit.py:30",
+  "key": "aa73c8857cf2b0d3244e",
+  "function": "main",
+  "baseline": "SQL-0745",
+  "engine": "SQLite",
+  "decision": "本地版本缓存可重建，空间计数须原子，清理按 LRU 和活引用保护。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "SELECT item_id,item_version FROM documents WHERE doc_key=?",
+    [
+     [
+      3,
+      0,
+      0,
+      "SEARCH documents USING INDEX sqlite_autoindex_documents_1 (doc_key=?)"
+     ]
+    ]
+   ]
+  ]
+ }
+}

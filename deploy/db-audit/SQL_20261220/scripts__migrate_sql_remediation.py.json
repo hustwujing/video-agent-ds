@@ -1,0 +1,293 @@
+{
+ "SQL-0358": {
+  "source": "scripts/migrate_sql_remediation.py:35",
+  "key": "22e92f540b2c1fae2a30",
+  "function": "verify_protocol",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "仅在维护屏障下执行。按表白名单匹配完整结构摘要，触发器取 13 验 12，按精确种子键核验。单表 DDL 隐式提交，异常停写后凭快照恢复或按已知结构续跑。",
+  "access": "PRIMARY,catalog_id,name",
+  "variants": [
+   [
+    "SELECT TRIGGER_NAME,ACTION_TIMING,EVENT_MANIPULATION,EVENT_OBJECT_TABLE,ACTION_STATEMENT FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE() LIMIT 13",
+    [
+     [
+      "cat",
+      "index",
+      "name",
+      1,
+      "Using index"
+     ],
+     [
+      "sch",
+      "eq_ref",
+      "catalog_id",
+      1,
+      "Using index"
+     ],
+     [
+      "trg",
+      "ALL",
+      null,
+      148,
+      "Using join buffer (hash join)"
+     ],
+     [
+      "coll_client",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      null
+     ],
+     [
+      "coll_conn",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using index"
+     ],
+     [
+      "coll_db",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using index"
+     ],
+     [
+      "cs_client",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using index"
+     ],
+     [
+      "tbl",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0359": {
+  "source": "scripts/migrate_sql_remediation.py:43",
+  "key": "4c1578aea39d4a80ae7d",
+  "function": "verify_protocol",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "仅在维护屏障下执行。按表白名单匹配完整结构摘要，触发器取 13 验 12，按精确种子键核验。单表 DDL 隐式提交，异常停写后凭快照恢复或按已知结构续跑。",
+  "access": "idx_admission_audit_due,uk_admission_audit_control,uk_agent_policy_role,uk_database_maintenance_scope,uk_director_model_capacity,uk_director_usage,uk_export_control,uk_gateway_capacity,uk_material_release_scope,uk_material_search_scope,uk_media_admission_resource,uk_media_queue_usage,uk_media_resource_usage,uk_runtime_protocol",
+  "variants": [
+   [
+    "SELECT role FROM agent_model_policies WHERE is_deleted=0 AND role IN %s LIMIT %s",
+    [
+     [
+      "agent_model_policies",
+      "range",
+      "uk_agent_policy_role",
+      2,
+      "Using index condition; Using where"
+     ]
+    ]
+   ],
+   [
+    "SELECT resource FROM media_admission WHERE is_deleted=0 AND resource IN %s LIMIT %s",
+    [
+     [
+      "media_admission",
+      "range",
+      "uk_media_admission_resource",
+      2,
+      "Using index condition; Using where"
+     ]
+    ]
+   ],
+   [
+    "SELECT resource FROM media_resource_usage WHERE is_deleted=0 AND resource IN %s LIMIT %s",
+    [
+     [
+      "media_resource_usage",
+      "range",
+      "uk_media_resource_usage",
+      2,
+      "Using index condition; Using where"
+     ]
+    ]
+   ],
+   [
+    "SELECT category FROM media_queue_usage WHERE is_deleted=0 AND category IN %s LIMIT %s",
+    [
+     [
+      "media_queue_usage",
+      "range",
+      "uk_media_queue_usage",
+      2,
+      "Using index condition; Using where"
+     ]
+    ]
+   ],
+   [
+    "SELECT category FROM admission_audit_results WHERE is_deleted=0 AND category IN %s LIMIT %s",
+    [
+     [
+      "admission_audit_results",
+      "ref",
+      "idx_admission_audit_due",
+      6,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "SELECT protocol FROM runtime_protocol_state WHERE is_deleted=0 AND protocol IN %s AND state='ready' LIMIT %s",
+    [
+     [
+      "runtime_protocol_state",
+      "range",
+      "uk_runtime_protocol",
+      2,
+      "Using index condition; Using where"
+     ]
+    ]
+   ],
+   [
+    "SELECT scope_key FROM director_model_capacity WHERE is_deleted=0 AND scope_key IN %s LIMIT %s",
+    [
+     [
+      "director_model_capacity",
+      "range",
+      "uk_director_model_capacity",
+      2,
+      "Using index condition; Using where"
+     ]
+    ]
+   ],
+   [
+    "SELECT scope_key FROM model_gateway_capacity WHERE is_deleted=0 AND scope_key IN %s LIMIT %s",
+    [
+     [
+      "model_gateway_capacity",
+      "range",
+      "uk_gateway_capacity",
+      2,
+      "Using index condition; Using where"
+     ]
+    ]
+   ],
+   [
+    "SELECT scope_key FROM director_queue_usage WHERE is_deleted=0 AND scope_key IN %s LIMIT %s",
+    [
+     [
+      "director_queue_usage",
+      "index",
+      "uk_director_usage",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT scope_key FROM admission_audit_control WHERE is_deleted=0 AND scope_key IN %s LIMIT %s",
+    [
+     [
+      "admission_audit_control",
+      "range",
+      "uk_admission_audit_control",
+      2,
+      "Using index condition; Using where"
+     ]
+    ]
+   ],
+   [
+    "SELECT scope_key FROM database_maintenance WHERE is_deleted=0 AND scope_key IN %s LIMIT %s",
+    [
+     [
+      "database_maintenance",
+      "range",
+      "uk_database_maintenance_scope",
+      2,
+      "Using index condition; Using where"
+     ]
+    ]
+   ],
+   [
+    "SELECT scope_key FROM material_release_state WHERE is_deleted=0 AND scope_key IN %s LIMIT %s",
+    [
+     [
+      "material_release_state",
+      "index",
+      "uk_material_release_scope",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT scope_key FROM material_search_index_state WHERE is_deleted=0 AND scope_key IN %s LIMIT %s",
+    [
+     [
+      "material_search_index_state",
+      "index",
+      "uk_material_search_scope",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT scope_key FROM material_export_control WHERE is_deleted=0 AND scope_key IN %s LIMIT %s",
+    [
+     [
+      "material_export_control",
+      "range",
+      "uk_export_control",
+      2,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0360": {
+  "source": "scripts/migrate_sql_remediation.py:53",
+  "key": "720487b43be40541d2b6",
+  "function": "plan",
+  "baseline": null,
+  "engine": "control",
+  "decision": "仅在维护屏障下执行。按表白名单匹配完整结构摘要，触发器取 13 验 12，按精确种子键核验。单表 DDL 隐式提交，异常停写后凭快照恢复或按已知结构续跑。",
+  "access": "见目标表、键定义及初始化前置条件",
+  "variants": []
+ },
+ "SQL-0361": {
+  "source": "scripts/migrate_sql_remediation.py:65",
+  "key": "a5d445dc16b2b1c40ed3",
+  "function": "plan",
+  "baseline": null,
+  "engine": "control",
+  "decision": "仅在维护屏障下执行。按表白名单匹配完整结构摘要，触发器取 13 验 12，按精确种子键核验。单表 DDL 隐式提交，异常停写后凭快照恢复或按已知结构续跑。",
+  "access": "见目标表、键定义及初始化前置条件",
+  "variants": []
+ },
+ "SQL-0362": {
+  "source": "scripts/migrate_sql_remediation.py:81",
+  "key": "1b02a0a60e391facc149",
+  "function": "apply",
+  "baseline": null,
+  "engine": "control",
+  "decision": "仅在维护屏障下执行。按表白名单匹配完整结构摘要，触发器取 13 验 12，按精确种子键核验。单表 DDL 隐式提交，异常停写后凭快照恢复或按已知结构续跑。",
+  "access": "见目标表、键定义及初始化前置条件",
+  "variants": []
+ },
+ "SQL-0363": {
+  "source": "scripts/migrate_sql_remediation.py:90",
+  "key": "559627cece74c0da783a",
+  "function": "apply",
+  "baseline": null,
+  "engine": "control",
+  "decision": "仅在维护屏障下执行。按表白名单匹配完整结构摘要，触发器取 13 验 12，按精确种子键核验。单表 DDL 隐式提交，异常停写后凭快照恢复或按已知结构续跑。",
+  "access": "见目标表、键定义及初始化前置条件",
+  "variants": []
+ }
+}

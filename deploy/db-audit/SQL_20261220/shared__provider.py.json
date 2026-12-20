@@ -1,0 +1,464 @@
+{
+ "SQL-1136": {
+  "source": "shared/provider.py:162",
+  "key": "a7598bd127ca8ec14cdf",
+  "function": "recorded_project",
+  "baseline": "SQL-1111",
+  "engine": "MySQL",
+  "decision": "供应商原单跨归档保留，未决限制删除与容量，迟到结果不能恢复父会话。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_provider_request",
+  "variants": [
+   [
+    "SELECT project_id FROM provider_attempts WHERE job_id=%s AND project_id IS NOT NULL AND is_deleted=0 LIMIT 1",
+    [
+     [
+      "provider_attempts",
+      "ref",
+      "uk_provider_request",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1137": {
+  "source": "shared/provider.py:174",
+  "key": "b4f66d8a02482a26742b",
+  "function": "unresolved_for_conversation",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "原会话按三个未决状态独立探测，每支至多一行。保留归档原单，清理只延后，不重提外部请求。",
+  "access": "ix_provider_conversation_state",
+  "variants": [
+   [
+    "(SELECT pk_id FROM provider_attempts FORCE INDEX (ix_provider_conversation_state) WHERE conversation_id=%s AND state=%s LIMIT 1) UNION ALL (SELECT pk_id FROM provider_attempts FORCE INDEX (ix_provider_conversation_state) WHERE conversation_id=%s AND state=%s LIMIT 1) UNION ALL (SELECT pk_id FROM provider_attempts FORCE INDEX (ix_provider_conversation_state) WHERE conversation_id=%s AND state=%s LIMIT 1) LIMIT 1",
+    [
+     [
+      "provider_attempts",
+      "ref",
+      "ix_provider_conversation_state",
+      1,
+      "Using where; Using index"
+     ],
+     [
+      "provider_attempts",
+      "ref",
+      "ix_provider_conversation_state",
+      1,
+      "Using where; Using index"
+     ],
+     [
+      "provider_attempts",
+      "ref",
+      "ix_provider_conversation_state",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "mysql_analyze_10000": [
+   "scan provider_attempts 1.0 1",
+   "scan provider_attempts 1.0 1",
+   "scan provider_attempts 1.0 1",
+   "scan provider_attempts 1.0 1",
+   "scan conversation_workspace_files 1.0 51",
+   "scan conversation_workspace_files 51.0 51",
+   "scan conversation_workspace_files 51.0 51",
+   "scan conversation_workspace_files 500.0 500",
+   "scan conversation_workspace_files 500.0 500",
+   "scan conversation_events 500.0 500",
+   "scan conversation_events 500.0 500",
+   "scan approvals 500.0 500",
+   "scan approvals 500.0 500",
+   "scan media_jobs 500.0 500",
+   "scan media_jobs 500.0 500"
+  ]
+ },
+ "SQL-1138": {
+  "source": "shared/provider.py:184",
+  "key": "48627c9453297518bf8f",
+  "function": "remember",
+  "baseline": "SQL-1113",
+  "engine": "MySQL",
+  "decision": "供应商原单跨归档保留，未决限制删除与容量，迟到结果不能恢复父会话。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_provider_request(job_id=,request_key=)",
+  "variants": [
+   [
+    "SELECT task_id,state,receipt FROM provider_attempts WHERE job_id=%s AND request_key=%s FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "10"
+ },
+ "SQL-1139": {
+  "source": "shared/provider.py:196",
+  "key": "4c6c318c10f32bb4931e",
+  "function": "remember",
+  "baseline": "SQL-1114",
+  "engine": "MySQL",
+  "decision": "供应商原单跨归档保留，未决限制删除与容量，迟到结果不能恢复父会话。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_provider_request",
+  "variants": [
+   [
+    "UPDATE provider_attempts SET receipt=JSON_MERGE_PATCH(COALESCE(receipt,JSON_OBJECT()),%s) WHERE job_id=%s AND request_key=%s",
+    [
+     [
+      "provider_attempts",
+      "range",
+      "uk_provider_request",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1140": {
+  "source": "shared/provider.py:200",
+  "key": "1e4346096237741ef38b",
+  "function": "remember",
+  "baseline": "SQL-1115",
+  "engine": "MySQL",
+  "decision": "供应商原单跨归档保留，未决限制删除与容量，迟到结果不能恢复父会话。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_provider_request",
+  "variants": [
+   [
+    "UPDATE provider_attempts SET state=%s,error_code=%s,receipt=JSON_MERGE_PATCH(COALESCE(receipt,JSON_OBJECT()),%s),reconcile_token=NULL,reconcile_at=NULL WHERE job_id=%s AND request_key=%s",
+    [
+     [
+      "provider_attempts",
+      "range",
+      "uk_provider_request",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "9"
+ },
+ "SQL-1141": {
+  "source": "shared/provider.py:211",
+  "key": "ae1c66777a1a2997c035",
+  "function": "remember",
+  "baseline": "SQL-1116",
+  "engine": "MySQL",
+  "decision": "供应商原单跨归档保留，未决限制删除与容量，迟到结果不能恢复父会话。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_provider_request(job_id=,request_key=)",
+  "variants": [
+   [
+    "SELECT task_id,state,receipt FROM provider_attempts WHERE job_id=%s AND request_key=%s FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "31"
+ },
+ "SQL-1142": {
+  "source": "shared/provider.py:221",
+  "key": "052f5bfc0087c00ba234",
+  "function": "remember",
+  "baseline": "SQL-1117",
+  "engine": "MySQL",
+  "decision": "供应商原单跨归档保留，未决限制删除与容量，迟到结果不能恢复父会话。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_provider_request",
+  "variants": [
+   [
+    "UPDATE provider_attempts SET task_id=COALESCE(task_id,%s),state=%s,receipt=JSON_MERGE_PATCH(COALESCE(receipt,JSON_OBJECT()),%s) WHERE job_id=%s AND request_key=%s",
+    [
+     [
+      "provider_attempts",
+      "range",
+      "uk_provider_request",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "31"
+ },
+ "SQL-1143": {
+  "source": "shared/provider.py:226",
+  "key": "e9b7bd68a2f00a2e089f",
+  "function": "remember",
+  "baseline": "SQL-1118",
+  "engine": "MySQL",
+  "decision": "供应商原单跨归档保留，未决限制删除与容量，迟到结果不能恢复父会话。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_provider_request(job_id=,request_key=)",
+  "variants": [
+   [
+    "SELECT state,receipt FROM provider_attempts WHERE job_id=%s AND request_key=%s FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "25"
+ },
+ "SQL-1144": {
+  "source": "shared/provider.py:233",
+  "key": "88e0633afe8bdd7e7fe8",
+  "function": "remember",
+  "baseline": "SQL-1119",
+  "engine": "MySQL",
+  "decision": "供应商原单跨归档保留，未决限制删除与容量，迟到结果不能恢复父会话。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_provider_request",
+  "variants": [
+   [
+    "UPDATE provider_attempts SET receipt=JSON_MERGE_PATCH(COALESCE(receipt,JSON_OBJECT()),%s) WHERE job_id=%s AND request_key=%s",
+    [
+     [
+      "provider_attempts",
+      "range",
+      "uk_provider_request",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1145": {
+  "source": "shared/provider.py:236",
+  "key": "f32b7fdc1d95d715af31",
+  "function": "remember",
+  "baseline": "SQL-1120",
+  "engine": "MySQL",
+  "decision": "供应商原单跨归档保留，未决限制删除与容量，迟到结果不能恢复父会话。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_provider_request",
+  "variants": [
+   [
+    "UPDATE provider_attempts SET task_id=COALESCE(%s,task_id),state=%s,error_code=%s,receipt=JSON_MERGE_PATCH(COALESCE(receipt,JSON_OBJECT()),%s) WHERE job_id=%s AND request_key=%s AND is_deleted=0",
+    [
+     [
+      "provider_attempts",
+      "range",
+      "uk_provider_request",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "22"
+ },
+ "SQL-1146": {
+  "source": "shared/provider.py:245",
+  "key": "6bcb7961716b28e4e32b",
+  "function": "attempts",
+  "baseline": "SQL-1121",
+  "engine": "MySQL",
+  "decision": "供应商原单跨归档保留，未决限制删除与容量，迟到结果不能恢复父会话。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_provider_request",
+  "variants": [
+   [
+    "SELECT request_key,item_id,media_kind,task_id,state,error_code,receipt FROM provider_attempts WHERE job_id=%s AND is_deleted=0 ORDER BY request_key LIMIT %s",
+    [
+     [
+      "provider_attempts",
+      "ref",
+      "uk_provider_request",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1147": {
+  "source": "shared/provider.py:259",
+  "key": "5a36d1bb93c02ae4aee1",
+  "function": "remember_partial",
+  "baseline": "SQL-1122",
+  "engine": "MySQL",
+  "decision": "供应商原单跨归档保留，未决限制删除与容量，迟到结果不能恢复父会话。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_provider_request(job_id=,request_key=)",
+  "variants": [
+   [
+    "SELECT receipt FROM provider_attempts WHERE job_id=%s AND request_key=%s FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-1148": {
+  "source": "shared/provider.py:270",
+  "key": "14449ec029b01cfeeb5d",
+  "function": "remember_partial",
+  "baseline": "SQL-1123",
+  "engine": "MySQL",
+  "decision": "供应商原单跨归档保留，未决限制删除与容量，迟到结果不能恢复父会话。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_provider_request",
+  "variants": [
+   [
+    "UPDATE provider_attempts SET receipt=JSON_MERGE_PATCH(COALESCE(receipt,JSON_OBJECT()),%s) WHERE job_id=%s AND request_key=%s",
+    [
+     [
+      "provider_attempts",
+      "range",
+      "uk_provider_request",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-1149": {
+  "source": "shared/provider.py:277",
+  "key": "ac2144b140b457366027",
+  "function": "pending_attempts",
+  "baseline": "SQL-1124",
+  "engine": "MySQL",
+  "decision": "供应商原单跨归档保留，未决限制删除与容量，迟到结果不能恢复父会话。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 验证 状态查询对照中未见与 C7 相同的扫描放大，仅限 statusprobe.json 的指定分布与参数",
+  "access": "uk_provider_request",
+  "variants": [
+   [
+    "SELECT state,COUNT(*) AS n FROM provider_attempts WHERE job_id=%s AND is_deleted=0 AND state IN ('submitting','unknown','accepted') GROUP BY state",
+    [
+     [
+      "provider_attempts",
+      "ref",
+      "uk_provider_request",
+      1,
+      "Using index condition; Using where; Using temporary"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-1150": {
+  "source": "shared/provider.py:287",
+  "key": "0d659fd0e9c380197a37",
+  "function": "_request_intent",
+  "baseline": "SQL-1125",
+  "engine": "MySQL",
+  "decision": "供应商原单跨归档保留，未决限制删除与容量，迟到结果不能恢复父会话。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_provider_request(job_id=,request_key=)",
+  "variants": [
+   [
+    "SELECT task_id,state,error_code,project_id,receipt,TIMESTAMPDIFF(MICROSECOND,created_at,NOW(6))/1000 AS attempt_age_ms FROM provider_attempts WHERE job_id=%s AND request_key=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "134"
+ },
+ "SQL-1151": {
+  "source": "shared/provider.py:318",
+  "key": "4413d5637ac2a01e7514",
+  "function": "_request_intent",
+  "baseline": "SQL-1126",
+  "engine": "MySQL",
+  "decision": "供应商原单跨归档保留，未决限制删除与容量，迟到结果不能恢复父会话。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(pk_id) / uk_provider_request(job_id,request_key)",
+  "variants": [
+   [
+    "INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,project_id,conversation_id,receipt,reconcile_at,unconfirmed_until) VALUES (%s,%s,%s,%s,%s,%s,%s,NOW(6)+INTERVAL 30 SECOND,NOW(6)+INTERVAL %s SECOND)",
+    [
+     [
+      "provider_attempts",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "42"
+ },
+ "SQL-1152": {
+  "source": "shared/provider.py:478",
+  "key": "2a297e1262b671678d87",
+  "function": "poll_accepted_siblings",
+  "baseline": "SQL-1127",
+  "engine": "MySQL",
+  "decision": "供应商原单跨归档保留，未决限制删除与容量，迟到结果不能恢复父会话。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_provider_request",
+  "variants": [
+   [
+    "SELECT request_key FROM provider_attempts FORCE INDEX(uk_provider_request) WHERE job_id=%s AND request_key IN %s AND state='accepted' AND is_deleted=0 LIMIT 3",
+    [
+     [
+      "provider_attempts",
+      "range",
+      "uk_provider_request",
+      2,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1153": {
+  "source": "shared/provider.py:494",
+  "key": "a6b23da1b79a1924623b",
+  "function": "poll_existing",
+  "baseline": "SQL-1128",
+  "engine": "MySQL",
+  "decision": "供应商原单跨归档保留，未决限制删除与容量，迟到结果不能恢复父会话。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_provider_request(job_id=,request_key=)",
+  "variants": [
+   [
+    "SELECT 1 FROM provider_attempts WHERE job_id=%s AND request_key=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ }
+}

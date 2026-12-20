@@ -1,0 +1,1184 @@
+{
+ "SQL-0240": {
+  "source": "scripts/migrate_final_protocol.py:78",
+  "key": "c435dde83313e75f60b0",
+  "function": "columns",
+  "baseline": "SQL-0228",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。只在停写副本变更聚簇键及结构，DDL 按阶段验收并留回滚副本",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "100"
+ },
+ "SQL-0241": {
+  "source": "scripts/migrate_final_protocol.py:82",
+  "key": "9551a89922a87069a207",
+  "function": "indexes",
+  "baseline": "SQL-0229",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。只在停写副本变更聚簇键及结构，DDL 按阶段验收并留回滚副本",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "100"
+ },
+ "SQL-0242": {
+  "source": "scripts/migrate_final_protocol.py:92",
+  "key": "ddad44eeb6dfdee7db5c",
+  "function": "install_structure",
+  "baseline": "SQL-0230",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。只在停写副本变更聚簇键及结构，DDL 按阶段验收并留回滚副本",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "11"
+ },
+ "SQL-0243": {
+  "source": "scripts/migrate_final_protocol.py:101",
+  "key": "fa5c21d49092384d8785",
+  "function": "install_structure",
+  "baseline": "SQL-0231",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。只在停写副本变更聚簇键及结构，DDL 按阶段验收并留回滚副本 关注 此转发点实际包含结构与数据回放，按动态运维入口计。清单不枚举任意外部备份内的命令。",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "72"
+ },
+ "SQL-0244": {
+  "source": "scripts/migrate_final_protocol.py:107",
+  "key": "be0f92cb435b443686e5",
+  "function": "install_structure",
+  "baseline": "SQL-0232",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。只在停写副本变更聚簇键及结构，DDL 按阶段验收并留回滚副本",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-0245": {
+  "source": "scripts/migrate_final_protocol.py:108",
+  "key": "33f07e00979b22429f0a",
+  "function": "install_structure",
+  "baseline": "SQL-0233",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。只在停写副本变更聚簇键及结构，DDL 按阶段验收并留回滚副本",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-0246": {
+  "source": "scripts/migrate_final_protocol.py:110",
+  "key": "8b908bcc00b259dfa8f4",
+  "function": "install_structure",
+  "baseline": "SQL-0234",
+  "engine": "MySQL",
+  "decision": "只在停写副本变更聚簇键及结构，DDL 按阶段验收并留回滚副本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "参见分支计划（无简单等值前缀）",
+  "variants": [
+   [
+    "UPDATE approvals SET dedupe_key=SHA2(CONCAT('legacy:',id),256),mtime=mtime WHERE dedupe_key IS NULL",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "Impossible WHERE"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0247": {
+  "source": "scripts/migrate_final_protocol.py:111",
+  "key": "1a2ba2bc4eeb1527ad24",
+  "function": "install_structure",
+  "baseline": "SQL-0235",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。只在停写副本变更聚簇键及结构，DDL 按阶段验收并留回滚副本",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0248": {
+  "source": "scripts/migrate_final_protocol.py:113",
+  "key": "c78cca3c438f761ed9e8",
+  "function": "install_structure",
+  "baseline": "SQL-0236",
+  "engine": "MySQL",
+  "decision": "只在停写副本变更聚簇键及结构，DDL 按阶段验收并留回滚副本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "参见分支计划（无简单等值前缀）",
+  "variants": [
+   [
+    "UPDATE sse_connections SET quota_shard=MOD(CRC32(token),%s),mtime=mtime WHERE quota_shard IS NULL",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "Impossible WHERE"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0249": {
+  "source": "scripts/migrate_final_protocol.py:116",
+  "key": "f927a0770951c8fcb6d2",
+  "function": "install_structure",
+  "baseline": "SQL-0237",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。只在停写副本变更聚簇键及结构，DDL 按阶段验收并留回滚副本",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0250": {
+  "source": "scripts/migrate_final_protocol.py:118",
+  "key": "4a6aefce0231876dd0c4",
+  "function": "install_structure",
+  "baseline": "SQL-0238",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。只在停写副本变更聚簇键及结构，DDL 按阶段验收并留回滚副本",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0251": {
+  "source": "scripts/migrate_final_protocol.py:119",
+  "key": "6ef85d480ff9902d9537",
+  "function": "install_structure",
+  "baseline": "SQL-0239",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。只在停写副本变更聚簇键及结构，DDL 按阶段验收并留回滚副本",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "66"
+ },
+ "SQL-0252": {
+  "source": "scripts/migrate_final_protocol.py:121",
+  "key": "ef8862284d7a27b72d3b",
+  "function": "install_structure",
+  "baseline": "SQL-0240",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。只在停写副本变更聚簇键及结构，DDL 按阶段验收并留回滚副本",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "72"
+ },
+ "SQL-0253": {
+  "source": "scripts/migrate_final_protocol.py:125",
+  "key": "884b9f9ccc284a5ee350",
+  "function": "backfill_authority",
+  "baseline": "SQL-0241",
+  "engine": "MySQL",
+  "decision": "离线重建权威字段与计数，按旧主键比对，重复执行不能叠加配额。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE conversation_events SET ref_type='job',ref_id=JSON_UNQUOTE(JSON_EXTRACT(payload,'$.job_id')),mtime=mtime WHERE kind LIKE 'job.%' AND ref_id IS NULL AND JSON_EXTRACT(payload,'$.job_id') IS NOT NULL",
+    [
+     [
+      "conversation_events",
+      "index",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0254": {
+  "source": "scripts/migrate_final_protocol.py:127",
+  "key": "5de45c9aecafe27bb8ee",
+  "function": "backfill_authority",
+  "baseline": "SQL-0242",
+  "engine": "MySQL",
+  "decision": "离线重建权威字段与计数，按旧主键比对，重复执行不能叠加配额。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE conversation_events SET ref_type='approval',ref_id=JSON_UNQUOTE(JSON_EXTRACT(payload,'$.id')),mtime=mtime WHERE kind LIKE 'approval.%' AND ref_id IS NULL AND JSON_EXTRACT(payload,'$.id') IS NOT NULL",
+    [
+     [
+      "conversation_events",
+      "index",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0255": {
+  "source": "scripts/migrate_final_protocol.py:129",
+  "key": "eaff79685db9c2f404c2",
+  "function": "backfill_authority",
+  "baseline": "SQL-0243",
+  "engine": "MySQL",
+  "decision": "离线重建权威字段与计数，按旧主键比对，重复执行不能叠加配额。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_event_sequence",
+  "variants": [
+   [
+    "UPDATE turns t JOIN conversation_events e ON e.conversation_id=t.conversation_id AND e.turn_id=t.id AND e.kind='turn.queued' AND e.is_deleted=0 SET t.origin_turn_id=COALESCE(t.origin_turn_id,JSON_UNQUOTE(JSON_EXTRACT(e.payload,'$.origin_turn_id'))),t.root_turn_id=COALESCE(t.root_turn_id,NULLIF(JSON_UNQUOTE(JSON_EXTRACT(e.payload,'$.root_turn_id')),'null'),t.id),t.root_queued_at=COALESCE(t.root_queued_at,JSON_EXTRACT(e.payload,'$.root_queued_at'),JSON_EXTRACT(e.payload,'$.queued_at'),UNIX_TIMESTAMP(t.created_at)*1000),t.mtime=t.mtime",
+    [
+     [
+      "t",
+      "ALL",
+      null,
+      1,
+      null
+     ],
+     [
+      "e",
+      "ref",
+      "uk_event_sequence",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0256": {
+  "source": "scripts/migrate_final_protocol.py:133",
+  "key": "aeb874c950939f8e7e24",
+  "function": "backfill_authority",
+  "baseline": "SQL-0244",
+  "engine": "MySQL",
+  "decision": "离线重建权威字段与计数，按旧主键比对，重复执行不能叠加配额。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE turns SET root_turn_id=COALESCE(root_turn_id,id),root_queued_at=COALESCE(root_queued_at,UNIX_TIMESTAMP(created_at)*1000),mtime=mtime",
+    [
+     [
+      "turns",
+      "index",
+      "PRIMARY",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0257": {
+  "source": "scripts/migrate_final_protocol.py:134",
+  "key": "fb27440f00fad65c1b2a",
+  "function": "backfill_authority",
+  "baseline": "SQL-0245",
+  "engine": "MySQL",
+  "decision": "离线重建权威字段与计数，按旧主键比对，重复执行不能叠加配额。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE media_jobs SET queue_deadline=created_at+INTERVAL CASE WHEN admission_category='generation' THEN %s WHEN admission_category='discovery' THEN %s ELSE %s END SECOND,mtime=mtime WHERE queue_deadline IS NULL",
+    [
+     [
+      "media_jobs",
+      "index",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0258": {
+  "source": "scripts/migrate_final_protocol.py:141",
+  "key": "2698c04a47fde34eaaf6",
+  "function": "rebuild_projections",
+  "baseline": "SQL-0246",
+  "engine": "MySQL",
+  "decision": "离线重建权威字段与计数，按旧主键比对，重复执行不能叠加配额。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE `media_jobs` SET is_deleted=1,mtime=NOW(6) WHERE is_deleted=0",
+    [
+     [
+      "media_jobs",
+      "index",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "110"
+ },
+ "SQL-0259": {
+  "source": "scripts/migrate_final_protocol.py:142",
+  "key": "3dc6f48b000aae36f512",
+  "function": "rebuild_projections",
+  "baseline": "SQL-0247",
+  "engine": "MySQL",
+  "decision": "离线重建权威字段与计数，按旧主键比对，重复执行不能叠加配额。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_owner_created",
+  "variants": [
+   [
+    "INSERT INTO conversation_activity_state(conversation_id,queued_turns,running_turns,queued_media,running_media,is_deleted) SELECT id,0,0,0,0,0 FROM conversations WHERE is_deleted=0 ON DUPLICATE KEY UPDATE queued_turns=0,running_turns=0,queued_media=0,running_media=0,is_deleted=0,mtime=NOW(6)",
+    [
+     [
+      "conversation_activity_state",
+      "ALL",
+      null,
+      null,
+      null
+     ],
+     [
+      "conversations",
+      "index",
+      "ix_owner_created",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "31"
+ },
+ "SQL-0260": {
+  "source": "scripts/migrate_final_protocol.py:144",
+  "key": "49c6ab9cb8d5bb4271ec",
+  "function": "rebuild_projections",
+  "baseline": "SQL-0248",
+  "engine": "MySQL",
+  "decision": "离线重建权威字段与计数，按旧主键比对，重复执行不能叠加配额。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_turn_active",
+  "variants": [
+   [
+    "INSERT INTO conversation_activity_state(conversation_id,queued_turns,running_turns,is_deleted) SELECT conversation_id,SUM(status='queued'),SUM(status='running'),0 FROM turns WHERE is_deleted=0 AND status IN ('queued','running') GROUP BY conversation_id ON DUPLICATE KEY UPDATE queued_turns=VALUES(queued_turns),running_turns=VALUES(running_turns),is_deleted=0,mtime=NOW(6)",
+    [
+     [
+      "conversation_activity_state",
+      "ALL",
+      null,
+      null,
+      null
+     ],
+     [
+      "turns",
+      "index",
+      "ix_turn_active",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "31"
+ },
+ "SQL-0261": {
+  "source": "scripts/migrate_final_protocol.py:147",
+  "key": "3ae7bd2f8e498d066fa6",
+  "function": "rebuild_projections",
+  "baseline": "SQL-0249",
+  "engine": "MySQL",
+  "decision": "离线重建权威字段与计数，按旧主键比对，重复执行不能叠加配额。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_media_conversation_active",
+  "variants": [
+   [
+    "INSERT INTO conversation_activity_state(conversation_id,queued_media,running_media,is_deleted) SELECT conversation_id,SUM(status='queued'),SUM(status='running'),0 FROM media_jobs WHERE is_deleted=0 AND status IN ('queued','running') GROUP BY conversation_id ON DUPLICATE KEY UPDATE queued_media=VALUES(queued_media),running_media=VALUES(running_media),is_deleted=0,mtime=NOW(6)",
+    [
+     [
+      "conversation_activity_state",
+      "ALL",
+      null,
+      null,
+      null
+     ],
+     [
+      "media_jobs",
+      "index",
+      "ix_media_conversation_active",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "31"
+ },
+ "SQL-0262": {
+  "source": "scripts/migrate_final_protocol.py:150",
+  "key": "9fbe58162b62c9c0b153",
+  "function": "rebuild_projections",
+  "baseline": "SQL-0250",
+  "engine": "MySQL",
+  "decision": "离线重建权威字段与计数，按旧主键比对，重复执行不能叠加配额。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE media_queue_usage SET running_count=0,is_deleted=0,mtime=NOW(6)",
+    [
+     [
+      "media_queue_usage",
+      "index",
+      "PRIMARY",
+      4,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "31"
+ },
+ "SQL-0263": {
+  "source": "scripts/migrate_final_protocol.py:151",
+  "key": "c963c07c9033b7814a74",
+  "function": "rebuild_projections",
+  "baseline": "SQL-0251",
+  "engine": "MySQL",
+  "decision": "离线重建权威字段与计数，按旧主键比对，重复执行不能叠加配额。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE media_resource_usage SET active_count=0,is_deleted=0,mtime=NOW(6)",
+    [
+     [
+      "media_resource_usage",
+      "index",
+      "PRIMARY",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "31"
+ },
+ "SQL-0264": {
+  "source": "scripts/migrate_final_protocol.py:152",
+  "key": "a732d9ab898f292ffa73",
+  "function": "rebuild_projections",
+  "baseline": "SQL-0252",
+  "engine": "MySQL",
+  "decision": "离线重建权威字段与计数，按旧主键比对，重复执行不能叠加配额。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_media_claim",
+  "variants": [
+   [
+    "INSERT INTO media_job_queue(job_id,category,owner_id,state,phase_class,resource,next_at,deadline,lease_token,lease_until,is_deleted) SELECT id,admission_category,owner_id,IF(lease IS NOT NULL AND lease_until IS NOT NULL,'leased','ready'),IF(status='queued','admission','continuation'),IF(kind IN ('agent_edit','edit_script'),'sandbox',NULL),next_at,queue_deadline,lease,lease_until,0 FROM media_jobs WHERE is_deleted=0 AND status IN ('queued','running') ON DUPLICATE KEY UPDATE category=VALUES(category),owner_id=VALUES(owner_id),state=VALUES(state),phase_class=VALUES(phase_class),resource=VALUES(resource),next_at=VALUES(next_at),deadline=VALUES(deadline),lease_token=VALUES(lease_token),lease_until=VALUES(lease_until),is_deleted=0,mtime=NOW(6)",
+    [
+     [
+      "media_job_queue",
+      "ALL",
+      null,
+      null,
+      null
+     ],
+     [
+      "media_jobs",
+      "range",
+      "ix_media_claim",
+      2,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "31"
+ },
+ "SQL-0265": {
+  "source": "scripts/migrate_final_protocol.py:158",
+  "key": "9d471ff8af5b5446c8bc",
+  "function": "rebuild_projections",
+  "baseline": "SQL-0253",
+  "engine": "MySQL",
+  "decision": "离线重建权威字段与计数，按旧主键比对，重复执行不能叠加配额。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_media_owner_status",
+  "variants": [
+   [
+    "INSERT INTO media_owner_usage(owner_id,running_count,is_deleted) SELECT owner_id,SUM(status='running'),0 FROM media_jobs WHERE is_deleted=0 AND status IN ('queued','running') GROUP BY owner_id ON DUPLICATE KEY UPDATE running_count=VALUES(running_count),is_deleted=0,mtime=NOW(6)",
+    [
+     [
+      "media_owner_usage",
+      "ALL",
+      null,
+      null,
+      null
+     ],
+     [
+      "media_jobs",
+      "index",
+      "ix_media_owner_status",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "31"
+ },
+ "SQL-0266": {
+  "source": "scripts/migrate_final_protocol.py:160",
+  "key": "832fce1edf0c5bc74733",
+  "function": "rebuild_projections",
+  "baseline": "SQL-0254",
+  "engine": "MySQL",
+  "decision": "离线重建权威字段与计数，按旧主键比对，重复执行不能叠加配额。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_media_claim",
+  "variants": [
+   [
+    "INSERT INTO media_owner_queue(category,owner_id,ready_count,admission_ready_count,continuation_ready_count,running_count,is_deleted) SELECT admission_category,owner_id,SUM(NOT(lease IS NOT NULL AND lease_until IS NOT NULL)),SUM(status='queued' AND NOT(lease IS NOT NULL AND lease_until IS NOT NULL)),SUM(status='running' AND NOT(lease IS NOT NULL AND lease_until IS NOT NULL)),SUM(status='running'),0 FROM media_jobs WHERE is_deleted=0 AND status IN ('queued','running') GROUP BY admission_category,owner_id ON DUPLICATE KEY UPDATE ready_count=VALUES(ready_count),admission_ready_count=VALUES(admission_ready_count),continuation_ready_count=VALUES(continuation_ready_count),running_count=VALUES(running_count),is_deleted=0,mtime=NOW(6)",
+    [
+     [
+      "media_owner_queue",
+      "ALL",
+      null,
+      null,
+      null
+     ],
+     [
+      "media_jobs",
+      "range",
+      "ix_media_claim",
+      2,
+      "Using index condition; Using temporary"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "31"
+ },
+ "SQL-0267": {
+  "source": "scripts/migrate_final_protocol.py:166",
+  "key": "d1190b32501d285330b9",
+  "function": "rebuild_projections",
+  "baseline": "SQL-0255",
+  "engine": "MySQL",
+  "decision": "离线重建权威字段与计数，按旧主键比对，重复执行不能叠加配额。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY,idx_media_job_owner,uk_media_owner_usage",
+  "variants": [
+   [
+    "UPDATE media_owner_queue o SET admission_head_job_id=(SELECT q.job_id FROM media_job_queue q FORCE INDEX(idx_media_job_owner) WHERE q.owner_id=o.owner_id AND q.category=o.category AND q.phase_class='admission' AND q.state='ready' AND q.is_deleted=0 ORDER BY q.next_at,q.id LIMIT 1),admission_head_next_at=(SELECT q.next_at FROM media_job_queue q FORCE INDEX(idx_media_job_owner) WHERE q.owner_id=o.owner_id AND q.category=o.category AND q.phase_class='admission' AND q.state='ready' AND q.is_deleted=0 ORDER BY q.next_at,q.id LIMIT 1),continuation_head_job_id=(SELECT q.job_id FROM media_job_queue q FORCE INDEX(idx_media_job_owner) WHERE q.owner_id=o.owner_id AND q.category=o.category AND q.phase_class='continuation' AND q.state='ready' AND q.is_deleted=0 ORDER BY q.next_at,q.id LIMIT 1),continuation_head_next_at=(SELECT q.next_at FROM media_job_queue q FORCE INDEX(idx_media_job_owner) WHERE q.owner_id=o.owner_id AND q.category=o.category AND q.phase_class='continuation' AND q.state='ready' AND q.is_deleted=0 ORDER BY q.next_at,q.id LIMIT 1),eligible_admission=(o.admission_ready_count>0 AND COALESCE((SELECT u.running_count FROM media_owner_usage u WHERE u.owner_id=o.owner_id AND u.is_deleted=0),0)<%s),eligible_continuation=(o.continuation_ready_count>0),mtime=NOW(6) WHERE o.is_deleted=0",
+    [
+     [
+      "o",
+      "index",
+      "PRIMARY",
+      1,
+      "Using where"
+     ],
+     [
+      "u",
+      "eq_ref",
+      "uk_media_owner_usage",
+      1,
+      "Using where"
+     ],
+     [
+      "q",
+      "ref",
+      "idx_media_job_owner",
+      1,
+      "Using index; Using filesort"
+     ],
+     [
+      "q",
+      "ref",
+      "idx_media_job_owner",
+      1,
+      "Using filesort"
+     ],
+     [
+      "q",
+      "ref",
+      "idx_media_job_owner",
+      1,
+      "Using index; Using filesort"
+     ],
+     [
+      "q",
+      "ref",
+      "idx_media_job_owner",
+      1,
+      "Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0268": {
+  "source": "scripts/migrate_final_protocol.py:177",
+  "key": "0608983a8f0d710b17a3",
+  "function": "rebuild_projections",
+  "baseline": "SQL-0256",
+  "engine": "MySQL",
+  "decision": "离线重建权威字段与计数，按旧主键比对，重复执行不能叠加配额。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_media_claim,uk_media_queue_usage",
+  "variants": [
+   [
+    "UPDATE media_queue_usage SET running_count=(SELECT COUNT(*) FROM media_jobs WHERE is_deleted=0 AND status='running' AND admission_category=%s),is_deleted=0 WHERE category=%s",
+    [
+     [
+      "media_queue_usage",
+      "range",
+      "uk_media_queue_usage",
+      1,
+      "Using where"
+     ],
+     [
+      "media_jobs",
+      "ref",
+      "ix_media_claim",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "108"
+ },
+ "SQL-0269": {
+  "source": "scripts/migrate_final_protocol.py:178",
+  "key": "02f16eff6f205ed53b9f",
+  "function": "rebuild_projections",
+  "baseline": "SQL-0257",
+  "engine": "MySQL",
+  "decision": "离线重建权威字段与计数，按旧主键比对，重复执行不能叠加配额。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_resource_usage",
+  "variants": [
+   [
+    "UPDATE media_resource_usage SET active_count=(SELECT COUNT(*) FROM media_jobs WHERE is_deleted=0 AND kind IN ('agent_edit','edit_script') AND (status='running' OR phase='cleanup')),is_deleted=0 WHERE resource='sandbox'",
+    [
+     [
+      "media_resource_usage",
+      "range",
+      "uk_media_resource_usage",
+      1,
+      "Using where"
+     ],
+     [
+      "media_jobs",
+      "ALL",
+      null,
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "31"
+ },
+ "SQL-0270": {
+  "source": "scripts/migrate_final_protocol.py:180",
+  "key": "a7b368d8208676ba7665",
+  "function": "rebuild_projections",
+  "baseline": "SQL-0258",
+  "engine": "MySQL",
+  "decision": "离线重建权威字段与计数，按旧主键比对，重复执行不能叠加配额。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_sse_active_conversation,ix_sse_active_owner,ix_sse_active_scope",
+  "variants": [
+   [
+    "INSERT INTO sse_quota_usage(namespace,scope_type,scope_key,active_count,is_deleted) SELECT namespace,%s,owner_id,COUNT(*),0 FROM sse_connections WHERE is_deleted=0 GROUP BY namespace,owner_id ON DUPLICATE KEY UPDATE active_count=VALUES(active_count),is_deleted=0,mtime=NOW(6)",
+    [
+     [
+      "sse_quota_usage",
+      "ALL",
+      null,
+      null,
+      null
+     ],
+     [
+      "sse_connections",
+      "index",
+      "ix_sse_active_owner",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ],
+   [
+    "INSERT INTO sse_quota_usage(namespace,scope_type,scope_key,active_count,is_deleted) SELECT namespace,%s,conversation_id,COUNT(*),0 FROM sse_connections WHERE is_deleted=0 GROUP BY namespace,conversation_id ON DUPLICATE KEY UPDATE active_count=VALUES(active_count),is_deleted=0,mtime=NOW(6)",
+    [
+     [
+      "sse_quota_usage",
+      "ALL",
+      null,
+      null,
+      null
+     ],
+     [
+      "sse_connections",
+      "index",
+      "ix_sse_active_conversation",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ],
+   [
+    "INSERT INTO sse_quota_usage(namespace,scope_type,scope_key,active_count,is_deleted) SELECT namespace,%s,CAST(quota_shard AS CHAR),COUNT(*),0 FROM sse_connections WHERE is_deleted=0 GROUP BY namespace,CAST(quota_shard AS CHAR) ON DUPLICATE KEY UPDATE active_count=VALUES(active_count),is_deleted=0,mtime=NOW(6)",
+    [
+     [
+      "sse_quota_usage",
+      "ALL",
+      null,
+      null,
+      null
+     ],
+     [
+      "sse_connections",
+      "index",
+      "ix_sse_active_scope",
+      1,
+      "Using where; Using index; Using temporary"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "93"
+ },
+ "SQL-0271": {
+  "source": "scripts/migrate_final_protocol.py:186",
+  "key": "22ea02032638d33f7c66",
+  "function": "rebuild_projections",
+  "baseline": "SQL-0259",
+  "engine": "MySQL",
+  "decision": "离线重建权威字段与计数，按旧主键比对，重复执行不能叠加配额。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT pk_id,id,workspace FROM conversations WHERE pk_id>%s AND is_deleted=0 ORDER BY pk_id LIMIT 100",
+    [
+     [
+      "conversations",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "58"
+ },
+ "SQL-0272": {
+  "source": "scripts/migrate_final_protocol.py:203",
+  "key": "5dbaf16b46684ea44c87",
+  "function": "verify",
+  "baseline": "SQL-0260",
+  "engine": "MySQL",
+  "decision": "验证投影、触发器和摘要后才能发布新协议。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "参见分支计划（无简单等值前缀）",
+  "variants": [
+   [
+    "SELECT COUNT(*) n FROM conversation_activity_state WHERE is_deleted=0 AND (queued_turns<0 OR running_turns<0 OR queued_media<0 OR running_media<0)",
+    [
+     [
+      "conversation_activity_state",
+      "ALL",
+      null,
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0273": {
+  "source": "scripts/migrate_final_protocol.py:205",
+  "key": "2be4613feec1ba2fc18a",
+  "function": "verify",
+  "baseline": "SQL-0261",
+  "engine": "MySQL",
+  "decision": "验证投影、触发器和摘要后才能发布新协议。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "参见分支计划（无简单等值前缀）",
+  "variants": [
+   [
+    "SELECT COUNT(*) n FROM turns WHERE is_deleted=0 AND (root_turn_id IS NULL OR root_queued_at IS NULL)",
+    [
+     [
+      "turns",
+      "ALL",
+      null,
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0274": {
+  "source": "scripts/migrate_final_protocol.py:207",
+  "key": "34053cab24bbc8d1a888",
+  "function": "verify",
+  "baseline": "SQL-0262",
+  "engine": "MySQL",
+  "decision": "验证投影、触发器和摘要后才能发布新协议。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "参见分支计划（无简单等值前缀）",
+  "variants": [
+   [
+    "SELECT COUNT(*) n FROM approvals WHERE is_deleted=0 AND dedupe_key IS NULL",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "Impossible WHERE"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0275": {
+  "source": "scripts/migrate_final_protocol.py:209",
+  "key": "f25d71389f90f5b53c19",
+  "function": "verify",
+  "baseline": "SQL-0263",
+  "engine": "MySQL",
+  "decision": "验证投影、触发器和摘要后才能发布新协议。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "参见分支计划（无简单等值前缀）",
+  "variants": [
+   [
+    "SELECT COUNT(*) n FROM conversation_events WHERE is_deleted=0 AND kind LIKE 'job.%' AND JSON_EXTRACT(payload,'$.job_id') IS NOT NULL AND (ref_type<>'job' OR ref_id IS NULL)",
+    [
+     [
+      "conversation_events",
+      "ALL",
+      null,
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0276": {
+  "source": "scripts/migrate_final_protocol.py:212",
+  "key": "874d0d38a3cc283e3954",
+  "function": "verify",
+  "baseline": "SQL-0264",
+  "engine": "MySQL",
+  "decision": "验证投影、触发器和摘要后才能发布新协议。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_dedupe,uk_turn_dedupe",
+  "variants": [
+   [
+    "SELECT COUNT(*) n FROM conversation_activity_state a WHERE a.is_deleted=0 AND (a.queued_turns<>(SELECT COUNT(*) FROM turns t WHERE t.conversation_id=a.conversation_id AND t.is_deleted=0 AND t.status='queued') OR a.running_turns<>(SELECT COUNT(*) FROM turns t WHERE t.conversation_id=a.conversation_id AND t.is_deleted=0 AND t.status='running') OR a.queued_media<>(SELECT COUNT(*) FROM media_jobs m WHERE m.conversation_id=a.conversation_id AND m.is_deleted=0 AND m.status='queued') OR a.running_media<>(SELECT COUNT(*) FROM media_jobs m WHERE m.conversation_id=a.conversation_id AND m.is_deleted=0 AND m.status='running'))",
+    [
+     [
+      "a",
+      "ALL",
+      null,
+      1,
+      "Using where"
+     ],
+     [
+      "m",
+      "ref",
+      "uk_media_dedupe",
+      1,
+      "Using where"
+     ],
+     [
+      "m",
+      "ref",
+      "uk_media_dedupe",
+      1,
+      "Using where"
+     ],
+     [
+      "t",
+      "ref",
+      "uk_turn_dedupe",
+      1,
+      "Using where"
+     ],
+     [
+      "t",
+      "ref",
+      "uk_turn_dedupe",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0277": {
+  "source": "scripts/migrate_final_protocol.py:218",
+  "key": "a16fe919031e2f28c834",
+  "function": "verify",
+  "baseline": "SQL-0265",
+  "engine": "MySQL",
+  "decision": "验证投影、触发器和摘要后才能发布新协议。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_owner_created",
+  "variants": [
+   [
+    "SELECT (SELECT COUNT(*) FROM conversations WHERE is_deleted=0) authority,(SELECT COUNT(*) FROM conversation_activity_state WHERE is_deleted=0) projection",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "No tables used"
+     ],
+     [
+      "conversation_activity_state",
+      "ALL",
+      null,
+      1,
+      "Using where"
+     ],
+     [
+      "conversations",
+      "index",
+      "ix_owner_created",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0278": {
+  "source": "scripts/migrate_final_protocol.py:221",
+  "key": "6bc1b2ea7ab56e0803ea",
+  "function": "verify",
+  "baseline": "SQL-0266",
+  "engine": "MySQL",
+  "decision": "验证投影、触发器和摘要后才能发布新协议。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_media_job_deadline,ix_media_claim",
+  "variants": [
+   [
+    "SELECT (SELECT COUNT(*) FROM media_jobs WHERE is_deleted=0 AND status IN ('queued','running')) AS authority,(SELECT COUNT(*) FROM media_job_queue WHERE is_deleted=0) AS projection",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "No tables used"
+     ],
+     [
+      "media_job_queue",
+      "index",
+      "idx_media_job_deadline",
+      1,
+      "Using where; Using index"
+     ],
+     [
+      "media_jobs",
+      "index",
+      "ix_media_claim",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0279": {
+  "source": "scripts/migrate_final_protocol.py:225",
+  "key": "0121849c52e07eb47f3d",
+  "function": "verify",
+  "baseline": "SQL-0267",
+  "engine": "MySQL",
+  "decision": "验证投影、触发器和摘要后才能发布新协议。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_media_claim",
+  "variants": [
+   [
+    "SELECT COUNT(*) n FROM media_owner_usage u WHERE u.is_deleted=0 AND u.running_count<>(SELECT COUNT(*) FROM media_jobs m WHERE m.owner_id=u.owner_id AND m.is_deleted=0 AND m.status='running')",
+    [
+     [
+      "u",
+      "ALL",
+      null,
+      1,
+      "Using where"
+     ],
+     [
+      "m",
+      "ref",
+      "ix_media_claim",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0280": {
+  "source": "scripts/migrate_final_protocol.py:228",
+  "key": "ce1562c7ab518f9d0ffa",
+  "function": "verify",
+  "baseline": "SQL-0268",
+  "engine": "MySQL",
+  "decision": "验证投影、触发器和摘要后才能发布新协议。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_media_owner_status",
+  "variants": [
+   [
+    "SELECT (SELECT COUNT(DISTINCT owner_id) FROM media_jobs WHERE is_deleted=0 AND status IN ('queued','running')) authority,(SELECT COUNT(*) FROM media_owner_usage WHERE is_deleted=0) projection",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "No tables used"
+     ],
+     [
+      "media_owner_usage",
+      "ALL",
+      null,
+      1,
+      "Using where"
+     ],
+     [
+      "media_jobs",
+      "range",
+      "ix_media_owner_status",
+      4,
+      "Using where; Using index for group-by (scanning)"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0281": {
+  "source": "scripts/migrate_final_protocol.py:232",
+  "key": "b4226958bc6d7deb2520",
+  "function": "verify",
+  "baseline": "SQL-0269",
+  "engine": "MySQL",
+  "decision": "验证投影、触发器和摘要后才能发布新协议。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_job_queue",
+  "variants": [
+   [
+    "SELECT COUNT(*) n FROM media_owner_queue o WHERE o.is_deleted=0 AND ((o.admission_head_job_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM media_job_queue q WHERE q.job_id=o.admission_head_job_id AND q.owner_id=o.owner_id AND q.category=o.category AND q.phase_class='admission' AND q.state='ready' AND q.is_deleted=0)) OR (o.continuation_head_job_id IS NOT NULL AND NOT EXISTS(SELECT 1 FROM media_job_queue q WHERE q.job_id=o.continuation_head_job_id AND q.owner_id=o.owner_id AND q.category=o.category AND q.phase_class='continuation' AND q.state='ready' AND q.is_deleted=0)))",
+    [
+     [
+      "o",
+      "ALL",
+      null,
+      1,
+      "Using where"
+     ],
+     [
+      "q",
+      "eq_ref",
+      "uk_media_job_queue",
+      1,
+      "Using where"
+     ],
+     [
+      "q",
+      "eq_ref",
+      "uk_media_job_queue",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0282": {
+  "source": "scripts/migrate_final_protocol.py:238",
+  "key": "6a8c52c397467026e989",
+  "function": "verify",
+  "baseline": "SQL-0270",
+  "engine": "MySQL",
+  "decision": "验证投影、触发器和摘要后才能发布新协议。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "参见分支计划（无简单等值前缀）",
+  "variants": [
+   [
+    "SELECT COALESCE(SUM(JSON_LENGTH(workspace)),0) AS authority FROM conversations WHERE is_deleted=0",
+    [
+     [
+      "conversations",
+      "ALL",
+      null,
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0283": {
+  "source": "scripts/migrate_final_protocol.py:240",
+  "key": "594fcb0357b70de65714",
+  "function": "verify",
+  "baseline": "SQL-0271",
+  "engine": "MySQL",
+  "decision": "维护核数改选归档覆盖键，仍为离线全表计数。",
+  "access": "ix_archive_conversation_workspace_files",
+  "variants": [
+   [
+    "SELECT COUNT(*) AS projection FROM conversation_workspace_files WHERE is_deleted=0",
+    [
+     [
+      "conversation_workspace_files",
+      "index",
+      "ix_archive_conversation_workspace_files",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0284": {
+  "source": "scripts/migrate_final_protocol.py:242",
+  "key": "b0df70efe4b39f6a0a69",
+  "function": "verify",
+  "baseline": "SQL-0272",
+  "engine": "MySQL",
+  "decision": "验证投影、触发器和摘要后才能发布新协议。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "参见分支计划（无简单等值前缀）",
+  "variants": [
+   [
+    "SELECT COUNT(*) n FROM sse_quota_usage WHERE is_deleted=0 AND active_count<0",
+    [
+     [
+      "sse_quota_usage",
+      "ALL",
+      null,
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0285": {
+  "source": "scripts/migrate_final_protocol.py:249",
+  "key": "1152231a4a8b06e07ea4",
+  "function": "apply",
+  "baseline": "SQL-0273",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。验证投影、触发器和摘要后才能发布新协议",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "4"
+ }
+}

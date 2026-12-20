@@ -1,0 +1,122 @@
+{
+ "SQL-0477": {
+  "source": "shared/accounts.py:27",
+  "key": "fe2e8acf1251a8f68694",
+  "function": "create",
+  "baseline": "SQL-0459",
+  "engine": "MySQL",
+  "decision": "账号唯一键与登录会话隔离，过期票据仅允许有界清理。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(pk_id) / uk_account_id(id) / uk_account_username(username)",
+  "variants": [
+   [
+    "INSERT INTO accounts(id,username,password_hash) VALUES (%s,%s,%s)",
+    [
+     [
+      "accounts",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0478": {
+  "source": "shared/accounts.py:40",
+  "key": "4673a2bd2be793ee67ea",
+  "function": "create_session",
+  "baseline": "SQL-0460",
+  "engine": "MySQL",
+  "decision": "账号唯一键与登录会话隔离，过期票据仅允许有界清理。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_account_id(id=) / idx_account_active(is_deleted=,id=)",
+  "variants": [
+   [
+    "SELECT message_priority,priority_version FROM accounts WHERE id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "49"
+ },
+ "SQL-0479": {
+  "source": "shared/accounts.py:45",
+  "key": "5490327d67f99c663243",
+  "function": "create_session",
+  "baseline": "SQL-0461",
+  "engine": "MySQL",
+  "decision": "账号唯一键与登录会话隔离，过期票据仅允许有界清理。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(pk_id) / uk_login_token(token_hash)",
+  "variants": [
+   [
+    "INSERT INTO login_sessions(token_hash,owner_id,expires) VALUES (%s,%s,NOW(6)+INTERVAL %s SECOND)",
+    [
+     [
+      "login_sessions",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "49"
+ },
+ "SQL-0480": {
+  "source": "shared/accounts.py:51",
+  "key": "7407f98e845c8fea4be3",
+  "function": "verify",
+  "baseline": "SQL-0462",
+  "engine": "MySQL",
+  "decision": "账号唯一键与登录会话隔离，过期票据仅允许有界清理。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_account_username(username=) / idx_account_active(is_deleted=)",
+  "variants": [
+   [
+    "SELECT id,password_hash FROM accounts WHERE username=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0481": {
+  "source": "shared/accounts.py:65",
+  "key": "b37ff67f61120d0cde9b",
+  "function": "cleanup_sessions",
+  "baseline": "SQL-0463",
+  "engine": "MySQL",
+  "decision": "账号唯一键与登录会话隔离，过期票据仅允许有界清理。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 关注 后台按过期时间删除最多 500 个短期凭据，同过期时间不依赖跨批游标",
+  "access": "ix_login_expiry",
+  "variants": [
+   [
+    "DELETE FROM login_sessions WHERE expires<=NOW(6) ORDER BY expires LIMIT 500",
+    [
+     [
+      "login_sessions",
+      "range",
+      "ix_login_expiry",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ }
+}

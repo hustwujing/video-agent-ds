@@ -1,0 +1,1177 @@
+{
+ "SQL-1021": {
+  "source": "shared/media.py:23",
+  "key": "6ae7ee3f01d40e519036",
+  "function": "cancel",
+  "baseline": "SQL-0996",
+  "engine": "MySQL",
+  "decision": "媒体任务以当前租约为准，取消不替代供应商对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "20"
+ },
+ "SQL-1022": {
+  "source": "shared/media.py:25",
+  "key": "fd3c56b3efdb3fafcd67",
+  "function": "cancel",
+  "baseline": "SQL-0997",
+  "engine": "MySQL",
+  "decision": "媒体任务以当前租约为准，取消不替代供应商对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id(id=) / ix_media_conversation_phase(conversation_id=,is_deleted=) / ix_media_conversation_active(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT * FROM media_jobs WHERE id=%s AND conversation_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "20"
+ },
+ "SQL-1023": {
+  "source": "shared/media.py:35",
+  "key": "8d394121c26cab0c8aac",
+  "function": "cancel",
+  "baseline": "SQL-0998",
+  "engine": "MySQL",
+  "decision": "媒体任务以当前租约为准，取消不替代供应商对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id",
+  "variants": [
+   [
+    "UPDATE media_jobs SET cancel_requested=NOW(6),status='cancelled',phase='done',finished_at=NOW(6) WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "media_jobs",
+      "range",
+      "uk_media_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "14"
+ },
+ "SQL-1024": {
+  "source": "shared/media.py:41",
+  "key": "93463334fe8c73585401",
+  "function": "cancel",
+  "baseline": "SQL-0999",
+  "engine": "MySQL",
+  "decision": "媒体任务以当前租约为准，取消不替代供应商对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_reference_candidate",
+  "variants": [
+   [
+    "UPDATE reference_candidates SET state='available',analysis_job_id=NULL,mtime=NOW(6) WHERE conversation_id=%s AND ref_id=%s AND analysis_job_id=%s AND is_deleted=0",
+    [
+     [
+      "reference_candidates",
+      "range",
+      "uk_reference_candidate",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-1025": {
+  "source": "shared/media.py:47",
+  "key": "53955cb55ab5f9ce1c1a",
+  "function": "cancel",
+  "baseline": "SQL-1000",
+  "engine": "MySQL",
+  "decision": "媒体任务以当前租约为准，取消不替代供应商对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id",
+  "variants": [
+   [
+    "UPDATE media_jobs SET cancel_requested=NOW(6),next_at=NOW(6) WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "media_jobs",
+      "range",
+      "uk_media_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-1026": {
+  "source": "shared/media.py:54",
+  "key": "8bca23a39f203d249175",
+  "function": "owned",
+  "baseline": "SQL-1001",
+  "engine": "MySQL",
+  "decision": "媒体任务以当前租约为准，取消不替代供应商对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id(id=)",
+  "variants": [
+   [
+    "SELECT * FROM media_jobs WHERE id=%s AND lease=%s AND lease_until>NOW(6) AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "353"
+ },
+ "SQL-1027": {
+  "source": "shared/media.py:63",
+  "key": "2889109034663c060dfe",
+  "function": "_event_progress",
+  "baseline": "SQL-1002",
+  "engine": "MySQL",
+  "decision": "媒体任务以当前租约为准，取消不替代供应商对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_event_sequence",
+  "variants": [
+   [
+    "SELECT payload FROM conversation_events WHERE conversation_id=%s AND ref_type='job' AND ref_id=%s AND kind='job.progress' AND is_deleted=0 ORDER BY seq DESC LIMIT 1",
+    [
+     [
+      "conversation_events",
+      "ref",
+      "uk_event_sequence",
+      1,
+      "Using where; Backward index scan"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-1028": {
+  "source": "shared/media.py:81",
+  "key": "f63bab9c57ca247c17fd",
+  "function": "pause",
+  "baseline": "SQL-1003",
+  "engine": "MySQL",
+  "decision": "媒体任务以当前租约为准，取消不替代供应商对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1029": {
+  "source": "shared/media.py:90",
+  "key": "97a02719ce0c2a01760f",
+  "function": "pause_owned",
+  "baseline": "SQL-1004",
+  "engine": "MySQL",
+  "decision": "媒体任务以当前租约为准，取消不替代供应商对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id",
+  "variants": [
+   [
+    "UPDATE media_jobs SET lease=NULL,lease_until=NULL,next_at=NOW(6)+INTERVAL %s SECOND,phase=%s,draft_workspace=COALESCE(%s,draft_workspace),collection_retries=collection_retries+%s WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "media_jobs",
+      "range",
+      "uk_media_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "9"
+ },
+ "SQL-1030": {
+  "source": "shared/media.py:94",
+  "key": "eaaaeedb18a6b9965381",
+  "function": "pause_owned",
+  "baseline": "SQL-1005",
+  "engine": "MySQL",
+  "decision": "媒体任务以当前租约为准，取消不替代供应商对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id(id=)",
+  "variants": [
+   [
+    "SELECT next_at FROM media_jobs WHERE id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "9"
+ },
+ "SQL-1031": {
+  "source": "shared/media.py:99",
+  "key": "d167910d714cdaf80220",
+  "function": "active_media",
+  "baseline": "SQL-1006",
+  "engine": "MySQL",
+  "decision": "媒体任务以当前租约为准，取消不替代供应商对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 验证 状态查询对照中未见与 C7 相同的扫描放大，仅限 statusprobe.json 的指定分布与参数",
+  "access": "uk_media_dedupe",
+  "variants": [
+   [
+    "SELECT id FROM media_jobs WHERE conversation_id=%s AND status IN ('queued','running') AND is_deleted=0 LIMIT 1",
+    [
+     [
+      "media_jobs",
+      "ref",
+      "uk_media_dedupe",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "102"
+ },
+ "SQL-1032": {
+  "source": "shared/media.py:105",
+  "key": "67ea97f01f846db83847",
+  "function": "completed_review_followup",
+  "baseline": "SQL-1007",
+  "engine": "MySQL",
+  "decision": "媒体任务以当前租约为准，取消不替代供应商对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_turn_id(id=) / ix_turn_priority(conversation_id=,is_deleted=) / ix_turn_conversation(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT source,payload FROM turns WHERE conversation_id=%s AND id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-1033": {
+  "source": "shared/media.py:112",
+  "key": "a06abcf78d648c1a7a94",
+  "function": "completed_review_followup",
+  "baseline": "SQL-1008",
+  "engine": "MySQL",
+  "decision": "媒体任务以当前租约为准，取消不替代供应商对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id(id=) / ix_media_conversation(conversation_id=,is_deleted=,run_id=,status=,id=) / ix_media_conversation_active(conversation_id=,is_deleted=,status=)",
+  "variants": [
+   [
+    "SELECT id,status,payload,result FROM media_jobs WHERE conversation_id=%s AND id=%s AND is_deleted=0 AND run_id=%s AND kind='video_read' AND status='completed'",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-1034": {
+  "source": "shared/media.py:181",
+  "key": "bc37e1bec32d759c6b5b",
+  "function": "submit",
+  "baseline": "SQL-1009",
+  "engine": "MySQL",
+  "decision": "有效轮次持会话锁，媒体提交复用同一快照。审批、去重、配额、任务和引用同事务，远程返回后仍须重验。",
+  "access": "uk_media_dedupe(conversation_id=,dedupe_key=) / ix_media_conversation_phase(conversation_id=,is_deleted=) / ix_media_conversation_active(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT id,status,JSON_UNQUOTE(JSON_EXTRACT(payload,'$._analysis.task_id')) AS analysis_task_id,JSON_EXTRACT(payload,'$._analysis.revision') AS analysis_revision FROM media_jobs WHERE conversation_id=%s AND dedupe_key=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "128"
+ },
+ "SQL-1035": {
+  "source": "shared/media.py:204",
+  "key": "a20a4465a656a15e3b2c",
+  "function": "submit",
+  "baseline": "SQL-1010",
+  "engine": "MySQL",
+  "decision": "有效轮次持会话锁，媒体提交复用同一快照。审批、去重、配额、任务和引用同事务，远程返回后仍须重验。",
+  "access": "uk_asset_id(id=) / ix_asset_conversation_id(conversation_id=,is_deleted=,id=) / ix_asset_conversation_name_page(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT media_type,name,object_ref FROM assets WHERE id=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "20"
+ },
+ "SQL-1036": {
+  "source": "shared/media.py:207",
+  "key": "1e257d45ce8be9d60da0",
+  "function": "submit",
+  "baseline": "SQL-1011",
+  "engine": "MySQL",
+  "decision": "有效轮次持会话锁，媒体提交复用同一快照。审批、去重、配额、任务和引用同事务，远程返回后仍须重验。",
+  "access": "uk_turn_id(id=) / ix_turn_priority(conversation_id=,is_deleted=) / ix_turn_conversation(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT source,origin_turn_id,created_at,dedupe_key,payload FROM turns WHERE id=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "40"
+ },
+ "SQL-1037": {
+  "source": "shared/media.py:214",
+  "key": "e47071d69e2eacf17109",
+  "function": "submit",
+  "baseline": "SQL-1012",
+  "engine": "MySQL",
+  "decision": "有效轮次持会话锁，媒体提交复用同一快照。审批、去重、配额、任务和引用同事务，远程返回后仍须重验。",
+  "access": "uk_reference_candidate(conversation_id=,ref_id=) / idx_reference_candidate_state(conversation_id=)",
+  "variants": [
+   [
+    "SELECT pk_id,ctime,state,direct_confirmed,discovery_turn_id,discovery_job_id FROM reference_candidates WHERE conversation_id=%s AND ref_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "20"
+ },
+ "SQL-1038": {
+  "source": "shared/media.py:234",
+  "key": "0a8298abfd4fd881c9f4",
+  "function": "submit",
+  "baseline": "SQL-1013",
+  "engine": "MySQL",
+  "decision": "有效轮次持会话锁，媒体提交复用同一快照。审批、去重、配额、任务和引用同事务，远程返回后仍须重验。",
+  "access": "uk_asset_id(id=) / ix_asset_conversation_id(conversation_id=,is_deleted=,id=) / ix_asset_conversation_name_page(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT media_type FROM assets WHERE conversation_id=%s AND id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1039": {
+  "source": "shared/media.py:252",
+  "key": "bead1c29527531ac6a3a",
+  "function": "submit",
+  "baseline": "SQL-1014",
+  "engine": "MySQL",
+  "decision": "有效轮次持会话锁，媒体提交复用同一快照。审批、去重、配额、任务和引用同事务，远程返回后仍须重验。",
+  "access": "uk_approval_id(id=) / ix_approval_run_status(conversation_id=,run_id=,is_deleted=) / ix_approval_conv(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT id,scope,status FROM approvals WHERE id=%s AND conversation_id=%s AND run_id=%s AND phase=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "29"
+ },
+ "SQL-1040": {
+  "source": "shared/media.py:273",
+  "key": "00a5e19a0ccacb0b3ecd",
+  "function": "submit",
+  "baseline": "SQL-1015",
+  "engine": "MySQL",
+  "decision": "有效轮次持会话锁，媒体提交复用同一快照。审批、去重、配额、任务和引用同事务，远程返回后仍须重验。",
+  "access": "uk_approval_id",
+  "variants": [
+   [
+    "UPDATE approvals SET status='consumed',consumed_job_id=%s WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "approvals",
+      "range",
+      "uk_approval_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "21"
+ },
+ "SQL-1041": {
+  "source": "shared/media.py:283",
+  "key": "f4bd0b4f80376b9bcf41",
+  "function": "submit",
+  "baseline": "SQL-1016",
+  "engine": "MySQL",
+  "decision": "有效轮次持会话锁，媒体提交复用同一快照。审批、去重、配额、任务和引用同事务，远程返回后仍须重验。",
+  "access": "PRIMARY(pk_id) / uk_media_id(id) / uk_media_dedupe(conversation_id,dedupe_key)",
+  "variants": [
+   [
+    "INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,generation_domain,dedupe_key,payload,draft_workspace,trace_id,root_turn_id,root_queued_at,queue_deadline,created_at) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(6)+INTERVAL %s SECOND,NOW(6))",
+    [
+     [
+      "media_jobs",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "47"
+ },
+ "SQL-1042": {
+  "source": "shared/media.py:287",
+  "key": "047d6ce5e30b0be602d5",
+  "function": "submit",
+  "baseline": "SQL-1017",
+  "engine": "MySQL",
+  "decision": "有效轮次持会话锁，媒体提交复用同一快照。审批、去重、配额、任务和引用同事务，远程返回后仍须重验。",
+  "access": "uk_media_id(id=)",
+  "variants": [
+   [
+    "SELECT id,owner_id,kind,generation_domain,status,next_at,queue_deadline FROM media_jobs WHERE id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "87"
+ },
+ "SQL-1043": {
+  "source": "shared/media.py:292",
+  "key": "fa591cf18e1ec6451ac8",
+  "function": "submit",
+  "baseline": "SQL-1018",
+  "engine": "MySQL",
+  "decision": "有效轮次持会话锁，媒体提交复用同一快照。审批、去重、配额、任务和引用同事务，远程返回后仍须重验。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE reference_candidates SET state='analyzing',analysis_job_id=%s,mtime=NOW(6) WHERE pk_id=%s",
+    [
+     [
+      "reference_candidates",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "13"
+ },
+ "SQL-1044": {
+  "source": "shared/media.py:295",
+  "key": "3e43318d44cf8422fabf",
+  "function": "submit",
+  "baseline": "SQL-1019",
+  "engine": "MySQL",
+  "decision": "有效轮次持会话锁，媒体提交复用同一快照。审批、去重、配额、任务和引用同事务，远程返回后仍须重验。",
+  "access": "PRIMARY(pk_id) / uk_sandbox_agent_job(job_id)",
+  "variants": [
+   [
+    "INSERT INTO sandbox_agent_jobs(job_id,conversation_id,requests_left,tokens_left) VALUES (%s,%s,%s,%s)",
+    [
+     [
+      "sandbox_agent_jobs",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "7"
+ },
+ "SQL-1045": {
+  "source": "shared/media.py:324",
+  "key": "d877fced0e0e03a66877",
+  "function": "claim",
+  "baseline": "SQL-1020",
+  "engine": "MySQL",
+  "decision": "领取、阶段推进、完成和重试应拒绝旧代，原外部请求身份不能变。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id(id=) / ix_media_queue_deadline(statusIN,is_deleted=) / ix_media_claim(statusIN,is_deleted=)",
+  "variants": [
+   [
+    "SELECT * FROM media_jobs WHERE id=%s AND is_deleted=0 AND status IN ('queued','running') AND (lease_until IS NULL OR lease_until<=NOW(6)) FOR UPDATE SKIP LOCKED",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "142"
+ },
+ "SQL-1046": {
+  "source": "shared/media.py:334",
+  "key": "1e836f3632deb620a4f2",
+  "function": "claim",
+  "baseline": "SQL-1021",
+  "engine": "MySQL",
+  "decision": "领取、阶段推进、完成和重试应拒绝旧代，原外部请求身份不能变。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE SKIP LOCKED",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-1047": {
+  "source": "shared/media.py:339",
+  "key": "9b6493781b6849750417",
+  "function": "claim",
+  "baseline": "SQL-1022",
+  "engine": "MySQL",
+  "decision": "领取、阶段推进、完成和重试应拒绝旧代，原外部请求身份不能变。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id",
+  "variants": [
+   [
+    "UPDATE media_jobs SET status='failed',phase='done',finished_at=NOW(6),result=%s WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "media_jobs",
+      "range",
+      "uk_media_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1048": {
+  "source": "shared/media.py:349",
+  "key": "ed36e8da0ab134602f2a",
+  "function": "claim",
+  "baseline": "SQL-1023",
+  "engine": "MySQL",
+  "decision": "领取、阶段推进、完成和重试应拒绝旧代，原外部请求身份不能变。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "参见分支计划（无简单等值前缀）",
+  "variants": [
+   [
+    "SELECT NOW(6)+INTERVAL %s SECOND AS lease_until",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "No tables used"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "135"
+ },
+ "SQL-1049": {
+  "source": "shared/media.py:351",
+  "key": "82fbec979f7837ca1941",
+  "function": "claim",
+  "baseline": "SQL-1024",
+  "engine": "MySQL",
+  "decision": "领取、阶段推进、完成和重试应拒绝旧代，原外部请求身份不能变。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id",
+  "variants": [
+   [
+    "UPDATE media_jobs SET status='running',lease=%s,lease_until=NOW(6)+INTERVAL %s SECOND,started_at=COALESCE(started_at,NOW(6)) WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "media_jobs",
+      "range",
+      "uk_media_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "133"
+ },
+ "SQL-1050": {
+  "source": "shared/media.py:361",
+  "key": "7c34ac0a8d5d2a2d8788",
+  "function": "started",
+  "baseline": "SQL-1025",
+  "engine": "MySQL",
+  "decision": "领取、阶段推进、完成和重试应拒绝旧代，原外部请求身份不能变。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT owner_id,next_seq FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "16"
+ },
+ "SQL-1051": {
+  "source": "shared/media.py:367",
+  "key": "87f7f2999b3229ef7c23",
+  "function": "started",
+  "baseline": "SQL-1026",
+  "engine": "MySQL",
+  "decision": "领取、阶段推进、完成和重试应拒绝旧代，原外部请求身份不能变。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_event_sequence",
+  "variants": [
+   [
+    "SELECT seq FROM conversation_events WHERE conversation_id=%s AND ref_type='job' AND ref_id=%s AND kind='job.started' AND is_deleted=0 LIMIT 1",
+    [
+     [
+      "conversation_events",
+      "ref",
+      "uk_event_sequence",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1052": {
+  "source": "shared/media.py:376",
+  "key": "9dda30ddae0b7e9f44f7",
+  "function": "phase",
+  "baseline": "SQL-1027",
+  "engine": "MySQL",
+  "decision": "领取、阶段推进、完成和重试应拒绝旧代，原外部请求身份不能变。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id",
+  "variants": [
+   [
+    "UPDATE media_jobs SET phase=%s WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "media_jobs",
+      "range",
+      "uk_media_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1053": {
+  "source": "shared/media.py:384",
+  "key": "bd0fd8773d7168156d60",
+  "function": "progress",
+  "baseline": "SQL-1028",
+  "engine": "MySQL",
+  "decision": "领取、阶段推进、完成和重试应拒绝旧代，原外部请求身份不能变。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "118"
+ },
+ "SQL-1054": {
+  "source": "shared/media.py:391",
+  "key": "a5ddab69c79fa90e77b6",
+  "function": "progress",
+  "baseline": "SQL-1029",
+  "engine": "MySQL",
+  "decision": "领取、阶段推进、完成和重试应拒绝旧代，原外部请求身份不能变。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_event_sequence",
+  "variants": [
+   [
+    "SELECT payload FROM conversation_events WHERE conversation_id=%s AND ref_type='job' AND ref_id=%s AND kind='job.progress' AND is_deleted=0 ORDER BY seq DESC LIMIT 1",
+    [
+     [
+      "conversation_events",
+      "ref",
+      "uk_event_sequence",
+      1,
+      "Using where; Backward index scan"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "116"
+ },
+ "SQL-1055": {
+  "source": "shared/media.py:396",
+  "key": "22ac13fd87c647b23eab",
+  "function": "progress",
+  "baseline": "SQL-1030",
+  "engine": "MySQL",
+  "decision": "领取、阶段推进、完成和重试应拒绝旧代，原外部请求身份不能变。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_event_progress_item",
+  "variants": [
+   [
+    "SELECT payload FROM conversation_events FORCE INDEX(ix_event_progress_item) WHERE conversation_id=%s AND ref_type='job' AND ref_id=%s AND kind='job.progress' AND is_deleted=0 AND progress_item_hash=UNHEX(SHA2(%s,256)) AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.item_id'))=%s ORDER BY seq DESC LIMIT 1",
+    [
+     [
+      "conversation_events",
+      "ref",
+      "ix_event_progress_item",
+      1,
+      "Using where; Backward index scan"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "115"
+ },
+ "SQL-1056": {
+  "source": "shared/media.py:435",
+  "key": "fcd43eedf149647dc328",
+  "function": "inputs_for_cursor",
+  "baseline": "SQL-1031",
+  "engine": "MySQL",
+  "decision": "领取、阶段推进、完成和重试应拒绝旧代，原外部请求身份不能变。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_asset_conversation_name",
+  "variants": [
+   [
+    "SELECT id,name,media_type,object_ref FROM assets WHERE conversation_id=%s AND is_deleted=0 AND id IN (%s,%s)",
+    [
+     [
+      "assets",
+      "ref",
+      "uk_asset_conversation_name",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1057": {
+  "source": "shared/media.py:444",
+  "key": "aa3cffef3e8f57b8b178",
+  "function": "execution_summary",
+  "baseline": "SQL-1032",
+  "engine": "MySQL",
+  "decision": "领取、阶段推进、完成和重试应拒绝旧代，原外部请求身份不能变。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_event_sequence",
+  "variants": [
+   [
+    "SELECT payload FROM conversation_events WHERE conversation_id=%s AND ref_type='job' AND ref_id=%s AND kind='job.progress' AND is_deleted=0 ORDER BY seq DESC LIMIT 400",
+    [
+     [
+      "conversation_events",
+      "ref",
+      "uk_event_sequence",
+      1,
+      "Using where; Backward index scan"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-1058": {
+  "source": "shared/media.py:530",
+  "key": "dc40332b552b396c58d9",
+  "function": "finish",
+  "baseline": "SQL-1033",
+  "engine": "MySQL",
+  "decision": "媒体完成按原租约和归属发布，候选与附件按有界输入顺序批写。保留分析中候选原授权语义，不借迟到结果再入队。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT id,workspace FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "71"
+ },
+ "SQL-1059": {
+  "source": "shared/media.py:535",
+  "key": "b4d74104f994609b14ea",
+  "function": "finish",
+  "baseline": "SQL-1034",
+  "engine": "MySQL",
+  "decision": "媒体完成按原租约和归属发布，候选与附件按有界输入顺序批写。保留分析中候选原授权语义，不借迟到结果再入队。",
+  "access": "uk_sandbox_agent_job(job_id=)",
+  "variants": [
+   [
+    "SELECT revision FROM sandbox_agent_jobs WHERE job_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1060": {
+  "source": "shared/media.py:541",
+  "key": "d4813ac34c0165760197",
+  "function": "finish",
+  "baseline": "SQL-1035",
+  "engine": "MySQL",
+  "decision": "媒体完成按原租约和归属发布，候选与附件按有界输入顺序批写。保留分析中候选原授权语义，不借迟到结果再入队。",
+  "access": "uk_media_id",
+  "variants": [
+   [
+    "UPDATE media_jobs SET lease=NULL,lease_until=NULL,phase='cancel_cleanup',next_at=NOW(6) WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "media_jobs",
+      "range",
+      "uk_media_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1061": {
+  "source": "shared/media.py:543",
+  "key": "039c1d022afaf3b7c8eb",
+  "function": "finish",
+  "baseline": "SQL-1036",
+  "engine": "MySQL",
+  "decision": "媒体完成按原租约和归属发布，候选与附件按有界输入顺序批写。保留分析中候选原授权语义，不借迟到结果再入队。",
+  "access": "uk_media_id(id=)",
+  "variants": [
+   [
+    "SELECT next_at FROM media_jobs WHERE id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1062": {
+  "source": "shared/media.py:601",
+  "key": "c0b72e7609b9583321de",
+  "function": "finish",
+  "baseline": "SQL-1037",
+  "engine": "MySQL",
+  "decision": "媒体完成按原租约和归属发布，候选与附件按有界输入顺序批写。保留分析中候选原授权语义，不借迟到结果再入队。",
+  "access": "PRIMARY(pk_id) / uk_reference_candidate(conversation_id,ref_id)",
+  "variants": [
+   [
+    "INSERT INTO reference_candidates(conversation_id,ref_id,discovery_job_id,discovery_turn_id,direct_confirmed,state) VALUES(%s,%s,%s,%s,%s,'available') ON DUPLICATE KEY UPDATE discovery_job_id=IF(state='analyzing',discovery_job_id,VALUES(discovery_job_id)),discovery_turn_id=IF(state='analyzing',discovery_turn_id,VALUES(discovery_turn_id)),direct_confirmed=IF(state='analyzing',direct_confirmed,VALUES(direct_confirmed)),analysis_job_id=IF(state='analyzing',analysis_job_id,NULL),state=IF(state='analyzing',state,'available'),is_deleted=0,mtime=NOW(6)",
+    [
+     [
+      "reference_candidates",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "33"
+ },
+ "SQL-1063": {
+  "source": "shared/media.py:616",
+  "key": "b696c716d01296e76981",
+  "function": "finish",
+  "baseline": "SQL-1038",
+  "engine": "MySQL",
+  "decision": "媒体完成按原租约和归属发布，候选与附件按有界输入顺序批写。保留分析中候选原授权语义，不借迟到结果再入队。",
+  "access": "uk_reference_candidate",
+  "variants": [
+   [
+    "UPDATE reference_candidates SET state=%s,mtime=NOW(6) WHERE conversation_id=%s AND ref_id=%s AND analysis_job_id=%s AND is_deleted=0",
+    [
+     [
+      "reference_candidates",
+      "range",
+      "uk_reference_candidate",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1064": {
+  "source": "shared/media.py:621",
+  "key": "a1fdc0aae20d08af4a04",
+  "function": "finish",
+  "baseline": "SQL-1039",
+  "engine": "MySQL",
+  "decision": "媒体完成按原租约和归属发布，候选与附件按有界输入顺序批写。保留分析中候选原授权语义，不借迟到结果再入队。",
+  "access": "uk_media_id",
+  "variants": [
+   [
+    "UPDATE media_jobs SET status=%s,phase=%s,result=%s,lease=NULL,lease_until=NULL,finished_at=NOW(6), next_at=NOW(6),draft_workspace=COALESCE(%s,draft_workspace) WHERE id=%s AND lease=%s AND lease_until>NOW(6) AND is_deleted=0",
+    [
+     [
+      "media_jobs",
+      "range",
+      "uk_media_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "66"
+ },
+ "SQL-1065": {
+  "source": "shared/media.py:632",
+  "key": "7e598e053fa754d04dc5",
+  "function": "finish",
+  "baseline": "SQL-1040",
+  "engine": "MySQL",
+  "decision": "媒体完成按原租约和归属发布，候选与附件按有界输入顺序批写。保留分析中候选原授权语义，不借迟到结果再入队。",
+  "access": "uk_conversation_id",
+  "variants": [
+   [
+    "UPDATE conversations SET workspace=%s WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "conversations",
+      "range",
+      "uk_conversation_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "7"
+ },
+ "SQL-1066": {
+  "source": "shared/media.py:656",
+  "key": "8e6f80f80526a1918380",
+  "function": "finish",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "媒体完成按原租约和归属发布，候选与附件按有界输入顺序批写。保留分析中候选原授权语义，不借迟到结果再入队。",
+  "access": "见目标表、键定义及初始化前置条件",
+  "variants": [
+   [
+    "INSERT INTO assets(id,conversation_id,name,media_type,object_ref) VALUES (%s,%s,%s,%s,%s)",
+    [
+     [
+      "assets",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-1067": {
+  "source": "shared/media.py:670",
+  "key": "ed64bab2d3af4aaf509d",
+  "function": "retry_remote",
+  "baseline": "SQL-1042",
+  "engine": "MySQL",
+  "decision": "领取、阶段推进、完成和重试应拒绝旧代，原外部请求身份不能变。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1068": {
+  "source": "shared/media.py:677",
+  "key": "7ae2b5c497d8346df5a2",
+  "function": "retry_remote",
+  "baseline": "SQL-1043",
+  "engine": "MySQL",
+  "decision": "领取、阶段推进、完成和重试应拒绝旧代，原外部请求身份不能变。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id",
+  "variants": [
+   [
+    "UPDATE media_jobs SET lease=NULL,lease_until=NULL,next_at=NOW(6)+INTERVAL %s SECOND WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "media_jobs",
+      "range",
+      "uk_media_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1069": {
+  "source": "shared/media.py:679",
+  "key": "bef3daf4edb30cea5939",
+  "function": "retry_remote",
+  "baseline": "SQL-1044",
+  "engine": "MySQL",
+  "decision": "领取、阶段推进、完成和重试应拒绝旧代，原外部请求身份不能变。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id(id=)",
+  "variants": [
+   [
+    "SELECT next_at FROM media_jobs WHERE id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ }
+}

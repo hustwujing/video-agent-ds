@@ -96,8 +96,9 @@ def _prior(cur, cid, input_id, key):
 
 
 def _settings(cur, parent):
-    settings = agent_settings.resolve(cur, parent, 'script_writer')
-    settings['generation'] = {role: agent_settings.resolve(cur, parent, role) for role in ('image', 'video')}
+    roles = agent_settings.writer_settings(cur, parent)
+    settings = roles.pop('script_writer')
+    settings['generation'] = roles
     settings['settings_hash'] = db.fingerprint({key: val for key, val in settings.items() if key != 'settings_hash'})
     return settings
 

@@ -1,0 +1,1645 @@
+{
+ "SQL-0953": {
+  "source": "shared/materials.py:260",
+  "key": "2e126831fe4eb19f1af0",
+  "function": "locked_state",
+  "baseline": "SQL-0932",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_release_scope",
+  "variants": [
+   [
+    "SELECT * FROM material_release_state WHERE scope_key='global' AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      "material_release_state",
+      "const",
+      "uk_material_release_scope",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "153"
+ },
+ "SQL-0954": {
+  "source": "shared/materials.py:276",
+  "key": "b4413e1f7658415cb9b2",
+  "function": "validate_references",
+  "baseline": "SQL-0933",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_list",
+  "variants": [
+   [
+    "SELECT entity_id FROM material_items WHERE is_deleted=0 AND kind IN ('character','squad') AND entity_id IN (%s,%s)",
+    [
+     [
+      "material_items",
+      "ref",
+      "idx_material_list",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0955": {
+  "source": "shared/materials.py:286",
+  "key": "5ef80c906c51a6a8e850",
+  "function": "update_search_projection",
+  "baseline": "SQL-0934",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_search_item",
+  "variants": [
+   [
+    "SELECT doc_key,item_id,doc_hash FROM material_search_documents WHERE item_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      "material_search_documents",
+      "ref",
+      "idx_material_search_item",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "116"
+ },
+ "SQL-0956": {
+  "source": "shared/materials.py:290",
+  "key": "da06ef8b04a76a681d7c",
+  "function": "update_search_projection",
+  "baseline": "SQL-0935",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_search_doc_key",
+  "variants": [
+   [
+    "SELECT doc_key,item_id FROM material_search_documents WHERE doc_key IN (%s,%s) FOR UPDATE",
+    [
+     [
+      "material_search_documents",
+      "range",
+      "uk_material_search_doc_key",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "65"
+ },
+ "SQL-0957": {
+  "source": "shared/materials.py:293",
+  "key": "e70c3a0c1c1a10df445d",
+  "function": "update_search_projection",
+  "baseline": "SQL-0936",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_search_item",
+  "variants": [
+   [
+    "UPDATE material_search_documents SET is_deleted=1,mtime=NOW(6) WHERE item_id=%s AND is_deleted=0",
+    [
+     [
+      "material_search_documents",
+      "range",
+      "idx_material_search_item",
+      1,
+      "Using where; Using temporary"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "116"
+ },
+ "SQL-0958": {
+  "source": "shared/materials.py:295",
+  "key": "82f80ca114a8f152bb71",
+  "function": "update_search_projection",
+  "baseline": "SQL-0937",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_material_search_doc_key(doc_key)",
+  "variants": [
+   [
+    "INSERT INTO material_search_documents(doc_key,item_id,item_version,entity_type,entity_id,doc_hash) VALUES(%s,%s,%s,%s,%s,%s) ON DUPLICATE KEY UPDATE item_version=VALUES(item_version),entity_type=VALUES(entity_type),entity_id=VALUES(entity_id),doc_hash=VALUES(doc_hash),is_deleted=0,mtime=NOW(6)",
+    [
+     [
+      "material_search_documents",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "65"
+ },
+ "SQL-0959": {
+  "source": "shared/materials.py:301",
+  "key": "08643fd458cbadd26d2e",
+  "function": "update_search_projection",
+  "baseline": "SQL-0938",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_search_item",
+  "variants": [
+   [
+    "SELECT doc_key FROM material_search_documents WHERE item_id=%s AND is_deleted=0",
+    [
+     [
+      "material_search_documents",
+      "ref",
+      "idx_material_search_item",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "107"
+ },
+ "SQL-0960": {
+  "source": "shared/materials.py:306",
+  "key": "df6a79a739d4f45ff80f",
+  "function": "update_search_projection",
+  "baseline": "SQL-0939",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE material_release_state SET search_document_count=%s,search_checksum=%s,mtime=NOW(6) WHERE id=%s",
+    [
+     [
+      "material_release_state",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "116"
+ },
+ "SQL-0961": {
+  "source": "shared/materials.py:308",
+  "key": "fbde93846fc0e433e713",
+  "function": "update_search_projection",
+  "baseline": "SQL-0940",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE material_items SET search_document_count=%s,search_checksum=%s,mtime=NOW(6) WHERE id=%s",
+    [
+     [
+      "material_items",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "116"
+ },
+ "SQL-0962": {
+  "source": "shared/materials.py:316",
+  "key": "abcd6d0d8089df035ee1",
+  "function": "update_item_count",
+  "baseline": "SQL-0941",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE material_release_state SET item_count=%s,kind_counts=%s,mtime=NOW(6) WHERE id=%s",
+    [
+     [
+      "material_release_state",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "34"
+ },
+ "SQL-0963": {
+  "source": "shared/materials.py:321",
+  "key": "8c392ea66ca2683ea699",
+  "function": "record_release",
+  "baseline": "SQL-0942",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_release_scope",
+  "variants": [
+   [
+    "UPDATE material_release_state SET current_revision=%s,mtime=NOW(6) WHERE scope_key='global' AND is_deleted=0",
+    [
+     [
+      "material_release_state",
+      "range",
+      "uk_material_release_scope",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "115"
+ },
+ "SQL-0964": {
+  "source": "shared/materials.py:325",
+  "key": "13ec57808a78abfc223e",
+  "function": "record_item_version",
+  "baseline": "SQL-0943",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 关注 MAX+1 必须在全局发布状态串行化后使用，单独执行没有并发唯一性保证",
+  "access": "uk_material_release_change(revision=) / idx_material_change_revision(revision=)",
+  "variants": [
+   [
+    "SELECT COALESCE(MAX(change_seq),0)+1 AS n FROM material_release_changes WHERE revision=%s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "No matching min/max row"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "117"
+ },
+ "SQL-0965": {
+  "source": "shared/materials.py:328",
+  "key": "4f63be5a51abe33e11fa",
+  "function": "record_item_version",
+  "baseline": "SQL-0944",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_material_item_version(item_id,item_version)",
+  "variants": [
+   [
+    "INSERT INTO material_item_versions(item_id,item_version,release_revision,descriptor,content_sha256,size_bytes,uploader_id) VALUES(%s,%s,%s,%s,%s,%s,%s)",
+    [
+     [
+      "material_item_versions",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "52"
+ },
+ "SQL-0966": {
+  "source": "shared/materials.py:330",
+  "key": "c5cb23f392deb55e2dd7",
+  "function": "record_item_version",
+  "baseline": "SQL-0945",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_field_active",
+  "variants": [
+   [
+    "UPDATE material_field_values FORCE INDEX(idx_material_field_active) SET is_deleted=1,mtime=NOW(6) WHERE item_id=%s AND is_deleted=0",
+    [
+     [
+      "material_field_values",
+      "range",
+      "idx_material_field_active",
+      1,
+      "Using where; Using temporary"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "112"
+ },
+ "SQL-0967": {
+  "source": "shared/materials.py:335",
+  "key": "4d2966c173046a6426b2",
+  "function": "record_item_version",
+  "baseline": "SQL-0946",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id)",
+  "variants": [
+   [
+    "INSERT INTO material_field_values(item_id,item_version,field_id,value_text) VALUES(%s,%s,%s,%s)",
+    [
+     [
+      "material_field_values",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "112"
+ },
+ "SQL-0968": {
+  "source": "shared/materials.py:337",
+  "key": "50222e65434140214246",
+  "function": "record_item_version",
+  "baseline": "SQL-0947",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_material_version_usage(item_id,item_version)",
+  "variants": [
+   [
+    "INSERT IGNORE INTO material_version_usage(item_id,item_version) VALUES(%s,%s)",
+    [
+     [
+      "material_version_usage",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "112"
+ },
+ "SQL-0969": {
+  "source": "shared/materials.py:340",
+  "key": "e692d47d48fd43c97eb1",
+  "function": "record_item_version",
+  "baseline": "SQL-0948",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_material_item_file(item_id,item_version,file_seq)",
+  "variants": [
+   [
+    "INSERT INTO material_item_files(item_id,item_version,file_seq,path,size_bytes) VALUES(%s,%s,%s,%s,%s)",
+    [
+     [
+      "material_item_files",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0970": {
+  "source": "shared/materials.py:342",
+  "key": "3793b16972a3ce97cccb",
+  "function": "record_item_version",
+  "baseline": "SQL-0949",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_material_release_change(revision,change_seq)",
+  "variants": [
+   [
+    "INSERT INTO material_release_changes(revision,change_seq,item_id,item_version,action) VALUES(%s,%s,%s,%s,%s)",
+    [
+     [
+      "material_release_changes",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "117"
+ },
+ "SQL-0971": {
+  "source": "shared/materials.py:350",
+  "key": "4cec1040977d542d4575",
+  "function": "is_admin",
+  "baseline": "SQL-0950",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_account_id(id=) / idx_account_active(is_deleted=,id=)",
+  "variants": [
+   [
+    "SELECT username FROM accounts WHERE id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0972": {
+  "source": "shared/materials.py:369",
+  "key": "ba8f03b7095662fa6871",
+  "function": "authorize_update",
+  "baseline": "SQL-0951",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 关注 主动检查已归档业务键以禁止转移原所有者，发布时再次加锁校验。应明确归档占用与活跃授权的规范边界，直接过滤会漏冲突",
+  "access": "uk_material_slug(kind=,slug=) / uk_material_entity(kind=,entity_id=)",
+  "variants": [
+   [
+    "(SELECT owner_id,created_by_name FROM material_items FORCE INDEX(uk_material_slug) WHERE kind=%s AND slug=%s) UNION ALL (SELECT owner_id,created_by_name FROM material_items FORCE INDEX(uk_material_entity) WHERE kind=%s AND entity_id=%s)",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ],
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0973": {
+  "source": "shared/materials.py:385",
+  "key": "a863e90a31f064dc61de",
+  "function": "publish_item",
+  "baseline": "SQL-0952",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 关注 主动检查已归档业务键以禁止转移原所有者，发布时再次加锁校验。应明确归档占用与活跃授权的规范边界，直接过滤会漏冲突",
+  "access": "uk_material_slug(kind=,slug=) / uk_material_entity(kind=)",
+  "variants": [
+   [
+    "SELECT * FROM material_items WHERE kind=%s AND slug=%s FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "35"
+ },
+ "SQL-0974": {
+  "source": "shared/materials.py:386",
+  "key": "57fd09e0c2de80a3575d",
+  "function": "publish_item",
+  "baseline": "SQL-0953",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 关注 主动检查已归档业务键以禁止转移原所有者，发布时再次加锁校验。应明确归档占用与活跃授权的规范边界，直接过滤会漏冲突",
+  "access": "uk_material_entity(kind=,entity_id=) / uk_material_slug(kind=)",
+  "variants": [
+   [
+    "SELECT * FROM material_items WHERE kind=%s AND entity_id=%s FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "35"
+ },
+ "SQL-0975": {
+  "source": "shared/materials.py:399",
+  "key": "e0dd3312cced23d32c49",
+  "function": "publish_item",
+  "baseline": "SQL-0954",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_account_id(id=) / idx_account_active(is_deleted=,id=)",
+  "variants": [
+   [
+    "SELECT username FROM accounts WHERE id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "28"
+ },
+ "SQL-0976": {
+  "source": "shared/materials.py:408",
+  "key": "783f49f56266a76f4c18",
+  "function": "publish_item",
+  "baseline": "SQL-0955",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE material_items SET kind=%s,slug=%s,entity_id=%s,title=%s,description=%s,tags=%s,readiness=%s,metadata=%s,package_ref=%s,preview_ref=%s,file_index=%s,file_count=%s,size_bytes=%s,revision=%s,last_uploaded_by=%s,is_deleted=0,deleted_at=NULL,mtime=NOW(6) WHERE id=%s",
+    [
+     [
+      "material_items",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0977": {
+  "source": "shared/materials.py:412",
+  "key": "70cbadf1ce97fad2ccab",
+  "function": "publish_item",
+  "baseline": "SQL-0956",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_material_item_key(item_key) / uk_material_slug(kind,slug) / uk_material_entity(kind,entity_id)",
+  "variants": [
+   [
+    "INSERT INTO material_items(item_key,kind,slug,entity_id,title,description,tags,readiness,metadata,package_ref,preview_ref,file_index,file_count,size_bytes,owner_id,revision,created_by_name,last_uploaded_by) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+    [
+     [
+      "material_items",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "33"
+ },
+ "SQL-0978": {
+  "source": "shared/materials.py:414",
+  "key": "3ea0813b02b190ea7284",
+  "function": "publish_item",
+  "baseline": "SQL-0957",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE material_items SET current_version=%s WHERE id=%s",
+    [
+     [
+      "material_items",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "35"
+ },
+ "SQL-0979": {
+  "source": "shared/materials.py:417",
+  "key": "ff7a9b0a7dc3764abb36",
+  "function": "publish_item",
+  "baseline": "SQL-0958",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_material_history_key(history_key)",
+  "variants": [
+   [
+    "INSERT INTO material_upload_history(history_key,item_key,actor_id,actor_name,revision,action,package_ref) VALUES(%s,%s,%s,%s,%s,%s,%s)",
+    [
+     [
+      "material_upload_history",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "35"
+ },
+ "SQL-0980": {
+  "source": "shared/materials.py:425",
+  "key": "1a705a0bcfca64b4b88f",
+  "function": "remove",
+  "baseline": "SQL-0959",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_item_key(item_key=) / idx_material_ready_list(is_deleted=) / idx_material_list(is_deleted=)",
+  "variants": [
+   [
+    "SELECT * FROM material_items WHERE item_key=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0981": {
+  "source": "shared/materials.py:429",
+  "key": "b223e1604a2bc2b01f95",
+  "function": "remove",
+  "baseline": "SQL-0960",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_field_text",
+  "variants": [
+   [
+    "SELECT item_id FROM material_field_values WHERE field_id IN ('member_pack_id','referenced_character_id') AND is_deleted=0 AND value_text=%s LIMIT 1",
+    [
+     [
+      "material_field_values",
+      "range",
+      "idx_material_field_text",
+      2,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0982": {
+  "source": "shared/materials.py:431",
+  "key": "5807ff99555cbd78b370",
+  "function": "remove",
+  "baseline": "SQL-0961",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id=) / idx_material_ready_list(is_deleted=) / idx_material_list(is_deleted=)",
+  "variants": [
+   [
+    "SELECT title FROM material_items WHERE id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0983": {
+  "source": "shared/materials.py:433",
+  "key": "10c5b5d87a0e82079e60",
+  "function": "remove",
+  "baseline": "SQL-0962",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE material_items SET is_deleted=1,deleted_at=NOW(6),revision=%s,mtime=NOW(6) WHERE id=%s",
+    [
+     [
+      "material_items",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0984": {
+  "source": "shared/materials.py:434",
+  "key": "6d177e5a12626ea26525",
+  "function": "remove",
+  "baseline": "SQL-0963",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_field_active",
+  "variants": [
+   [
+    "UPDATE material_field_values FORCE INDEX(idx_material_field_active) SET is_deleted=1,mtime=NOW(6) WHERE item_id=%s AND is_deleted=0",
+    [
+     [
+      "material_field_values",
+      "range",
+      "idx_material_field_active",
+      1,
+      "Using where; Using temporary"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0985": {
+  "source": "shared/materials.py:437",
+  "key": "c9eefe2de46115a53e41",
+  "function": "remove",
+  "baseline": "SQL-0964",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_account_id(id=) / idx_account_active(is_deleted=,id=)",
+  "variants": [
+   [
+    "SELECT username FROM accounts WHERE id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0986": {
+  "source": "shared/materials.py:439",
+  "key": "c04526cceb021785f168",
+  "function": "remove",
+  "baseline": "SQL-0965",
+  "engine": "MySQL",
+  "decision": "素材发布、版本、检索投影及增量日志须原子更新，保留历史版本。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_material_history_key(history_key)",
+  "variants": [
+   [
+    "INSERT INTO material_upload_history(history_key,item_key,actor_id,actor_name,revision,action,package_ref) VALUES(%s,%s,%s,%s,%s,%s,%s)",
+    [
+     [
+      "material_upload_history",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0987": {
+  "source": "shared/materials.py:451",
+  "key": "30b075144efeb2b3366e",
+  "function": "snapshot",
+  "baseline": "SQL-0966",
+  "engine": "MySQL",
+  "decision": "按不可变版本固定引用，继承、释放、审批撤销和复制均不能重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_release_scope",
+  "variants": [
+   [
+    "SELECT current_revision FROM material_release_state WHERE scope_key='global' AND is_deleted=0",
+    [
+     [
+      "material_release_state",
+      "const",
+      "uk_material_release_scope",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0988": {
+  "source": "shared/materials.py:452",
+  "key": "5d446c3918ef8951e246",
+  "function": "snapshot",
+  "baseline": "SQL-0967",
+  "engine": "MySQL",
+  "decision": "按不可变版本固定引用，继承、释放、审批撤销和复制均不能重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT id FROM material_items FORCE INDEX(PRIMARY) ORDER BY id DESC LIMIT 1",
+    [
+     [
+      "material_items",
+      "index",
+      "PRIMARY",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0989": {
+  "source": "shared/materials.py:456",
+  "key": "a98b7938beabe81c5245",
+  "function": "snapshot",
+  "baseline": "SQL-0968",
+  "engine": "MySQL",
+  "decision": "按不可变版本固定引用，继承、释放、审批撤销和复制均不能重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id>)",
+  "variants": [
+   [
+    "SELECT id FROM material_items FORCE INDEX(PRIMARY) WHERE id>%s AND id<=%s ORDER BY id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0990": {
+  "source": "shared/materials.py:461",
+  "key": "449438eb248a3c5c6d11",
+  "function": "snapshot",
+  "baseline": "SQL-0969",
+  "engine": "MySQL",
+  "decision": "按不可变版本固定引用，继承、释放、审批撤销和复制均不能重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_change_snapshot",
+  "variants": [
+   [
+    "(SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1) UNION ALL (SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1)",
+    [
+     [
+      "material_release_changes",
+      "range",
+      "idx_material_change_snapshot",
+      1,
+      "Using index condition; Backward index scan"
+     ],
+     [
+      "material_release_changes",
+      "range",
+      "idx_material_change_snapshot",
+      1,
+      "Using index condition; Backward index scan"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0991": {
+  "source": "shared/materials.py:464",
+  "key": "20f88c428c5efc404346",
+  "function": "snapshot",
+  "baseline": "SQL-0970",
+  "engine": "MySQL",
+  "decision": "按不可变版本固定引用，继承、释放、审批撤销和复制均不能重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_item_version",
+  "variants": [
+   [
+    "SELECT item_id,item_version,descriptor FROM material_item_versions FORCE INDEX(uk_material_item_version) WHERE (item_id,item_version) IN ((%s,%s),(%s,%s)) AND is_deleted=0",
+    [
+     [
+      "material_item_versions",
+      "range",
+      "uk_material_item_version",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0992": {
+  "source": "shared/materials.py:479",
+  "key": "40c6f3c92b7c589ab58f",
+  "function": "_increment_usage",
+  "baseline": "SQL-0971",
+  "engine": "MySQL",
+  "decision": "按不可变版本固定引用，继承、释放、审批撤销和复制均不能重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_version_usage",
+  "variants": [
+   [
+    "UPDATE material_version_usage SET active_count=active_count+%s,retained_count=retained_count+%s,mtime=NOW(6) WHERE item_id=%s AND item_version=%s AND active_count+%s>=0 AND retained_count+%s>=0",
+    [
+     [
+      "material_version_usage",
+      "range",
+      "uk_material_version_usage",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "86"
+ },
+ "SQL-0993": {
+  "source": "shared/materials.py:490",
+  "key": "5b203ab710cec3b60be4",
+  "function": "_insert_task_refs",
+  "baseline": "SQL-0972",
+  "engine": "MySQL",
+  "decision": "单任务原有引用加本批差量不得超过 CONVERSATION_MATERIAL_REF_LIMIT。重复身份不多记计数，事务回滚不遗留引用。",
+  "access": "uk_material_task_ref",
+  "variants": [
+   [
+    "SELECT item_id,item_version FROM material_task_refs WHERE ref_type=%s AND task_id=%s AND is_deleted=0 ORDER BY id LIMIT %s",
+    [
+     [
+      "material_task_refs",
+      "ref",
+      "uk_material_task_ref",
+      1,
+      "Using index condition; Using where; Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "50"
+ },
+ "SQL-0994": {
+  "source": "shared/materials.py:497",
+  "key": "e3cce6f8ee1ee9efce3f",
+  "function": "_insert_task_refs",
+  "baseline": "SQL-0973",
+  "engine": "MySQL",
+  "decision": "单任务原有引用加本批差量不得超过 CONVERSATION_MATERIAL_REF_LIMIT。重复身份不多记计数，事务回滚不遗留引用。",
+  "access": "PRIMARY(id) / uk_material_task_ref(ref_type,task_id,item_id,item_version)",
+  "variants": [
+   [
+    "INSERT INTO material_task_refs(ref_type,task_id,conversation_id,item_id,item_version,active) VALUES(%s,%s,%s,%s,%s,1)",
+    [
+     [
+      "material_task_refs",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "40"
+ },
+ "SQL-0995": {
+  "source": "shared/materials.py:505",
+  "key": "1b67d6301c5a814e4645",
+  "function": "inherit",
+  "baseline": "SQL-0974",
+  "engine": "MySQL",
+  "decision": "按不可变版本固定引用，继承、释放、审批撤销和复制均不能重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_task_ref",
+  "variants": [
+   [
+    "SELECT conversation_id,item_id,item_version FROM material_task_refs WHERE ref_type=%s AND task_id=%s AND active=1 AND is_deleted=0 ORDER BY id LIMIT %s",
+    [
+     [
+      "material_task_refs",
+      "ref",
+      "uk_material_task_ref",
+      1,
+      "Using index condition; Using where; Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "15"
+ },
+ "SQL-0996": {
+  "source": "shared/materials.py:514",
+  "key": "05bf8945dd611fd8ef42",
+  "function": "inherit_conversation",
+  "baseline": "SQL-0975",
+  "engine": "MySQL",
+  "decision": "按不可变版本固定引用，继承、释放、审批撤销和复制均不能重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_material_ref",
+  "variants": [
+   [
+    "SELECT item_id,item_version FROM conversation_material_refs WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT %s",
+    [
+     [
+      "conversation_material_refs",
+      "ref",
+      "uk_conversation_material_ref",
+      1,
+      "Using index condition; Using where; Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0997": {
+  "source": "shared/materials.py:522",
+  "key": "26e1bdf2eb4610bbd4a3",
+  "function": "release",
+  "baseline": "SQL-0976",
+  "engine": "MySQL",
+  "decision": "按不可变版本固定引用，继承、释放、审批撤销和复制均不能重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_task_ref",
+  "variants": [
+   [
+    "SELECT item_id,item_version FROM material_task_refs WHERE ref_type=%s AND task_id=%s AND active=1 AND is_deleted=0 ORDER BY id LIMIT %s FOR UPDATE",
+    [
+     [
+      "material_task_refs",
+      "ref",
+      "uk_material_task_ref",
+      1,
+      "Using index condition; Using where; Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "31"
+ },
+ "SQL-0998": {
+  "source": "shared/materials.py:526",
+  "key": "1b92d5e00aa16695258b",
+  "function": "release",
+  "baseline": "SQL-0977",
+  "engine": "MySQL",
+  "decision": "按不可变版本固定引用，继承、释放、审批撤销和复制均不能重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_task_ref",
+  "variants": [
+   [
+    "UPDATE material_task_refs SET active=0,released_at=NOW(),mtime=NOW() WHERE ref_type=%s AND task_id=%s AND active=1 AND is_deleted=0",
+    [
+     [
+      "material_task_refs",
+      "range",
+      "uk_material_task_ref",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "10"
+ },
+ "SQL-0999": {
+  "source": "shared/materials.py:552",
+  "key": "7021ed2210ed5ee34adc",
+  "function": "_release_group",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "持会话锁，按任务及类型限定。轮次单批最多 200，审批受 APPROVAL_ACTIVE_LIMIT 限制。先锁引用再按准确版本排序扣减，改行数不一致或下溢拒绝。",
+  "access": "uk_material_task_ref",
+  "variants": [
+   [
+    "SELECT item_id,item_version,COUNT(*) AS n FROM material_task_refs FORCE INDEX(uk_material_task_ref) WHERE ref_type=%s AND task_id IN (%s,%s) AND conversation_id=%s AND active=1 AND is_deleted=0 GROUP BY item_id,item_version ORDER BY item_id,item_version LIMIT %s",
+    [
+     [
+      "material_task_refs",
+      "range",
+      "uk_material_task_ref",
+      1,
+      "Using index condition; Using where; Using temporary; Using filesort"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-1000": {
+  "source": "shared/materials.py:556",
+  "key": "ec321ffc8182fa5c171a",
+  "function": "_release_group",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "持会话锁，按任务及类型限定。轮次单批最多 200，审批受 APPROVAL_ACTIVE_LIMIT 限制。先锁引用再按准确版本排序扣减，改行数不一致或下溢拒绝。",
+  "access": "uk_material_task_ref",
+  "variants": [
+   [
+    "UPDATE material_task_refs SET active=0,released_at=NOW(),mtime=NOW() WHERE ref_type=%s AND task_id IN (%s,%s) AND conversation_id=%s AND active=1 AND is_deleted=0",
+    [
+     [
+      "material_task_refs",
+      "range",
+      "uk_material_task_ref",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-1001": {
+  "source": "shared/materials.py:559",
+  "key": "0b926a65adeb2e2ba891",
+  "function": "_release_group",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "持会话锁，按任务及类型限定。轮次单批最多 200，审批受 APPROVAL_ACTIVE_LIMIT 限制。先锁引用再按准确版本排序扣减，改行数不一致或下溢拒绝。",
+  "access": "uk_material_version_usage",
+  "variants": [
+   [
+    "UPDATE material_version_usage SET active_count=active_count-%s,mtime=NOW(6) WHERE item_id=%s AND item_version=%s AND active_count>=%s",
+    [
+     [
+      "material_version_usage",
+      "range",
+      "uk_material_version_usage",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-1002": {
+  "source": "shared/materials.py:566",
+  "key": "9cabe8c3b07f67235c1a",
+  "function": "_pin_item",
+  "baseline": "SQL-0981",
+  "engine": "MySQL",
+  "decision": "按不可变版本固定引用，继承、释放、审批撤销和复制均不能重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_material_ref",
+  "variants": [
+   [
+    "SELECT item_version FROM conversation_material_refs WHERE conversation_id=%s AND item_id=%s AND is_deleted=0 ORDER BY id LIMIT 1 FOR UPDATE",
+    [
+     [
+      "conversation_material_refs",
+      "ref",
+      "uk_conversation_material_ref",
+      1,
+      "Using index condition; Using where; Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "49"
+ },
+ "SQL-1003": {
+  "source": "shared/materials.py:568",
+  "key": "57edec71853b8bf8bc70",
+  "function": "_pin_item",
+  "baseline": "SQL-0982",
+  "engine": "MySQL",
+  "decision": "按不可变版本固定引用，继承、释放、审批撤销和复制均不能重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_revocation_active",
+  "variants": [
+   [
+    "SELECT 1 FROM material_revocations WHERE item_id=%s AND (item_version IS NULL OR item_version=%s) AND is_deleted=0 LIMIT 1",
+    [
+     [
+      "material_revocations",
+      "ref",
+      "idx_material_revocation_active",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "49"
+ },
+ "SQL-1004": {
+  "source": "shared/materials.py:573",
+  "key": "5802bf0a3b8f8d20c759",
+  "function": "_pin_item",
+  "baseline": "SQL-0983",
+  "engine": "MySQL",
+  "decision": "按不可变版本固定引用，继承、释放、审批撤销和复制均不能重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_material_ref",
+  "variants": [
+   [
+    "SELECT id FROM conversation_material_refs WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT %s",
+    [
+     [
+      "conversation_material_refs",
+      "ref",
+      "uk_conversation_material_ref",
+      1,
+      "Using index condition; Using where; Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "29"
+ },
+ "SQL-1005": {
+  "source": "shared/materials.py:575",
+  "key": "53fe40d59c8d2ca7ab17",
+  "function": "_pin_item",
+  "baseline": "SQL-0984",
+  "engine": "MySQL",
+  "decision": "按不可变版本固定引用，继承、释放、审批撤销和复制均不能重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_conversation_material_ref(conversation_id,item_id,item_version)",
+  "variants": [
+   [
+    "INSERT INTO conversation_material_refs(conversation_id,item_id,item_version) VALUES(%s,%s,%s)",
+    [
+     [
+      "conversation_material_refs",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "29"
+ },
+ "SQL-1006": {
+  "source": "shared/materials.py:593",
+  "key": "fcf0714d26f87d61847f",
+  "function": "_pin_dependencies",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "同会话引用集合仅读一次。按层取不可变版本的关联数组，限制节点和边总数。主键顺序重锁核对版本与归档状态，强制下架优先，旧绑定不漂移。",
+  "access": "对话内有效引用页",
+  "variants": [
+   [
+    "SELECT item_id,item_version FROM conversation_material_refs WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT %s FOR UPDATE",
+    [
+     [
+      "conversation_material_refs",
+      "ref",
+      "uk_conversation_material_ref",
+      1,
+      "Using index condition; Using where; Using filesort"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-1007": {
+  "source": "shared/materials.py:601",
+  "key": "9f2255cca5e05df093f9",
+  "function": "_pin_dependencies",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "同会话引用集合仅读一次。按层取不可变版本的关联数组，限制节点和边总数。主键顺序重锁核对版本与归档状态，强制下架优先，旧绑定不漂移。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT id,current_version,item_key,kind,slug,entity_id FROM material_items WHERE id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-1008": {
+  "source": "shared/materials.py:613",
+  "key": "d60850b957b57ddd7ec5",
+  "function": "_pin_dependencies",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "同会话引用集合仅读一次。按层取不可变版本的关联数组，限制节点和边总数。主键顺序重锁核对版本与归档状态，强制下架优先，旧绑定不漂移。",
+  "access": "uk_material_item_version",
+  "variants": [
+   [
+    "SELECT JSON_EXTRACT(descriptor,'$.metadata.referenced_character_ids') AS characters_json, JSON_EXTRACT(descriptor,'$.metadata.member_pack_ids') AS members_json FROM material_item_versions FORCE INDEX(uk_material_item_version) WHERE is_deleted=0 AND (item_id,item_version) IN ((%s,%s),(%s,%s))",
+    [
+     [
+      "material_item_versions",
+      "range",
+      "uk_material_item_version",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-1009": {
+  "source": "shared/materials.py:632",
+  "key": "2517a30fa75f449f5101",
+  "function": "_pin_dependencies",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "同会话引用集合仅读一次。按层取不可变版本的关联数组，限制节点和边总数。主键顺序重锁核对版本与归档状态，强制下架优先，旧绑定不漂移。",
+  "access": "idx_material_list",
+  "variants": [
+   [
+    "SELECT id,current_version,item_key,kind,slug,entity_id FROM material_items WHERE is_deleted=0 AND kind IN ('character','squad') AND entity_id IN (%s,%s) LIMIT %s",
+    [
+     [
+      "material_items",
+      "ref",
+      "idx_material_list",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-1010": {
+  "source": "shared/materials.py:649",
+  "key": "253235aa79141edc398e",
+  "function": "_pin_dependencies",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "同会话引用集合仅读一次。按层取不可变版本的关联数组，限制节点和边总数。主键顺序重锁核对版本与归档状态，强制下架优先，旧绑定不漂移。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT id,current_version,item_key,kind,slug,entity_id FROM material_items FORCE INDEX(PRIMARY) WHERE id IN (%s,%s) AND is_deleted=0 ORDER BY id FOR UPDATE",
+    [
+     [
+      "material_items",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-1011": {
+  "source": "shared/materials.py:654",
+  "key": "203fbfb9b53926078ed9",
+  "function": "_pin_dependencies",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "同会话引用集合仅读一次。按层取不可变版本的关联数组，限制节点和边总数。主键顺序重锁核对版本与归档状态，强制下架优先，旧绑定不漂移。",
+  "access": "idx_material_revoked_item 或有效撤销范围",
+  "variants": [
+   [
+    "SELECT 1 FROM material_revocations WHERE is_deleted=0 AND ((item_id IN (%s,%s) AND item_version IS NULL) OR (item_id,item_version) IN ((%s,%s),(%s,%s))) LIMIT 1",
+    [
+     [
+      "material_revocations",
+      "ref",
+      "idx_material_revocation_active",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-1012": {
+  "source": "shared/materials.py:661",
+  "key": "6dab3d06b1c8b763bfa8",
+  "function": "_pin_dependencies",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "同会话引用集合仅读一次。按层取不可变版本的关联数组，限制节点和边总数。主键顺序重锁核对版本与归档状态，强制下架优先，旧绑定不漂移。",
+  "access": "见目标表、键定义及初始化前置条件",
+  "variants": [
+   [
+    "INSERT INTO conversation_material_refs(conversation_id,item_id,item_version) VALUES(%s,%s,%s)",
+    [
+     [
+      "conversation_material_refs",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-1013": {
+  "source": "shared/materials.py:673",
+  "key": "57fa9718287b19e205a9",
+  "function": "pin_runtime_dependencies",
+  "baseline": "SQL-0988",
+  "engine": "MySQL",
+  "decision": "按不可变版本固定引用，继承、释放、审批撤销和复制均不能重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_slug",
+  "variants": [
+   [
+    "SELECT id,current_version,item_key,kind,slug FROM material_items WHERE kind='shared' AND slug IN ('platform','shared_assets') AND is_deleted=0 ORDER BY slug",
+    [
+     [
+      "material_items",
+      "range",
+      "uk_material_slug",
+      2,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-1014": {
+  "source": "shared/materials.py:680",
+  "key": "9634061c8d1982dc0d44",
+  "function": "pin_runtime_dependencies",
+  "baseline": "SQL-0989",
+  "engine": "MySQL",
+  "decision": "按不可变版本固定引用，继承、释放、审批撤销和复制均不能重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_material_ref",
+  "variants": [
+   [
+    "SELECT item_id,item_version FROM conversation_material_refs WHERE conversation_id=%s AND item_id IN (%s,%s) AND is_deleted=0 ORDER BY item_id",
+    [
+     [
+      "conversation_material_refs",
+      "range",
+      "uk_conversation_material_ref",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-1015": {
+  "source": "shared/materials.py:688",
+  "key": "4e9c6c9356ce1eebd2a8",
+  "function": "pin_runtime_dependencies",
+  "baseline": "SQL-0990",
+  "engine": "MySQL",
+  "decision": "按不可变版本固定引用，继承、释放、审批撤销和复制均不能重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_list",
+  "variants": [
+   [
+    "SELECT id,current_version,item_key,kind,slug FROM material_items WHERE id IN (%s,%s) AND is_deleted=0 ORDER BY slug FOR UPDATE",
+    [
+     [
+      "material_items",
+      "ref",
+      "idx_material_list",
+      1,
+      "Using index condition; Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-1016": {
+  "source": "shared/materials.py:700",
+  "key": "c5f54617435c068b9032",
+  "function": "copy_conversation_refs",
+  "baseline": "SQL-0991",
+  "engine": "MySQL",
+  "decision": "按不可变版本固定引用，继承、释放、审批撤销和复制均不能重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_material_ref",
+  "variants": [
+   [
+    "SELECT item_id,item_version FROM conversation_material_refs WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT %s",
+    [
+     [
+      "conversation_material_refs",
+      "ref",
+      "uk_conversation_material_ref",
+      1,
+      "Using index condition; Using where; Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-1017": {
+  "source": "shared/materials.py:704",
+  "key": "c4b341f14f6eb7c5a43e",
+  "function": "copy_conversation_refs",
+  "baseline": "SQL-0992",
+  "engine": "MySQL",
+  "decision": "按不可变版本固定引用，继承、释放、审批撤销和复制均不能重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_conversation_material_ref(conversation_id,item_id,item_version)",
+  "variants": [
+   [
+    "INSERT INTO conversation_material_refs(conversation_id,item_id,item_version) VALUES(%s,%s,%s)",
+    [
+     [
+      "conversation_material_refs",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1018": {
+  "source": "shared/materials.py:713",
+  "key": "731be1246eb97eedd73a",
+  "function": "active_references",
+  "baseline": "SQL-0993",
+  "engine": "MySQL",
+  "decision": "按不可变版本固定引用，继承、释放、审批撤销和复制均不能重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_usage_active",
+  "variants": [
+   [
+    "SELECT id,item_id,item_version,active_count AS n FROM material_version_usage WHERE is_deleted=0 AND active_count>0 ORDER BY active_count DESC,id DESC LIMIT %s",
+    [
+     [
+      "material_version_usage",
+      "index",
+      "idx_material_usage_active",
+      1,
+      "Using where; Backward index scan; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1019": {
+  "source": "shared/materials.py:722",
+  "key": "d18feae3406e02735f5f",
+  "function": "has_active_reference",
+  "baseline": "SQL-0994",
+  "engine": "MySQL",
+  "decision": "按不可变版本固定引用，继承、释放、审批撤销和复制均不能重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_version_usage(item_id=,item_version=) / idx_material_usage_active(is_deleted=)",
+  "variants": [
+   [
+    "SELECT id FROM material_version_usage WHERE item_id=%s AND item_version=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1020": {
+  "source": "shared/materials.py:724",
+  "key": "2f33ac67d292e3846895",
+  "function": "has_active_reference",
+  "baseline": "SQL-0995",
+  "engine": "MySQL",
+  "decision": "按不可变版本固定引用，继承、释放、审批撤销和复制均不能重复计数。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_task_active",
+  "variants": [
+   [
+    "SELECT EXISTS(SELECT 1 FROM material_task_refs WHERE item_id=%s AND item_version=%s AND active=1 AND is_deleted=0 LIMIT 1) AS active",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "No tables used"
+     ],
+     [
+      "material_task_refs",
+      "ref",
+      "idx_material_task_active",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ }
+}

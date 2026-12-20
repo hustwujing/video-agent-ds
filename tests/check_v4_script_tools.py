@@ -45,6 +45,7 @@ print('{}')
                 request = db.decode(cur.fetchone()['payload'])
                 cur.execute("UPDATE turns SET status='completed' WHERE id=%s", (self.tid,))
                 cur.execute("UPDATE turns SET status='running' WHERE id=%s", (accepted['turn_id'],))
+                cur.execute("UPDATE conversations SET director_turn_id=%s WHERE id=%s", (accepted["turn_id"],self.cid))
             self.tid = accepted['turn_id']
             updated = self.tool('edit').interaction_edit(request)
             self.assertNotEqual(updated['id'], card['id'])
@@ -269,6 +270,7 @@ else:
                 request = db.decode(cur.fetchone()['payload'])
                 cur.execute("UPDATE turns SET status='completed' WHERE id=%s", (self.tid,))
                 cur.execute("UPDATE turns SET status='running' WHERE id=%s", (accepted['turn_id'],))
+                cur.execute("UPDATE conversations SET director_turn_id=%s WHERE id=%s", (accepted["turn_id"],self.cid))
             self.tid = accepted['turn_id']
             with patch('tools.configured', side_effect=lambda name: 2 if name == 'DSH_SCRIPT_PATCH_BATCH_SIZE' else value(name)):
                 updated = self.tool('user-edit').interaction_edit(request)

@@ -491,6 +491,8 @@ def _insert_task_refs(cur,cid,ref_type,task_id,refs):
     if len(rows)>limit:raise MaterialError('任务已有素材引用超过上限')
     existing={(r['item_id'],r['item_version']) for r in rows}
     pending=[ref for ref in refs if ref not in existing]
+    if len(existing) + len(pending) > limit:
+        raise MaterialError('单个任务引用素材数量超过上限')
     if pending:
         cur.executemany('INSERT INTO material_task_refs(ref_type,task_id,conversation_id,item_id,item_version,active) VALUES(%s,%s,%s,%s,%s,1)',
                         [(ref_type,task_id,cid,item_id,version) for item_id,version in pending]);_increment_usage(cur,pending,active=1)
@@ -533,10 +535,20 @@ def release_approvals(cur,cid,approval_ids):
     """
     if not approval_ids or not value('LIBRARY_SYNC_ENABLED'):return
     if len(approval_ids)>value('APPROVAL_ACTIVE_LIMIT'):raise ValueError('Approval release batch exceeds bound')
-    marks=','.join(['%s']*len(approval_ids))
+    _release_group(cur,cid,'approval',approval_ids)
+
+
+def release_turns(cur,cid,ids):
+    if not ids or not value('LIBRARY_SYNC_ENABLED'):return
+    for start in range(0,len(ids),200):
+        _release_group(cur,cid,'turn',ids[start:start+200])
+
+
+def _release_group(cur,cid,ref_type,ids):
+    marks=','.join(['%s']*len(ids))
     limit=value('CONVERSATION_MATERIAL_REF_LIMIT')
-    where="ref_type='approval' AND task_id IN ("+marks+") AND conversation_id=%s AND active=1 AND is_deleted=0"
-    args=(*sorted(approval_ids),cid)
+    where="ref_type=%s AND task_id IN ("+marks+") AND conversation_id=%s AND active=1 AND is_deleted=0"
+    args=(ref_type,*sorted(ids),cid)
     cur.execute('SELECT item_id,item_version,COUNT(*) AS n FROM material_task_refs FORCE INDEX(uk_material_task_ref) '
                 'WHERE '+where+' GROUP BY item_id,item_version ORDER BY item_id,item_version LIMIT %s',(*args,limit+1))
     rows=cur.fetchall()
@@ -571,38 +583,88 @@ def pin_current(cur,cid,ref_type,task_id,item_reference):
     """Bind current discovery once; an existing conversation remains on X after Y is published."""
     if not value('LIBRARY_SYNC_ENABLED'):return None
     if not isinstance(item_reference,int):raise MaterialError('素材绑定必须使用检索返回的内部素材标识')
-    cur.execute('SELECT id,current_version,item_key,kind,slug FROM material_items WHERE id=%s AND is_deleted=0 FOR UPDATE',(item_reference,))
-    item=cur.fetchone()
-    if not item:raise MaterialError('素材已经删除或不存在：'+str(item_reference))
-    version,_=_pin_item(cur,cid,ref_type,task_id,item)
-    _pin_dependencies(cur,cid,ref_type,task_id,item['id'],version)
-    return {**item,'bound_version':version}
+    return _pin_dependencies(cur,cid,ref_type,task_id,item_reference)
 
 
-def _pin_dependencies(cur,cid,ref_type,task_id,item_id,item_version):
-    """Pin the bounded transitive character/squad closure of an exact item version."""
-    pending=[(int(item_id),int(item_version))];seen=set();total=0;limit=value('LIBRARY_REFERENCE_LIMIT')
-    while pending:
-        parent_id,parent_version=pending.pop(0)
-        if (parent_id,parent_version) in seen:continue
-        seen.add((parent_id,parent_version))
-        cur.execute('SELECT descriptor FROM material_item_versions WHERE item_id=%s AND item_version=%s AND is_deleted=0',
-                    (parent_id,parent_version));row=cur.fetchone()
-        if not row:raise MaterialError('素材依赖的精确版本不存在')
-        metadata=(db.decode(row['descriptor']) or {}).get('metadata') or {}
-        references=list(dict.fromkeys([*(metadata.get('referenced_character_ids') or []),*(metadata.get('member_pack_ids') or [])]))
-        if not references:continue
-        total+=len(references)
-        if total>limit:raise MaterialError('素材依赖数量超过上限')
-        marks=','.join(['%s']*len(references))
+def _pin_dependencies(cur, cid, ref_type, task_id, root):
+    # Caller holds the conversation lock. Discover by dependency layer, then
+    # lock all immutable identities in PK order and verify the snapshot again.
+    limit = value('CONVERSATION_MATERIAL_REF_LIMIT')
+    cur.execute('SELECT item_id,item_version FROM conversation_material_refs '
+                'WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT %s FOR UPDATE', (cid,limit+1))
+    bindings = cur.fetchall()
+    if len(bindings) > limit:
+        raise MaterialError('对话已有素材引用超过上限')
+    bound = {}
+    for row in bindings:
+        bound.setdefault(row['item_id'],row['item_version'])
+    cur.execute('SELECT id,current_version,item_key,kind,slug,entity_id FROM material_items '
+                'WHERE id=%s AND is_deleted=0', (root,))
+    item = cur.fetchone()
+    if not item:
+        raise MaterialError('素材已经删除或不存在：'+str(root))
+    items = {root:item}
+    layer = [root]
+    total = 0
+    while layer:
+        if len(bindings) + len(items.keys() - bound.keys()) > limit:
+            raise MaterialError('对话引用素材数量达到上限')
+        pairs = [(key,bound.get(key,items[key]['current_version'])) for key in layer]
+        cur.execute("SELECT JSON_EXTRACT(descriptor,'$.metadata.referenced_character_ids') AS characters_json, "
+                    "JSON_EXTRACT(descriptor,'$.metadata.member_pack_ids') AS members_json "
+                    'FROM material_item_versions FORCE INDEX(uk_material_item_version) '
+                    'WHERE is_deleted=0 AND (item_id,item_version) IN ('+','.join(['(%s,%s)']*len(pairs))+')',
+                    [x for pair in pairs for x in pair])
+        rows = cur.fetchall()
+        if len(rows) != len(pairs):
+            raise MaterialError('素材依赖的精确版本不存在')
+        references = {}
+        for row in rows:
+            links = dict.fromkeys([*(db.decode(row['characters_json']) or []),
+                                   *(db.decode(row['members_json']) or [])])
+            total += len(links)
+            if total > value('LIBRARY_REFERENCE_LIMIT'):
+                raise MaterialError('素材依赖数量超过上限')
+            references.update(links)
+        if not references:
+            break
+        marks = ','.join(['%s']*len(references))
         cur.execute("SELECT id,current_version,item_key,kind,slug,entity_id FROM material_items "
-                    "WHERE is_deleted=0 AND kind IN ('character','squad') AND entity_id IN ("+marks+") FOR UPDATE",references)
-        items=cur.fetchall();found={item['entity_id'] for item in items}
-        missing=[reference for reference in references if reference not in found]
-        if missing:raise MaterialError('素材依赖已经删除或不存在：'+missing[0])
-        for item in sorted(items,key=lambda value:value['id']):
-            version,_=_pin_item(cur,cid,ref_type,task_id,item)
-            pending.append((item['id'],version))
+                    "WHERE is_deleted=0 AND kind IN ('character','squad') AND entity_id IN ("+marks+") "
+                    "LIMIT %s", (*references,limit+1))
+        children = cur.fetchall()
+        if len(children) > limit:
+            raise MaterialError('素材依赖数量超过上限')
+        found = {child['entity_id'] for child in children}
+        for link in references:
+            if link not in found:
+                raise MaterialError('素材依赖已经删除或不存在：'+link)
+        layer = []
+        for child in children:
+            if child['id'] not in items:
+                layer.append(child['id'])
+                items[child['id']] = child
+    ids = sorted(items)
+    marks = ','.join(['%s']*len(ids))
+    cur.execute('SELECT id,current_version,item_key,kind,slug,entity_id FROM material_items FORCE INDEX(PRIMARY) '
+                'WHERE id IN ('+marks+') AND is_deleted=0 ORDER BY id FOR UPDATE', ids)
+    if list(cur.fetchall()) != [items[key] for key in ids]:
+        raise MaterialError('素材版本已变化，请重新选择素材')
+    refs = [(key,bound.get(key,items[key]['current_version'])) for key in ids]
+    cur.execute('SELECT 1 FROM material_revocations WHERE is_deleted=0 AND '
+                '((item_id IN ('+marks+') AND item_version IS NULL) OR (item_id,item_version) IN ('
+                +','.join(['(%s,%s)']*len(refs))+')) LIMIT 1', (*ids,*(x for pair in refs for x in pair)))
+    if cur.fetchone():
+        raise MaterialError('该素材版本已被强制下架，请更换素材')
+    retained = [pair for pair in refs if pair[0] not in bound]
+    if retained:
+        cur.executemany('INSERT INTO conversation_material_refs(conversation_id,item_id,item_version) VALUES(%s,%s,%s)',
+                        [(cid,*pair) for pair in retained])
+    if ref_type is not None and task_id is not None:
+        _insert_task_refs(cur,cid,ref_type,task_id,refs)
+    _increment_usage(cur,retained,retained=1)
+    return {key:val for key,val in item.items() if key!='entity_id'} | {
+        'bound_version':bound.get(root,item['current_version'])}
 
 
 def pin_runtime_dependencies(cur,cid,ref_type=None,task_id=None):

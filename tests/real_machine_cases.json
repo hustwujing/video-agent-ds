@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1337,
-  "total_cases": 1398,
+  "new_cases": 1352,
+  "total_cases": 1413,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -32737,6 +32737,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "actual MySQL, installed CLI and loopback HTTP; no paid submissions; structured refusal and unknown/late receipt boundaries",
+      "suite_args": [
+        "ProviderOutcomes.test_installed_cli_queue_refusal_releases_slot_and_keeps_original_receipt",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -32799,6 +32803,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "actual MySQL, installed CLI and loopback HTTP; no paid submissions; structured refusal and unknown/late receipt boundaries",
+      "suite_args": [
+        "ProviderOutcomes.test_known_rejections_apply_to_images_and_videos_without_message_matching",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -32851,6 +32859,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "actual MySQL, installed CLI and loopback HTTP; no paid submissions; structured refusal and unknown/late receipt boundaries",
+      "suite_args": [
+        "ProviderOutcomes.test_late_reconciliation_cannot_reopen_definitively_rejected_request",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -32892,6 +32904,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "actual MySQL, installed CLI and loopback HTTP; no paid submissions; structured refusal and unknown/late receipt boundaries",
+      "suite_args": [
+        "ProviderOutcomes.test_late_rejection_settles_only_original_request_after_parent_lease_loss",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -32944,6 +32960,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "actual MySQL, installed CLI and loopback HTTP; no paid submissions; structured refusal and unknown/late receipt boundaries",
+      "suite_args": [
+        "ProviderOutcomes.test_new_codes_http_status_and_rejection_text_alone_remain_unknown",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -33016,6 +33036,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "actual MySQL, installed CLI and loopback HTTP; no paid submissions; structured refusal and unknown/late receipt boundaries",
+      "suite_args": [
+        "ProviderOutcomes.test_original_task_receipt_wins_over_rejection_metadata",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -33057,6 +33081,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "actual MySQL, installed CLI and loopback HTTP; no paid submissions; structured refusal and unknown/late receipt boundaries",
+      "suite_args": [
+        "ProviderOutcomes.test_refusal_after_forced_release_keeps_release_state_and_adds_original_evidence",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -39421,6 +39449,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated SQL concurrency, leases, cancellation and explicit recovery; no cloud availability claim",
+      "suite_args": [
+        "StoryboardLifecycle.test_cancelled_parent_does_not_create_a_child",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -39473,6 +39505,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated SQL concurrency, leases, cancellation and explicit recovery; no cloud availability claim",
+      "suite_args": [
+        "StoryboardLifecycle.test_completed_repeat_reuses_original_receipt",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -39514,6 +39550,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated SQL concurrency, leases, cancellation and explicit recovery; no cloud availability claim",
+      "suite_args": [
+        "StoryboardLifecycle.test_cross_conversation_get_does_not_expose_reference",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -39566,6 +39606,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated SQL concurrency, leases, cancellation and explicit recovery; no cloud availability claim",
+      "suite_args": [
+        "StoryboardLifecycle.test_duplicate_create_is_accepted_once_under_two_connections",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -39607,6 +39651,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated SQL concurrency, leases, cancellation and explicit recovery; no cloud availability claim",
+      "suite_args": [
+        "StoryboardLifecycle.test_late_result_only_records_original_operation",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -39659,6 +39707,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated SQL concurrency, leases, cancellation and explicit recovery; no cloud availability claim",
+      "suite_args": [
+        "StoryboardLifecycle.test_lease_expired_between_object_write_and_reserve_is_rejected",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -39711,6 +39763,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated SQL concurrency, leases, cancellation and explicit recovery; no cloud availability claim",
+      "suite_args": [
+        "StoryboardLifecycle.test_process_exit_after_send_is_unknown_and_late_receipt_can_be_explicitly_recovered",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -39763,6 +39819,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated SQL concurrency, leases, cancellation and explicit recovery; no cloud availability claim",
+      "suite_args": [
+        "StoryboardLifecycle.test_process_exit_before_send_has_explicit_failure_and_old_worker_cannot_start",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -39825,6 +39885,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated SQL concurrency, leases, cancellation and explicit recovery; no cloud availability claim",
+      "suite_args": [
+        "StoryboardLifecycle.test_recovery_rejects_wrong_revision_object_or_cancelled_current_parent",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -39897,6 +39961,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated SQL concurrency, leases, cancellation and explicit recovery; no cloud availability claim",
+      "suite_args": [
+        "StoryboardLifecycle.test_reply_revision_cas_allows_only_one_concurrent_answer",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -39949,6 +40017,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated SQL concurrency, leases, cancellation and explicit recovery; no cloud availability claim",
+      "suite_args": [
+        "StoryboardLifecycle.test_request_budget_failure_rolls_back_revision_and_operation",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -40011,6 +40083,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated SQL concurrency, leases, cancellation and explicit recovery; no cloud availability claim",
+      "suite_args": [
+        "StoryboardLifecycle.test_terminal_receipt_cannot_be_overwritten_by_late_failure",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -40052,6 +40128,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated SQL concurrency, leases, cancellation and explicit recovery; no cloud availability claim",
+      "suite_args": [
+        "StoryboardLifecycle.test_unknown_result_blocks_revision_without_releasing_history",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -41199,6 +41279,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "real storage subprocesses and bounded local HTTP; injected slow response; no cloud availability claim",
+      "suite_args": [
+        "StorageBoundary.test_cancellation_reaps_inflight_transfer",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -41256,6 +41340,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "real storage subprocesses and bounded local HTTP; injected slow response; no cloud availability claim",
+      "suite_args": [
+        "StorageBoundary.test_immutable_roundtrip_and_corruption_are_checked_in_child",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -41313,6 +41401,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "real storage subprocesses and bounded local HTTP; injected slow response; no cloud availability claim",
+      "suite_args": [
+        "StorageBoundary.test_oversize_reference_does_not_create_output",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -41370,6 +41462,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "real storage subprocesses and bounded local HTTP; injected slow response; no cloud availability claim",
+      "suite_args": [
+        "StorageBoundary.test_slow_trickle_has_total_deadline_and_no_retry",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -41495,6 +41591,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated SQL concurrency, leases, cancellation and explicit recovery; no cloud availability claim",
+      "suite_args": [
+        "StoryboardLifecycle.test_get_adopts_late_original_failure_without_reopening_work",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -41547,6 +41647,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated SQL concurrency, leases, cancellation and explicit recovery; no cloud availability claim",
+      "suite_args": [
+        "StoryboardLifecycle.test_takeover_keeps_known_model_completion_when_local_result_was_not_saved",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -41926,6 +42030,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated SQL concurrency, leases, cancellation and explicit recovery; no cloud availability claim",
+      "suite_args": [
+        "StoryboardLifecycle.test_raw_response_checkpoint_is_immutable_and_does_not_publish_after_takeover",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -42165,6 +42273,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "real storage subprocesses and bounded local HTTP; injected slow response; no cloud availability claim",
+      "suite_args": [
+        "StorageBoundary.test_missing_original_logs_specific_cause_and_bounded_data",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -49516,6 +49628,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "actual MySQL, installed CLI and loopback HTTP; no paid submissions; structured refusal and unknown/late receipt boundaries",
+      "suite_args": [
+        "ProviderOutcomes.test_partial_rejection_visible_while_original_request_still_running",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -49568,6 +49684,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "actual MySQL, installed CLI and loopback HTTP; no paid submissions; structured refusal and unknown/late receipt boundaries",
+      "suite_args": [
+        "ProviderOutcomes.test_generation_counts_follow_target_outcomes_and_rollback",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -49609,6 +49729,10 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "actual MySQL, installed CLI and loopback HTTP; no paid submissions; structured refusal and unknown/late receipt boundaries",
+      "suite_args": [
+        "ProviderOutcomes.test_progress_receipts_have_indexed_hard_bound",
+        "-v"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -68220,6 +68344,621 @@
         "-v"
       ],
       "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-SQL-REMEDIATION-001",
+      "title": "copy replay and conflict",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_copy_replay_and_conflict",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_remediation.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-SQL-REMEDIATION-002",
+      "title": "missing foreign and stale inputs",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_missing_foreign_and_stale_inputs",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_remediation.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-SQL-REMEDIATION-003",
+      "title": "no wrong kind example upload",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_no_wrong_kind_example_upload",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_remediation.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-SQL-REMEDIATION-004",
+      "title": "preview same object",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_preview_same_object",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_remediation.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-SQL-REMEDIATION-005",
+      "title": "queue percentiles",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_queue_percentiles",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_remediation.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-SQL-REMEDIATION-006",
+      "title": "replayed squad reads each binding set once",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_replayed_squad_reads_each_binding_set_once",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_remediation.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-SQL-REMEDIATION-007",
+      "title": "retire only matching media",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_retire_only_matching_media",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_remediation.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-SQL-REMEDIATION-008",
+      "title": "same workspace no rewrite",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_same_workspace_no_rewrite",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_remediation.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-SQL-REMEDIATION-009",
+      "title": "settings and claim queue behind parent",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_settings_and_claim_queue_behind_parent",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_remediation.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-SQL-REMEDIATION-010",
+      "title": "waiting conversation does not hold capacity",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_waiting_conversation_does_not_hold_capacity",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_remediation.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-SQL-REMEDIATION-011",
+      "title": "long paths pages and delta",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_long_paths_pages_and_delta",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_remediation.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-SQL-REMEDIATION-012",
+      "title": "pending cursor does not construct projection",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_pending_cursor_does_not_construct_projection",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_remediation.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-SQL-REMEDIATION-013",
+      "title": "rare active rows and late pages",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_rare_active_rows_and_late_pages",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_remediation.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-SQL-REMEDIATION-014",
+      "title": "cycle and shared child revoke after binding",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_cycle_and_shared_child_revoke_after_binding",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_remediation.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-SQL-REMEDIATION-015",
+      "title": "delta and terminal counter rollback",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_delta_and_terminal_counter_rollback",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sql_remediation.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [

@@ -1,0 +1,74 @@
+{
+ "SQL-0087": {
+  "source": "edit-worker/agent_job.py:138",
+  "key": "78b5b2e753852cc93f21",
+  "function": "revisions",
+  "baseline": "SQL-0085",
+  "engine": "MySQL",
+  "decision": "任务与沙箱必须对应活租约，过期持有者不得提交结果。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_sandbox_agent_job(job_id=)",
+  "variants": [
+   [
+    "SELECT revision,event_cursor,execution_id,execution_revision FROM sandbox_agent_jobs WHERE job_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0088": {
+  "source": "edit-worker/agent_job.py:141",
+  "key": "1129d4b52e1be94121ba",
+  "function": "revisions",
+  "baseline": "SQL-0086",
+  "engine": "MySQL",
+  "decision": "任务与沙箱必须对应活租约，过期持有者不得提交结果。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_sandbox_agent_update",
+  "variants": [
+   [
+    "SELECT revision,payload FROM sandbox_agent_updates WHERE job_id=%s AND is_deleted=0 ORDER BY revision LIMIT %s",
+    [
+     [
+      "sandbox_agent_updates",
+      "ref",
+      "uk_sandbox_agent_update",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0089": {
+  "source": "edit-worker/agent_job.py:322",
+  "key": "9c943c118dd4b9a3138e",
+  "function": "run",
+  "baseline": "SQL-0087",
+  "engine": "MySQL",
+  "decision": "任务与沙箱必须对应活租约，过期持有者不得提交结果。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_sandbox_agent_job",
+  "variants": [
+   [
+    "UPDATE sandbox_agent_jobs SET execution_revision=revision,execution_id=NULL,capability_hash=NULL WHERE job_id=%s AND execution_revision=%s AND is_deleted=0",
+    [
+     [
+      "sandbox_agent_jobs",
+      "range",
+      "uk_sandbox_agent_job",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ }
+}

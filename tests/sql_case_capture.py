@@ -27,6 +27,7 @@ SQL_CLASSES = {
     'check_sql_scheduling': 'SchedulingSQL',
     'check_sql_sse': 'SQLSSE',
     'check_sql_scan_budget': 'SQLScanBudget',
+    'check_sql_remediation': 'Remediation',
     'check_sql_roundtrips': 'SQLRoundTrips',
     'check_v4_interactions': 'Interactions',
     'check_v4_script_confirmation': 'ScriptConfirmation',

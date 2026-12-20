@@ -1,0 +1,765 @@
+{
+ "SQL-1356": {
+  "source": "shared/turns.py:12",
+  "key": "fe2840ff81e2e7c4e83d",
+  "function": "cancel",
+  "baseline": "SQL-1330",
+  "engine": "MySQL",
+  "decision": "取消绑定真实运行轮次或合法追加输入，释放旧引用与事件同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-1357": {
+  "source": "shared/turns.py:14",
+  "key": "c782052638b92c6cee8e",
+  "function": "cancel",
+  "baseline": "SQL-1331",
+  "engine": "MySQL",
+  "decision": "取消绑定真实运行轮次或合法追加输入，释放旧引用与事件同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_turn_id(id=) / ix_turn_priority(conversation_id=,is_deleted=) / ix_turn_conversation(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT status,cancel_requested,origin_turn_id,native_message_id FROM turns WHERE id=%s AND conversation_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-1358": {
+  "source": "shared/turns.py:22",
+  "key": "ccb972b626ec549e1891",
+  "function": "cancel",
+  "baseline": "SQL-1332",
+  "engine": "MySQL",
+  "decision": "取消绑定真实运行轮次或合法追加输入，释放旧引用与事件同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_turn_id",
+  "variants": [
+   [
+    "UPDATE turns SET cancel_requested=NOW(6),status='cancelled' WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "turns",
+      "range",
+      "uk_turn_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-1359": {
+  "source": "shared/turns.py:31",
+  "key": "d82af1c76cc2a4974a87",
+  "function": "cancel",
+  "baseline": "SQL-1333",
+  "engine": "MySQL",
+  "decision": "取消绑定真实运行轮次或合法追加输入，释放旧引用与事件同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT owner_id FROM conversations WHERE id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-1360": {
+  "source": "shared/turns.py:34",
+  "key": "0e230f98fddbfd7044c1",
+  "function": "cancel",
+  "baseline": "SQL-1334",
+  "engine": "MySQL",
+  "decision": "取消绑定真实运行轮次或合法追加输入，释放旧引用与事件同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_turn_id",
+  "variants": [
+   [
+    "UPDATE turns SET cancel_requested=NOW(6) WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "turns",
+      "range",
+      "uk_turn_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-1361": {
+  "source": "shared/turns.py:37",
+  "key": "2bc94d0b8487b2c5aee6",
+  "function": "cancel",
+  "baseline": "SQL-1335",
+  "engine": "MySQL",
+  "decision": "取消绑定真实运行轮次或合法追加输入，释放旧引用与事件同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_turn_id",
+  "variants": [
+   [
+    "UPDATE turns SET cancel_requested=NOW(6) WHERE id=%s AND conversation_id=%s AND status='running' AND is_deleted=0",
+    [
+     [
+      "turns",
+      "range",
+      "uk_turn_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1362": {
+  "source": "shared/turns.py:39",
+  "key": "871c0c20e3430e669dfc",
+  "function": "cancel",
+  "baseline": "SQL-1336",
+  "engine": "MySQL",
+  "decision": "取消绑定真实运行轮次或合法追加输入，释放旧引用与事件同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id",
+  "variants": [
+   [
+    "UPDATE conversations SET director_cancel_requested=NOW(6) WHERE id=%s AND director_turn_id=%s AND is_deleted=0",
+    [
+     [
+      "conversations",
+      "range",
+      "uk_conversation_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-1363": {
+  "source": "shared/turns.py:50",
+  "key": "2bdd7bcd06027d817579",
+  "function": "assert_running",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "必须有同一会话的活跃运行轮次及当前租约。追加轮次还必须持当前父轮和已确认的原消息身份。取消和失租在任何副作用之前拒绝。",
+  "access": "轮次业务唯一 id",
+  "variants": [
+   [
+    "SELECT status,source,origin_turn_id,native_message_id,cancel_requested FROM turns WHERE id=%s AND conversation_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-1364": {
+  "source": "shared/turns.py:65",
+  "key": "9188220ebea0b002cada",
+  "function": "root_turn_id",
+  "baseline": "SQL-1338",
+  "engine": "MySQL",
+  "decision": "取消绑定真实运行轮次或合法追加输入，释放旧引用与事件同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_turn_id(id=) / ix_turn_priority(conversation_id=,is_deleted=) / ix_turn_conversation(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT COALESCE(root_turn_id,id) AS root_turn_id FROM turns WHERE id=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1365": {
+  "source": "shared/turns.py:72",
+  "key": "560ec84e335d7d48bceb",
+  "function": "retire_script_receipts",
+  "baseline": "SQL-1339",
+  "engine": "MySQL",
+  "decision": "按根轮和媒体来源筛选待回收编辑回执，排除 continue_after。总数受队列上限约束，状态按 200 一批，改行不一致回滚。",
+  "access": "uk_turn_dedupe",
+  "variants": [
+   [
+    "SELECT id,payload FROM turns WHERE conversation_id=%s AND root_turn_id=%s AND source='media' AND status='queued' AND is_deleted=0 ORDER BY sequence_id LIMIT %s",
+    [
+     [
+      "turns",
+      "ref",
+      "uk_turn_dedupe",
+      1,
+      "Using index condition; Using where; Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-1366": {
+  "source": "shared/turns.py:87",
+  "key": "ab12cabdcc2da72f2dde",
+  "function": "retire_script_receipts",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "按根轮和媒体来源筛选待回收编辑回执，排除 continue_after。总数受队列上限约束，状态按 200 一批，改行不一致回滚。",
+  "access": "uk_turn_id",
+  "variants": [
+   [
+    "UPDATE turns SET status='completed' WHERE conversation_id=%s AND status='queued' AND is_deleted=0 AND id IN (%s,%s)",
+    [
+     [
+      "turns",
+      "range",
+      "uk_turn_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-1367": {
+  "source": "shared/turns.py:97",
+  "key": "ffbf8fe7f92deb3bfd1f",
+  "function": "wake_next",
+  "baseline": "SQL-1342",
+  "engine": "MySQL",
+  "decision": "取消绑定真实运行轮次或合法追加输入，释放旧引用与事件同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_turn_active",
+  "variants": [
+   [
+    "SELECT id FROM turns FORCE INDEX(ix_turn_active) WHERE conversation_id=%s AND status='queued' AND is_deleted=0 ORDER BY sequence_id LIMIT 1",
+    [
+     [
+      "turns",
+      "ref",
+      "ix_turn_active",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "43"
+ },
+ "SQL-1368": {
+  "source": "shared/turns.py:104",
+  "key": "16afabd77e36e54d596b",
+  "function": "control_state",
+  "baseline": "SQL-1343",
+  "engine": "MySQL",
+  "decision": "取消绑定真实运行轮次或合法追加输入，释放旧引用与事件同事务。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT director_cancel_requested AS cancel_requested,lease,lease_until>NOW(6) AS active,next_seq FROM conversations WHERE id=%s AND director_turn_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "101"
+ },
+ "SQL-1369": {
+  "source": "shared/turns.py:123",
+  "key": "89c5b7ebda8070290c7e",
+  "function": "claim",
+  "baseline": "SQL-1344",
+  "engine": "MySQL",
+  "decision": "导演领取按会话与账号串行，失租接管不可重发原外部请求。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=) / ix_conversation_lease_owner(lease_untilIS NULL,is_deleted=)",
+  "variants": [
+   [
+    "SELECT * FROM conversations WHERE id=%s AND is_deleted=0 AND (lease_until IS NULL OR lease_until<=NOW(6)) FOR UPDATE SKIP LOCKED",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "59"
+ },
+ "SQL-1370": {
+  "source": "shared/turns.py:128",
+  "key": "ce4e57e4b0dc5a1b0e8e",
+  "function": "claim",
+  "baseline": "SQL-1345",
+  "engine": "MySQL",
+  "decision": "导演领取按会话与账号串行，失租接管不可重发原外部请求。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT is_deleted FROM conversations WHERE id=%s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1371": {
+  "source": "shared/turns.py:133",
+  "key": "ba103f673075d6f223fc",
+  "function": "claim",
+  "baseline": "SQL-1346",
+  "engine": "MySQL",
+  "decision": "导演领取按会话与账号串行，失租接管不可重发原外部请求。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_account_id(id=) / idx_account_active(is_deleted=,id=)",
+  "variants": [
+   [
+    "SELECT id FROM accounts WHERE id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "58"
+ },
+ "SQL-1372": {
+  "source": "shared/turns.py:134",
+  "key": "5618a18d86b5c4a5a954",
+  "function": "claim",
+  "baseline": "SQL-1347",
+  "engine": "MySQL",
+  "decision": "导演领取按会话与账号串行，失租接管不可重发原外部请求。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_conversation_owner_lease",
+  "variants": [
+   [
+    "SELECT COUNT(*) AS n FROM conversations FORCE INDEX (ix_conversation_owner_lease) WHERE owner_id=%s AND id<>%s AND is_deleted=0 AND lease_until>NOW(6)",
+    [
+     [
+      "conversations",
+      "index",
+      "ix_conversation_owner_lease",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "58"
+ },
+ "SQL-1373": {
+  "source": "shared/turns.py:137",
+  "key": "28a3fb6950f44dc8f810",
+  "function": "claim",
+  "baseline": "SQL-1348",
+  "engine": "MySQL",
+  "decision": "导演领取按会话与账号串行，失租接管不可重发原外部请求。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 验证 状态查询对照中未见与 C7 相同的扫描放大，仅限 statusprobe.json 的指定分布与参数",
+  "access": "ix_turn_active",
+  "variants": [
+   [
+    "SELECT *,created_at < NOW(6)-INTERVAL %s SECOND AS queue_expired FROM turns FORCE INDEX(ix_turn_active) WHERE conversation_id=%s AND is_deleted=0 AND status IN ('queued','running') ORDER BY sequence_id LIMIT 1 FOR UPDATE",
+    [
+     [
+      "turns",
+      "range",
+      "ix_turn_active",
+      2,
+      "Using index condition; Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "58"
+ },
+ "SQL-1374": {
+  "source": "shared/turns.py:151",
+  "key": "4fe831dfddab3e25f6b0",
+  "function": "claim",
+  "baseline": "SQL-1349",
+  "engine": "MySQL",
+  "decision": "导演领取按会话与账号串行，失租接管不可重发原外部请求。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_turn_id",
+  "variants": [
+   [
+    "UPDATE turns SET status='failed' WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "turns",
+      "range",
+      "uk_turn_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1375": {
+  "source": "shared/turns.py:167",
+  "key": "00c76e0214765068a2a3",
+  "function": "claim",
+  "baseline": "SQL-1350",
+  "engine": "MySQL",
+  "decision": "导演领取按会话与账号串行，失租接管不可重发原外部请求。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_turn_id",
+  "variants": [
+   [
+    "UPDATE turns SET status=%s WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "turns",
+      "range",
+      "uk_turn_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-1376": {
+  "source": "shared/turns.py:180",
+  "key": "b8fc09e301e4451a661f",
+  "function": "claim",
+  "baseline": "SQL-1351",
+  "engine": "MySQL",
+  "decision": "导演领取按会话与账号串行，失租接管不可重发原外部请求。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id",
+  "variants": [
+   [
+    "UPDATE conversations SET lease=NULL,lease_until=NULL,director_turn_id=NULL,director_cancel_requested=NULL WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "conversations",
+      "range",
+      "uk_conversation_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-1377": {
+  "source": "shared/turns.py:185",
+  "key": "2985bf1b8f3d60d51846",
+  "function": "claim",
+  "baseline": "SQL-1352",
+  "engine": "MySQL",
+  "decision": "导演领取按会话与账号串行，失租接管不可重发原外部请求。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "参见分支计划（无简单等值前缀）",
+  "variants": [
+   [
+    "SELECT NOW(6)+INTERVAL %s SECOND AS lease_until",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "No tables used"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "54"
+ },
+ "SQL-1378": {
+  "source": "shared/turns.py:187",
+  "key": "7742fc91a987b276984f",
+  "function": "claim",
+  "baseline": "SQL-1353",
+  "engine": "MySQL",
+  "decision": "导演领取按会话与账号串行，失租接管不可重发原外部请求。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(pk_id) / uk_owner_dispatch_owner(owner_id)",
+  "variants": [
+   [
+    "INSERT INTO owner_dispatch(owner_id,last_started) VALUES (%s,NOW(6)) ON DUPLICATE KEY UPDATE last_started=NOW(6),is_deleted=0",
+    [
+     [
+      "owner_dispatch",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "53"
+ },
+ "SQL-1379": {
+  "source": "shared/turns.py:189",
+  "key": "4231da8f50d984d8b1ab",
+  "function": "claim",
+  "baseline": "SQL-1354",
+  "engine": "MySQL",
+  "decision": "导演领取按会话与账号串行，失租接管不可重发原外部请求。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id",
+  "variants": [
+   [
+    "UPDATE conversations SET lease=%s,lease_until=NOW(6)+INTERVAL %s SECOND,director_turn_id=%s,director_cancel_requested=NULL WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "conversations",
+      "range",
+      "uk_conversation_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "53"
+ },
+ "SQL-1380": {
+  "source": "shared/turns.py:191",
+  "key": "ba950675116575b82905",
+  "function": "claim",
+  "baseline": "SQL-1355",
+  "engine": "MySQL",
+  "decision": "导演领取按会话与账号串行，失租接管不可重发原外部请求。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_turn_id",
+  "variants": [
+   [
+    "UPDATE turns SET status='running' WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "turns",
+      "range",
+      "uk_turn_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "53"
+ },
+ "SQL-1381": {
+  "source": "shared/turns.py:201",
+  "key": "5a98e4ad600be524c330",
+  "function": "finish",
+  "baseline": "SQL-1356",
+  "engine": "MySQL",
+  "decision": "结束须对应当前租约及已挂接轮次，拒绝后事务整体回滚。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 验证 反例验证中 finish_attached 拒绝同会话错轮次，事务回滚，原运行态和排队态均保留。未证明所有分支执行",
+  "access": "uk_turn_id(id=) / ix_turn_priority(conversation_id=,is_deleted=) / ix_turn_conversation(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT cancel_requested,UNIX_TIMESTAMP(NOW(6))*1000 AS ended_at FROM turns WHERE id=%s AND conversation_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "41"
+ },
+ "SQL-1382": {
+  "source": "shared/turns.py:206",
+  "key": "cdb7e59e13202adaf585",
+  "function": "finish",
+  "baseline": "SQL-1357",
+  "engine": "MySQL",
+  "decision": "结束须对应当前租约及已挂接轮次，拒绝后事务整体回滚。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 验证 反例验证中 finish_attached 拒绝同会话错轮次，事务回滚，原运行态和排队态均保留。未证明所有分支执行",
+  "access": "uk_conversation_id",
+  "variants": [
+   [
+    "UPDATE conversations SET checkpoint=%s WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "conversations",
+      "range",
+      "uk_conversation_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-1383": {
+  "source": "shared/turns.py:208",
+  "key": "51fff0d8d9dd4a5848c0",
+  "function": "finish",
+  "baseline": "SQL-1358",
+  "engine": "MySQL",
+  "decision": "结束须对应当前租约及已挂接轮次，拒绝后事务整体回滚。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 验证 反例验证中 finish_attached 拒绝同会话错轮次，事务回滚，原运行态和排队态均保留。未证明所有分支执行",
+  "access": "uk_turn_id",
+  "variants": [
+   [
+    "UPDATE turns SET status=%s WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "turns",
+      "range",
+      "uk_turn_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "41"
+ },
+ "SQL-1384": {
+  "source": "shared/turns.py:215",
+  "key": "acd33785faf81c74d11c",
+  "function": "finish",
+  "baseline": "SQL-1359",
+  "engine": "MySQL",
+  "decision": "结束须对应当前租约及已挂接轮次，拒绝后事务整体回滚。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 验证 反例验证中 finish_attached 拒绝同会话错轮次，事务回滚，原运行态和排队态均保留。未证明所有分支执行",
+  "access": "uk_conversation_id",
+  "variants": [
+   [
+    "UPDATE conversations SET lease=NULL,lease_until=NULL,director_turn_id=NULL,director_cancel_requested=NULL WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "conversations",
+      "range",
+      "uk_conversation_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "41"
+ },
+ "SQL-1385": {
+  "source": "shared/turns.py:251",
+  "key": "d5ede70d6396390d0464",
+  "function": "terminal_owner",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "父会话锁内一次读 owner 和序号，CAS 保留连续区间。每批 200 条，保留独立事件与提交后优先级投影，回滚不留跳号。",
+  "access": "uk_conversation_id",
+  "variants": [
+   [
+    "SELECT next_seq,owner_id,UNIX_TIMESTAMP(NOW(6))*1000 AS event_at FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-1386": {
+  "source": "shared/turns.py:264",
+  "key": "89a3c94c7100b17f7489",
+  "function": "terminal_events",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "父会话锁内一次读 owner 和序号，CAS 保留连续区间。每批 200 条，保留独立事件与提交后优先级投影，回滚不留跳号。",
+  "access": "uk_conversation_id",
+  "variants": [
+   [
+    "UPDATE conversations SET next_seq=next_seq+%s WHERE id=%s AND next_seq=%s AND is_deleted=0",
+    [
+     [
+      "conversations",
+      "range",
+      "uk_conversation_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-1387": {
+  "source": "shared/turns.py:279",
+  "key": "0abb045c4272f13c7028",
+  "function": "terminal_events",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "父会话锁内一次读 owner 和序号，CAS 保留连续区间。每批 200 条，保留独立事件与提交后优先级投影，回滚不留跳号。",
+  "access": "见目标表、键定义及初始化前置条件",
+  "variants": [
+   [
+    "INSERT INTO conversation_events(conversation_id,seq,turn_id,kind,payload) VALUES (%s,%s,%s,%s,%s)",
+    [
+     [
+      "conversation_events",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ]
+ }
+}

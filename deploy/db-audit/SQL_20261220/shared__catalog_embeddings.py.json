@@ -1,0 +1,182 @@
+{
+ "SQL-0530": {
+  "source": "shared/catalog_embeddings.py:71",
+  "key": "fe2fd9dfaac8fbc39629",
+  "function": "_read",
+  "baseline": "SQL-0510",
+  "engine": "MySQL",
+  "decision": "嵌入按输入摘要去重，未知提交须原请求对账，缓存不能替代原件。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_embedding_input_hash",
+  "variants": [
+   [
+    "SELECT input_hash,CASE WHEN is_deleted=0 AND state='completed' THEN vector_bytes END AS result FROM material_embedding_inputs WHERE input_hash IN (%s,%s) LIMIT 64 FOR UPDATE",
+    [
+     [
+      "material_embedding_inputs",
+      "range",
+      "uk_embedding_input_hash",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ],
+   [
+    "SELECT input_hash,CASE WHEN is_deleted=0 AND state='completed' THEN vector_bytes END AS result FROM material_embedding_inputs WHERE input_hash IN (%s,%s) LIMIT 64",
+    [
+     [
+      "material_embedding_inputs",
+      "range",
+      "uk_embedding_input_hash",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "21"
+ },
+ "SQL-0531": {
+  "source": "shared/catalog_embeddings.py:83",
+  "key": "cc9075376bca14cf2f65",
+  "function": "_reserve",
+  "baseline": "SQL-0511",
+  "engine": "MySQL",
+  "decision": "嵌入按输入摘要去重，未知提交须原请求对账，缓存不能替代原件。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_embedding_budget_scope(scope_key=)",
+  "variants": [
+   [
+    "SELECT charged FROM material_embedding_budget WHERE scope_key='global' AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "10"
+ },
+ "SQL-0532": {
+  "source": "shared/catalog_embeddings.py:88",
+  "key": "7a285644970a456bd1ce",
+  "function": "_reserve",
+  "baseline": "SQL-0512",
+  "engine": "MySQL",
+  "decision": "嵌入按输入摘要去重，未知提交须原请求对账，缓存不能替代原件。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_embedding_budget_scope(scope_key)",
+  "variants": [
+   [
+    "INSERT INTO material_embedding_budget(scope_key,charged) VALUES('global',0) ON DUPLICATE KEY UPDATE scope_key='global'",
+    [
+     [
+      "material_embedding_budget",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "8"
+ },
+ "SQL-0533": {
+  "source": "shared/catalog_embeddings.py:90",
+  "key": "ffabc56322e679f86e07",
+  "function": "_reserve",
+  "baseline": "SQL-0513",
+  "engine": "MySQL",
+  "decision": "嵌入按输入摘要去重，未知提交须原请求对账，缓存不能替代原件。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_embedding_budget_scope(scope_key=)",
+  "variants": [
+   [
+    "SELECT charged FROM material_embedding_budget WHERE scope_key='global' AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "8"
+ },
+ "SQL-0534": {
+  "source": "shared/catalog_embeddings.py:100",
+  "key": "21b31ea4a7fbc55a9481",
+  "function": "_reserve",
+  "baseline": "SQL-0514",
+  "engine": "MySQL",
+  "decision": "嵌入按输入摘要去重，未知提交须原请求对账，缓存不能替代原件。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_embedding_budget_scope",
+  "variants": [
+   [
+    "UPDATE material_embedding_budget SET charged=charged+%s WHERE scope_key='global' AND is_deleted=0",
+    [
+     [
+      "material_embedding_budget",
+      "range",
+      "uk_embedding_budget_scope",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-0535": {
+  "source": "shared/catalog_embeddings.py:102",
+  "key": "703523ebff8e5fc2e4c9",
+  "function": "_reserve",
+  "baseline": "SQL-0515",
+  "engine": "MySQL",
+  "decision": "嵌入按输入摘要去重，未知提交须原请求对账，缓存不能替代原件。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_embedding_input_hash(input_hash) / uk_embedding_request_position(request_id,item_position)",
+  "variants": [
+   [
+    "INSERT INTO material_embedding_inputs(input_hash,profile_hash,purpose,request_id,item_position,state) VALUES(%s,%s,%s,%s,%s,'unknown')",
+    [
+     [
+      "material_embedding_inputs",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0536": {
+  "source": "shared/catalog_embeddings.py:189",
+  "key": "3341c349bcf95e85ed78",
+  "function": "vectors",
+  "baseline": "SQL-0516",
+  "engine": "MySQL",
+  "decision": "嵌入按输入摘要去重，未知提交须原请求对账，缓存不能替代原件。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_embedding_request_position",
+  "variants": [
+   [
+    "UPDATE material_embedding_inputs SET state=%s,http_status=%s,provider_id=%s,error_code=%s,vector_bytes=ELT(item_position+1,%s,%s) WHERE request_id=%s AND item_position>=0 AND item_position<%s AND is_deleted=0 AND state='unknown' AND error_code IS NULL",
+    [
+     [
+      "material_embedding_inputs",
+      "range",
+      "uk_embedding_request_position",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ }
+}

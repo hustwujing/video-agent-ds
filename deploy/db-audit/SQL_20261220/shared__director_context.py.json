@@ -1,0 +1,241 @@
+{
+ "SQL-0602": {
+  "source": "shared/director_context.py:18",
+  "key": "227ddade85ad6d442d79",
+  "function": "snapshot",
+  "baseline": "SQL-0582",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。导演上下文读同一快照，选择和恢复按会话、轮次及版本隔离",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "15"
+ },
+ "SQL-0603": {
+  "source": "shared/director_context.py:20",
+  "key": "1887472fc00f7a1a2ec5",
+  "function": "snapshot",
+  "baseline": "SQL-0583",
+  "engine": "MySQL",
+  "decision": "导演上下文读同一快照，选择和恢复按会话、轮次及版本隔离。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=) / ix_conversation_lease_owner(lease_until>)",
+  "variants": [
+   [
+    "SELECT active_run FROM conversations WHERE id=%s AND lease=%s AND lease_until>NOW(6) AND director_cancel_requested IS NULL AND is_deleted=0 LIMIT 1",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "15"
+ },
+ "SQL-0604": {
+  "source": "shared/director_context.py:31",
+  "key": "52700447b4aecc8ed1fa",
+  "function": "snapshot",
+  "baseline": "SQL-0584",
+  "engine": "MySQL",
+  "decision": "导演上下文读同一快照，选择和恢复按会话、轮次及版本隔离。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_workspace_file(conversation_id=,path_hash=) / idx_conversation_workspace_page(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT path,CASE WHEN OCTET_LENGTH(object_ref)<=16384 THEN object_ref END AS object_ref FROM conversation_workspace_files WHERE conversation_id=%s AND path_hash=%s AND is_deleted=0 LIMIT 1",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0605": {
+  "source": "shared/director_context.py:55",
+  "key": "817b2db0a39973efa676",
+  "function": "select_writer",
+  "baseline": "SQL-0585",
+  "engine": "MySQL",
+  "decision": "导演上下文读同一快照，选择和恢复按会话、轮次及版本隔离。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_director_context_conversation(conversation_id)",
+  "variants": [
+   [
+    "INSERT INTO director_context_state(conversation_id,writer_task_id) VALUES(%s,%s) ON DUPLICATE KEY UPDATE writer_task_id=VALUES(writer_task_id),mtime=NOW(6)",
+    [
+     [
+      "director_context_state",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "45"
+ },
+ "SQL-0606": {
+  "source": "shared/director_context.py:61",
+  "key": "e7d3cd12e0f8e7b0a5b4",
+  "function": "clear_writer",
+  "baseline": "SQL-0586",
+  "engine": "MySQL",
+  "decision": "导演上下文读同一快照，选择和恢复按会话、轮次及版本隔离。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_director_context_conversation",
+  "variants": [
+   [
+    "UPDATE director_context_state SET writer_task_id=NULL WHERE conversation_id=%s AND is_deleted=0",
+    [
+     [
+      "director_context_state",
+      "range",
+      "uk_director_context_conversation",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "17"
+ },
+ "SQL-0607": {
+  "source": "shared/director_context.py:69",
+  "key": "b1381f326e19780f4faf",
+  "function": "_tasks.rows",
+  "baseline": "SQL-0587",
+  "engine": "MySQL",
+  "decision": "导演上下文读同一快照，选择和恢复按会话、轮次及版本隔离。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_interaction_active,idx_research_group_page,idx_video_analysis_conversation,ix_media_conversation_active",
+  "variants": [
+   [
+    "SELECT task_id,revision,current_job_id,artifact_revision,LEFT(JSON_UNQUOTE(JSON_EXTRACT(source,'$.ref_id')),101) AS ref_id FROM video_analysis_tasks WHERE conversation_id=%s AND is_deleted=0 ORDER BY id DESC LIMIT %s",
+    [
+     [
+      "video_analysis_tasks",
+      "ref",
+      "idx_video_analysis_conversation",
+      1,
+      "Using where; Backward index scan"
+     ]
+    ]
+   ],
+   [
+    "SELECT id,kind,status,phase,run_id,generation_domain,LEFT(JSON_UNQUOTE(JSON_EXTRACT(payload,'$.phase')),20) AS business_phase,cancel_requested IS NOT NULL AS cancelling FROM media_jobs FORCE INDEX(ix_media_conversation_active) WHERE conversation_id=%s AND is_deleted=0 AND status IN ('queued','running') ORDER BY status,created_at,id LIMIT %s",
+    [
+     [
+      "media_jobs",
+      "range",
+      "ix_media_conversation_active",
+      2,
+      "Using index condition"
+     ]
+    ]
+   ],
+   [
+    "SELECT group_id,modality,purpose FROM research_selection_groups WHERE conversation_id=%s AND state='pending' AND is_deleted=0 ORDER BY id LIMIT %s",
+    [
+     [
+      "research_selection_groups",
+      "ref",
+      "idx_research_group_page",
+      1,
+      "Using where"
+     ]
+    ]
+   ],
+   [
+    "SELECT gate_id,revision,state,expires_at<=NOW(6) AS expired,LEFT(JSON_UNQUOTE(JSON_EXTRACT(content,'$.gate_type')),32) AS gate_type,LEFT(JSON_UNQUOTE(JSON_EXTRACT(content,'$.media_modality')),16) AS modality FROM interaction_gates FORCE INDEX(idx_interaction_active) WHERE conversation_id=%s AND state IN ('pending','refreshing') AND is_deleted=0 ORDER BY state,id LIMIT %s",
+    [
+     [
+      "interaction_gates",
+      "range",
+      "idx_interaction_active",
+      2,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "60"
+ },
+ "SQL-0608": {
+  "source": "shared/director_context.py:76",
+  "key": "15ebfa6baf5cf511036a",
+  "function": "_tasks",
+  "baseline": "SQL-0588",
+  "engine": "MySQL",
+  "decision": "导演上下文读同一快照，选择和恢复按会话、轮次及版本隔离。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_director_context_conversation(conversation_id=)",
+  "variants": [
+   [
+    "SELECT writer_task_id FROM director_context_state WHERE conversation_id=%s AND is_deleted=0 LIMIT 1",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "17"
+ },
+ "SQL-0609": {
+  "source": "shared/director_context.py:81",
+  "key": "83e10584ae563b7f9022",
+  "function": "_tasks",
+  "baseline": "SQL-0589",
+  "engine": "MySQL",
+  "decision": "导演上下文读同一快照，选择和恢复按会话、轮次及版本隔离。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_scriptwriter_task(task_id=) / idx_scriptwriter_conversation(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT task_id,status,revision,artifact_version,session_ref IS NOT NULL AS has_session,CASE WHEN OCTET_LENGTH(session_ref)<=16384 THEN session_ref END AS ref,(artifact_version>0 AND confirmed_artifact_version=artifact_version AND confirmed_hash=content_hash AND confirmation_gate_id IS NOT NULL) AS confirmed FROM scriptwriter_tasks WHERE task_id=%s AND conversation_id=%s AND is_deleted=0 LIMIT 1",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0610": {
+  "source": "shared/director_context.py:108",
+  "key": "9c69d9fe586fe5df7aa4",
+  "function": "_tasks",
+  "baseline": "SQL-0590",
+  "engine": "MySQL",
+  "decision": "导演上下文读同一快照，选择和恢复按会话、轮次及版本隔离。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id",
+  "variants": [
+   [
+    "SELECT id,kind,status,phase,cancel_requested IS NOT NULL AS cancelling,LEFT(JSON_UNQUOTE(JSON_EXTRACT(result,'$.a2a_state')),20) AS a2a_state,LEFT(JSON_UNQUOTE(JSON_EXTRACT(result,'$.error.side_effect_state')),16) AS side_effect_state FROM media_jobs FORCE INDEX(uk_media_id) WHERE conversation_id=%s AND id IN %s AND is_deleted=0 LIMIT %s",
+    [
+     [
+      "media_jobs",
+      "range",
+      "uk_media_id",
+      2,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ }
+}

@@ -17,6 +17,8 @@ import tempfile
 
 from shared import db, maintenance, materials
 from shared.settings import DATA, ROOT
+from shared.runtime_config import value
+from scripts.maintenance_spool import spool
 
 
 RULESET = "ai-tool@744439a9693f28f090b7d88bc9bbdfa88a6d4bc3"
@@ -33,36 +35,55 @@ def install_distributed_schema():
 def source_entries(source: Path):
     for group in ("characters", "blueprints"):
         parent = source / group
-        for folder in sorted(parent.iterdir() if parent.is_dir() else []):
-            if (folder / "manifest.json").is_file():
-                yield folder, None, folder.name
+        if not parent.is_dir():
+            continue
+        folders = []
+        with os.scandir(parent) as entries:
+            for entry in entries:
+                folder = Path(entry.path)
+                if (folder / "manifest.json").is_file():
+                    folders.append(folder)
+                    if len(folders) > value('LIBRARY_MAX_ITEMS'):
+                        raise RuntimeError("源素材数量超过迁移上限")
+        for folder in sorted(folders):
+            yield folder, None, folder.name
     for slug in materials.RUNTIME_SHARED_SLUGS:
         folder = source / slug
         if folder.is_dir():
             yield folder, "shared", slug
 
 
-def load_current():
-    with db.tx() as cur:
-        cur.execute("SELECT id,item_key,kind,slug,entity_id,owner_id,ctime,current_version FROM material_items WHERE is_deleted=0 ORDER BY id")
-        identity = cur.fetchall()
-        pairs = [(row["id"], row["current_version"]) for row in identity]
-        descriptors = {}
-        for start in range(0, len(pairs), 100):
-            page = pairs[start:start + 100]
-            marks = ",".join(["(%s,%s)"] * len(page))
+def load_current(identity, descriptors):
+    after = 0
+    count = 0
+    while True:
+        with db.tx() as cur:
+            cur.execute("SELECT id,item_key,kind,slug,entity_id,owner_id,ctime,current_version FROM material_items "
+                        "WHERE is_deleted=0 AND id>%s ORDER BY id LIMIT 100", (after,))
+            rows = cur.fetchall()
+            if not rows:
+                return
+            after = rows[-1]['id']
+            count += len(rows)
+            if count > value('LIBRARY_MAX_ITEMS'):
+                raise RuntimeError("当前素材数量超过迁移上限")
+            pairs = [(row["id"], row["current_version"]) for row in rows]
+            marks = ",".join(["(%s,%s)"] * len(pairs))
             cur.execute("SELECT item_id,item_version,descriptor FROM material_item_versions WHERE (item_id,item_version) IN (" +
-                        marks + ") AND is_deleted=0", [value for pair in page for value in pair])
-            descriptors.update({row["item_id"]: db.decode(row["descriptor"]) for row in cur.fetchall()})
-    if len(identity) != len(descriptors):
-        raise RuntimeError("当前素材存在缺失的精确版本，拒绝迁移")
-    return identity, descriptors
+                        marks + ") AND is_deleted=0", [part for pair in pairs for part in pair])
+            versions = cur.fetchall()
+        if len(versions) != len(rows):
+            raise RuntimeError("当前素材存在缺失的精确版本，拒绝迁移")
+        for row in rows:
+            identity[(row['kind'],row['slug'])] = row
+        for row in versions:
+            descriptors[row['item_id']] = db.decode(row['descriptor'])
 
 
-def package_source(source: Path, temporary: Path):
-    rows = {}
-    entries = list(source_entries(source))
-    for index, (folder, kind, slug) in enumerate(entries, 1):
+def package_source(source: Path, temporary: Path, rows):
+    for index, (folder, kind, slug) in enumerate(source_entries(source), 1):
+        if index > value('LIBRARY_MAX_ITEMS'):
+            raise RuntimeError("源素材数量超过迁移上限")
         archive = temporary / f"source-{index}.zip"
         descriptor = materials.package_folder(folder, archive, kind=kind, slug=slug)
         descriptor = materials.upload_files(descriptor, archive, folder)
@@ -70,7 +91,7 @@ def package_source(source: Path, temporary: Path):
         if key in rows:
             raise RuntimeError("V3 源素材标识重复：" + repr(key))
         rows[key] = descriptor
-        print(f"prepare {index}/{len(entries)} {key[0]}:{key[1]}", flush=True)
+        print(f"prepare {index} {key[0]}:{key[1]}", flush=True)
     return rows
 
 
@@ -96,10 +117,9 @@ def upgrade_legacy_blueprint(row, descriptor, source: Path, temporary: Path):
     return materials.upload_files(upgraded, packed, folder)
 
 
-def prepare(source: Path, temporary: Path, identity, current):
-    prepared = package_source(source, temporary)
-    by_key = {(row["kind"], row["slug"]): row for row in identity}
-    for row in identity:
+def prepare(source: Path, temporary: Path, identity, current, prepared):
+    package_source(source, temporary, prepared)
+    for row in identity.values():
         key = (row["kind"], row["slug"])
         if key in prepared:
             continue
@@ -113,9 +133,11 @@ def prepare(source: Path, temporary: Path, identity, current):
             refreshed = dict(descriptor)
             refreshed["search_documents"] = materials.search_documents(refreshed)
             prepared[key] = refreshed
-    missing = sorted(set(by_key) - set(prepared))
-    if missing:
-        raise RuntimeError("迁移计划遗漏当前素材：" + repr(missing[:10]))
+    if len(prepared) > value('LIBRARY_MAX_ITEMS'):
+        raise RuntimeError("合并后素材数量超过迁移上限")
+    for key in identity:
+        if key not in prepared:
+            raise RuntimeError("迁移计划遗漏当前素材：" + repr(key))
     return prepared
 
 
@@ -156,19 +178,38 @@ def reset_runtime_protocol(cur):
 
 
 def publish(prepared, identity):
-    before = {(row["kind"], row["slug"]): {key: row[key] for key in
-              ("id", "item_key", "owner_id", "ctime", "current_version")} for row in identity}
     with db.tx() as cur:
         assert_quiescent(cur)
         revision = materials.lock_state(cur) + 1
-        order = {"character": 0, "squad": 1, "shared": 2, "blueprint": 3}
-        for key in sorted(prepared, key=lambda entry: (order[entry[0]], entry[1])):
-            materials.publish_item(prepared[key], None, bootstrap=True, cur=cur, revision=revision)
+        for kind in ('character','squad','shared','blueprint'):
+            for key in prepared:
+                if key[0] == kind:
+                    materials.publish_item(prepared[key], None, bootstrap=True, cur=cur, revision=revision)
         materials.record_release(cur, revision)
         reset = reset_runtime_protocol(cur)
     with db.tx() as cur:
-        cur.execute("SELECT id,item_key,kind,slug,owner_id,ctime,current_version,metadata FROM material_items WHERE is_deleted=0 ORDER BY id")
-        after = cur.fetchall()
+        counts = Counter()
+        after = verified = 0
+        while True:
+            cur.execute("SELECT id,item_key,kind,slug,owner_id,ctime,current_version FROM material_items "
+                        "WHERE is_deleted=0 AND id>%s ORDER BY id LIMIT 100", (after,))
+            rows = cur.fetchall()
+            if not rows:
+                break
+            after = rows[-1]['id']
+            for new in rows:
+                key = (new['kind'],new['slug'])
+                counts[new['kind']] += 1
+                old = identity.get(key)
+                if old is None:
+                    continue
+                if any(new[field] != old[field] for field in ("id","item_key","owner_id","ctime")):
+                    raise RuntimeError("素材身份、归属或创建时间未被保留：" + repr(key))
+                if new['current_version'] != old['current_version'] + 1:
+                    raise RuntimeError("现有素材未精确增加一个版本：" + repr(key))
+                verified += 1
+        if verified != len(identity) or sum(counts.values()) != len(prepared):
+            raise RuntimeError("迁移后素材数量不符")
         cur.execute("SELECT current_revision,item_count,kind_counts,search_document_count FROM material_release_state WHERE scope_key='global' AND is_deleted=0")
         state = cur.fetchone()
         cur.execute("SELECT COUNT(*) AS n FROM material_items WHERE kind='blueprint' AND is_deleted=0 AND JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.schema_version'))<>'template.blueprint/v3'")
@@ -177,14 +218,7 @@ def publish(prepared, identity):
         active_refs = cur.fetchone()["n"]
     if legacy_blueprints or active_refs:
         raise RuntimeError("V3 切换后不变量校验失败")
-    after_by_key = {(row["kind"], row["slug"]): row for row in after}
-    for key, old in before.items():
-        new = after_by_key.get(key)
-        if not new or any(new[field] != old[field] for field in ("id", "item_key", "owner_id", "ctime")):
-            raise RuntimeError("素材身份、归属或创建时间未被保留：" + repr(key))
-        if new["current_version"] != old["current_version"] + 1:
-            raise RuntimeError("现有素材未精确增加一个版本：" + repr(key))
-    return {"revision": revision, "items": len(after), "counts": dict(Counter(row["kind"] for row in after)),
+    return {"revision": revision, "items": sum(counts.values()), "counts": dict(counts),
             "search_document_count": state["search_document_count"], **reset}
 
 
@@ -196,16 +230,17 @@ def main():
     source = args.source.resolve(); backup = args.backup_dir.resolve()
     if not (source / "blueprints").is_dir() or not (source / "characters").is_dir():
         raise SystemExit("--source 必须是完整 V3 templates 根目录")
-    with maintenance.offline():
+    with maintenance.offline(), spool() as table:
         manifest = maintenance.snapshot(backup / "database")
         # Fail on missing DDL authority before packaging and uploading hundreds
         # of MiB of immutable candidates. The snapshot still precedes all schema
         # and authoritative row changes.
         install_distributed_schema()
-        identity, current = load_current()
+        identity, current = table('identity'), table('current')
+        load_current(identity, current)
         with tempfile.TemporaryDirectory(dir=DATA / "tmp") as temp:
-            prepared = prepare(source, Path(temp), identity, current)
-            plan = {"ruleset": RULESET, "source": str(source), "source_items": len(list(source_entries(source))),
+            prepared = prepare(source, Path(temp), identity, current, table('prepared'))
+            plan = {"ruleset": RULESET, "source": str(source), "source_items": sum(1 for _ in source_entries(source)),
                     "current_items": len(identity), "published_items": len(prepared),
                     "kinds": dict(Counter(kind for kind, _ in prepared)),
                     "database_backup_sha256": manifest["file_sha256"]}

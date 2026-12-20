@@ -154,7 +154,7 @@ class Indexer:
             cur.execute('SELECT ('+column+' IS NULL OR '+column+'<=NOW(6)-INTERVAL %s SECOND) AS due FROM material_search_index_state WHERE scope_key=\'global\' AND is_deleted=0',(seconds,))
             row=cur.fetchone();return bool(row and row['due'])
 
-    def snapshot(self,after_change_id=None):
+    def snapshot(self,after_change_id=None, *, applied_until=None):
         """Capture only keys under one repeatable-read DB snapshot; no remote call holds the connection."""
         connection=db.connect()
         try:
@@ -162,6 +162,9 @@ class Indexer:
                 cur.execute('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');cur.execute('START TRANSACTION READ ONLY')
                 cur.execute("SELECT current_revision,search_document_count,search_checksum FROM material_release_state WHERE scope_key='global' AND is_deleted=0")
                 release=cur.fetchone();cur.execute('SELECT COALESCE(MAX(id),0) AS change_id FROM material_release_changes WHERE is_deleted=0');release['change_id']=cur.fetchone()['change_id']
+                if applied_until is not None and release['change_id'] > applied_until:
+                    connection.rollback()
+                    return release, None
                 items=None
                 if after_change_id is not None:
                     cur.execute('SELECT id,revision,item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_cursor) WHERE is_deleted=0 AND id>%s ORDER BY id LIMIT %s',
@@ -456,7 +459,8 @@ class Indexer:
 
     def reconcile(self,state):
         if not state.get('active_collection'):return False
-        target,projection=self.snapshot()
+        target,projection=self.snapshot(applied_until=state['applied_change_id'])
+        if projection is None:return True
         try:
             # A newer committed release is still pending, not evidence that the
             # index is corrupt. Let the ordinary persisted cursor catch it up.
@@ -496,9 +500,7 @@ class Indexer:
 
     def cleanup(self):
         from .accounts import cleanup_sessions
-        from .conversation_deletion import process_one as process_conversation_deletion
         self.housekeeping('session_cleanup',cleanup_sessions)
-        self.housekeeping('conversation_deletion',process_conversation_deletion)
         with db.tx() as cur:
             cur.execute("UPDATE material_indexer_process_status SET is_deleted=1,mtime=NOW(6) WHERE is_deleted=0 AND heartbeat_at<NOW(6)-INTERVAL %s SECOND ORDER BY heartbeat_at,id LIMIT %s",
                         (value('LIBRARY_INDEX_PROCESS_STALE_SECONDS')*10,value('LIBRARY_INDEX_CHANGE_BATCH_SIZE')))

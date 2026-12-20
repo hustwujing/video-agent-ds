@@ -1,0 +1,122 @@
+{
+ "SQL-0156": {
+  "source": "scripts/convert_design_reviews.py:15",
+  "key": "c28a7a5c68445c8e3bf8",
+  "function": "mark",
+  "baseline": "SQL-0152",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_runtime_protocol(protocol)",
+  "variants": [
+   [
+    "INSERT INTO runtime_protocol_state(protocol,state) VALUES(%s,%s) ON DUPLICATE KEY UPDATE state=VALUES(state),mtime=NOW(6)",
+    [
+     [
+      "runtime_protocol_state",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "8"
+ },
+ "SQL-0157": {
+  "source": "scripts/convert_design_reviews.py:33",
+  "key": "c8a477a340a16bce7d1f",
+  "function": "run",
+  "baseline": "SQL-0153",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT id,conversation_id,path,is_deleted,CASE WHEN OCTET_LENGTH(object_ref)<=16384 THEN object_ref END AS object_ref FROM conversation_workspace_files FORCE INDEX(PRIMARY) WHERE id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "conversation_workspace_files",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "7"
+ },
+ "SQL-0158": {
+  "source": "scripts/convert_design_reviews.py:47",
+  "key": "98ef456ff542bda400a2",
+  "function": "run",
+  "baseline": "SQL-0154",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT CASE WHEN OCTET_LENGTH(workspace)<=%s THEN workspace END AS workspace FROM conversations WHERE id=%s AND is_deleted=0 LIMIT 1",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0159": {
+  "source": "scripts/convert_design_reviews.py:65",
+  "key": "a3e2962638e704a45888",
+  "function": "run",
+  "baseline": "SQL-0155",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT CASE WHEN OCTET_LENGTH(workspace)<=%s THEN workspace END AS workspace FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0160": {
+  "source": "scripts/convert_design_reviews.py:77",
+  "key": "3f3575ad8d50630839e8",
+  "function": "run",
+  "baseline": "SQL-0156",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_generation_plan",
+  "variants": [
+   [
+    "SELECT 1 FROM generation_plans WHERE (conversation_id,run_id) IN %s AND is_deleted=0 LIMIT 1",
+    [
+     [
+      "generation_plans",
+      "range",
+      "uk_generation_plan",
+      2,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ }
+}

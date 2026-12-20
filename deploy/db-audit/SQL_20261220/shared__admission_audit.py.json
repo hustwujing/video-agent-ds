@@ -1,0 +1,425 @@
+{
+ "SQL-0488": {
+  "source": "shared/admission_audit.py:43",
+  "key": "bf866194c5a89296ffd5",
+  "function": "read_category",
+  "baseline": "SQL-0470",
+  "engine": "MySQL",
+  "decision": "一致性快照核对权威任务和计数，超时应释放审计租约后重试。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_media_admission_age,ix_turn_queue",
+  "variants": [
+   [
+    "SELECT /*+ MAX_EXECUTION_TIME(1500) */ owner_id,COUNT(*) AS n FROM (SELECT owner_id FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='queued' AND source='user' UNION ALL SELECT owner_id FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='queued' AND source='studio' UNION ALL SELECT owner_id FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='queued' AND source='copy' UNION ALL SELECT owner_id FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='queued' AND source='approval' UNION ALL SELECT owner_id FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='queued' AND source='interaction' UNION ALL SELECT owner_id FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='running' AND source='user' UNION ALL SELECT owner_id FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='running' AND source='studio' UNION ALL SELECT owner_id FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='running' AND source='copy' UNION ALL SELECT owner_id FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='running' AND source='approval' UNION ALL SELECT owner_id FROM turns FORCE INDEX(ix_turn_queue) WHERE is_deleted=0 AND status='running' AND source='interaction' LIMIT %s) AS bounded_active GROUP BY owner_id",
+    [
+     [
+      "<derived2>",
+      "ALL",
+      null,
+      20,
+      "Using temporary"
+     ],
+     [
+      "turns",
+      "ref",
+      "ix_turn_queue",
+      1,
+      "Using index"
+     ],
+     [
+      "turns",
+      "ref",
+      "ix_turn_queue",
+      1,
+      "Using index"
+     ],
+     [
+      "turns",
+      "ref",
+      "ix_turn_queue",
+      1,
+      "Using index"
+     ],
+     [
+      "turns",
+      "ref",
+      "ix_turn_queue",
+      1,
+      "Using index"
+     ],
+     [
+      "turns",
+      "ref",
+      "ix_turn_queue",
+      1,
+      "Using index"
+     ],
+     [
+      "turns",
+      "ref",
+      "ix_turn_queue",
+      1,
+      "Using index"
+     ],
+     [
+      "turns",
+      "ref",
+      "ix_turn_queue",
+      1,
+      "Using index"
+     ],
+     [
+      "turns",
+      "ref",
+      "ix_turn_queue",
+      1,
+      "Using index"
+     ],
+     [
+      "turns",
+      "ref",
+      "ix_turn_queue",
+      1,
+      "Using index"
+     ],
+     [
+      "turns",
+      "ref",
+      "ix_turn_queue",
+      1,
+      "Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT /*+ MAX_EXECUTION_TIME(1500) */ owner_id,COUNT(*) AS n FROM (SELECT owner_id FROM media_jobs FORCE INDEX(ix_media_admission_age) WHERE is_deleted=0 AND status IN ('queued','running') AND admission_category=%s LIMIT %s) AS bounded_active GROUP BY owner_id",
+    [
+     [
+      "<derived2>",
+      "ALL",
+      null,
+      2,
+      "Using temporary"
+     ],
+     [
+      "media_jobs",
+      "range",
+      "ix_media_admission_age",
+      2,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "131"
+ },
+ "SQL-0489": {
+  "source": "shared/admission_audit.py:49",
+  "key": "8489f218750cab7aedbf",
+  "function": "read_category",
+  "baseline": "SQL-0471",
+  "engine": "MySQL",
+  "decision": "一致性快照核对权威任务和计数，超时应释放审计租约后重试。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_queue_admission_audit",
+  "variants": [
+   [
+    "SELECT /*+ MAX_EXECUTION_TIME(1500) */ category,owner_id,active_count FROM queue_admission_usage FORCE INDEX(idx_queue_admission_audit) WHERE audit_category=%s AND active_count<>0 LIMIT %s",
+    [
+     [
+      "queue_admission_usage",
+      "index",
+      "idx_queue_admission_audit",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "144"
+ },
+ "SQL-0490": {
+  "source": "shared/admission_audit.py:110",
+  "key": "474172e5baa783d54bcf",
+  "function": "audit_category",
+  "baseline": "SQL-0472",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。一致性快照核对权威任务和计数，超时应释放审计租约后重试",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "148"
+ },
+ "SQL-0491": {
+  "source": "shared/admission_audit.py:111",
+  "key": "c48493d258a63203e186",
+  "function": "audit_category",
+  "baseline": "SQL-0473",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。一致性快照核对权威任务和计数，超时应释放审计租约后重试",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "148"
+ },
+ "SQL-0492": {
+  "source": "shared/admission_audit.py:136",
+  "key": "b3283df2fb6566b9b77c",
+  "function": "claim",
+  "baseline": "SQL-0474",
+  "engine": "MySQL",
+  "decision": "一致性快照核对权威任务和计数，超时应释放审计租约后重试。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_admission_audit_control",
+  "variants": [
+   [
+    "SELECT category,lease_token,lease_until,next_at,(lease_until>NOW(6)) AS leased,(next_at>NOW(6)) AS audit_delayed FROM admission_audit_control WHERE scope_key='global' AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      "admission_audit_control",
+      "const",
+      "uk_admission_audit_control",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "15"
+ },
+ "SQL-0493": {
+  "source": "shared/admission_audit.py:147",
+  "key": "bbe45ce4eaef993856ed",
+  "function": "claim",
+  "baseline": "SQL-0475",
+  "engine": "MySQL",
+  "decision": "一致性快照核对权威任务和计数，超时应释放审计租约后重试。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_admission_audit_category",
+  "variants": [
+   [
+    "UPDATE admission_audit_results SET status='incomplete',failure_count=LEAST(failure_count+1,1000000),last_checked_at=NOW(6),next_at=NOW(6)+INTERVAL %s SECOND,report=%s WHERE category=%s AND is_deleted=0",
+    [
+     [
+      "admission_audit_results",
+      "range",
+      "uk_admission_audit_category",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0494": {
+  "source": "shared/admission_audit.py:153",
+  "key": "cc65d69ea05b04ce2354",
+  "function": "claim",
+  "baseline": "SQL-0476",
+  "engine": "MySQL",
+  "decision": "一致性快照核对权威任务和计数，超时应释放审计租约后重试。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_admission_audit_due",
+  "variants": [
+   [
+    "SELECT category,failure_count FROM admission_audit_results FORCE INDEX(idx_admission_audit_due) WHERE is_deleted=0 AND next_at<=NOW(6) AND category IN (%s,%s,%s,%s,%s,%s) ORDER BY next_at,id LIMIT 1 FOR UPDATE",
+    [
+     [
+      "admission_audit_results",
+      "range",
+      "idx_admission_audit_due",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "13"
+ },
+ "SQL-0495": {
+  "source": "shared/admission_audit.py:158",
+  "key": "ecb29f5720c90ab6e198",
+  "function": "claim",
+  "baseline": "SQL-0477",
+  "engine": "MySQL",
+  "decision": "一致性快照核对权威任务和计数，超时应释放审计租约后重试。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_admission_audit_control",
+  "variants": [
+   [
+    "UPDATE admission_audit_control SET category=NULL,lease_token=NULL,lease_until=NULL WHERE scope_key='global' AND is_deleted=0",
+    [
+     [
+      "admission_audit_control",
+      "range",
+      "uk_admission_audit_control",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0496": {
+  "source": "shared/admission_audit.py:167",
+  "key": "ef1bf5e6164fde936838",
+  "function": "claim",
+  "baseline": "SQL-0478",
+  "engine": "MySQL",
+  "decision": "一致性快照核对权威任务和计数，超时应释放审计租约后重试。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_admission_audit_control",
+  "variants": [
+   [
+    "UPDATE admission_audit_control SET category=%s,lease_token=%s,lease_until=NOW(6)+INTERVAL %s SECOND WHERE scope_key='global' AND is_deleted=0",
+    [
+     [
+      "admission_audit_control",
+      "range",
+      "uk_admission_audit_control",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "11"
+ },
+ "SQL-0497": {
+  "source": "shared/admission_audit.py:170",
+  "key": "c1392c68a0891444303f",
+  "function": "claim",
+  "baseline": "SQL-0479",
+  "engine": "MySQL",
+  "decision": "一致性快照核对权威任务和计数，超时应释放审计租约后重试。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_admission_audit_category",
+  "variants": [
+   [
+    "UPDATE admission_audit_results SET status='running',last_started_at=NOW(6) WHERE category=%s AND is_deleted=0",
+    [
+     [
+      "admission_audit_results",
+      "range",
+      "uk_admission_audit_category",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "11"
+ },
+ "SQL-0498": {
+  "source": "shared/admission_audit.py:181",
+  "key": "38a33e12c3b6213a351d",
+  "function": "finish",
+  "baseline": "SQL-0480",
+  "engine": "MySQL",
+  "decision": "一致性快照核对权威任务和计数，超时应释放审计租约后重试。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_admission_audit_control(scope_key=)",
+  "variants": [
+   [
+    "SELECT lease_token FROM admission_audit_control WHERE scope_key='global' AND is_deleted=0 AND category=%s AND lease_token=%s AND lease_until>NOW(6) FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "Impossible WHERE noticed after reading const tables"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "10"
+ },
+ "SQL-0499": {
+  "source": "shared/admission_audit.py:191",
+  "key": "12ade15d9f9736d0cc94",
+  "function": "finish",
+  "baseline": "SQL-0481",
+  "engine": "MySQL",
+  "decision": "一致性快照核对权威任务和计数，超时应释放审计租约后重试。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_admission_audit_category",
+  "variants": [
+   [
+    "UPDATE admission_audit_results SET status=%s,last_checked_at=NOW(6),last_success_at=IF(%s,NOW(6),last_success_at),failure_count=%s,report=%s,next_at=NOW(6)+INTERVAL %s SECOND WHERE category=%s AND is_deleted=0",
+    [
+     [
+      "admission_audit_results",
+      "range",
+      "uk_admission_audit_category",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "8"
+ },
+ "SQL-0500": {
+  "source": "shared/admission_audit.py:197",
+  "key": "51a30b47351d2013e823",
+  "function": "finish",
+  "baseline": "SQL-0482",
+  "engine": "MySQL",
+  "decision": "一致性快照核对权威任务和计数，超时应释放审计租约后重试。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_admission_audit_control",
+  "variants": [
+   [
+    "UPDATE admission_audit_control SET category=NULL,lease_token=NULL,lease_until=NULL,next_at=NOW(6)+INTERVAL %s SECOND WHERE scope_key='global' AND lease_token=%s AND is_deleted=0",
+    [
+     [
+      "admission_audit_control",
+      "range",
+      "uk_admission_audit_control",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "8"
+ },
+ "SQL-0501": {
+  "source": "shared/admission_audit.py:214",
+  "key": "7f0325a4346454b36c7a",
+  "function": "tick",
+  "baseline": "SQL-0483",
+  "engine": "MySQL",
+  "decision": "一致性快照核对权威任务和计数，超时应释放审计租约后重试。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 关注 连接级命名锁，异常时检查 finally 或断开连接释放，回滚事务不会释放该锁",
+  "access": "参见分支计划（无简单等值前缀）",
+  "variants": [
+   [
+    "SELECT GET_LOCK(CONCAT('admission-audit:',LEFT(SHA2(DATABASE(),256),40)),0) AS acquired",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "No tables used"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "15"
+ },
+ "SQL-0502": {
+  "source": "shared/admission_audit.py:237",
+  "key": "9a587234c7e374ca5349",
+  "function": "tick",
+  "baseline": "SQL-0484",
+  "engine": "MySQL",
+  "decision": "一致性快照核对权威任务和计数，超时应释放审计租约后重试。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 关注 连接级命名锁，异常时检查 finally 或断开连接释放，回滚事务不会释放该锁",
+  "access": "参见分支计划（无简单等值前缀）",
+  "variants": [
+   [
+    "SELECT RELEASE_LOCK(CONCAT('admission-audit:',LEFT(SHA2(DATABASE(),256),40)))",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "No tables used"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "13"
+ }
+}

@@ -72,9 +72,10 @@ def merge(base, produced, current):
 def admit(cur, cid, kind):
     # The caller holds the conversation row. Every submit/finish/cancel follows
     # the same parent-first order; no second conversation scheduler is added.
-    cur.execute("SELECT id,kind,JSON_EXTRACT(payload,'$._workspace.protocol') AS protocol "
-                "FROM media_jobs WHERE conversation_id=%s AND is_deleted=0 "
-                "AND status IN ('queued','running') LIMIT 3", (cid,))
+    probe = ("(SELECT id,kind,JSON_EXTRACT(payload,'$._workspace.protocol') AS protocol "
+             "FROM media_jobs FORCE INDEX(ix_media_conversation_active) WHERE conversation_id=%s "
+             "AND is_deleted=0 AND status=%s LIMIT 3)")
+    cur.execute(probe + " UNION ALL " + probe + " LIMIT 3", (cid,'queued',cid,'running'))
     active = cur.fetchall()
     if not active:return
     allowed = (value('MEDIA_RESEARCH_PARALLEL_ENABLED') and len(active) == 1

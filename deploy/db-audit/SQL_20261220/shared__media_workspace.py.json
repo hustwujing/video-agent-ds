@@ -1,0 +1,32 @@
+{
+ "SQL-1116": {
+  "source": "shared/media_workspace.py:78",
+  "key": "64b620f1924289931a86",
+  "function": "admit",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "仅两个活动状态，各取至多三行，总计至多三行。与同一会话写锁配合，不改变执行权、资源队列和工作区隔离。",
+  "access": "ix_media_conversation_active",
+  "variants": [
+   [
+    "(SELECT id,kind,JSON_EXTRACT(payload,'$._workspace.protocol') AS protocol FROM media_jobs FORCE INDEX(ix_media_conversation_active) WHERE conversation_id=%s AND is_deleted=0 AND status=%s LIMIT 3) UNION ALL (SELECT id,kind,JSON_EXTRACT(payload,'$._workspace.protocol') AS protocol FROM media_jobs FORCE INDEX(ix_media_conversation_active) WHERE conversation_id=%s AND is_deleted=0 AND status=%s LIMIT 3) LIMIT 3",
+    [
+     [
+      "media_jobs",
+      "ref",
+      "ix_media_conversation_active",
+      1,
+      "Using index condition"
+     ],
+     [
+      "media_jobs",
+      "ref",
+      "ix_media_conversation_active",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ]
+ }
+}

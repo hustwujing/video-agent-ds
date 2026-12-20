@@ -1,0 +1,191 @@
+{
+ "SQL-0683": {
+  "source": "shared/external_reconciliation.py:83",
+  "key": "69a79ef1a457d5b5f824",
+  "function": "claim_provider",
+  "baseline": "SQL-0662",
+  "engine": "MySQL",
+  "decision": "到期按原主键和 token 对账，释放本地名额不等于外部失败。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_provider_reconcile",
+  "variants": [
+   [
+    "(SELECT * FROM provider_attempts FORCE INDEX(ix_provider_reconcile) WHERE state=%s AND reconcile_at<=NOW(6) ORDER BY reconcile_at,pk_id LIMIT 1 FOR UPDATE SKIP LOCKED) UNION ALL (SELECT * FROM provider_attempts FORCE INDEX(ix_provider_reconcile) WHERE state=%s AND reconcile_at<=NOW(6) ORDER BY reconcile_at,pk_id LIMIT 1 FOR UPDATE SKIP LOCKED) UNION ALL (SELECT * FROM provider_attempts FORCE INDEX(ix_provider_reconcile) WHERE state=%s AND reconcile_at<=NOW(6) ORDER BY reconcile_at,pk_id LIMIT 1 FOR UPDATE SKIP LOCKED)",
+    [
+     [
+      "provider_attempts",
+      "range",
+      "ix_provider_reconcile",
+      1,
+      "Using index condition"
+     ],
+     [
+      "provider_attempts",
+      "range",
+      "ix_provider_reconcile",
+      1,
+      "Using index condition"
+     ],
+     [
+      "provider_attempts",
+      "range",
+      "ix_provider_reconcile",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "31"
+ },
+ "SQL-0684": {
+  "source": "shared/external_reconciliation.py:87",
+  "key": "05b1bfad8e06f53a9bb1",
+  "function": "claim_provider",
+  "baseline": "SQL-0663",
+  "engine": "MySQL",
+  "decision": "到期按原主键和 token 对账，释放本地名额不等于外部失败。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE provider_attempts SET reconcile_token=%s,reconcile_at=NOW(6)+INTERVAL %s SECOND WHERE pk_id=%s",
+    [
+     [
+      "provider_attempts",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "26"
+ },
+ "SQL-0685": {
+  "source": "shared/external_reconciliation.py:125",
+  "key": "698f57ac34cd1be303ea",
+  "function": "finish_provider",
+  "baseline": "SQL-0664",
+  "engine": "MySQL",
+  "decision": "到期按原主键和 token 对账，释放本地名额不等于外部失败。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(pk_id=)",
+  "variants": [
+   [
+    "SELECT *,unconfirmed_until<=NOW(6) AS expired FROM provider_attempts WHERE pk_id=%s FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "23"
+ },
+ "SQL-0686": {
+  "source": "shared/external_reconciliation.py:135",
+  "key": "1e841e5d7264feca65be",
+  "function": "finish_provider",
+  "baseline": "SQL-0665",
+  "engine": "MySQL",
+  "decision": "到期按原主键和 token 对账，释放本地名额不等于外部失败。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE provider_attempts SET task_id=COALESCE(task_id,%s),receipt=JSON_MERGE_PATCH(COALESCE(receipt,JSON_OBJECT()),%s) WHERE pk_id=%s",
+    [
+     [
+      "provider_attempts",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0687": {
+  "source": "shared/external_reconciliation.py:164",
+  "key": "b4e0744ca308d72a66a6",
+  "function": "finish_provider",
+  "baseline": "SQL-0666",
+  "engine": "MySQL",
+  "decision": "到期按原主键和 token 对账，释放本地名额不等于外部失败。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE provider_attempts SET state=%s,task_id=%s,error_code=%s,receipt=%s,reconcile_token=NULL,reconcile_at=IF(%s,IF(%s,NOW(6)+INTERVAL %s SECOND,LEAST(NOW(6)+INTERVAL %s SECOND,unconfirmed_until)),NULL),unconfirmed_until=IF(%s,NOW(6)+INTERVAL %s SECOND,unconfirmed_until),review_at=IF(%s,COALESCE(review_at,NOW(6)),review_at),review_reason=IF(%s,%s,review_reason) WHERE pk_id=%s AND reconcile_token=%s",
+    [
+     [
+      "provider_attempts",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "20"
+ },
+ "SQL-0688": {
+  "source": "shared/external_reconciliation.py:207",
+  "key": "953252e7309a7875c515",
+  "function": "expire_discovery",
+  "baseline": "SQL-0667",
+  "engine": "MySQL",
+  "decision": "到期按原主键和 token 对账，释放本地名额不等于外部失败。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_discovery_expiry",
+  "variants": [
+   [
+    "(SELECT id,job_id,request_key,error,unconfirmed_until FROM discovery_model_attempts FORCE INDEX(idx_discovery_expiry) WHERE state=%s AND unconfirmed_until<=NOW(6) ORDER BY unconfirmed_until,id LIMIT 1 FOR UPDATE SKIP LOCKED) UNION ALL (SELECT id,job_id,request_key,error,unconfirmed_until FROM discovery_model_attempts FORCE INDEX(idx_discovery_expiry) WHERE state=%s AND unconfirmed_until<=NOW(6) ORDER BY unconfirmed_until,id LIMIT 1 FOR UPDATE SKIP LOCKED)",
+    [
+     [
+      "discovery_model_attempts",
+      "range",
+      "idx_discovery_expiry",
+      1,
+      "Using index condition"
+     ],
+     [
+      "discovery_model_attempts",
+      "range",
+      "idx_discovery_expiry",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0689": {
+  "source": "shared/external_reconciliation.py:214",
+  "key": "ea8f97529a9b47b26e2c",
+  "function": "expire_discovery",
+  "baseline": "SQL-0668",
+  "engine": "MySQL",
+  "decision": "到期按原主键和 token 对账，释放本地名额不等于外部失败。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE discovery_model_attempts SET state='expired_unknown',error=%s WHERE id=%s",
+    [
+     [
+      "discovery_model_attempts",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ }
+}

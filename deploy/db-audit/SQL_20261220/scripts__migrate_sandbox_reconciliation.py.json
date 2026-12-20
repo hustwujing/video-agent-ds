@@ -1,0 +1,50 @@
+{
+ "SQL-0338": {
+  "source": "scripts/migrate_sandbox_reconciliation.py:22",
+  "key": "d53dee559ac20c3d4388",
+  "function": "apply",
+  "baseline": "SQL-0326",
+  "engine": "MySQL",
+  "decision": "停写检查运行中任务及外部未决记录，保留原始收据再切协议。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT id FROM sandbox_allocation_attempts WHERE id>%s AND state IN ('active','retiring') AND unconfirmed_until IS NULL ORDER BY id LIMIT 500",
+    [
+     [
+      "sandbox_allocation_attempts",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0339": {
+  "source": "scripts/migrate_sandbox_reconciliation.py:27",
+  "key": "c833e69b10acbd4ed7e6",
+  "function": "apply",
+  "baseline": "SQL-0327",
+  "engine": "MySQL",
+  "decision": "停写检查运行中任务及外部未决记录，保留原始收据再切协议。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE sandbox_allocation_attempts SET unconfirmed_until=GREATEST(ctime+INTERVAL %s SECOND,FROM_UNIXTIME(expires_at+%s)),mtime=mtime WHERE id=%s AND unconfirmed_until IS NULL",
+    [
+     [
+      "sandbox_allocation_attempts",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ }
+}

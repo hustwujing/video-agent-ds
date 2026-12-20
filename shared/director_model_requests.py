@@ -20,9 +20,6 @@ def reserve(session_id, lease, input_id, request_hash):
     if not re.fullmatch(r'[0-9a-f]{64}', request_hash):
         raise ValueError('Invalid model request hash')
     with db.tx() as cur:
-        cur.execute("SELECT id FROM director_model_capacity WHERE scope_key='global' AND is_deleted=0 FOR UPDATE")
-        if not cur.fetchone():
-            raise RuntimeError('Missing director model admission authority')
         cur.execute('SELECT conversation_id FROM turns WHERE id=%s AND is_deleted=0', (input_id,))
         identity = cur.fetchone()
         if not identity:
@@ -53,6 +50,14 @@ def reserve(session_id, lease, input_id, request_hash):
                     'WHERE input_id=%s LIMIT %s) AS bounded', (input_id, limit))
         if cur.fetchone()['n'] >= limit:
             raise Rejected(400, 'director_model_budget_exhausted')
+        # READ COMMITTED sees the preceding holder's committed reservation.
+        # Never queue a global slot holder behind another session's row locks.
+        cur.execute("SELECT id FROM director_model_capacity WHERE scope_key='global' AND is_deleted=0 FOR UPDATE")
+        if not cur.fetchone():
+            raise RuntimeError('Missing director model admission authority')
+        cur.execute('SELECT 1 FROM conversations WHERE id=%s AND lease=%s AND lease_until>NOW(6)', (cid,lease))
+        if not cur.fetchone():
+            raise Rejected(400, 'director_model_scope_invalid')
         limit = value('DSH_MODEL_INFLIGHT_LIMIT')
         cur.execute("SELECT COUNT(*) AS n FROM (SELECT id FROM director_model_requests FORCE INDEX(ix_director_model_pending) "
                     "WHERE state IN ('started','unknown') LIMIT %s) AS bounded", (limit,))

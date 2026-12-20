@@ -1,0 +1,35 @@
+{
+ "SQL-0223": {
+  "source": "scripts/migrate_director_inbox.py:13",
+  "key": "638f1bbb90054f8ee199",
+  "function": "apply",
+  "baseline": "SQL-0211",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。离线安装协议前先阻断旧写入，精确验证历史结构，禁止接受未知漂移",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0224": {
+  "source": "scripts/migrate_director_inbox.py:14",
+  "key": "e5456e948aca379fbbea",
+  "function": "apply",
+  "baseline": "SQL-0212",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。离线安装协议前先阻断旧写入，精确验证历史结构，禁止接受未知漂移",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0225": {
+  "source": "scripts/migrate_director_inbox.py:22",
+  "key": "9e036663b128721ba600",
+  "function": "apply",
+  "baseline": "SQL-0213",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。离线安装协议前先阻断旧写入，精确验证历史结构，禁止接受未知漂移",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "2"
+ }
+}

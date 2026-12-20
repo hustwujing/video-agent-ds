@@ -1,12 +1,6 @@
 """Summarize media backlog and per-kind time from enqueue to completion."""
 import json
-from collections import defaultdict
-
 from shared import db
-
-
-def p95(values):
-    return sorted(values)[(95 * len(values) + 99) // 100 - 1] if values else None
 
 
 def main():
@@ -14,17 +8,26 @@ def main():
         cur.execute("SELECT kind,status,COUNT(*) AS jobs FROM media_jobs WHERE is_deleted=0 AND status IN ('queued','running') "
                     "GROUP BY kind,status ORDER BY kind,status")
         backlog = cur.fetchall()
-        cur.execute("SELECT kind,TIMESTAMPDIFF(MICROSECOND,created_at,started_at)/1000 AS queue_ms, "
-                    "TIMESTAMPDIFF(MICROSECOND,started_at,finished_at)/1000 AS elapsed_ms FROM media_jobs "
-                    "WHERE is_deleted=0 AND finished_at > NOW(6)-INTERVAL 24 HOUR AND created_at IS NOT NULL AND started_at IS NOT NULL")
-        samples = defaultdict(list)
-        for row in cur:
-            samples[row["kind"]].append((int(row["queue_ms"]), int(row["elapsed_ms"])))
-    print(json.dumps({"backlog": backlog, "last_24h": [
-        {"kind": name, "samples": len(values), "queue_p95_ms": p95([wait for wait, _ in values]),
-         "elapsed_p95_ms": p95([elapsed for _, elapsed in values])}
-        for name, values in sorted(samples.items())
-    ]}, indent=2))
+        # MySQL may spill window sorts to disk. Only one row per kind is
+        # transferred. TRUNCATE preserves the original int(milliseconds).
+        cur.execute("""
+            WITH durations AS (
+                SELECT kind, TRUNCATE(TIMESTAMPDIFF(MICROSECOND,created_at,started_at)/1000,0) queue_ms,
+                       TRUNCATE(TIMESTAMPDIFF(MICROSECOND,started_at,finished_at)/1000,0) elapsed_ms
+                FROM media_jobs WHERE is_deleted=0 AND finished_at > NOW(6)-INTERVAL 24 HOUR
+                  AND created_at IS NOT NULL AND started_at IS NOT NULL
+            ), ranked AS (
+                SELECT kind, queue_ms, elapsed_ms, COUNT(*) OVER (PARTITION BY kind) samples,
+                       ROW_NUMBER() OVER (PARTITION BY kind ORDER BY queue_ms) q,
+                       ROW_NUMBER() OVER (PARTITION BY kind ORDER BY elapsed_ms) e FROM durations
+            )
+            SELECT /*+ MAX_EXECUTION_TIME(30000) */ kind, MAX(samples) samples,
+                   MAX(IF(q=CEIL(0.95*samples),queue_ms,NULL)) queue_p95_ms,
+                   MAX(IF(e=CEIL(0.95*samples),elapsed_ms,NULL)) elapsed_p95_ms
+            FROM ranked GROUP BY kind ORDER BY kind
+        """)
+        result = cur.fetchall()
+    print(json.dumps({"backlog":backlog,"last_24h":result}, default=int, indent=2))
 
 
 if __name__ == "__main__":

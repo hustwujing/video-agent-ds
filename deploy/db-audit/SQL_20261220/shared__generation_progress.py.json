@@ -1,0 +1,26 @@
+{
+ "SQL-0692": {
+  "source": "shared/generation_progress.py:11",
+  "key": "502ea51f8f7b3ed267c8",
+  "function": "counts",
+  "baseline": "SQL-0671",
+  "engine": "MySQL",
+  "decision": "进度、授权及执行代次绑定当前任务，过期操作不能回写。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_provider_request",
+  "variants": [
+   [
+    "SELECT media_kind,item_id,state,error_code FROM provider_attempts FORCE INDEX(uk_provider_request) WHERE job_id=%s AND is_deleted=0 ORDER BY request_key LIMIT %s",
+    [
+     [
+      "provider_attempts",
+      "ref",
+      "uk_provider_request",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "113"
+ }
+}

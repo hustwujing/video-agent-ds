@@ -228,8 +228,9 @@ def execute_turn(runtime, bridge, conversation, turn):
                     report_progress(conversation, turn, "working")
                     check()
                     with db.tx() as cur:
-                        cur.execute("SELECT id FROM media_jobs WHERE conversation_id=%s AND kind='agent_edit' "
-                                    "AND status IN ('queued','running') AND is_deleted=0", (cid,))
+                        probe = ("(SELECT id FROM media_jobs FORCE INDEX(ix_media_conversation_active) "
+                                 "WHERE conversation_id=%s AND is_deleted=0 AND status=%s AND kind='agent_edit' LIMIT 1)")
+                        cur.execute(probe + " UNION ALL " + probe + " LIMIT 1", (cid,'queued',cid,'running'))
                         active = cur.fetchone()
                     from shared.task_contract import director_input
                     request = director_input(turns.input_text(turn, active["id"] if active else None))

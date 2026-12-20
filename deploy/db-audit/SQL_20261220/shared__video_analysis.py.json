@@ -1,0 +1,470 @@
+{
+ "SQL-1399": {
+  "source": "shared/video_analysis.py:71",
+  "key": "29474bdc8a6c225eb5e3",
+  "function": "read",
+  "baseline": "SQL-1371",
+  "engine": "MySQL",
+  "decision": "解析按会话、任务版本、输入来源与租约推进，取消和超时不能重复提交。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_video_analysis_task(task_id=) / idx_video_analysis_conversation(conversation_id=,is_deleted=) / idx_video_analysis_quota(conversation_id=)",
+  "variants": [
+   [
+    "SELECT task_id,conversation_id,owner_id,revision,current_job_id,source,observed_source,effective_settings,artifact_revision,artifact_ref,reserved_calls,model_budget,revision_limit FROM video_analysis_tasks WHERE task_id=%s AND conversation_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT task_id,conversation_id,owner_id,revision,current_job_id,source,observed_source,effective_settings,artifact_revision,artifact_ref,reserved_calls,model_budget,revision_limit FROM video_analysis_tasks WHERE task_id=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "23"
+ },
+ "SQL-1400": {
+  "source": "shared/video_analysis.py:86",
+  "key": "ee9e61ad662436257c96",
+  "function": "snapshot",
+  "baseline": "SQL-1372",
+  "engine": "MySQL",
+  "decision": "解析按会话、任务版本、输入来源与租约推进，取消和超时不能重复提交。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_video_analysis_operation(task_id=,revision=) / idx_video_analysis_operation_conversation(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT job_id,action,artifact_ref FROM video_analysis_operations WHERE task_id=%s AND revision=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-1401": {
+  "source": "shared/video_analysis.py:92",
+  "key": "236177602939393ef238",
+  "function": "snapshot",
+  "baseline": "SQL-1373",
+  "engine": "MySQL",
+  "decision": "解析按会话、任务版本、输入来源与租约推进，取消和超时不能重复提交。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id(id=) / ix_media_conversation_phase(conversation_id=,is_deleted=) / ix_media_conversation_active(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT status FROM media_jobs WHERE id=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-1402": {
+  "source": "shared/video_analysis.py:115",
+  "key": "dcf957e2e92cda73d343",
+  "function": "prepare",
+  "baseline": "SQL-1374",
+  "engine": "MySQL",
+  "decision": "解析按会话、任务版本、输入来源与租约推进，取消和超时不能重复提交。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_video_analysis_quota",
+  "variants": [
+   [
+    "SELECT id FROM video_analysis_tasks FORCE INDEX(idx_video_analysis_quota) WHERE conversation_id=%s ORDER BY id LIMIT %s",
+    [
+     [
+      "video_analysis_tasks",
+      "ref",
+      "idx_video_analysis_quota",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "40"
+ },
+ "SQL-1403": {
+  "source": "shared/video_analysis.py:126",
+  "key": "798b8c5e1d58661fa60a",
+  "function": "prepare",
+  "baseline": "SQL-1375",
+  "engine": "MySQL",
+  "decision": "解析按会话、任务版本、输入来源与租约推进，取消和超时不能重复提交。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id(id=) / ix_media_conversation_phase(conversation_id=,is_deleted=) / ix_media_conversation_active(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT status,result FROM media_jobs WHERE id=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-1404": {
+  "source": "shared/video_analysis.py:153",
+  "key": "0f8339f3bf59a5338703",
+  "function": "bind",
+  "baseline": "SQL-1376",
+  "engine": "MySQL",
+  "decision": "解析按会话、任务版本、输入来源与租约推进，取消和超时不能重复提交。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_video_analysis_task(task_id)",
+  "variants": [
+   [
+    "INSERT INTO video_analysis_tasks(task_id,conversation_id,owner_id,revision,current_job_id,source,effective_settings,reserved_calls,model_budget,revision_limit) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+    [
+     [
+      "video_analysis_tasks",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "33"
+ },
+ "SQL-1405": {
+  "source": "shared/video_analysis.py:158",
+  "key": "9bc0ca486fd006a67534",
+  "function": "bind",
+  "baseline": "SQL-1377",
+  "engine": "MySQL",
+  "decision": "解析按会话、任务版本、输入来源与租约推进，取消和超时不能重复提交。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_video_analysis_task",
+  "variants": [
+   [
+    "UPDATE video_analysis_tasks SET revision=%s,current_job_id=%s,reserved_calls=reserved_calls+%s WHERE task_id=%s AND conversation_id=%s AND revision=%s AND current_job_id=%s AND is_deleted=0",
+    [
+     [
+      "video_analysis_tasks",
+      "range",
+      "uk_video_analysis_task",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-1406": {
+  "source": "shared/video_analysis.py:163",
+  "key": "fc019cb3ef40e85db22c",
+  "function": "bind",
+  "baseline": "SQL-1378",
+  "engine": "MySQL",
+  "decision": "解析按会话、任务版本、输入来源与租约推进，取消和超时不能重复提交。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_video_analysis_operation(task_id,revision) / uk_video_analysis_job(job_id)",
+  "variants": [
+   [
+    "INSERT INTO video_analysis_operations(task_id,revision,conversation_id,job_id,action,artifact_ref) VALUES(%s,%s,%s,%s,%s,%s)",
+    [
+     [
+      "video_analysis_operations",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "35"
+ },
+ "SQL-1407": {
+  "source": "shared/video_analysis.py:233",
+  "key": "f7e5ec96949e0f191955",
+  "function": "record_prepared",
+  "baseline": "SQL-1379",
+  "engine": "MySQL",
+  "decision": "解析按会话、任务版本、输入来源与租约推进，取消和超时不能重复提交。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "10"
+ },
+ "SQL-1408": {
+  "source": "shared/video_analysis.py:246",
+  "key": "53bb4d9ac7fd5dc4d1c0",
+  "function": "record_prepared",
+  "baseline": "SQL-1380",
+  "engine": "MySQL",
+  "decision": "解析按会话、任务版本、输入来源与租约推进，取消和超时不能重复提交。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_discovery_call",
+  "variants": [
+   [
+    "SELECT request_key FROM discovery_model_attempts WHERE job_id=%s LIMIT 1",
+    [
+     [
+      "discovery_model_attempts",
+      "ref",
+      "uk_discovery_call",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "10"
+ },
+ "SQL-1409": {
+  "source": "shared/video_analysis.py:250",
+  "key": "bdd86a9be230ffc313ab",
+  "function": "record_prepared",
+  "baseline": "SQL-1381",
+  "engine": "MySQL",
+  "decision": "解析按会话、任务版本、输入来源与租约推进，取消和超时不能重复提交。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id",
+  "variants": [
+   [
+    "UPDATE media_jobs SET payload=%s WHERE id=%s AND lease=%s",
+    [
+     [
+      "media_jobs",
+      "range",
+      "uk_media_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1410": {
+  "source": "shared/video_analysis.py:282",
+  "key": "33236b4de8cc92611c73",
+  "function": "defer_collection",
+  "baseline": "SQL-1382",
+  "engine": "MySQL",
+  "decision": "解析按会话、任务版本、输入来源与租约推进，取消和超时不能重复提交。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-1411": {
+  "source": "shared/video_analysis.py:292",
+  "key": "cc4ecb7ced0a6b941cfa",
+  "function": "defer_collection",
+  "baseline": "SQL-1383",
+  "engine": "MySQL",
+  "decision": "解析按会话、任务版本、输入来源与租约推进，取消和超时不能重复提交。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id(id=)",
+  "variants": [
+   [
+    "SELECT %s-TIMESTAMPDIFF(MICROSECOND,started_at,NOW(6))/1000000 AS remaining FROM media_jobs WHERE id=%s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-1412": {
+  "source": "shared/video_analysis.py:296",
+  "key": "026f722813c93c95efa3",
+  "function": "defer_collection",
+  "baseline": "SQL-1384",
+  "engine": "MySQL",
+  "decision": "解析按会话、任务版本、输入来源与租约推进，取消和超时不能重复提交。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_discovery_job",
+  "variants": [
+   [
+    "SELECT state FROM discovery_model_attempts FORCE INDEX(idx_discovery_job) WHERE job_id=%s ORDER BY id LIMIT %s",
+    [
+     [
+      "discovery_model_attempts",
+      "ref",
+      "idx_discovery_job",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-1413": {
+  "source": "shared/video_analysis.py:303",
+  "key": "9993efd4fadedbd4b136",
+  "function": "defer_collection",
+  "baseline": "SQL-1385",
+  "engine": "MySQL",
+  "decision": "解析按会话、任务版本、输入来源与租约推进，取消和超时不能重复提交。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id",
+  "variants": [
+   [
+    "UPDATE media_jobs SET payload=JSON_SET(payload,'$._analysis.recovery_only',CAST('true' AS JSON)) WHERE id=%s AND lease=%s",
+    [
+     [
+      "media_jobs",
+      "range",
+      "uk_media_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1414": {
+  "source": "shared/video_analysis.py:361",
+  "key": "a98f02e0aba34bffbfa3",
+  "function": "publish",
+  "baseline": "SQL-1386",
+  "engine": "MySQL",
+  "decision": "解析按会话、任务版本、输入来源与租约推进，取消和超时不能重复提交。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_video_analysis_operation",
+  "variants": [
+   [
+    "UPDATE video_analysis_operations SET artifact_ref=%s,result_ref=%s WHERE task_id=%s AND revision=%s AND job_id=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      "video_analysis_operations",
+      "range",
+      "uk_video_analysis_operation",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "7"
+ },
+ "SQL-1415": {
+  "source": "shared/video_analysis.py:371",
+  "key": "d5ceab49a79fbb8fe06b",
+  "function": "publish",
+  "baseline": "SQL-1387",
+  "engine": "MySQL",
+  "decision": "解析按会话、任务版本、输入来源与租约推进，取消和超时不能重复提交。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_video_analysis_task",
+  "variants": [
+   [
+    "UPDATE video_analysis_tasks SET artifact_ref=%s,artifact_revision=%s,observed_source=%s WHERE task_id=%s AND revision=%s AND current_job_id=%s AND is_deleted=0",
+    [
+     [
+      "video_analysis_tasks",
+      "range",
+      "uk_video_analysis_task",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-1416": {
+  "source": "shared/video_analysis.py:392",
+  "key": "b00e1943da4d4232c648",
+  "function": "submit",
+  "baseline": "SQL-1388",
+  "engine": "MySQL",
+  "decision": "解析操作与原媒体任务各精确回查一次，同一已授权会话内复用轮次围栏，不能跨远程调用复用。",
+  "access": "uk_video_analysis_operation(task_id=,revision=) / idx_video_analysis_operation_conversation(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT job_id,action,artifact_ref,result_ref FROM video_analysis_operations WHERE task_id=%s AND revision=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-1417": {
+  "source": "shared/video_analysis.py:397",
+  "key": "14b62885cda978167463",
+  "function": "submit",
+  "baseline": "SQL-1389",
+  "engine": "MySQL",
+  "decision": "解析操作与原媒体任务各精确回查一次，同一已授权会话内复用轮次围栏，不能跨远程调用复用。",
+  "access": "uk_media_id(id=) / ix_media_conversation_phase(conversation_id=,is_deleted=) / ix_media_conversation_active(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT status,result FROM media_jobs WHERE id=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ }
+}

@@ -1,0 +1,26 @@
+{
+ "SQL-0119": {
+  "source": "experiments/video-agent/core/search_runtime.py:21",
+  "key": "1fe9ef4018bfb00a223c",
+  "function": "check_wave",
+  "baseline": "SQL-0117",
+  "engine": "MySQL",
+  "decision": "固定任务与检索轮次检查取消、剩余时间及租约。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_media_id(id=) / ix_media_queue_deadline(status=,is_deleted=) / ix_media_claim(status=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT cancel_requested,kind,TIMESTAMPDIFF(MICROSECOND,started_at,NOW(6))/1000000 AS elapsed FROM media_jobs WHERE id=%s AND lease=%s AND lease_until>NOW(6) AND status='running' AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ }
+}

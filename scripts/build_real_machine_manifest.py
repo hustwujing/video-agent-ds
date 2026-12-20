@@ -159,6 +159,13 @@ SOURCE_TODOS_EXTENSIONS = {
 
 
 def isolated_extension(case):
+    # Each of these modules also contains dedicated fault-injection selectors.
+    # Mixing them into another selector's process obscures error attribution.
+    separate = {'tests/check_provider_outcomes.py':'ProviderOutcomes',
+                'tests/check_v6_storyboard_lifecycle.py':'StoryboardLifecycle',
+                'tests/test_v6_storyboard_storage.py':'StorageBoundary'}
+    if klass := separate.get(case['suite_command']):
+        return [klass + '.' + case['selector'], '-v']
     if case['suite_command'] in ('tests/test_task_activity.py', 'tests/test_task_contract.py'):
         klass = 'TaskActivity' if case['suite_command'].endswith('test_task_activity.py') else 'RuntimeTests'
         return [klass + '.' + case['selector'], '-v']
@@ -983,6 +990,7 @@ def build():
         ('RM-SQL-BOUNDED','tests/check_sql_bounded.py','SQLBounded'),
         ('RM-SQL-SSE','tests/check_sql_sse.py','SQLSSE'),
         ('RM-SQL-SCAN','tests/check_sql_scan_budget.py','SQLScanBudget'),
+        ('RM-SQL-REMEDIATION','tests/check_sql_remediation.py','Remediation'),
         ('RM-SQL-DDL','tests/check_sql_bounds_migration.py','BoundsDDL'),
         ('RM-SQL-CACHE','tests/test_material_cache_counter.py','CacheCounter'),
     ):

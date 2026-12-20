@@ -1,0 +1,122 @@
+{
+ "SQL-0151": {
+  "source": "scripts/convert_catalog_selection.py:13",
+  "key": "0aad887d5e6a73a95387",
+  "function": "mark",
+  "baseline": "SQL-0147",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_runtime_protocol(protocol)",
+  "variants": [
+   [
+    "INSERT INTO runtime_protocol_state(protocol,state) VALUES(%s,%s) ON DUPLICATE KEY UPDATE state=VALUES(state),mtime=NOW(6)",
+    [
+     [
+      "runtime_protocol_state",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "8"
+ },
+ "SQL-0152": {
+  "source": "scripts/convert_catalog_selection.py:28",
+  "key": "baf6ba21288af40ed5dd",
+  "function": "_convert",
+  "baseline": "SQL-0148",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=)",
+  "variants": [
+   [
+    "SELECT id FROM conversations WHERE id=%s AND is_deleted=0 LIMIT 1",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-0153": {
+  "source": "scripts/convert_catalog_selection.py:31",
+  "key": "c6bacdcc55c970a58a08",
+  "function": "_convert",
+  "baseline": "SQL-0149",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_interaction_gate(gate_id=)",
+  "variants": [
+   [
+    "SELECT conversation_id,revision,state,LEFT(JSON_UNQUOTE(JSON_EXTRACT(content,'$.gate_type')),32) AS kind,LEFT(JSON_UNQUOTE(JSON_EXTRACT(content,'$.media_modality')),16) AS modality,CASE WHEN OCTET_LENGTH(JSON_EXTRACT(content,'$.options[*].id'))<=%s THEN JSON_EXTRACT(content,'$.options[*].id') END AS option_ids,CASE WHEN OCTET_LENGTH(JSON_EXTRACT(content,'$.options[*].ref_token'))<=%s THEN JSON_EXTRACT(content,'$.options[*].ref_token') END AS tokens FROM interaction_gates WHERE gate_id=%s AND is_deleted=0 LIMIT 1",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-0154": {
+  "source": "scripts/convert_catalog_selection.py:57",
+  "key": "372f2a7c782ab23934e0",
+  "function": "_convert",
+  "baseline": "SQL-0150",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_task_ref",
+  "variants": [
+   [
+    "SELECT item_id,item_version FROM material_task_refs FORCE INDEX(uk_material_task_ref) WHERE ref_type='interaction' AND task_id=%s AND conversation_id=%s AND item_id IN %s AND is_deleted=0 LIMIT %s",
+    [
+     [
+      "material_task_refs",
+      "range",
+      "uk_material_task_ref",
+      2,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-0155": {
+  "source": "scripts/convert_catalog_selection.py:76",
+  "key": "218e29d39d20598dec04",
+  "function": "run",
+  "baseline": "SQL-0151",
+  "engine": "MySQL",
+  "decision": "转换按旧版本与迁移标记重入，不能二次发布或推断远端成功。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT id,conversation_id,gate_id,is_deleted,LEFT(JSON_UNQUOTE(JSON_EXTRACT(result,'$.status')),32) AS status,LEFT(JSON_UNQUOTE(JSON_EXTRACT(result,'$.response.action')),16) AS action,JSON_EXTRACT(result,'$.revision') AS revision,CASE WHEN OCTET_LENGTH(JSON_EXTRACT(result,'$.response.selected_ids'))<=%s THEN JSON_EXTRACT(result,'$.response.selected_ids') END AS selected FROM interaction_receipts FORCE INDEX(PRIMARY) WHERE id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "interaction_receipts",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "14"
+ }
+}

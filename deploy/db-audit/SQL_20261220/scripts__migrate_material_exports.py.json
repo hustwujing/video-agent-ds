@@ -1,0 +1,46 @@
+{
+ "SQL-0286": {
+  "source": "scripts/migrate_material_exports.py:23",
+  "key": "eb36eef862cc2d6a63e6",
+  "function": "apply",
+  "baseline": "SQL-0274",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0287": {
+  "source": "scripts/migrate_material_exports.py:24",
+  "key": "18acf1b420692a6ce1b7",
+  "function": "apply",
+  "baseline": "SQL-0275",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0288": {
+  "source": "scripts/migrate_material_exports.py:32",
+  "key": "ae109624938753367672",
+  "function": "apply",
+  "baseline": "SQL-0276",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复 关注 此转发点实际包含结构与数据回放，按动态运维入口计。清单不枚举任意外部备份内的命令。",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0289": {
+  "source": "scripts/migrate_material_exports.py:35",
+  "key": "9d5077d1f73f681ff639",
+  "function": "apply",
+  "baseline": "SQL-0277",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "2"
+ }
+}

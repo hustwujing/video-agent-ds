@@ -1,0 +1,566 @@
+{
+ "SQL-1332": {
+  "source": "shared/storyboards.py:25",
+  "key": "b765cb66710a594b7aca",
+  "function": "reference_inputs",
+  "baseline": "SQL-1306",
+  "engine": "MySQL",
+  "decision": "分镜任务绑定引用与原版本，迟到回执对账后才能发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_asset_conversation_name",
+  "variants": [
+   [
+    "SELECT id,name,media_type,object_ref FROM assets WHERE id IN (%s,%s) AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      "assets",
+      "ref",
+      "uk_asset_conversation_name",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-1333": {
+  "source": "shared/storyboards.py:77",
+  "key": "f48778ec514ec558a049",
+  "function": "fence",
+  "baseline": "SQL-1307",
+  "engine": "MySQL",
+  "decision": "分镜任务绑定引用与原版本，迟到回执对账后才能发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_turn_id(id=) / ix_turn_priority(conversation_id=,is_deleted=) / ix_turn_conversation(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT status,cancel_requested,origin_turn_id FROM turns WHERE id=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "263"
+ },
+ "SQL-1334": {
+  "source": "shared/storyboards.py:89",
+  "key": "e8a0010cd70504f171a6",
+  "function": "read",
+  "baseline": "SQL-1308",
+  "engine": "MySQL",
+  "decision": "分镜任务绑定引用与原版本，迟到回执对账后才能发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_storyboard_task(task_id=) / idx_storyboard_conversation(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT task_id,status,revision,artifact_version,session_ref,request_count,reserved_tokens,reserved_seconds,effective_settings FROM storyboard_tasks WHERE task_id=%s AND conversation_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT task_id,status,revision,artifact_version,session_ref,request_count,reserved_tokens,reserved_seconds,effective_settings FROM storyboard_tasks WHERE task_id=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "64"
+ },
+ "SQL-1335": {
+  "source": "shared/storyboards.py:114",
+  "key": "6710f3ba0c9cabbc7a7d",
+  "function": "prepare",
+  "baseline": "SQL-1309",
+  "engine": "MySQL",
+  "decision": "分镜任务绑定引用与原版本，迟到回执对账后才能发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_storyboard_operation(input_id=,call_key=) / idx_storyboard_operation_conversation(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT task_id,revision,state,side_effect_state,result_ref,error_code,failure FROM storyboard_operations WHERE input_id=%s AND call_key=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "34"
+ },
+ "SQL-1336": {
+  "source": "shared/storyboards.py:129",
+  "key": "1400d3dfbdcd8689f75c",
+  "function": "prepare",
+  "baseline": "SQL-1310",
+  "engine": "MySQL",
+  "decision": "分镜任务绑定引用与原版本，迟到回执对账后才能发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_storyboard_revision(task_id=,revision=)",
+  "variants": [
+   [
+    "SELECT state,side_effect_state,result_ref,response_ref,input_ref,error_code,failure,lease_token,model_request_id FROM storyboard_operations WHERE task_id=%s AND revision=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-1337": {
+  "source": "shared/storyboards.py:146",
+  "key": "84564749fd5c7f90f405",
+  "function": "prepare",
+  "baseline": "SQL-1311",
+  "engine": "MySQL",
+  "decision": "分镜任务绑定引用与原版本，迟到回执对账后才能发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_director_model_request(request_id=)",
+  "variants": [
+   [
+    "SELECT state,error_code FROM director_model_requests WHERE request_id=%s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-1338": {
+  "source": "shared/storyboards.py:158",
+  "key": "2a382032c6dd4f196051",
+  "function": "prepare",
+  "baseline": "SQL-1312",
+  "engine": "MySQL",
+  "decision": "分镜任务绑定引用与原版本，迟到回执对账后才能发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_storyboard_revision",
+  "variants": [
+   [
+    "UPDATE storyboard_operations SET state=%s,side_effect_state=%s,error_code=%s,failure=%s WHERE task_id=%s AND revision=%s AND state=%s AND is_deleted=0",
+    [
+     [
+      "storyboard_operations",
+      "range",
+      "uk_storyboard_revision",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-1339": {
+  "source": "shared/storyboards.py:162",
+  "key": "4c99768445171e4cd560",
+  "function": "prepare",
+  "baseline": "SQL-1313",
+  "engine": "MySQL",
+  "decision": "分镜任务绑定引用与原版本，迟到回执对账后才能发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_storyboard_task",
+  "variants": [
+   [
+    "UPDATE storyboard_tasks SET status=%s WHERE task_id=%s AND revision=%s AND status='working' AND is_deleted=0",
+    [
+     [
+      "storyboard_tasks",
+      "range",
+      "uk_storyboard_task",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-1340": {
+  "source": "shared/storyboards.py:179",
+  "key": "135d2ba791c21dd595e4",
+  "function": "prepare",
+  "baseline": "SQL-1314",
+  "engine": "MySQL",
+  "decision": "分镜任务绑定引用与原版本，迟到回执对账后才能发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_storyboard_task",
+  "variants": [
+   [
+    "UPDATE storyboard_tasks SET status=%s WHERE task_id=%s AND revision=%s AND status='working' AND is_deleted=0",
+    [
+     [
+      "storyboard_tasks",
+      "range",
+      "uk_storyboard_task",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1341": {
+  "source": "shared/storyboards.py:211",
+  "key": "774839cf3f378bd40faf",
+  "function": "reserve",
+  "baseline": "SQL-1315",
+  "engine": "MySQL",
+  "decision": "分镜任务绑定引用与原版本，迟到回执对账后才能发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_storyboard_operation(input_id=,call_key=) / idx_storyboard_operation_conversation(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT task_id,revision,state,side_effect_state,result_ref,error_code,failure FROM storyboard_operations WHERE input_id=%s AND call_key=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "29"
+ },
+ "SQL-1342": {
+  "source": "shared/storyboards.py:237",
+  "key": "69e1ef58f3f851146fee",
+  "function": "reserve",
+  "baseline": "SQL-1316",
+  "engine": "MySQL",
+  "decision": "分镜任务绑定引用与原版本，迟到回执对账后才能发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_storyboard_conversation",
+  "variants": [
+   [
+    "SELECT id FROM storyboard_tasks FORCE INDEX(idx_storyboard_conversation) WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT %s",
+    [
+     [
+      "storyboard_tasks",
+      "ref",
+      "idx_storyboard_conversation",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "24"
+ },
+ "SQL-1343": {
+  "source": "shared/storyboards.py:243",
+  "key": "21bea62a3784f585d788",
+  "function": "reserve",
+  "baseline": "SQL-1317",
+  "engine": "MySQL",
+  "decision": "分镜任务绑定引用与原版本，迟到回执对账后才能发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_storyboard_task(task_id)",
+  "variants": [
+   [
+    "INSERT INTO storyboard_tasks(task_id,conversation_id,status,effective_settings) VALUES(%s,%s,'working',%s)",
+    [
+     [
+      "storyboard_tasks",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "24"
+ },
+ "SQL-1344": {
+  "source": "shared/storyboards.py:264",
+  "key": "ab1b3e61bbe8c9da15a4",
+  "function": "reserve",
+  "baseline": "SQL-1318",
+  "engine": "MySQL",
+  "decision": "分镜任务绑定引用与原版本，迟到回执对账后才能发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_storyboard_task",
+  "variants": [
+   [
+    "UPDATE storyboard_tasks SET revision=%s,status='working',request_count=request_count+1,reserved_tokens=reserved_tokens+%s,reserved_seconds=reserved_seconds+%s WHERE task_id=%s",
+    [
+     [
+      "storyboard_tasks",
+      "range",
+      "uk_storyboard_task",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "25"
+ },
+ "SQL-1345": {
+  "source": "shared/storyboards.py:267",
+  "key": "8626bab10ec3e08df5c7",
+  "function": "reserve",
+  "baseline": "SQL-1319",
+  "engine": "MySQL",
+  "decision": "分镜任务绑定引用与原版本，迟到回执对账后才能发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_storyboard_operation(input_id,call_key) / uk_storyboard_revision(task_id,revision)",
+  "variants": [
+   [
+    "INSERT INTO storyboard_operations(task_id,revision,conversation_id,input_id,lease_token,call_key,action,state,input_ref) VALUES(%s,%s,%s,%s,%s,%s,%s,'reserved',%s)",
+    [
+     [
+      "storyboard_operations",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "25"
+ },
+ "SQL-1346": {
+  "source": "shared/storyboards.py:278",
+  "key": "cb1548a4d4f8ec8f306f",
+  "function": "started",
+  "baseline": "SQL-1320",
+  "engine": "MySQL",
+  "decision": "分镜任务绑定引用与原版本，迟到回执对账后才能发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_storyboard_revision",
+  "variants": [
+   [
+    "UPDATE storyboard_operations SET state='started',side_effect_state='unknown',model_request_id=%s WHERE task_id=%s AND revision=%s AND state='reserved' AND lease_token=%s AND is_deleted=0",
+    [
+     [
+      "storyboard_operations",
+      "range",
+      "uk_storyboard_revision",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "22"
+ },
+ "SQL-1347": {
+  "source": "shared/storyboards.py:293",
+  "key": "587c253bf2f4819e9401",
+  "function": "receipt",
+  "baseline": "SQL-1321",
+  "engine": "MySQL",
+  "decision": "分镜任务绑定引用与原版本，迟到回执对账后才能发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_storyboard_revision",
+  "variants": [
+   [
+    "UPDATE storyboard_operations SET state=%s,side_effect_state=%s,result_ref=%s,error_code=%s,failure=%s WHERE task_id=%s AND revision=%s AND lease_token=%s AND (state IN ('reserved','started'))",
+    [
+     [
+      "storyboard_operations",
+      "range",
+      "uk_storyboard_revision",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "7"
+ },
+ "SQL-1348": {
+  "source": "shared/storyboards.py:304",
+  "key": "0e0c55ac51e0dbf9964a",
+  "function": "response_receipt",
+  "baseline": "SQL-1322",
+  "engine": "MySQL",
+  "decision": "分镜任务绑定引用与原版本，迟到回执对账后才能发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_storyboard_revision(task_id=,revision=)",
+  "variants": [
+   [
+    "SELECT model_request_id,response_ref FROM storyboard_operations WHERE task_id=%s AND revision=%s AND lease_token=%s FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "10"
+ },
+ "SQL-1349": {
+  "source": "shared/storyboards.py:317",
+  "key": "2e39dc00f149c45876fe",
+  "function": "response_receipt",
+  "baseline": "SQL-1323",
+  "engine": "MySQL",
+  "decision": "分镜任务绑定引用与原版本，迟到回执对账后才能发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_storyboard_revision",
+  "variants": [
+   [
+    "UPDATE storyboard_operations SET response_ref=%s,side_effect_state='completed' WHERE task_id=%s AND revision=%s AND lease_token=%s",
+    [
+     [
+      "storyboard_operations",
+      "range",
+      "uk_storyboard_revision",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "7"
+ },
+ "SQL-1350": {
+  "source": "shared/storyboards.py:329",
+  "key": "b54ad3eeb849212378f1",
+  "function": "recover_result",
+  "baseline": "SQL-1324",
+  "engine": "MySQL",
+  "decision": "分镜任务绑定引用与原版本，迟到回执对账后才能发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_storyboard_revision(task_id=,revision=)",
+  "variants": [
+   [
+    "SELECT state,result_ref FROM storyboard_operations WHERE task_id=%s AND revision=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-1351": {
+  "source": "shared/storyboards.py:336",
+  "key": "03c294c2f3a616344102",
+  "function": "recover_result",
+  "baseline": "SQL-1325",
+  "engine": "MySQL",
+  "decision": "分镜任务绑定引用与原版本，迟到回执对账后才能发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_storyboard_task",
+  "variants": [
+   [
+    "UPDATE storyboard_tasks SET status=%s,session_ref=%s,artifact_version=%s WHERE task_id=%s AND revision=%s AND is_deleted=0",
+    [
+     [
+      "storyboard_tasks",
+      "range",
+      "uk_storyboard_task",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-1352": {
+  "source": "shared/storyboards.py:348",
+  "key": "f52608da9462ba5aec36",
+  "function": "publish",
+  "baseline": "SQL-1326",
+  "engine": "MySQL",
+  "decision": "分镜任务绑定引用与原版本，迟到回执对账后才能发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_storyboard_revision",
+  "variants": [
+   [
+    "UPDATE storyboard_operations SET state='completed',side_effect_state='completed',result_ref=%s,error_code=NULL,failure=NULL WHERE task_id=%s AND revision=%s AND lease_token=%s AND state='started' AND is_deleted=0",
+    [
+     [
+      "storyboard_operations",
+      "range",
+      "uk_storyboard_revision",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "12"
+ },
+ "SQL-1353": {
+  "source": "shared/storyboards.py:353",
+  "key": "2f9e774badf1a7d7da74",
+  "function": "publish",
+  "baseline": "SQL-1327",
+  "engine": "MySQL",
+  "decision": "分镜任务绑定引用与原版本，迟到回执对账后才能发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_storyboard_task",
+  "variants": [
+   [
+    "UPDATE storyboard_tasks SET status=%s,session_ref=%s,artifact_version=%s WHERE task_id=%s AND revision=%s AND is_deleted=0",
+    [
+     [
+      "storyboard_tasks",
+      "range",
+      "uk_storyboard_task",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "12"
+ },
+ "SQL-1354": {
+  "source": "shared/storyboards.py:367",
+  "key": "d501e9e7810940c726e5",
+  "function": "fail",
+  "baseline": "SQL-1328",
+  "engine": "MySQL",
+  "decision": "分镜任务绑定引用与原版本，迟到回执对账后才能发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_storyboard_task",
+  "variants": [
+   [
+    "UPDATE storyboard_tasks SET status=%s WHERE task_id=%s AND revision=%s AND status='working' AND is_deleted=0",
+    [
+     [
+      "storyboard_tasks",
+      "range",
+      "uk_storyboard_task",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ }
+}

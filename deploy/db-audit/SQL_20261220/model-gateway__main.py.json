@@ -1,0 +1,26 @@
+{
+ "SQL-0120": {
+  "source": "model-gateway/main.py:46",
+  "key": "991202437f07d635e2e3",
+  "function": "grant",
+  "baseline": "SQL-0118",
+  "engine": "MySQL",
+  "decision": "授权按现有账号和权限控制，重放不得扩权。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_sandbox_agent_job(job_id=)",
+  "variants": [
+   [
+    "SELECT auth_harness,auth_model FROM sandbox_agent_jobs WHERE job_id=%s AND execution_id=%s AND capability_hash=%s AND auth_expires_at>UNIX_TIMESTAMP() AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ }
+}

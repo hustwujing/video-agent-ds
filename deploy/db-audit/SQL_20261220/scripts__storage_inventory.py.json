@@ -1,0 +1,975 @@
+{
+ "SQL-0459": {
+  "source": "scripts/storage_inventory.py:41",
+  "key": "759a07a5f2b509725df0",
+  "function": "ReferenceInventory.__init__",
+  "baseline": "SQL-0441",
+  "engine": "SQLite",
+  "decision": "存储盘点的本地集合与检查点可重建，漏项或中断不能授权删除原件。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "CREATE TABLE IF NOT EXISTS refs(namespace TEXT NOT NULL,object_key TEXT NOT NULL,PRIMARY KEY(namespace,object_key));CREATE TABLE IF NOT EXISTS seen(namespace TEXT NOT NULL,object_key TEXT NOT NULL,PRIMARY KEY(namespace,object_key));CREATE TABLE IF NOT EXISTS checkpoints(table_name TEXT PRIMARY KEY,after_id INTEGER NOT NULL,upper_id INTEGER NOT NULL);CREATE TABLE IF NOT EXISTS prefixes(namespace TEXT NOT NULL,prefix TEXT NOT NULL,PRIMARY KEY(namespace,prefix));",
+    "executescript"
+   ]
+  ]
+ },
+ "SQL-0460": {
+  "source": "scripts/storage_inventory.py:46",
+  "key": "701815631979ab041080",
+  "function": "ReferenceInventory.__contains__",
+  "baseline": "SQL-0442",
+  "engine": "SQLite",
+  "decision": "存储盘点的本地集合与检查点可重建，漏项或中断不能授权删除原件。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "SELECT 1 FROM refs WHERE namespace=? AND object_key=?",
+    [
+     [
+      2,
+      0,
+      0,
+      "SEARCH refs USING COVERING INDEX sqlite_autoindex_refs_1 (namespace=? AND object_key=?)"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0461": {
+  "source": "scripts/storage_inventory.py:49",
+  "key": "5b44184b64956c45d773",
+  "function": "ReferenceInventory.__iter__",
+  "baseline": "SQL-0443",
+  "engine": "SQLite",
+  "decision": "存储盘点的本地集合与检查点可重建，漏项或中断不能授权删除原件。参数和函数与逐条复核基线一致，已复验本地实现。 关注 本地证明或盘点需要遍历集合，临时盘和作业总时长取决于数据规模",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "SELECT namespace,object_key FROM refs ORDER BY namespace,object_key",
+    [
+     [
+      3,
+      0,
+      0,
+      "SCAN refs USING COVERING INDEX sqlite_autoindex_refs_1"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0462": {
+  "source": "scripts/storage_inventory.py:89",
+  "key": "04740bebe454a26c50b7",
+  "function": "referenced",
+  "baseline": "SQL-0444",
+  "engine": "SQLite",
+  "decision": "存储盘点的本地集合与检查点可重建，漏项或中断不能授权删除原件。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "SELECT after_id,upper_id FROM checkpoints WHERE table_name=?",
+    [
+     [
+      3,
+      0,
+      0,
+      "SEARCH checkpoints USING INDEX sqlite_autoindex_checkpoints_1 (table_name=?)"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0463": {
+  "source": "scripts/storage_inventory.py:93",
+  "key": "5a698e0ccf692ae14406",
+  "function": "referenced",
+  "baseline": "SQL-0445",
+  "engine": "MySQL",
+  "decision": "存储盘点的本地集合与检查点可重建，漏项或中断不能授权删除原件。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT pk_id AS row_id FROM conversations FORCE INDEX(PRIMARY) ORDER BY pk_id DESC LIMIT 1",
+    [
+     [
+      "conversations",
+      "index",
+      "PRIMARY",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT pk_id AS row_id FROM assets FORCE INDEX(PRIMARY) ORDER BY pk_id DESC LIMIT 1",
+    [
+     [
+      "assets",
+      "index",
+      "PRIMARY",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT pk_id AS row_id FROM media_jobs FORCE INDEX(PRIMARY) ORDER BY pk_id DESC LIMIT 1",
+    [
+     [
+      "media_jobs",
+      "index",
+      "PRIMARY",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT sequence_id AS row_id FROM turns FORCE INDEX(PRIMARY) ORDER BY sequence_id DESC LIMIT 1",
+    [
+     [
+      "turns",
+      "index",
+      "PRIMARY",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT pk_id AS row_id FROM conversation_events FORCE INDEX(PRIMARY) ORDER BY pk_id DESC LIMIT 1",
+    [
+     [
+      "conversation_events",
+      "index",
+      "PRIMARY",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT pk_id AS row_id FROM tool_receipts FORCE INDEX(PRIMARY) ORDER BY pk_id DESC LIMIT 1",
+    [
+     [
+      "tool_receipts",
+      "index",
+      "PRIMARY",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT pk_id AS row_id FROM provider_attempts FORCE INDEX(PRIMARY) ORDER BY pk_id DESC LIMIT 1",
+    [
+     [
+      "provider_attempts",
+      "index",
+      "PRIMARY",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id FROM material_item_versions FORCE INDEX(PRIMARY) ORDER BY id DESC LIMIT 1",
+    [
+     [
+      "material_item_versions",
+      "index",
+      "PRIMARY",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id FROM material_upload_history FORCE INDEX(PRIMARY) ORDER BY id DESC LIMIT 1",
+    [
+     [
+      "material_upload_history",
+      "index",
+      "PRIMARY",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id FROM material_examples FORCE INDEX(PRIMARY) ORDER BY id DESC LIMIT 1",
+    [
+     [
+      "material_examples",
+      "index",
+      "PRIMARY",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT pk_id AS row_id FROM asset_uploads FORCE INDEX(PRIMARY) ORDER BY pk_id DESC LIMIT 1",
+    [
+     [
+      "asset_uploads",
+      "index",
+      "PRIMARY",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id FROM material_search_index_builds FORCE INDEX(PRIMARY) ORDER BY id DESC LIMIT 1",
+    [
+     [
+      "material_search_index_builds",
+      "index",
+      "PRIMARY",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id FROM interaction_gates FORCE INDEX(PRIMARY) ORDER BY id DESC LIMIT 1",
+    [
+     [
+      "interaction_gates",
+      "index",
+      "PRIMARY",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id FROM interaction_receipts FORCE INDEX(PRIMARY) ORDER BY id DESC LIMIT 1",
+    [
+     [
+      "interaction_receipts",
+      "index",
+      "PRIMARY",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id FROM design_review_states FORCE INDEX(PRIMARY) ORDER BY id DESC LIMIT 1",
+    [
+     [
+      "design_review_states",
+      "index",
+      "PRIMARY",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id FROM material_export_jobs FORCE INDEX(PRIMARY) ORDER BY id DESC LIMIT 1",
+    [
+     [
+      "material_export_jobs",
+      "index",
+      "PRIMARY",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id FROM storyboard_tasks FORCE INDEX(PRIMARY) ORDER BY id DESC LIMIT 1",
+    [
+     [
+      "storyboard_tasks",
+      "index",
+      "PRIMARY",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id FROM storyboard_operations FORCE INDEX(PRIMARY) ORDER BY id DESC LIMIT 1",
+    [
+     [
+      "storyboard_operations",
+      "index",
+      "PRIMARY",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id FROM agent_model_policies FORCE INDEX(PRIMARY) ORDER BY id DESC LIMIT 1",
+    [
+     [
+      "agent_model_policies",
+      "index",
+      "PRIMARY",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id FROM agent_prompt_profiles FORCE INDEX(PRIMARY) ORDER BY id DESC LIMIT 1",
+    [
+     [
+      "agent_prompt_profiles",
+      "index",
+      "PRIMARY",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id FROM agent_settings_receipts FORCE INDEX(PRIMARY) ORDER BY id DESC LIMIT 1",
+    [
+     [
+      "agent_settings_receipts",
+      "index",
+      "PRIMARY",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id FROM scriptwriter_tasks FORCE INDEX(PRIMARY) ORDER BY id DESC LIMIT 1",
+    [
+     [
+      "scriptwriter_tasks",
+      "index",
+      "PRIMARY",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id FROM scriptwriter_operations FORCE INDEX(PRIMARY) ORDER BY id DESC LIMIT 1",
+    [
+     [
+      "scriptwriter_operations",
+      "index",
+      "PRIMARY",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id FROM video_analysis_tasks FORCE INDEX(PRIMARY) ORDER BY id DESC LIMIT 1",
+    [
+     [
+      "video_analysis_tasks",
+      "index",
+      "PRIMARY",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id FROM video_analysis_operations FORCE INDEX(PRIMARY) ORDER BY id DESC LIMIT 1",
+    [
+     [
+      "video_analysis_operations",
+      "index",
+      "PRIMARY",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id FROM material_export_transfers FORCE INDEX(PRIMARY) ORDER BY id DESC LIMIT 1",
+    [
+     [
+      "material_export_transfers",
+      "index",
+      "PRIMARY",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "26"
+ },
+ "SQL-0464": {
+  "source": "scripts/storage_inventory.py:96",
+  "key": "66f10488d6ea0f633de1",
+  "function": "referenced",
+  "baseline": "SQL-0446",
+  "engine": "SQLite",
+  "decision": "存储盘点的本地集合与检查点可重建，漏项或中断不能授权删除原件。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "INSERT INTO checkpoints(table_name,after_id,upper_id) VALUES(?,?,?)",
+    [
+     "sqlite opcodes",
+     21
+    ]
+   ]
+  ]
+ },
+ "SQL-0465": {
+  "source": "scripts/storage_inventory.py:99",
+  "key": "17899f22034b8a016ee1",
+  "function": "referenced",
+  "baseline": "SQL-0447",
+  "engine": "MySQL",
+  "decision": "存储盘点的本地集合与检查点可重建，漏项或中断不能授权删除原件。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(pk_id>)",
+  "variants": [
+   [
+    "SELECT pk_id AS row_id,checkpoint,workspace FROM conversations FORCE INDEX(PRIMARY) WHERE pk_id>%s AND pk_id<=%s ORDER BY pk_id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT pk_id AS row_id,object_ref FROM assets FORCE INDEX(PRIMARY) WHERE pk_id>%s AND pk_id<=%s ORDER BY pk_id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT pk_id AS row_id,draft_workspace,payload,result FROM media_jobs FORCE INDEX(PRIMARY) WHERE pk_id>%s AND pk_id<=%s ORDER BY pk_id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT sequence_id AS row_id,payload FROM turns FORCE INDEX(PRIMARY) WHERE sequence_id>%s AND sequence_id<=%s ORDER BY sequence_id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT pk_id AS row_id,payload FROM conversation_events FORCE INDEX(PRIMARY) WHERE pk_id>%s AND pk_id<=%s ORDER BY pk_id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT pk_id AS row_id,result FROM tool_receipts FORCE INDEX(PRIMARY) WHERE pk_id>%s AND pk_id<=%s ORDER BY pk_id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT pk_id AS row_id,receipt FROM provider_attempts FORCE INDEX(PRIMARY) WHERE pk_id>%s AND pk_id<=%s ORDER BY pk_id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id,descriptor FROM material_item_versions FORCE INDEX(PRIMARY) WHERE id>%s AND id<=%s ORDER BY id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id,package_ref FROM material_upload_history FORCE INDEX(PRIMARY) WHERE id>%s AND id<=%s ORDER BY id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id,object_ref FROM material_examples FORCE INDEX(PRIMARY) WHERE id>%s AND id<=%s ORDER BY id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT pk_id AS row_id,object_ref FROM asset_uploads FORCE INDEX(PRIMARY) WHERE pk_id>%s AND pk_id<=%s ORDER BY pk_id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id,encoder_ref FROM material_search_index_builds FORCE INDEX(PRIMARY) WHERE id>%s AND id<=%s ORDER BY id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id,content,response FROM interaction_gates FORCE INDEX(PRIMARY) WHERE id>%s AND id<=%s ORDER BY id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id,result FROM interaction_receipts FORCE INDEX(PRIMARY) WHERE id>%s AND id<=%s ORDER BY id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id,object_ref FROM design_review_states FORCE INDEX(PRIMARY) WHERE id>%s AND id<=%s ORDER BY id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id,result_ref FROM material_export_jobs FORCE INDEX(PRIMARY) WHERE id>%s AND id<=%s ORDER BY id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id,session_ref,effective_settings FROM storyboard_tasks FORCE INDEX(PRIMARY) WHERE id>%s AND id<=%s ORDER BY id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id,input_ref,response_ref,result_ref FROM storyboard_operations FORCE INDEX(PRIMARY) WHERE id>%s AND id<=%s ORDER BY id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id,prompt_ref FROM agent_model_policies FORCE INDEX(PRIMARY) WHERE id>%s AND id<=%s ORDER BY id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id,body_ref FROM agent_prompt_profiles FORCE INDEX(PRIMARY) WHERE id>%s AND id<=%s ORDER BY id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id,result FROM agent_settings_receipts FORCE INDEX(PRIMARY) WHERE id>%s AND id<=%s ORDER BY id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id,session_ref,effective_settings FROM scriptwriter_tasks FORCE INDEX(PRIMARY) WHERE id>%s AND id<=%s ORDER BY id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id,input_ref,response_ref,result_ref FROM scriptwriter_operations FORCE INDEX(PRIMARY) WHERE id>%s AND id<=%s ORDER BY id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id,source,observed_source,effective_settings,artifact_ref FROM video_analysis_tasks FORCE INDEX(PRIMARY) WHERE id>%s AND id<=%s ORDER BY id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id,artifact_ref,result_ref FROM video_analysis_operations FORCE INDEX(PRIMARY) WHERE id>%s AND id<=%s ORDER BY id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT id AS row_id,IF(state='done',NULL,local_ref) AS local_ref,boss_ref FROM material_export_transfers FORCE INDEX(PRIMARY) WHERE id>%s AND id<=%s ORDER BY id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "11"
+ },
+ "SQL-0466": {
+  "source": "scripts/storage_inventory.py:106",
+  "key": "6adf5ea9dc892aafc70a",
+  "function": "referenced",
+  "baseline": "SQL-0448",
+  "engine": "SQLite",
+  "decision": "存储盘点的本地集合与检查点可重建，漏项或中断不能授权删除原件。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "INSERT OR IGNORE INTO refs(namespace,object_key) VALUES(?,?)",
+    [
+     "sqlite opcodes",
+     21
+    ]
+   ]
+  ]
+ },
+ "SQL-0467": {
+  "source": "scripts/storage_inventory.py:107",
+  "key": "0afaa5107abbdfa7e68e",
+  "function": "referenced",
+  "baseline": "SQL-0449",
+  "engine": "SQLite",
+  "decision": "存储盘点的本地集合与检查点可重建，漏项或中断不能授权删除原件。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "UPDATE checkpoints SET after_id=? WHERE table_name=?",
+    [
+     [
+      5,
+      0,
+      0,
+      "SEARCH checkpoints USING INDEX sqlite_autoindex_checkpoints_1 (table_name=?)"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0468": {
+  "source": "scripts/storage_inventory.py:138",
+  "key": "1af24334d96e2224ceb6",
+  "function": "main",
+  "baseline": "SQL-0450",
+  "engine": "SQLite",
+  "decision": "存储盘点的本地集合与检查点可重建，漏项或中断不能授权删除原件。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "DELETE FROM seen",
+    [
+     "sqlite opcodes",
+     6
+    ]
+   ]
+  ]
+ },
+ "SQL-0469": {
+  "source": "scripts/storage_inventory.py:138",
+  "key": "1e7f1bd1483275d5eb1d",
+  "function": "main",
+  "baseline": "SQL-0451",
+  "engine": "SQLite",
+  "decision": "存储盘点的本地集合与检查点可重建，漏项或中断不能授权删除原件。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "DELETE FROM prefixes",
+    [
+     "sqlite opcodes",
+     6
+    ]
+   ]
+  ]
+ },
+ "SQL-0470": {
+  "source": "scripts/storage_inventory.py:141",
+  "key": "b7cfff43b776a94c6c13",
+  "function": "main",
+  "baseline": "SQL-0452",
+  "engine": "SQLite",
+  "decision": "存储盘点的本地集合与检查点可重建，漏项或中断不能授权删除原件。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "SELECT 1 FROM refs WHERE namespace=? LIMIT 1",
+    [
+     [
+      3,
+      0,
+      0,
+      "SEARCH refs USING COVERING INDEX sqlite_autoindex_refs_1 (namespace=?)"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0471": {
+  "source": "scripts/storage_inventory.py:144",
+  "key": "d2dbe0b920d2b66a5979",
+  "function": "main",
+  "baseline": "SQL-0453",
+  "engine": "SQLite",
+  "decision": "存储盘点的本地集合与检查点可重建，漏项或中断不能授权删除原件。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "INSERT OR IGNORE INTO prefixes(namespace,prefix) VALUES(?,?)",
+    [
+     "sqlite opcodes",
+     21
+    ]
+   ]
+  ]
+ },
+ "SQL-0472": {
+  "source": "scripts/storage_inventory.py:146",
+  "key": "835ce7d373b5b45d7f8c",
+  "function": "main",
+  "baseline": "SQL-0454",
+  "engine": "SQLite",
+  "decision": "存储盘点的本地集合与检查点可重建，漏项或中断不能授权删除原件。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "INSERT OR IGNORE INTO prefixes(namespace,prefix) VALUES(?,?)",
+    [
+     "sqlite opcodes",
+     21
+    ]
+   ]
+  ]
+ },
+ "SQL-0473": {
+  "source": "scripts/storage_inventory.py:153",
+  "key": "d0036146b47824b2fdf1",
+  "function": "main",
+  "baseline": "SQL-0455",
+  "engine": "SQLite",
+  "decision": "存储盘点的本地集合与检查点可重建，漏项或中断不能授权删除原件。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "INSERT OR IGNORE INTO prefixes(namespace,prefix) VALUES(?,?)",
+    [
+     "sqlite opcodes",
+     21
+    ]
+   ]
+  ]
+ },
+ "SQL-0474": {
+  "source": "scripts/storage_inventory.py:154",
+  "key": "e3657a56ef238a21c87a",
+  "function": "main",
+  "baseline": "SQL-0456",
+  "engine": "SQLite",
+  "decision": "存储盘点的本地集合与检查点可重建，漏项或中断不能授权删除原件。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "SELECT prefix FROM prefixes WHERE namespace=? ORDER BY prefix",
+    [
+     [
+      3,
+      0,
+      0,
+      "SEARCH prefixes USING COVERING INDEX sqlite_autoindex_prefixes_1 (namespace=?)"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0475": {
+  "source": "scripts/storage_inventory.py:158",
+  "key": "df5281e37d4b681d5bb2",
+  "function": "main",
+  "baseline": "SQL-0457",
+  "engine": "SQLite",
+  "decision": "存储盘点的本地集合与检查点可重建，漏项或中断不能授权删除原件。参数和函数与逐条复核基线一致，已复验本地实现。",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "INSERT OR IGNORE INTO seen(namespace,object_key) VALUES(?,?)",
+    [
+     "sqlite opcodes",
+     21
+    ]
+   ]
+  ]
+ },
+ "SQL-0476": {
+  "source": "scripts/storage_inventory.py:164",
+  "key": "4cfe48a06241dbb707e2",
+  "function": "main",
+  "baseline": "SQL-0458",
+  "engine": "SQLite",
+  "decision": "存储盘点的本地集合与检查点可重建，漏项或中断不能授权删除原件。参数和函数与逐条复核基线一致，已复验本地实现。 关注 本地证明或盘点需要遍历集合，临时盘和作业总时长取决于数据规模",
+  "access": "SQLite 本地执行，见逐分支记录",
+  "variants": [
+   [
+    "SELECT COUNT(*) FROM refs WHERE NOT EXISTS (SELECT 1 FROM seen WHERE seen.namespace=refs.namespace AND seen.object_key=refs.object_key)",
+    [
+     [
+      3,
+      0,
+      0,
+      "SCAN refs"
+     ],
+     [
+      6,
+      0,
+      0,
+      "CORRELATED SCALAR SUBQUERY 1"
+     ],
+     [
+      10,
+      6,
+      0,
+      "SEARCH seen USING COVERING INDEX sqlite_autoindex_seen_1 (namespace=? AND object_key=?)"
+     ]
+    ]
+   ]
+  ]
+ }
+}

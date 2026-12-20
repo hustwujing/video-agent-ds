@@ -1,0 +1,47 @@
+{
+ "SQL-0636": {
+  "source": "shared/director_permissions.py:17",
+  "key": "59cc1000507cf077f930",
+  "function": "snapshot",
+  "baseline": "SQL-0615",
+  "engine": "MySQL",
+  "decision": "审批权限只看当前有效授权，快照须有界。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_approval_run_status",
+  "variants": [
+   [
+    "(SELECT id,status,phase,consumed_job_id,JSON_EXTRACT(scope,'$.version') AS scope_version,LEFT(JSON_UNQUOTE(JSON_EXTRACT(scope,'$.domain')),16) AS domain,JSON_LENGTH(scope,'$.shot_ids') AS target_count,CASE WHEN OCTET_LENGTH(JSON_EXTRACT(scope,'$.shot_ids[0 to 7]'))<=4096 THEN JSON_EXTRACT(scope,'$.shot_ids[0 to 7]') END AS target_ids FROM approvals FORCE INDEX(ix_approval_run_status) WHERE conversation_id=%s AND run_id=%s AND is_deleted=0 AND status=%s ORDER BY pk_id DESC LIMIT %s) UNION ALL (SELECT id,status,phase,consumed_job_id,JSON_EXTRACT(scope,'$.version') AS scope_version,LEFT(JSON_UNQUOTE(JSON_EXTRACT(scope,'$.domain')),16) AS domain,JSON_LENGTH(scope,'$.shot_ids') AS target_count,CASE WHEN OCTET_LENGTH(JSON_EXTRACT(scope,'$.shot_ids[0 to 7]'))<=4096 THEN JSON_EXTRACT(scope,'$.shot_ids[0 to 7]') END AS target_ids FROM approvals FORCE INDEX(ix_approval_run_status) WHERE conversation_id=%s AND run_id=%s AND is_deleted=0 AND status=%s ORDER BY pk_id DESC LIMIT %s) UNION ALL (SELECT id,status,phase,consumed_job_id,JSON_EXTRACT(scope,'$.version') AS scope_version,LEFT(JSON_UNQUOTE(JSON_EXTRACT(scope,'$.domain')),16) AS domain,JSON_LENGTH(scope,'$.shot_ids') AS target_count,CASE WHEN OCTET_LENGTH(JSON_EXTRACT(scope,'$.shot_ids[0 to 7]'))<=4096 THEN JSON_EXTRACT(scope,'$.shot_ids[0 to 7]') END AS target_ids FROM approvals FORCE INDEX(ix_approval_run_status) WHERE conversation_id=%s AND run_id=%s AND is_deleted=0 AND status=%s ORDER BY pk_id DESC LIMIT %s) UNION ALL (SELECT id,status,phase,consumed_job_id,JSON_EXTRACT(scope,'$.version') AS scope_version,LEFT(JSON_UNQUOTE(JSON_EXTRACT(scope,'$.domain')),16) AS domain,JSON_LENGTH(scope,'$.shot_ids') AS target_count,CASE WHEN OCTET_LENGTH(JSON_EXTRACT(scope,'$.shot_ids[0 to 7]'))<=4096 THEN JSON_EXTRACT(scope,'$.shot_ids[0 to 7]') END AS target_ids FROM approvals FORCE INDEX(ix_approval_run_status) WHERE conversation_id=%s AND run_id=%s AND is_deleted=0 AND status=%s ORDER BY pk_id DESC LIMIT %s)",
+    [
+     [
+      "approvals",
+      "ref",
+      "ix_approval_run_status",
+      1,
+      "Using where; Backward index scan"
+     ],
+     [
+      "approvals",
+      "ref",
+      "ix_approval_run_status",
+      1,
+      "Using where; Backward index scan"
+     ],
+     [
+      "approvals",
+      "ref",
+      "ix_approval_run_status",
+      1,
+      "Using where; Backward index scan"
+     ],
+     [
+      "approvals",
+      "ref",
+      "ix_approval_run_status",
+      1,
+      "Using where; Backward index scan"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ }
+}

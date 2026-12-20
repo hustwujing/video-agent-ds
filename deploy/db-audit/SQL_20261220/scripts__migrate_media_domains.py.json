@@ -1,0 +1,274 @@
+{
+ "SQL-0290": {
+  "source": "scripts/migrate_media_domains.py:13",
+  "key": "b5bb8894254975cd03d0",
+  "function": "install",
+  "baseline": "SQL-0278",
+  "engine": "MySQL",
+  "decision": "停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY,catalog_id,name,schema_id,table_id",
+  "variants": [
+   [
+    "SELECT COLUMN_TYPE,IS_NULLABLE,COLUMN_DEFAULT FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='approvals' AND COLUMN_NAME='consumed_job_id' LIMIT 1",
+    [
+     [
+      "cat",
+      "index",
+      "name",
+      1,
+      "Using index"
+     ],
+     [
+      "sch",
+      "eq_ref",
+      "catalog_id",
+      1,
+      "Using index"
+     ],
+     [
+      "tbl",
+      "eq_ref",
+      "schema_id",
+      1,
+      "Using where"
+     ],
+     [
+      "col",
+      "eq_ref",
+      "table_id",
+      1,
+      "Using where"
+     ],
+     [
+      "coll",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      null
+     ],
+     [
+      "cs",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "31"
+ },
+ "SQL-0291": {
+  "source": "scripts/migrate_media_domains.py:20",
+  "key": "16f904ce302a20be449a",
+  "function": "install",
+  "baseline": "SQL-0279",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0292": {
+  "source": "scripts/migrate_media_domains.py:21",
+  "key": "e1e69ad989ffd8439afd",
+  "function": "install",
+  "baseline": "SQL-0280",
+  "engine": "MySQL",
+  "decision": "停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY,catalog_id,name,schema_id,table_id",
+  "variants": [
+   [
+    "SELECT COLUMN_TYPE,IS_NULLABLE,COLUMN_DEFAULT FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='media_jobs' AND COLUMN_NAME='generation_domain' LIMIT 1",
+    [
+     [
+      "cat",
+      "index",
+      "name",
+      1,
+      "Using index"
+     ],
+     [
+      "sch",
+      "eq_ref",
+      "catalog_id",
+      1,
+      "Using index"
+     ],
+     [
+      "tbl",
+      "eq_ref",
+      "schema_id",
+      1,
+      "Using where"
+     ],
+     [
+      "col",
+      "eq_ref",
+      "table_id",
+      1,
+      "Using where"
+     ],
+     [
+      "coll",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      null
+     ],
+     [
+      "cs",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "31"
+ },
+ "SQL-0293": {
+  "source": "scripts/migrate_media_domains.py:28",
+  "key": "6a509b4d09826d5f7f0b",
+  "function": "install",
+  "baseline": "SQL-0281",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0294": {
+  "source": "scripts/migrate_media_domains.py:33",
+  "key": "31d30bb95bb7c9ddbcd2",
+  "function": "install",
+  "baseline": "SQL-0282",
+  "engine": "MySQL",
+  "decision": "停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE media_jobs SET generation_domain='image',mtime=mtime WHERE kind='run_generation' AND generation_domain='video' AND JSON_UNQUOTE(JSON_EXTRACT(payload,'$.phase'))='design'",
+    [
+     [
+      "media_jobs",
+      "index",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "30"
+ },
+ "SQL-0295": {
+  "source": "scripts/migrate_media_domains.py:36",
+  "key": "03b87a865b59871ecc65",
+  "function": "install",
+  "baseline": "SQL-0283",
+  "engine": "MySQL",
+  "decision": "停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY,catalog_id,index_id,name,schema_id,schema_name,table_id",
+  "variants": [
+   [
+    "SELECT COLUMN_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='provider_attempts' AND INDEX_NAME=%s ORDER BY SEQ_IN_INDEX LIMIT 4",
+    [
+     [
+      "cat",
+      "index",
+      "name",
+      1,
+      "Using index; Using temporary; Using filesort"
+     ],
+     [
+      "sch",
+      "eq_ref",
+      "catalog_id",
+      1,
+      "Using index"
+     ],
+     [
+      "tbl",
+      "eq_ref",
+      "schema_id",
+      1,
+      "Using where"
+     ],
+     [
+      "idx",
+      "eq_ref",
+      "table_id",
+      1,
+      "Using where"
+     ],
+     [
+      "coll",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using index"
+     ],
+     [
+      "icu",
+      "ref",
+      "index_id",
+      4,
+      "Using where"
+     ],
+     [
+      "col",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      null
+     ],
+     [
+      "stat",
+      "eq_ref",
+      "schema_name",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "62"
+ },
+ "SQL-0296": {
+  "source": "scripts/migrate_media_domains.py:42",
+  "key": "3a4ff92daf9c0729656e",
+  "function": "install",
+  "baseline": "SQL-0284",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0297": {
+  "source": "scripts/migrate_media_domains.py:43",
+  "key": "5db11d3f7feb571cb332",
+  "function": "install",
+  "baseline": "SQL-0285",
+  "engine": "MySQL",
+  "decision": "停写核对已有定义、版本和索引顺序，DDL 失败走阶段恢复。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_media_queue_usage(category)",
+  "variants": [
+   [
+    "INSERT INTO media_queue_usage(category,running_count,is_deleted) VALUES('image_generation',0,0) ON DUPLICATE KEY UPDATE is_deleted=0",
+    [
+     [
+      "media_queue_usage",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "31"
+ }
+}

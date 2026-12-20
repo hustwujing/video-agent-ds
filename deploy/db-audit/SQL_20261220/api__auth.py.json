@@ -1,0 +1,86 @@
+{
+ "SQL-0002": {
+  "source": "api/auth.py:47",
+  "key": "33b0c58d5e6dc917c455",
+  "function": "owner",
+  "baseline": "SQL-0002",
+  "engine": "MySQL",
+  "decision": "身份与会话必须有效，禁止跨 owner 复用锁或结果。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_login_token(token_hash=)",
+  "variants": [
+   [
+    "SELECT owner_id,UNIX_TIMESTAMP(expires) AS expires_at,expires<=NOW(6) AS expired,is_deleted FROM login_sessions WHERE token_hash=%s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "70"
+ },
+ "SQL-0003": {
+  "source": "api/auth.py:81",
+  "key": "28a3777c6f2563346ca6",
+  "function": "conversation",
+  "baseline": "SQL-0003",
+  "engine": "MySQL",
+  "decision": "身份与会话必须有效，禁止跨 owner 复用锁或结果。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=) / ix_owner_created(owner_id=,is_deleted=) / ix_conversation_owner_lease(owner_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT * FROM conversations WHERE id=%s AND owner_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT * FROM conversations WHERE id=%s AND owner_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT id,next_seq FROM conversations WHERE id=%s AND owner_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ],
+   [
+    "SELECT id,next_seq FROM conversations WHERE id=%s AND owner_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "111"
+ }
+}

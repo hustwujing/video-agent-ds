@@ -1,0 +1,299 @@
+{
+ "SQL-0340": {
+  "source": "scripts/migrate_shooting_v3.py:32",
+  "key": "a528b3ba7960d1dbd08a",
+  "function": "install_distributed_schema",
+  "baseline": "SQL-0328",
+  "engine": "control",
+  "decision": "停写迁移。每页 100 个身份及精确版本，最多 LIBRARY_MAX_ITEMS 项，重置分 500 一页。发布必须保持单修订原子性，旧键、归属、创建时间、版本递增均须核对。",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0341": {
+  "source": "scripts/migrate_shooting_v3.py:61",
+  "key": "5e9816fd1557b3d20283",
+  "function": "load_current",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "停写迁移。每页 100 个身份及精确版本，最多 LIBRARY_MAX_ITEMS 项，重置分 500 一页。发布必须保持单修订原子性，旧键、归属、创建时间、版本递增均须核对。",
+  "access": "idx_material_list",
+  "variants": [
+   [
+    "SELECT id,item_key,kind,slug,entity_id,owner_id,ctime,current_version FROM material_items WHERE is_deleted=0 AND id>%s ORDER BY id LIMIT 100",
+    [
+     [
+      "material_items",
+      "ref",
+      "idx_material_list",
+      1,
+      "Using index condition; Using filesort"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0342": {
+  "source": "scripts/migrate_shooting_v3.py:72",
+  "key": "291c7787cbd71588ef78",
+  "function": "load_current",
+  "baseline": "SQL-0330",
+  "engine": "MySQL",
+  "decision": "停写迁移。每页 100 个身份及精确版本，最多 LIBRARY_MAX_ITEMS 项，重置分 500 一页。发布必须保持单修订原子性，旧键、归属、创建时间、版本递增均须核对。",
+  "access": "uk_material_item_version",
+  "variants": [
+   [
+    "SELECT item_id,item_version,descriptor FROM material_item_versions WHERE (item_id,item_version) IN ((%s,%s),(%s,%s)) AND is_deleted=0",
+    [
+     [
+      "material_item_versions",
+      "range",
+      "uk_material_item_version",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0343": {
+  "source": "scripts/migrate_shooting_v3.py:146",
+  "key": "9506e7e03b6066557121",
+  "function": "assert_quiescent",
+  "baseline": "SQL-0331",
+  "engine": "MySQL",
+  "decision": "停写迁移。每页 100 个身份及精确版本，最多 LIBRARY_MAX_ITEMS 项，重置分 500 一页。发布必须保持单修订原子性，旧键、归属、创建时间、版本递增均须核对。",
+  "access": "ix_media_claim",
+  "variants": [
+   [
+    "SELECT COUNT(*) AS n FROM media_jobs WHERE status IN ('queued','running') AND is_deleted=0",
+    [
+     [
+      "media_jobs",
+      "index",
+      "ix_media_claim",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0344": {
+  "source": "scripts/migrate_shooting_v3.py:150",
+  "key": "bd3ed90844218e89ec8c",
+  "function": "assert_quiescent",
+  "baseline": "SQL-0332",
+  "engine": "MySQL",
+  "decision": "停写迁移。每页 100 个身份及精确版本，最多 LIBRARY_MAX_ITEMS 项，重置分 500 一页。发布必须保持单修订原子性，旧键、归属、创建时间、版本递增均须核对。",
+  "access": "idx_material_task_active",
+  "variants": [
+   [
+    "SELECT COUNT(*) AS n FROM material_task_refs WHERE active=1 AND is_deleted=0",
+    [
+     [
+      "material_task_refs",
+      "ref",
+      "idx_material_task_active",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0345": {
+  "source": "scripts/migrate_shooting_v3.py:158",
+  "key": "0f013463dbfa38953cca",
+  "function": "reset_runtime_protocol",
+  "baseline": "SQL-0333",
+  "engine": "MySQL",
+  "decision": "停写迁移。每页 100 个身份及精确版本，最多 LIBRARY_MAX_ITEMS 项，重置分 500 一页。发布必须保持单修订原子性，旧键、归属、创建时间、版本递增均须核对。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT id,item_id,item_version FROM conversation_material_refs WHERE is_deleted=0 AND id>%s ORDER BY id LIMIT 500 FOR UPDATE",
+    [
+     [
+      "conversation_material_refs",
+      "index",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0346": {
+  "source": "scripts/migrate_shooting_v3.py:166",
+  "key": "08f94905d8a3bcc171a9",
+  "function": "reset_runtime_protocol",
+  "baseline": "SQL-0334",
+  "engine": "MySQL",
+  "decision": "停写迁移。每页 100 个身份及精确版本，最多 LIBRARY_MAX_ITEMS 项，重置分 500 一页。发布必须保持单修订原子性，旧键、归属、创建时间、版本递增均须核对。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE conversation_material_refs SET is_deleted=1,mtime=NOW(6) WHERE id IN (%s,%s)",
+    [
+     [
+      "conversation_material_refs",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0347": {
+  "source": "scripts/migrate_shooting_v3.py:171",
+  "key": "a842c9ed4edeea8a6c5d",
+  "function": "reset_runtime_protocol",
+  "baseline": "SQL-0335",
+  "engine": "MySQL",
+  "decision": "停写迁移。每页 100 个身份及精确版本，最多 LIBRARY_MAX_ITEMS 项，重置分 500 一页。发布必须保持单修订原子性，旧键、归属、创建时间、版本递增均须核对。",
+  "access": "ix_approval_status",
+  "variants": [
+   [
+    "UPDATE approvals SET status='invalidated',mtime=NOW(6) WHERE status IN ('pending','approved') AND is_deleted=0",
+    [
+     [
+      "approvals",
+      "range",
+      "ix_approval_status",
+      2,
+      "Using where; Using temporary"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0348": {
+  "source": "scripts/migrate_shooting_v3.py:173",
+  "key": "86d2ad856f4fbba98ef1",
+  "function": "reset_runtime_protocol",
+  "baseline": "SQL-0336",
+  "engine": "MySQL",
+  "decision": "停写迁移。每页 100 个身份及精确版本，最多 LIBRARY_MAX_ITEMS 项，重置分 500 一页。发布必须保持单修订原子性，旧键、归属、创建时间、版本递增均须核对。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE conversations SET checkpoint=NULL,active_run=NULL,library_revision=NULL,lease=NULL,lease_until=NULL,director_turn_id=NULL,director_cancel_requested=NULL,mtime=NOW(6) WHERE is_deleted=0",
+    [
+     [
+      "conversations",
+      "index",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0349": {
+  "source": "scripts/migrate_shooting_v3.py:194",
+  "key": "ec1b93788b318aa15554",
+  "function": "publish",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "停写迁移。每页 100 个身份及精确版本，最多 LIBRARY_MAX_ITEMS 项，重置分 500 一页。发布必须保持单修订原子性，旧键、归属、创建时间、版本递增均须核对。",
+  "access": "idx_material_list",
+  "variants": [
+   [
+    "SELECT id,item_key,kind,slug,owner_id,ctime,current_version FROM material_items WHERE is_deleted=0 AND id>%s ORDER BY id LIMIT 100",
+    [
+     [
+      "material_items",
+      "ref",
+      "idx_material_list",
+      1,
+      "Using index condition; Using filesort"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0350": {
+  "source": "scripts/migrate_shooting_v3.py:213",
+  "key": "cf95cbc5db37591dd968",
+  "function": "publish",
+  "baseline": "SQL-0338",
+  "engine": "MySQL",
+  "decision": "停写迁移。每页 100 个身份及精确版本，最多 LIBRARY_MAX_ITEMS 项，重置分 500 一页。发布必须保持单修订原子性，旧键、归属、创建时间、版本递增均须核对。",
+  "access": "uk_material_release_scope",
+  "variants": [
+   [
+    "SELECT current_revision,item_count,kind_counts,search_document_count FROM material_release_state WHERE scope_key='global' AND is_deleted=0",
+    [
+     [
+      "material_release_state",
+      "const",
+      "uk_material_release_scope",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0351": {
+  "source": "scripts/migrate_shooting_v3.py:215",
+  "key": "540c79180bc4a5b5b716",
+  "function": "publish",
+  "baseline": "SQL-0339",
+  "engine": "MySQL",
+  "decision": "停写迁移。每页 100 个身份及精确版本，最多 LIBRARY_MAX_ITEMS 项，重置分 500 一页。发布必须保持单修订原子性，旧键、归属、创建时间、版本递增均须核对。",
+  "access": "uk_material_slug",
+  "variants": [
+   [
+    "SELECT COUNT(*) AS n FROM material_items WHERE kind='blueprint' AND is_deleted=0 AND JSON_UNQUOTE(JSON_EXTRACT(metadata,'$.schema_version'))<>'template.blueprint/v3'",
+    [
+     [
+      "material_items",
+      "ref",
+      "uk_material_slug",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0352": {
+  "source": "scripts/migrate_shooting_v3.py:217",
+  "key": "229758a2cdf82ef8df1a",
+  "function": "publish",
+  "baseline": "SQL-0340",
+  "engine": "MySQL",
+  "decision": "停写迁移。每页 100 个身份及精确版本，最多 LIBRARY_MAX_ITEMS 项，重置分 500 一页。发布必须保持单修订原子性，旧键、归属、创建时间、版本递增均须核对。",
+  "access": "idx_material_task_active",
+  "variants": [
+   [
+    "SELECT COUNT(*) AS n FROM material_task_refs WHERE active=1 AND is_deleted=0",
+    [
+     [
+      "material_task_refs",
+      "ref",
+      "idx_material_task_active",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ }
+}

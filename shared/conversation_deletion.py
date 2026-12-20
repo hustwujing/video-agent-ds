@@ -39,6 +39,8 @@ def _page(cur, conversation_id, table, key, after, batch):
     if (table,key) not in TABLES:
         raise ValueError('Unknown conversation deletion page')
     page_index=PAGE_INDEX.get(table)
+    if table in {'conversation_events','media_jobs','approvals','conversation_workspace_files'}:
+        page_index='ix_archive_'+table
     hint=f' FORCE INDEX({page_index})' if page_index else ''
     cur.execute(f'SELECT {key} AS pk FROM {table}{hint} WHERE conversation_id=%s AND is_deleted=0 '
                 f'AND {key}>%s ORDER BY {key} LIMIT %s',(conversation_id,after,batch))
@@ -123,9 +125,10 @@ def process_one():
         if index is None:raise RuntimeError('Unknown conversation deletion table')
         table,key=TABLES[index]
         ids=_page(cur,job['conversation_id'],table,key,job['last_pk'],batch)
-        # Only one extra indexed probe, and never more than one nonempty page.
+        # At most four empty probes and one nonempty page per transaction.
         # The next table has its own primary key space.
-        if not ids and table in PAGE_INDEX and index+1<len(TABLES) and TABLES[index+1][0] in PAGE_INDEX:
+        stop = min(index + 4, len(TABLES) - 1)
+        while not ids and index < stop and table in PAGE_INDEX and TABLES[index+1][0] in PAGE_INDEX:
             index+=1
             table,key=TABLES[index]
             ids=_page(cur,job['conversation_id'],table,key,0,batch)

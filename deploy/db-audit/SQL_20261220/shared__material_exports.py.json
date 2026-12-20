@@ -1,0 +1,1007 @@
+{
+ "SQL-0816": {
+  "source": "shared/material_exports.py:61",
+  "key": "e1ac3401ba7646e28887",
+  "function": "latest_revocation",
+  "baseline": "SQL-0795",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_revocation_active",
+  "variants": [
+   [
+    "SELECT id FROM material_revocations FORCE INDEX(idx_material_revocation_active) WHERE is_deleted=0 ORDER BY id DESC LIMIT 1",
+    [
+     [
+      "material_revocations",
+      "ref",
+      "idx_material_revocation_active",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "8"
+ },
+ "SQL-0817": {
+  "source": "shared/material_exports.py:67",
+  "key": "aba56ffcbfabca03c616",
+  "function": "guard",
+  "baseline": "SQL-0796",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_export_control",
+  "variants": [
+   [
+    "SELECT id FROM material_export_control WHERE scope_key='global' AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      "material_export_control",
+      "const",
+      "uk_export_control",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "100"
+ },
+ "SQL-0818": {
+  "source": "shared/material_exports.py:85",
+  "key": "5715615510810f25a062",
+  "function": "submit_row",
+  "baseline": "SQL-0797",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_export_request(owner_id=,request_key=) / idx_export_owner(owner_id=)",
+  "variants": [
+   [
+    "SELECT id,job_key,owner_id,scope,selection,revision,upper_item_id,revocation_id,status,phase,cancel_requested,total,processed,byte_count,result_ref,error,lease,lease_until,deadline_at,ctime,completed_at,request_hash,is_deleted FROM material_export_jobs WHERE owner_id=%s AND request_key=%s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "65"
+ },
+ "SQL-0819": {
+  "source": "shared/material_exports.py:93",
+  "key": "fc53e6386f261b07bb68",
+  "function": "submit_row",
+  "baseline": "SQL-0798",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_export_active",
+  "variants": [
+   [
+    "SELECT owner_id FROM material_export_jobs FORCE INDEX(idx_export_active) WHERE active=1 ORDER BY id LIMIT %s",
+    [
+     [
+      "material_export_jobs",
+      "ref",
+      "idx_export_active",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "62"
+ },
+ "SQL-0820": {
+  "source": "shared/material_exports.py:103",
+  "key": "d2322ac8e77b43078b21",
+  "function": "submit_row",
+  "baseline": "SQL-0799",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_release_scope",
+  "variants": [
+   [
+    "SELECT current_revision,item_count FROM material_release_state WHERE scope_key='global' AND is_deleted=0 FOR SHARE",
+    [
+     [
+      "material_release_state",
+      "const",
+      "uk_material_release_scope",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "55"
+ },
+ "SQL-0821": {
+  "source": "shared/material_exports.py:105",
+  "key": "30a15f4b9eac627949cb",
+  "function": "submit_row",
+  "baseline": "SQL-0800",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT id FROM material_items FORCE INDEX(PRIMARY) ORDER BY id DESC LIMIT 1",
+    [
+     [
+      "material_items",
+      "index",
+      "PRIMARY",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "55"
+ },
+ "SQL-0822": {
+  "source": "shared/material_exports.py:109",
+  "key": "46025c62b59cd2a8d426",
+  "function": "submit_row",
+  "baseline": "SQL-0801",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_item_key",
+  "variants": [
+   [
+    "SELECT id FROM material_items FORCE INDEX(uk_material_item_key) WHERE item_key IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "material_items",
+      "range",
+      "uk_material_item_key",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0823": {
+  "source": "shared/material_exports.py:118",
+  "key": "1910c3bdaae549696415",
+  "function": "submit_row",
+  "baseline": "SQL-0802",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "SELECT id FROM material_revocations ORDER BY id DESC LIMIT 1",
+    [
+     [
+      "material_revocations",
+      "index",
+      "PRIMARY",
+      1,
+      "Backward index scan; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "55"
+ },
+ "SQL-0824": {
+  "source": "shared/material_exports.py:121",
+  "key": "65188878747494e7a063",
+  "function": "submit_row",
+  "baseline": "SQL-0803",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_export_job(job_key) / uk_export_request(owner_id,request_key) / uk_export_active_owner(active_owner)",
+  "variants": [
+   [
+    "INSERT INTO material_export_jobs(job_key,owner_id,request_key,request_hash,scope,selection,revision,upper_item_id,revocation_id,total) VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+    [
+     [
+      "material_export_jobs",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "55"
+ },
+ "SQL-0825": {
+  "source": "shared/material_exports.py:125",
+  "key": "f10af587c7f590c1b95d",
+  "function": "submit_row",
+  "baseline": "SQL-0804",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_export_job(job_key=)",
+  "variants": [
+   [
+    "SELECT id,job_key,owner_id,scope,selection,revision,upper_item_id,revocation_id,status,phase,cancel_requested,total,processed,byte_count,result_ref,error,lease,lease_until,deadline_at,ctime,completed_at FROM material_export_jobs WHERE job_key=%s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "55"
+ },
+ "SQL-0826": {
+  "source": "shared/material_exports.py:131",
+  "key": "1caf2e6533852b341cc8",
+  "function": "get",
+  "baseline": "SQL-0805",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_export_job(job_key=) / idx_export_owner(owner_id=,is_deleted=) / uk_export_request(owner_id=)",
+  "variants": [
+   [
+    "SELECT id,job_key,owner_id,scope,selection,revision,upper_item_id,revocation_id,status,phase,cancel_requested,total,processed,byte_count,result_ref,error,lease,lease_until,deadline_at,ctime,completed_at FROM material_export_jobs WHERE owner_id=%s AND job_key=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "70"
+ },
+ "SQL-0827": {
+  "source": "shared/material_exports.py:141",
+  "key": "9e07f50b60a68938abf7",
+  "function": "listing",
+  "baseline": "SQL-0806",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_export_owner",
+  "variants": [
+   [
+    "SELECT id,job_key,owner_id,scope,selection,revision,upper_item_id,revocation_id,status,phase,cancel_requested,total,processed,byte_count,result_ref,error,lease,lease_until,deadline_at,ctime,completed_at FROM material_export_jobs FORCE INDEX(idx_export_owner) WHERE owner_id=%s AND is_deleted=0 AND id<%s ORDER BY id DESC LIMIT %s",
+    [
+     [
+      "material_export_jobs",
+      "range",
+      "idx_export_owner",
+      1,
+      "Using index condition; Backward index scan"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0828": {
+  "source": "shared/material_exports.py:161",
+  "key": "83911e7610c3794480f4",
+  "function": "cancel_row",
+  "baseline": "SQL-0807",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_export_job(job_key=) / idx_export_owner(owner_id=,is_deleted=) / uk_export_request(owner_id=)",
+  "variants": [
+   [
+    "SELECT id,job_key,owner_id,scope,selection,revision,upper_item_id,revocation_id,status,phase,cancel_requested,total,processed,byte_count,result_ref,error,lease,lease_until,deadline_at,ctime,completed_at FROM material_export_jobs WHERE owner_id=%s AND job_key=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "10"
+ },
+ "SQL-0829": {
+  "source": "shared/material_exports.py:166",
+  "key": "536570fe3256bcd03b5b",
+  "function": "cancel_row",
+  "baseline": "SQL-0808",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE material_export_jobs SET status='cancelled',phase='cancelled',cancel_requested=1,completed_at=NOW(6) WHERE id=%s",
+    [
+     [
+      "material_export_jobs",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-0830": {
+  "source": "shared/material_exports.py:168",
+  "key": "05a28e0ce5f68f795929",
+  "function": "cancel_row",
+  "baseline": "SQL-0809",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE material_export_jobs SET cancel_requested=1 WHERE id=%s",
+    [
+     [
+      "material_export_jobs",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0831": {
+  "source": "shared/material_exports.py:169",
+  "key": "fba2796c2c1816495452",
+  "function": "cancel_row",
+  "baseline": "SQL-0810",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id=)",
+  "variants": [
+   [
+    "SELECT id,job_key,owner_id,scope,selection,revision,upper_item_id,revocation_id,status,phase,cancel_requested,total,processed,byte_count,result_ref,error,lease,lease_until,deadline_at,ctime,completed_at FROM material_export_jobs WHERE id=%s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "9"
+ },
+ "SQL-0832": {
+  "source": "shared/material_exports.py:182",
+  "key": "bbb1a08c554e789585da",
+  "function": "claim",
+  "baseline": "SQL-0811",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_export_lease,idx_export_queue",
+  "variants": [
+   [
+    "(SELECT id FROM material_export_jobs FORCE INDEX(idx_export_queue) WHERE status='queued' AND is_deleted=0 ORDER BY id LIMIT 1) UNION ALL (SELECT id FROM material_export_jobs FORCE INDEX(idx_export_lease) WHERE status='running' AND is_deleted=0 AND lease_until<=NOW(6) ORDER BY lease_until,id LIMIT 1)",
+    [
+     [
+      "material_export_jobs",
+      "ref",
+      "idx_export_queue",
+      1,
+      "Using index"
+     ],
+     [
+      "material_export_jobs",
+      "index",
+      "idx_export_lease",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "51"
+ },
+ "SQL-0833": {
+  "source": "shared/material_exports.py:189",
+  "key": "ba1b8ee6de508b894c14",
+  "function": "claim",
+  "baseline": "SQL-0812",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_export_lease",
+  "variants": [
+   [
+    "SELECT id,job_key FROM material_export_jobs FORCE INDEX(idx_export_lease) WHERE status='running' AND is_deleted=0 AND lease_until<=NOW(6) ORDER BY lease_until,id LIMIT %s",
+    [
+     [
+      "material_export_jobs",
+      "range",
+      "idx_export_lease",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "47"
+ },
+ "SQL-0834": {
+  "source": "shared/material_exports.py:193",
+  "key": "20905224461d0a2f43d1",
+  "function": "claim",
+  "baseline": "SQL-0813",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE material_export_jobs SET status=IF(cancel_requested=1,'cancelled','failed'),phase=IF(cancel_requested=1,'cancelled','failed'),error=%s,completed_at=NOW(6),lease=NULL,lease_until=NULL WHERE id IN (%s,%s) AND status='running' AND lease_until<=NOW(6)",
+    [
+     [
+      "material_export_jobs",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0835": {
+  "source": "shared/material_exports.py:198",
+  "key": "a1dbd7413ac6ccb59ca9",
+  "function": "claim",
+  "baseline": "SQL-0814",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_export_transfer_job",
+  "variants": [
+   [
+    "UPDATE material_export_transfers SET state=IF(local_ref IS NULL,'done','queued'),discard=1,next_at=NOW(6)+INTERVAL %s SECOND WHERE job_key IN (%s,%s) AND state='packing'",
+    [
+     [
+      "material_export_transfers",
+      "range",
+      "uk_export_transfer_job",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0836": {
+  "source": "shared/material_exports.py:200",
+  "key": "771177a3fabbc55f6828",
+  "function": "claim",
+  "baseline": "SQL-0815",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_export_queue",
+  "variants": [
+   [
+    "SELECT id FROM material_export_jobs FORCE INDEX(idx_export_queue) WHERE status='running' AND is_deleted=0 ORDER BY id LIMIT %s",
+    [
+     [
+      "material_export_jobs",
+      "ref",
+      "idx_export_queue",
+      1,
+      "Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "47"
+ },
+ "SQL-0837": {
+  "source": "shared/material_exports.py:203",
+  "key": "210f2e4c29b7656f8e59",
+  "function": "claim",
+  "baseline": "SQL-0816",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_export_queue",
+  "variants": [
+   [
+    "SELECT id,job_key,owner_id,scope,selection,revision,upper_item_id,revocation_id,status,phase,cancel_requested,total,processed,byte_count,result_ref,error,lease,lease_until,deadline_at,ctime,completed_at FROM material_export_jobs FORCE INDEX(idx_export_queue) WHERE status='queued' AND is_deleted=0 ORDER BY id LIMIT 1 FOR UPDATE",
+    [
+     [
+      "material_export_jobs",
+      "ref",
+      "idx_export_queue",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "47"
+ },
+ "SQL-0838": {
+  "source": "shared/material_exports.py:210",
+  "key": "ac5e80f038ac39ca533e",
+  "function": "claim",
+  "baseline": "SQL-0817",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE material_export_jobs SET status='running',phase='packing',lease=%s,lease_until=NOW(6)+INTERVAL %s SECOND,started_at=NOW(6),deadline_at=NOW(6)+INTERVAL %s SECOND WHERE id=%s",
+    [
+     [
+      "material_export_jobs",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "41"
+ },
+ "SQL-0839": {
+  "source": "shared/material_exports.py:212",
+  "key": "8a7109c9728256c90e9a",
+  "function": "claim",
+  "baseline": "SQL-0818",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id=)",
+  "variants": [
+   [
+    "SELECT id,job_key,owner_id,scope,selection,revision,upper_item_id,revocation_id,status,phase,cancel_requested,total,processed,byte_count,result_ref,error,lease,lease_until,deadline_at,ctime,completed_at FROM material_export_jobs WHERE id=%s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "41"
+ },
+ "SQL-0840": {
+  "source": "shared/material_exports.py:218",
+  "key": "9c03223f552643184467",
+  "function": "heartbeat",
+  "baseline": "SQL-0819",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE material_export_jobs SET lease_until=NOW(6)+INTERVAL %s SECOND WHERE id=%s AND lease=%s AND status='running' AND is_deleted=0 AND cancel_requested=0 AND lease_until>NOW(6) AND deadline_at>NOW(6)",
+    [
+     [
+      "material_export_jobs",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "30"
+ },
+ "SQL-0841": {
+  "source": "shared/material_exports.py:225",
+  "key": "5ae92081be93e08e1b53",
+  "function": "progress",
+  "baseline": "SQL-0820",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE material_export_jobs SET processed=%s,byte_count=%s,phase=%s WHERE id=%s AND lease=%s AND status='running' AND is_deleted=0 AND cancel_requested=0 AND lease_until>NOW(6) AND deadline_at>NOW(6)",
+    [
+     [
+      "material_export_jobs",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0842": {
+  "source": "shared/material_exports.py:229",
+  "key": "42aea2ef0f9add32930f",
+  "function": "progress",
+  "baseline": "SQL-0821",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id=) / idx_export_queue(status=,is_deleted=,id=) / idx_export_lease(status=,is_deleted=,lease_until>)",
+  "variants": [
+   [
+    "SELECT id FROM material_export_jobs WHERE id=%s AND lease=%s AND status='running' AND is_deleted=0 AND cancel_requested=0 AND lease_until>NOW(6) AND deadline_at>NOW(6)",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0843": {
+  "source": "shared/material_exports.py:237",
+  "key": "8c7b5e7ebbe0116ebae2",
+  "function": "finish",
+  "baseline": "SQL-0822",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id=) / idx_export_queue(status=,is_deleted=,id=) / idx_export_lease(status=,is_deleted=,lease_until>)",
+  "variants": [
+   [
+    "SELECT job_key,cancel_requested,deadline_at>NOW(6) AS timely FROM material_export_jobs WHERE id=%s AND lease=%s AND status='running' AND is_deleted=0 AND lease_until>NOW(6) FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "37"
+ },
+ "SQL-0844": {
+  "source": "shared/material_exports.py:244",
+  "key": "59b435f9a4a945f37ce2",
+  "function": "finish",
+  "baseline": "SQL-0823",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE material_export_jobs SET status=%s,phase=%s,result_ref=%s,error=%s,completed_at=NOW(6),lease=NULL,lease_until=NULL WHERE id=%s AND lease=%s",
+    [
+     [
+      "material_export_jobs",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "34"
+ },
+ "SQL-0845": {
+  "source": "shared/material_exports.py:254",
+  "key": "7505556e48aeba6dbc8f",
+  "function": "check_revocations",
+  "baseline": "SQL-0824",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_revocation_active",
+  "variants": [
+   [
+    "SELECT id FROM material_revocations FORCE INDEX(idx_material_revocation_active) WHERE id>%s AND is_deleted=0 ORDER BY id LIMIT 1",
+    [
+     [
+      "material_revocations",
+      "index",
+      "idx_material_revocation_active",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "31"
+ },
+ "SQL-0846": {
+  "source": "shared/material_exports.py:259",
+  "key": "30de112cb05e4110ecf5",
+  "function": "check_revocations",
+  "baseline": "SQL-0825",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_revocation_export",
+  "variants": [
+   [
+    "SELECT item_id,item_version FROM material_revocations FORCE INDEX(idx_material_revocation_export) WHERE item_id IN (%s,%s) AND is_deleted=0 LIMIT %s",
+    [
+     [
+      "material_revocations",
+      "index",
+      "idx_material_revocation_export",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0847": {
+  "source": "shared/material_exports.py:278",
+  "key": "9033997bf08f55b76804",
+  "function": "source_page",
+  "baseline": "SQL-0826",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id>)",
+  "variants": [
+   [
+    "SELECT id FROM material_items FORCE INDEX(PRIMARY) WHERE id>%s AND id<=%s ORDER BY id LIMIT %s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-0848": {
+  "source": "shared/material_exports.py:283",
+  "key": "25eb4f61efcccd4bb733",
+  "function": "source_page",
+  "baseline": "SQL-0827",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "idx_material_change_snapshot",
+  "variants": [
+   [
+    "(SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1) UNION ALL (SELECT item_id,item_version,action FROM material_release_changes FORCE INDEX(idx_material_change_snapshot) WHERE item_id=%s AND is_deleted=0 AND revision<=%s ORDER BY revision DESC,change_seq DESC LIMIT 1)",
+    [
+     [
+      "material_release_changes",
+      "range",
+      "idx_material_change_snapshot",
+      1,
+      "Using index condition; Backward index scan"
+     ],
+     [
+      "material_release_changes",
+      "range",
+      "idx_material_change_snapshot",
+      1,
+      "Using index condition; Backward index scan"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0849": {
+  "source": "shared/material_exports.py:293",
+  "key": "a4399438256c8d69d621",
+  "function": "source_page",
+  "baseline": "SQL-0828",
+  "engine": "MySQL",
+  "decision": "导出按账号与请求去重，领取有租约，取消、撤销和终态必须对账。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_item_version",
+  "variants": [
+   [
+    "SELECT item_id,item_version,JSON_EXTRACT(descriptor,'$.package_ref') AS package_ref,JSON_UNQUOTE(JSON_EXTRACT(descriptor,'$.kind')) AS kind,JSON_UNQUOTE(JSON_EXTRACT(descriptor,'$.slug')) AS slug,JSON_UNQUOTE(JSON_EXTRACT(descriptor,'$.title')) AS title,JSON_UNQUOTE(JSON_EXTRACT(descriptor,'$.id')) AS item_key FROM material_item_versions FORCE INDEX(uk_material_item_version) WHERE (item_id,item_version) IN ((%s,%s),(%s,%s)) AND is_deleted=0",
+    [
+     [
+      "material_item_versions",
+      "range",
+      "uk_material_item_version",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0850": {
+  "source": "shared/material_exports.py:340",
+  "key": "f208fb657ca25ef17d7c",
+  "function": "require_ready",
+  "baseline": "SQL-0829",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。启动时按结构和索引校验导出协议",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "154"
+ },
+ "SQL-0851": {
+  "source": "shared/material_exports.py:349",
+  "key": "d1226a8f92caec997406",
+  "function": "require_ready",
+  "baseline": "SQL-0830",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。启动时按结构和索引校验导出协议",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "22"
+ },
+ "SQL-0852": {
+  "source": "shared/material_exports.py:356",
+  "key": "8c4da68887f7788bf9dc",
+  "function": "require_ready",
+  "baseline": "SQL-0831",
+  "engine": "MySQL",
+  "decision": "启动时按结构和索引校验导出协议。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY,catalog_id,name,schema_id,table_id_2",
+  "variants": [
+   [
+    "SELECT COLUMN_NAME,GENERATION_EXPRESSION FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='material_export_jobs' AND COLUMN_NAME IN ('active','active_owner')",
+    [
+     [
+      "cat",
+      "index",
+      "name",
+      1,
+      "Using index"
+     ],
+     [
+      "sch",
+      "eq_ref",
+      "catalog_id",
+      1,
+      "Using index"
+     ],
+     [
+      "tbl",
+      "eq_ref",
+      "schema_id",
+      1,
+      "Using where"
+     ],
+     [
+      "col",
+      "ref",
+      "table_id_2",
+      14,
+      "Using where"
+     ],
+     [
+      "coll",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      null
+     ],
+     [
+      "cs",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "22"
+ },
+ "SQL-0853": {
+  "source": "shared/material_exports.py:365",
+  "key": "a5f65dec1a91f84e0406",
+  "function": "require_ready",
+  "baseline": "SQL-0832",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。启动时按结构和索引校验导出协议",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "21"
+ },
+ "SQL-0854": {
+  "source": "shared/material_exports.py:369",
+  "key": "ef3a3aa131910241edb4",
+  "function": "require_ready",
+  "baseline": "SQL-0833",
+  "engine": "MySQL",
+  "decision": "启动时按结构和索引校验导出协议。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY,catalog_id,name,schema_id,table_id_2",
+  "variants": [
+   [
+    "SELECT COLUMN_NAME,GENERATION_EXPRESSION FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='material_export_transfers' AND COLUMN_NAME IN ('ready','retained')",
+    [
+     [
+      "cat",
+      "index",
+      "name",
+      1,
+      "Using index"
+     ],
+     [
+      "sch",
+      "eq_ref",
+      "catalog_id",
+      1,
+      "Using index"
+     ],
+     [
+      "tbl",
+      "eq_ref",
+      "schema_id",
+      1,
+      "Using where"
+     ],
+     [
+      "col",
+      "ref",
+      "table_id_2",
+      14,
+      "Using where"
+     ],
+     [
+      "coll",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      null
+     ],
+     [
+      "cs",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "21"
+ },
+ "SQL-0855": {
+  "source": "shared/material_exports.py:379",
+  "key": "7027a060e5067828b50d",
+  "function": "require_ready",
+  "baseline": "SQL-0834",
+  "engine": "MySQL",
+  "decision": "启动时按结构和索引校验导出协议。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_export_control",
+  "variants": [
+   [
+    "SELECT id FROM material_export_control WHERE scope_key='global' AND is_deleted=0",
+    [
+     [
+      "material_export_control",
+      "const",
+      "uk_export_control",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "20"
+ }
+}

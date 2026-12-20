@@ -1,5 +1,5 @@
 from .runtime_config import value
-from .db import decode, enqueue, event, fence, ident, tx, wake_after_commit
+from .db import LeaseLost, decode, enqueue, event, fence, ident, tx, wake_after_commit
 from .errors import Cancelled, Failure
 from . import workflow, telemetry as obs
 
@@ -47,12 +47,18 @@ def assert_running(cur, cid, tid, lease, *, with_source=False):
     conversation = fence(cur, cid, lease)
     if conversation.get('director_cancel_requested'):
         raise Cancelled()
-    fields='cancel_requested,source' if with_source else 'cancel_requested'
-    cur.execute('SELECT '+fields+' FROM turns WHERE id=%s AND conversation_id=%s AND is_deleted=0', (tid, cid))
+    cur.execute('SELECT status,source,origin_turn_id,native_message_id,cancel_requested '
+                'FROM turns WHERE id=%s AND conversation_id=%s AND is_deleted=0 FOR UPDATE', (tid, cid))
     row = cur.fetchone()
-    if row is not None and row["cancel_requested"]:
+    parent = conversation['director_turn_id']
+    if not row or row['status'] != 'running' or not parent:
+        raise LeaseLost()
+    if tid != parent and (row['source'] != 'user' or row['origin_turn_id'] != parent
+                          or row['native_message_id'] != tid):
+        raise LeaseLost()
+    if row['cancel_requested']:
         raise Cancelled()
-    if with_source:return row
+    return row if with_source else conversation
 
 
 def root_turn_id(cur, cid, turn_id):
@@ -67,18 +73,24 @@ def retire_script_receipts(cur, cid, root):
                 "ORDER BY sequence_id LIMIT %s",(cid,root,limit+1))
     rows=cur.fetchall()
     if len(rows)>limit:raise RuntimeError('Media continuation projection exceeds admitted queue bounds')
+    ids = []
     for row in rows:
         payload = decode(row["payload"]) or {}
-        if payload.get("kind") != "edit_script" or payload.get("continue_after"):
-            continue
-        cur.execute("UPDATE turns SET status='completed' WHERE id=%s AND status='queued' AND is_deleted=0", (row["id"],))
-        if cur.rowcount:
-            from .materials import release
-            release(cur,'turn',row['id'])
-            from . import director_queue
-            cur.execute('SELECT owner_id FROM conversations WHERE id=%s AND is_deleted=0',(cid,));owner_row=cur.fetchone()
-            if owner_row:director_queue.queued_cancel(cur,cid,owner_row['owner_id'],row['id'])
-            event(cur, cid, "turn.completed", {}, row["id"])
+        if payload.get("kind") == "edit_script" and not payload.get("continue_after"):
+            ids.append(row['id'])
+    if not ids:
+        return
+    from . import materials, director_queue
+    owner = terminal_owner(cur,cid)
+    for start in range(0,len(ids),200):
+        batch = ids[start:start+200]
+        cur.execute("UPDATE turns SET status='completed' WHERE conversation_id=%s AND status='queued' "
+                    "AND is_deleted=0 AND id IN ("+','.join(['%s']*len(batch))+")", (cid,*batch))
+        if cur.rowcount != len(batch):
+            raise LeaseLost()
+    materials.release_turns(cur,cid,ids)
+    director_queue.queued_cancel_many(cur,cid,owner['owner_id'],set(ids))
+    terminal_events(cur,cid,owner,[('turn.completed',{},tid) for tid in ids])
 
 
 def wake_next(cur, cid):
@@ -233,3 +245,37 @@ def input_text(turn, active_task=None):
     if turn["source"] == "media" and value.get("status") == "cancelled":
         return "用户已取消此媒体任务。说明取消结果和已有产物，等待用户下一次指令。\n" + encode(value)
     return labels[turn["source"]] + "\n" + encode(value)
+
+
+def terminal_owner(cur, cid):
+    cur.execute('SELECT next_seq,owner_id,UNIX_TIMESTAMP(NOW(6))*1000 AS event_at FROM conversations '
+                'WHERE id=%s AND is_deleted=0 FOR UPDATE', (cid,))
+    row = cur.fetchone()
+    if not row:
+        raise LeaseLost()
+    return row
+
+
+def terminal_events(cur, cid, owner, events):
+    """Reserve consecutive terminal events under the same lock, without advancing media activity."""
+    from .db import encode
+    from .priority_cache import stage_event
+    first = owner['next_seq']
+    cur.execute('UPDATE conversations SET next_seq=next_seq+%s WHERE id=%s AND next_seq=%s AND is_deleted=0',
+                (len(events),cid,first))
+    if cur.rowcount != 1:
+        raise LeaseLost()
+    context = obs.context.get()
+    common = {'at':int(owner['event_at']), **{key:context[key] for key in
+              ('root_turn_id','root_queued_at') if context.get(key) is not None}}
+    for start in range(0,len(events),200):
+        batch = []
+        for offset,(kind,payload,tid) in enumerate(events[start:start+200],start):
+            if kind not in {'turn.completed','turn.cancelled','turn.failed'}:
+                raise ValueError('Expected terminal turn event')
+            data = {**common,**payload}
+            batch.append((cid,first+offset,tid,kind,encode(data)))
+            stage_event(cur,cid,owner['owner_id'],first+offset,kind,tid,data)
+        cur.executemany('INSERT INTO conversation_events(conversation_id,seq,turn_id,kind,payload) '
+                        'VALUES (%s,%s,%s,%s,%s)',batch)
+    cur.changed_conversations.add(cid)

@@ -1,0 +1,274 @@
+{
+ "SQL-0205": {
+  "source": "scripts/migrate_agent_settings.py:68",
+  "key": "7f1fc398de756fb58fcb",
+  "function": "install_tables",
+  "baseline": "SQL-0193",
+  "engine": "control",
+  "decision": "停写后严格匹配标准索引注释、角色唯一键与既有列。临时预期表只在维护连接内比较，既有角色策略不重置。",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "22"
+ },
+ "SQL-0206": {
+  "source": "scripts/migrate_agent_settings.py:71",
+  "key": "f48e08d1b78bb09160e1",
+  "function": "install_tables",
+  "baseline": "SQL-0194",
+  "engine": "control",
+  "decision": "停写后严格匹配标准索引注释、角色唯一键与既有列。临时预期表只在维护连接内比较，既有角色策略不重置。",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "34"
+ },
+ "SQL-0207": {
+  "source": "scripts/migrate_agent_settings.py:74",
+  "key": "67751e7aa2b378f364cc",
+  "function": "install_tables",
+  "baseline": "SQL-0195",
+  "engine": "control",
+  "decision": "停写后严格匹配标准索引注释、角色唯一键与既有列。临时预期表只在维护连接内比较，既有角色策略不重置。",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "100"
+ },
+ "SQL-0208": {
+  "source": "scripts/migrate_agent_settings.py:76",
+  "key": "8ff2a9483c8a81cb2eb1",
+  "function": "install_tables",
+  "baseline": "SQL-0196",
+  "engine": "MySQL",
+  "decision": "停写后严格匹配标准索引注释、角色唯一键与既有列。临时预期表只在维护连接内比较，既有角色策略不重置。",
+  "access": "PRIMARY,catalog_id,name,schema_id",
+  "variants": [
+   [
+    "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s",
+    [
+     [
+      "cat",
+      "index",
+      "name",
+      1,
+      "Using index"
+     ],
+     [
+      "sch",
+      "eq_ref",
+      "catalog_id",
+      1,
+      "Using index"
+     ],
+     [
+      "tbl",
+      "eq_ref",
+      "schema_id",
+      1,
+      "Using where"
+     ],
+     [
+      "col",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using index"
+     ],
+     [
+      "ts",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using index"
+     ],
+     [
+      "stat",
+      "const",
+      "PRIMARY",
+      1,
+      "Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "100"
+ },
+ "SQL-0209": {
+  "source": "scripts/migrate_agent_settings.py:79",
+  "key": "66afae75bfbd32cb3ac0",
+  "function": "install_tables",
+  "baseline": "SQL-0197",
+  "engine": "control",
+  "decision": "停写后严格匹配标准索引注释、角色唯一键与既有列。临时预期表只在维护连接内比较，既有角色策略不重置。",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "100"
+ },
+ "SQL-0210": {
+  "source": "scripts/migrate_agent_settings.py:94",
+  "key": "54f994cec97163cea74c",
+  "function": "install_tables",
+  "baseline": "SQL-0198",
+  "engine": "control",
+  "decision": "停写后严格匹配标准索引注释、角色唯一键与既有列。临时预期表只在维护连接内比较，既有角色策略不重置。",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0211": {
+  "source": "scripts/migrate_agent_settings.py:95",
+  "key": "482909c5d367150db905",
+  "function": "install_tables",
+  "baseline": "SQL-0199",
+  "engine": "control",
+  "decision": "停写后严格匹配标准索引注释、角色唯一键与既有列。临时预期表只在维护连接内比较，既有角色策略不重置。",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0212": {
+  "source": "scripts/migrate_agent_settings.py:101",
+  "key": "cde89f8867bc74558b60",
+  "function": "install_tables",
+  "baseline": "SQL-0200",
+  "engine": "control",
+  "decision": "停写后严格匹配标准索引注释、角色唯一键与既有列。临时预期表只在维护连接内比较，既有角色策略不重置。",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0213": {
+  "source": "scripts/migrate_agent_settings.py:102",
+  "key": "4c089c313953195d3eb4",
+  "function": "install_tables",
+  "baseline": "SQL-0201",
+  "engine": "control",
+  "decision": "停写后严格匹配标准索引注释、角色唯一键与既有列。临时预期表只在维护连接内比较，既有角色策略不重置。",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0214": {
+  "source": "scripts/migrate_agent_settings.py:112",
+  "key": "9702f1277005e561d7f6",
+  "function": "install_tables",
+  "baseline": "SQL-0202",
+  "engine": "control",
+  "decision": "停写后严格匹配标准索引注释、角色唯一键与既有列。临时预期表只在维护连接内比较，既有角色策略不重置。",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0215": {
+  "source": "scripts/migrate_agent_settings.py:113",
+  "key": "975acc3c7b0a6045bd7d",
+  "function": "install_tables",
+  "baseline": "SQL-0203",
+  "engine": "control",
+  "decision": "停写后严格匹配标准索引注释、角色唯一键与既有列。临时预期表只在维护连接内比较，既有角色策略不重置。",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0216": {
+  "source": "scripts/migrate_agent_settings.py:115",
+  "key": "8781a3f6b677e048b421",
+  "function": "install_tables",
+  "baseline": "SQL-0204",
+  "engine": "control",
+  "decision": "停写后严格匹配标准索引注释、角色唯一键与既有列。临时预期表只在维护连接内比较，既有角色策略不重置。",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0217": {
+  "source": "scripts/migrate_agent_settings.py:116",
+  "key": "fdd3711723d4abc10d9b",
+  "function": "install_tables",
+  "baseline": "SQL-0205",
+  "engine": "control",
+  "decision": "停写后严格匹配标准索引注释、角色唯一键与既有列。临时预期表只在维护连接内比较，既有角色策略不重置。",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0218": {
+  "source": "scripts/migrate_agent_settings.py:124",
+  "key": "3d2203d3fd4dd86e0067",
+  "function": "install_tables",
+  "baseline": "SQL-0206",
+  "engine": "control",
+  "decision": "停写后严格匹配标准索引注释、角色唯一键与既有列。临时预期表只在维护连接内比较，既有角色策略不重置。",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "100"
+ },
+ "SQL-0219": {
+  "source": "scripts/migrate_agent_settings.py:128",
+  "key": "37c7a69121e506bef591",
+  "function": "install_tables",
+  "baseline": "SQL-0207",
+  "engine": "control",
+  "decision": "停写后严格匹配标准索引注释、角色唯一键与既有列。临时预期表只在维护连接内比较，既有角色策略不重置。",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "26"
+ },
+ "SQL-0220": {
+  "source": "scripts/migrate_agent_settings.py:130",
+  "key": "855cdc8fd33e221895f6",
+  "function": "install_tables",
+  "baseline": "SQL-0208",
+  "engine": "control",
+  "decision": "停写后严格匹配标准索引注释、角色唯一键与既有列。临时预期表只在维护连接内比较，既有角色策略不重置。",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "8"
+ },
+ "SQL-0221": {
+  "source": "scripts/migrate_agent_settings.py:136",
+  "key": "c453ccbb7a98f6cfad3a",
+  "function": "initialize_policies",
+  "baseline": "SQL-0209",
+  "engine": "MySQL",
+  "decision": "初始化策略保留既有用户配置及原角色唯一键。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(id) / uk_agent_policy_role(role)",
+  "variants": [
+   [
+    "INSERT IGNORE INTO agent_model_policies(role) VALUES(%s)",
+    [
+     [
+      "agent_model_policies",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "16"
+ },
+ "SQL-0222": {
+  "source": "scripts/migrate_agent_settings.py:138",
+  "key": "21c24cf603ce698a30ee",
+  "function": "initialize_policies",
+  "baseline": "SQL-0210",
+  "engine": "MySQL",
+  "decision": "初始化策略保留既有用户配置及原角色唯一键。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "参见分支计划（无简单等值前缀）",
+  "variants": [
+   [
+    "SELECT role,is_deleted FROM agent_model_policies ORDER BY role LIMIT 6",
+    [
+     [
+      "agent_model_policies",
+      "ALL",
+      null,
+      5,
+      "Using filesort"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "16"
+ }
+}

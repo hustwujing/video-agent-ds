@@ -84,6 +84,9 @@ class RealMySQL(unittest.TestCase):
         with db.tx() as cur:
             cur.execute("INSERT INTO turns(id,conversation_id,owner_id,dedupe_key,source,payload,status,root_turn_id,root_queued_at) VALUES(%s,%s,%s,%s,'user','{}',%s,%s,UNIX_TIMESTAMP(NOW(6))*1000)",
                         (tid,cid,uid,tid,status,tid))
+            if status == 'running':
+                cur.execute('UPDATE conversations SET director_turn_id=%s WHERE id=%s AND lease IS NOT NULL',
+                            (tid,cid))
 
     def raw_job(self,uid,cid,tid,*,kind='video_read',status='queued',phase='queued'):
         jid=db.ident()
@@ -788,7 +791,8 @@ class DependencyFailureCases(RealMySQL):
         from api import materials as api_materials
         with patch.object(api_materials.material_search,'item_candidates',side_effect=TimeoutError()):
             with self.assertRaises(HTTPException) as caught:api_materials.listing(q='角色',uid='u')
-        self.assertEqual(caught.exception.status_code,503);self.assertIn('检索暂不可用',caught.exception.detail)
+        self.assertEqual(caught.exception.status_code,503);self.assertIn('检索暂不可用',caught.exception.detail.message)
+        self.assertEqual(caught.exception.detail.code,'material_search_unavailable')
 
     def test_stale_marker_does_not_block_but_negative_counter_does(self):
         uid,cid,_,_=self.conversation()

@@ -1,0 +1,50 @@
+{
+ "SQL-0182": {
+  "source": "scripts/import_materials.py:15",
+  "key": "3fc06347b97140bb7c24",
+  "function": "main",
+  "baseline": "SQL-0178",
+  "engine": "MySQL",
+  "decision": "导入与观察分开，凭发布版本去重，汇总非实时准入依据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_material_release_scope",
+  "variants": [
+   [
+    "SELECT current_revision FROM material_release_state WHERE scope_key='global' AND is_deleted=0",
+    [
+     [
+      "material_release_state",
+      "const",
+      "uk_material_release_scope",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0183": {
+  "source": "scripts/import_materials.py:30",
+  "key": "d887773a5839b6247181",
+  "function": "main",
+  "baseline": "SQL-0179",
+  "engine": "MySQL",
+  "decision": "导入与观察分开，凭发布版本去重，汇总非实时准入依据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE conversations SET library_revision=1 WHERE is_deleted=0 AND active_run IS NOT NULL AND library_revision IS NULL",
+    [
+     [
+      "conversations",
+      "index",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ }
+}

@@ -1,0 +1,406 @@
+{
+ "SQL-0620": {
+  "source": "shared/director_model_requests.py:23",
+  "key": "0705e6476b8ae0b40824",
+  "function": "reserve",
+  "baseline": "SQL-0601",
+  "engine": "MySQL",
+  "decision": "验证输入、租约、原请求和输入预算后才持全局容量锁。锁内复核时效，按 DSH_MODEL_INFLIGHT_LIMIT 截断，未知请求继续占位。等待其他会话不会占用全局行。",
+  "access": "uk_turn_id(id=)",
+  "variants": [
+   [
+    "SELECT conversation_id FROM turns WHERE id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "49"
+ },
+ "SQL-0621": {
+  "source": "shared/director_model_requests.py:32",
+  "key": "c953a90202068550fcb7",
+  "function": "reserve",
+  "baseline": "SQL-0602",
+  "engine": "MySQL",
+  "decision": "验证输入、租约、原请求和输入预算后才持全局容量锁。锁内复核时效，按 DSH_MODEL_INFLIGHT_LIMIT 截断，未知请求继续占位。等待其他会话不会占用全局行。",
+  "access": "uk_turn_id(id=) / ix_turn_priority(conversation_id=,is_deleted=) / ix_turn_conversation(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT status,cancel_requested,origin_turn_id FROM turns WHERE id=%s AND conversation_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "47"
+ },
+ "SQL-0622": {
+  "source": "shared/director_model_requests.py:39",
+  "key": "7ac26106173b22982ddd",
+  "function": "reserve",
+  "baseline": "SQL-0603",
+  "engine": "MySQL",
+  "decision": "验证输入、租约、原请求和输入预算后才持全局容量锁。锁内复核时效，按 DSH_MODEL_INFLIGHT_LIMIT 截断，未知请求继续占位。等待其他会话不会占用全局行。",
+  "access": "ix_director_model_input_state",
+  "variants": [
+   [
+    "SELECT id FROM director_model_requests FORCE INDEX(ix_director_model_input_state) WHERE input_id=%s AND state IN ('started','unknown','expired_unknown') LIMIT 1",
+    [
+     [
+      "director_model_requests",
+      "index",
+      "ix_director_model_input_state",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "45"
+ },
+ "SQL-0623": {
+  "source": "shared/director_model_requests.py:43",
+  "key": "6f3cd50e215163be2752",
+  "function": "reserve",
+  "baseline": "SQL-0604",
+  "engine": "MySQL",
+  "decision": "验证输入、租约、原请求和输入预算后才持全局容量锁。锁内复核时效，按 DSH_MODEL_INFLIGHT_LIMIT 截断，未知请求继续占位。等待其他会话不会占用全局行。",
+  "access": "ix_director_model_hash",
+  "variants": [
+   [
+    "SELECT state FROM director_model_requests FORCE INDEX(ix_director_model_hash) WHERE input_id=%s AND request_hash=%s ORDER BY id DESC LIMIT 1",
+    [
+     [
+      "director_model_requests",
+      "ref",
+      "ix_director_model_hash",
+      1,
+      "Backward index scan"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "41"
+ },
+ "SQL-0624": {
+  "source": "shared/director_model_requests.py:49",
+  "key": "dd381f4758de42e3a6c2",
+  "function": "reserve",
+  "baseline": "SQL-0605",
+  "engine": "MySQL",
+  "decision": "验证输入、租约、原请求和输入预算后才持全局容量锁。锁内复核时效，按 DSH_MODEL_INFLIGHT_LIMIT 截断，未知请求继续占位。等待其他会话不会占用全局行。",
+  "access": "ix_director_model_input",
+  "variants": [
+   [
+    "SELECT COUNT(*) AS n FROM (SELECT id FROM director_model_requests FORCE INDEX(ix_director_model_input) WHERE input_id=%s LIMIT %s) AS bounded",
+    [
+     [
+      "<derived2>",
+      "ALL",
+      null,
+      2,
+      null
+     ],
+     [
+      "director_model_requests",
+      "ref",
+      "ix_director_model_input",
+      1,
+      "Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "40"
+ },
+ "SQL-0625": {
+  "source": "shared/director_model_requests.py:55",
+  "key": "4ad9fc21552d9642f6a2",
+  "function": "reserve",
+  "baseline": "SQL-0600",
+  "engine": "MySQL",
+  "decision": "验证输入、租约、原请求和输入预算后才持全局容量锁。锁内复核时效，按 DSH_MODEL_INFLIGHT_LIMIT 截断，未知请求继续占位。等待其他会话不会占用全局行。",
+  "access": "uk_director_model_capacity",
+  "variants": [
+   [
+    "SELECT id FROM director_model_capacity WHERE scope_key='global' AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      "director_model_capacity",
+      "const",
+      "uk_director_model_capacity",
+      1,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "49"
+ },
+ "SQL-0626": {
+  "source": "shared/director_model_requests.py:58",
+  "key": "cf0d9406c6da12a9a444",
+  "function": "reserve",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "验证输入、租约、原请求和输入预算后才持全局容量锁。锁内复核时效，按 DSH_MODEL_INFLIGHT_LIMIT 截断，未知请求继续占位。等待其他会话不会占用全局行。",
+  "access": "会话业务唯一 id",
+  "variants": [
+   [
+    "SELECT 1 FROM conversations WHERE id=%s AND lease=%s AND lease_until>NOW(6)",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0627": {
+  "source": "shared/director_model_requests.py:62",
+  "key": "77339c42458551b5931f",
+  "function": "reserve",
+  "baseline": "SQL-0606",
+  "engine": "MySQL",
+  "decision": "验证输入、租约、原请求和输入预算后才持全局容量锁。锁内复核时效，按 DSH_MODEL_INFLIGHT_LIMIT 截断，未知请求继续占位。等待其他会话不会占用全局行。",
+  "access": "ix_director_model_pending",
+  "variants": [
+   [
+    "SELECT COUNT(*) AS n FROM (SELECT id FROM director_model_requests FORCE INDEX(ix_director_model_pending) WHERE state IN ('started','unknown') LIMIT %s) AS bounded",
+    [
+     [
+      "<derived2>",
+      "ALL",
+      null,
+      2,
+      null
+     ],
+     [
+      "director_model_requests",
+      "index",
+      "ix_director_model_pending",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "39"
+ },
+ "SQL-0628": {
+  "source": "shared/director_model_requests.py:67",
+  "key": "c9a5149778248ebbe37e",
+  "function": "reserve",
+  "baseline": "SQL-0607",
+  "engine": "MySQL",
+  "decision": "验证输入、租约、原请求和输入预算后才持全局容量锁。锁内复核时效，按 DSH_MODEL_INFLIGHT_LIMIT 截断，未知请求继续占位。等待其他会话不会占用全局行。",
+  "access": "PRIMARY(id) / uk_director_model_request(request_id)",
+  "variants": [
+   [
+    "INSERT INTO director_model_requests(request_id,conversation_id,input_id,lease_token,request_hash,state,unconfirmed_until) VALUES(%s,%s,%s,%s,%s,'started',NOW(6)+INTERVAL %s SECOND)",
+    [
+     [
+      "director_model_requests",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "38"
+ },
+ "SQL-0629": {
+  "source": "shared/director_model_requests.py:79",
+  "key": "ca128a3395e8b0f8116a",
+  "function": "finish",
+  "baseline": "SQL-0608",
+  "engine": "MySQL",
+  "decision": "容量、输入去重和未知请求共用原身份，迟到回执只更新原请求。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_director_model_request(request_id=)",
+  "variants": [
+   [
+    "SELECT id,state,input_id FROM director_model_requests WHERE request_id=%s FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "31"
+ },
+ "SQL-0630": {
+  "source": "shared/director_model_requests.py:85",
+  "key": "6e63c23eac9e2c7ac65b",
+  "function": "finish",
+  "baseline": "SQL-0609",
+  "engine": "MySQL",
+  "decision": "容量、输入去重和未知请求共用原身份，迟到回执只更新原请求。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE director_model_requests SET state=%s,error_code=%s WHERE id=%s",
+    [
+     [
+      "director_model_requests",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "29"
+ },
+ "SQL-0631": {
+  "source": "shared/director_model_requests.py:96",
+  "key": "c4aedff6433f089ee4f8",
+  "function": "record_identity",
+  "baseline": "SQL-0610",
+  "engine": "MySQL",
+  "decision": "容量、输入去重和未知请求共用原身份，迟到回执只更新原请求。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_director_model_request",
+  "variants": [
+   [
+    "UPDATE director_model_requests SET provider_request_id=COALESCE(provider_request_id,%s) WHERE request_id=%s",
+    [
+     [
+      "director_model_requests",
+      "range",
+      "uk_director_model_request",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0632": {
+  "source": "shared/director_model_requests.py:103",
+  "key": "3fa5ef0ce8adbdc81b33",
+  "function": "expire_one",
+  "baseline": "SQL-0611",
+  "engine": "MySQL",
+  "decision": "容量、输入去重和未知请求共用原身份，迟到回执只更新原请求。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_director_model_expiry",
+  "variants": [
+   [
+    "(SELECT id,request_id,input_id,unconfirmed_until FROM director_model_requests FORCE INDEX(ix_director_model_expiry) WHERE state=%s AND unconfirmed_until<=NOW(6) ORDER BY unconfirmed_until,id LIMIT 1 FOR UPDATE SKIP LOCKED) UNION ALL (SELECT id,request_id,input_id,unconfirmed_until FROM director_model_requests FORCE INDEX(ix_director_model_expiry) WHERE state=%s AND unconfirmed_until<=NOW(6) ORDER BY unconfirmed_until,id LIMIT 1 FOR UPDATE SKIP LOCKED)",
+    [
+     [
+      "director_model_requests",
+      "range",
+      "ix_director_model_expiry",
+      1,
+      "Using index condition"
+     ],
+     [
+      "director_model_requests",
+      "range",
+      "ix_director_model_expiry",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-0633": {
+  "source": "shared/director_model_requests.py:107",
+  "key": "0339a1d7f1023213d36a",
+  "function": "expire_one",
+  "baseline": "SQL-0612",
+  "engine": "MySQL",
+  "decision": "容量、输入去重和未知请求共用原身份，迟到回执只更新原请求。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY",
+  "variants": [
+   [
+    "UPDATE director_model_requests SET state='expired_unknown',review_at=NOW(6),error_code='director_model_outcome_unknown' WHERE id=%s",
+    [
+     [
+      "director_model_requests",
+      "range",
+      "PRIMARY",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-0634": {
+  "source": "shared/director_model_requests.py:116",
+  "key": "b28068ab98e1545501f9",
+  "function": "unresolved_failure",
+  "baseline": "SQL-0613",
+  "engine": "MySQL",
+  "decision": "容量、输入去重和未知请求共用原身份，迟到回执只更新原请求。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 验证 状态查询对照中未见与 C7 相同的扫描放大，仅限 statusprobe.json 的指定分布与参数",
+  "access": "ix_director_model_input_state",
+  "variants": [
+   [
+    "SELECT request_id FROM director_model_requests FORCE INDEX(ix_director_model_input_state) WHERE input_id=%s AND state IN ('started','unknown','expired_unknown') LIMIT 1",
+    [
+     [
+      "director_model_requests",
+      "range",
+      "ix_director_model_input_state",
+      3,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0635": {
+  "source": "shared/director_model_requests.py:128",
+  "key": "363ac8e383845d7fa6fa",
+  "function": "execution_failure",
+  "baseline": "SQL-0614",
+  "engine": "MySQL",
+  "decision": "容量、输入去重和未知请求共用原身份，迟到回执只更新原请求。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 验证 状态查询对照中未见与 C7 相同的扫描放大，仅限 statusprobe.json 的指定分布与参数",
+  "access": "ix_director_model_execution",
+  "variants": [
+   [
+    "SELECT request_id,input_id FROM director_model_requests FORCE INDEX(ix_director_model_execution) WHERE conversation_id=%s AND lease_token=%s AND state IN ('started','unknown','expired_unknown') LIMIT 1",
+    [
+     [
+      "director_model_requests",
+      "range",
+      "ix_director_model_execution",
+      3,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ }
+}

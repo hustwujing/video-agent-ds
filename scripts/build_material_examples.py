@@ -12,7 +12,9 @@ def main():
             ('squad','squad_dounai_duo','角色小队包示例'),('shared','shared_assets','共享素材包示例'),('platform','platform','模型适配规则示例')]
     for kind,slug,title in wanted:
         with db.tx() as cur:
-            cur.execute('SELECT * FROM material_items WHERE slug=%s AND is_deleted=0',(slug,));raw=cur.fetchone()
+            source_kind = 'shared' if kind == 'platform' else kind
+            cur.execute('SELECT * FROM material_items WHERE kind=%s AND slug=%s AND is_deleted=0',(source_kind,slug))
+            raw=cur.fetchone()
         if not raw:raise RuntimeError('Missing example source '+slug)
         row=materials.decode(raw)
         with tempfile.TemporaryDirectory(dir=DATA/'tmp') as t:
@@ -40,7 +42,10 @@ def main():
                    '6. 修改完成后将 library.json 和 files/ 一起压缩为 ZIP；每个包只放一个模板或角色，可同时选择多个 ZIP 上传。\n\n'
                    '普通图片、视频或音频可在创作工作台直接上传，不需要按模板包入库。示例中的原始图片和音频仅用于说明组织方式，请替换为自己的素材。\n')
             (folder/'填写说明.md').write_text(guide)
-            output=root/'example.zip';materials.package_folder(folder,output,kind='shared' if row['kind']=='shared' else None,slug=package_slug)
+            output=root/'example.zip'
+            packed=materials.package_folder(folder,output,kind='shared' if row['kind']=='shared' else None,slug=package_slug)
+            if packed['kind'] != source_kind:
+                raise RuntimeError('Example manifest kind mismatch: '+slug)
             ref=materials.store().put(output)
             with db.tx() as cur:
                 cur.execute('INSERT INTO material_examples(kind,title,description,filename,object_ref) VALUES(%s,%s,%s,%s,%s) '

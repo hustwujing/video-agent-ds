@@ -1,0 +1,73 @@
+{
+ "SQL-1422": {
+  "source": "shared/workspace_projection.py:17",
+  "key": "c6572bc7f6507d268352",
+  "function": "apply_changes",
+  "baseline": "SQL-1394",
+  "engine": "MySQL",
+  "decision": "当前投影按主键分批读取，单页 min(500, MEDIA_WORKSPACE_WRITE_LIMIT)。受清单上限保护，差量增改删，未变更行保持 mtime，事务失败一起回滚。",
+  "access": "uk_conversation_workspace_file",
+  "variants": [
+   [
+    "UPDATE conversation_workspace_files SET is_deleted=1,mtime=NOW(6) WHERE conversation_id=%s AND path_hash IN (%s,%s) AND is_deleted=0",
+    [
+     [
+      "conversation_workspace_files",
+      "range",
+      "uk_conversation_workspace_file",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-1423": {
+  "source": "shared/workspace_projection.py:23",
+  "key": "1344d07c9209e0c015cd",
+  "function": "apply_changes",
+  "baseline": "SQL-1395",
+  "engine": "MySQL",
+  "decision": "当前投影按主键分批读取，单页 min(500, MEDIA_WORKSPACE_WRITE_LIMIT)。受清单上限保护，差量增改删，未变更行保持 mtime，事务失败一起回滚。",
+  "access": "PRIMARY(id) / uk_conversation_workspace_file(conversation_id,path_hash)",
+  "variants": [
+   [
+    "INSERT INTO conversation_workspace_files(conversation_id,path,path_hash,object_ref) VALUES(%s,%s,%s,%s) ON DUPLICATE KEY UPDATE path=VALUES(path),object_ref=VALUES(object_ref),is_deleted=0,mtime=NOW(6)",
+    [
+     [
+      "conversation_workspace_files",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-1424": {
+  "source": "shared/workspace_projection.py:38",
+  "key": "fc339f5c08ae7ff2eb75",
+  "function": "replace",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "当前投影按主键分批读取，单页 min(500, MEDIA_WORKSPACE_WRITE_LIMIT)。受清单上限保护，差量增改删，未变更行保持 mtime，事务失败一起回滚。",
+  "access": "ix_archive_conversation_workspace_files",
+  "variants": [
+   [
+    "SELECT id,path,object_ref FROM conversation_workspace_files FORCE INDEX(ix_archive_conversation_workspace_files) WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s",
+    [
+     [
+      "conversation_workspace_files",
+      "range",
+      "ix_archive_conversation_workspace_files",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ]
+ }
+}

@@ -1,0 +1,634 @@
+{
+ "SQL-0014": {
+  "source": "api/main.py:309",
+  "key": "6a484e430827de04522d",
+  "function": "health",
+  "baseline": "SQL-0014",
+  "engine": "MySQL",
+  "decision": "健康探测须短，登出只失效当前凭据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "参见分支计划（无简单等值前缀）",
+  "variants": [
+   [
+    "SELECT 1",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "No tables used"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "1"
+ },
+ "SQL-0015": {
+  "source": "api/main.py:395",
+  "key": "d970c07690ce7a774e9d",
+  "function": "logout",
+  "baseline": "SQL-0015",
+  "engine": "MySQL",
+  "decision": "健康探测须短，登出只失效当前凭据。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 关注 短期票据或连接按唯一身份物理释放，重放不得重复扣减计数",
+  "access": "uk_login_token",
+  "variants": [
+   [
+    "DELETE FROM login_sessions WHERE token_hash=%s AND owner_id=%s",
+    [
+     [
+      "login_sessions",
+      "range",
+      "uk_login_token",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "2"
+ },
+ "SQL-0016": {
+  "source": "api/main.py:414",
+  "key": "a318a85ff78f7faffbe5",
+  "function": "conversations",
+  "baseline": "SQL-0016",
+  "engine": "MySQL",
+  "decision": "仅展示本账号存活会话，时间相同以唯一列续页。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "ix_owner_created",
+  "variants": [
+   [
+    "SELECT c.id,c.title,c.created_at,c.active_run AS active_run_id,c.latest_media_seq AS media_seq FROM conversations c WHERE c.owner_id=%s AND c.is_deleted=0 ORDER BY c.created_at DESC,c.id DESC LIMIT %s",
+    [
+     [
+      "c",
+      "ref",
+      "ix_owner_created",
+      1,
+      "Using where; Backward index scan"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0017": {
+  "source": "api/main.py:433",
+  "key": "ba9557ee9da5aef00b44",
+  "function": "conversation_info",
+  "baseline": "SQL-0017",
+  "engine": "MySQL",
+  "decision": "仅展示本账号存活会话，时间相同以唯一列续页。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_id(id=) / ix_owner_created(owner_id=,is_deleted=) / ix_conversation_owner_lease(owner_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT id,title,created_at,active_run AS active_run_id,latest_media_seq AS media_seq FROM conversations WHERE id=%s AND owner_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0018": {
+  "source": "api/main.py:445",
+  "key": "160702b273f34077b38c",
+  "function": "create",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "账号和请求唯一键定位至多一行。回执先占位，复制源归属、素材引用、附件及复制轮次同一事务，任何一步失败全部回滚。归档保留原身份，不授权读取已删除内容。附件总数受 CONVERSATION_COPY_MAX_ASSETS 保护，单页 200。",
+  "access": "uk_conversation_create(owner_id,request_id)",
+  "variants": [
+   [
+    "INSERT INTO conversation_create_receipts(owner_id,request_id,request_hash,conversation_id) VALUES(%s,%s,%s,%s) ON DUPLICATE KEY UPDATE id=id",
+    [
+     [
+      "conversation_create_receipts",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0019": {
+  "source": "api/main.py:448",
+  "key": "c737fddb37daef9e78c7",
+  "function": "create",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "账号和请求唯一键定位至多一行。回执先占位，复制源归属、素材引用、附件及复制轮次同一事务，任何一步失败全部回滚。归档保留原身份，不授权读取已删除内容。附件总数受 CONVERSATION_COPY_MAX_ASSETS 保护，单页 200。",
+  "access": "uk_conversation_create(owner_id,request_id)",
+  "variants": [
+   [
+    "SELECT conversation_id,request_hash FROM conversation_create_receipts WHERE owner_id=%s AND request_id=%s",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ]
+ },
+ "SQL-0020": {
+  "source": "api/main.py:455",
+  "key": "ad2b88ddaab87eb3b465",
+  "function": "create",
+  "baseline": "SQL-0018",
+  "engine": "MySQL",
+  "decision": "账号和请求唯一键定位至多一行。回执先占位，复制源归属、素材引用、附件及复制轮次同一事务，任何一步失败全部回滚。归档保留原身份，不授权读取已删除内容。附件总数受 CONVERSATION_COPY_MAX_ASSETS 保护，单页 200。",
+  "access": "PRIMARY(pk_id) / session_id(session_id) / uk_conversation_id(id)",
+  "variants": [
+   [
+    "INSERT INTO conversations(id,owner_id,title,session_id,workspace,active_run,library_revision) VALUES (%s,%s,%s,%s,%s,%s,%s)",
+    [
+     [
+      "conversations",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-0021": {
+  "source": "api/main.py:464",
+  "key": "9e1fc39496f8258836d1",
+  "function": "create",
+  "baseline": "SQL-0019",
+  "engine": "MySQL",
+  "decision": "账号和请求唯一键定位至多一行。回执先占位，复制源归属、素材引用、附件及复制轮次同一事务，任何一步失败全部回滚。归档保留原身份，不授权读取已删除内容。附件总数受 CONVERSATION_COPY_MAX_ASSETS 保护，单页 200。",
+  "access": "ix_asset_conversation_id",
+  "variants": [
+   [
+    "SELECT id FROM assets WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT %s",
+    [
+     [
+      "assets",
+      "ref",
+      "ix_asset_conversation_id",
+      1,
+      "Using where; Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-0022": {
+  "source": "api/main.py:469",
+  "key": "e0d29d908b87becf35f8",
+  "function": "create",
+  "baseline": "SQL-0020",
+  "engine": "MySQL",
+  "decision": "账号和请求唯一键定位至多一行。回执先占位，复制源归属、素材引用、附件及复制轮次同一事务，任何一步失败全部回滚。归档保留原身份，不授权读取已删除内容。附件总数受 CONVERSATION_COPY_MAX_ASSETS 保护，单页 200。",
+  "access": "ix_asset_conversation_id",
+  "variants": [
+   [
+    "SELECT id,name,media_type,object_ref FROM assets WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT 200",
+    [
+     [
+      "assets",
+      "range",
+      "ix_asset_conversation_id",
+      1,
+      "Using index condition"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "10"
+ },
+ "SQL-0023": {
+  "source": "api/main.py:472",
+  "key": "80ac5d7270da7528d0f9",
+  "function": "create",
+  "baseline": "SQL-0021",
+  "engine": "MySQL",
+  "decision": "账号和请求唯一键定位至多一行。回执先占位，复制源归属、素材引用、附件及复制轮次同一事务，任何一步失败全部回滚。归档保留原身份，不授权读取已删除内容。附件总数受 CONVERSATION_COPY_MAX_ASSETS 保护，单页 200。",
+  "access": "PRIMARY(pk_id) / uk_asset_id(id) / uk_asset_conversation_name(conversation_id,name)",
+  "variants": [
+   [
+    "INSERT INTO assets(id,conversation_id,name,media_type,object_ref) VALUES(%s,%s,%s,%s,%s)",
+    [
+     [
+      "assets",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "5"
+ },
+ "SQL-0024": {
+  "source": "api/main.py:493",
+  "key": "3e3b0c747f1ac70ecd73",
+  "function": "message",
+  "baseline": "SQL-0022",
+  "engine": "MySQL",
+  "decision": "输入资产属于本会话，决定和确认以原版本为准，快照不能跨请求继承。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_asset_conversation_name",
+  "variants": [
+   [
+    "SELECT id,name,media_type FROM assets WHERE conversation_id=%s AND is_deleted=0 AND id IN (%s,%s)",
+    [
+     [
+      "assets",
+      "ref",
+      "uk_asset_conversation_name",
+      1,
+      "Using index condition; Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "8"
+ },
+ "SQL-0025": {
+  "source": "api/main.py:522",
+  "key": "0bb9b11f66d0ff6f9fb5",
+  "function": "activity_snapshot.load",
+  "baseline": "SQL-0023",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。输入资产属于本会话，决定和确认以原版本为准，快照不能跨请求继承",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0026": {
+  "source": "api/main.py:524",
+  "key": "fddde519ec0e67849efb",
+  "function": "activity_snapshot.load",
+  "baseline": "SQL-0024",
+  "engine": "MySQL",
+  "decision": "输入资产属于本会话，决定和确认以原版本为准，快照不能跨请求继承。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_conversation_activity(conversation_id=)",
+  "variants": [
+   [
+    "SELECT queued_turns,running_turns,queued_media,running_media FROM conversation_activity_state WHERE conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0027": {
+  "source": "api/main.py:673",
+  "key": "658f468bc82b49b6072c",
+  "function": "decide",
+  "baseline": "SQL-0025",
+  "engine": "MySQL",
+  "decision": "输入资产属于本会话，决定和确认以原版本为准，快照不能跨请求继承。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_approval_id(id=) / ix_approval_conv(conversation_id=,is_deleted=) / uk_approval_dedupe(conversation_id=)",
+  "variants": [
+   [
+    "SELECT status,run_id,scope FROM approvals WHERE id=%s AND conversation_id=%s AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "12"
+ },
+ "SQL-0028": {
+  "source": "api/main.py:687",
+  "key": "c8dda5e34ebabebc271e",
+  "function": "decide",
+  "baseline": "SQL-0026",
+  "engine": "MySQL",
+  "decision": "输入资产属于本会话，决定和确认以原版本为准，快照不能跨请求继承。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_approval_id",
+  "variants": [
+   [
+    "UPDATE approvals SET status=%s WHERE id=%s AND is_deleted=0",
+    [
+     [
+      "approvals",
+      "range",
+      "uk_approval_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "3"
+ },
+ "SQL-0029": {
+  "source": "api/main.py:738",
+  "key": "c828fc301de517e8c9d8",
+  "function": "create_asset_upload",
+  "baseline": "SQL-0027",
+  "engine": "MySQL",
+  "decision": "票据绑定会话与所有者，远端成功后再次校验，重复完成不重复发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(pk_id) / uk_asset_upload_id(id)",
+  "variants": [
+   [
+    "INSERT INTO asset_uploads(id,conversation_id,name,media_type,object_ref,expires_at) VALUES (%s,%s,%s,%s,%s,NOW(6)+INTERVAL %s SECOND)",
+    [
+     [
+      "asset_uploads",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0030": {
+  "source": "api/main.py:748",
+  "key": "ee597f0d78f9ea66398a",
+  "function": "complete_asset_upload",
+  "baseline": "SQL-0028",
+  "engine": "MySQL",
+  "decision": "票据绑定会话与所有者，远端成功后再次校验，重复完成不重复发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_asset_id(id=) / ix_asset_conversation_id(conversation_id=,is_deleted=,id=) / ix_asset_conversation_name_page(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT name,media_type FROM assets WHERE id=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "8"
+ },
+ "SQL-0031": {
+  "source": "api/main.py:752",
+  "key": "b4d06afedebf238227a8",
+  "function": "complete_asset_upload",
+  "baseline": "SQL-0029",
+  "engine": "MySQL",
+  "decision": "票据绑定会话与所有者，远端成功后再次校验，重复完成不重复发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_asset_upload_id(id=) / ix_asset_upload_scope(conversation_id=,is_deleted=,expires_at>)",
+  "variants": [
+   [
+    "SELECT * FROM asset_uploads WHERE id=%s AND conversation_id=%s AND expires_at>NOW(6) AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0032": {
+  "source": "api/main.py:760",
+  "key": "4c60fae27c126f4792f3",
+  "function": "complete_asset_upload",
+  "baseline": "SQL-0030",
+  "engine": "MySQL",
+  "decision": "票据绑定会话与所有者，远端成功后再次校验，重复完成不重复发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_asset_id(id=) / ix_asset_conversation_id(conversation_id=,is_deleted=,id=) / ix_asset_conversation_name_page(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT name,media_type FROM assets WHERE id=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0033": {
+  "source": "api/main.py:763",
+  "key": "f726e3b4c3eaeb89bbbd",
+  "function": "complete_asset_upload",
+  "baseline": "SQL-0031",
+  "engine": "MySQL",
+  "decision": "票据绑定会话与所有者，远端成功后再次校验，重复完成不重复发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_asset_upload_id(id=) / ix_asset_upload_scope(conversation_id=,is_deleted=,expires_at>)",
+  "variants": [
+   [
+    "SELECT * FROM asset_uploads WHERE id=%s AND conversation_id=%s AND expires_at>NOW(6) AND is_deleted=0 FOR UPDATE",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0034": {
+  "source": "api/main.py:768",
+  "key": "c494017ea6417ef7b1fd",
+  "function": "complete_asset_upload",
+  "baseline": "SQL-0032",
+  "engine": "MySQL",
+  "decision": "票据绑定会话与所有者，远端成功后再次校验，重复完成不重复发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(pk_id) / uk_asset_id(id) / uk_asset_conversation_name(conversation_id,name)",
+  "variants": [
+   [
+    "INSERT INTO assets(id,conversation_id,name,media_type,object_ref) VALUES (%s,%s,%s,%s,%s)",
+    [
+     [
+      "assets",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0035": {
+  "source": "api/main.py:770",
+  "key": "8f881b5529b75c8eb376",
+  "function": "complete_asset_upload",
+  "baseline": "SQL-0033",
+  "engine": "MySQL",
+  "decision": "票据绑定会话与所有者，远端成功后再次校验，重复完成不重复发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。 关注 短期票据或连接按唯一身份物理释放，重放不得重复扣减计数",
+  "access": "uk_asset_upload_id",
+  "variants": [
+   [
+    "DELETE FROM asset_uploads WHERE id=%s",
+    [
+     [
+      "asset_uploads",
+      "range",
+      "uk_asset_upload_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0036": {
+  "source": "api/main.py:796",
+  "key": "e8a74879f8584230249a",
+  "function": "export_asset",
+  "baseline": "SQL-0034",
+  "engine": "MySQL",
+  "decision": "票据绑定会话与所有者，远端成功后再次校验，重复完成不重复发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_asset_id(id=) / ix_asset_conversation_id(conversation_id=,is_deleted=,id=) / ix_asset_conversation_name_page(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT object_ref,media_type FROM assets WHERE id=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0037": {
+  "source": "api/main.py:825",
+  "key": "f7ff31c16c3bf0b5ebc4",
+  "function": "save_upload",
+  "baseline": "SQL-0035",
+  "engine": "MySQL",
+  "decision": "票据绑定会话与所有者，远端成功后再次校验，重复完成不重复发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY(pk_id) / uk_asset_id(id) / uk_asset_conversation_name(conversation_id,name)",
+  "variants": [
+   [
+    "INSERT INTO assets(id,conversation_id,name,media_type,object_ref) VALUES (%s,%s,%s,%s,%s)",
+    [
+     [
+      "assets",
+      "ALL",
+      null,
+      null,
+      null
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0038": {
+  "source": "api/main.py:834",
+  "key": "36b7bee9abb6bcf2d3eb",
+  "function": "download",
+  "baseline": "SQL-0036",
+  "engine": "MySQL",
+  "decision": "票据绑定会话与所有者，远端成功后再次校验，重复完成不重复发布。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "uk_asset_id(id=) / ix_asset_conversation_id(conversation_id=,is_deleted=,id=) / ix_asset_conversation_name_page(conversation_id=,is_deleted=)",
+  "variants": [
+   [
+    "SELECT name,media_type,object_ref FROM assets WHERE id=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "14"
+ },
+ "SQL-0039": {
+  "source": "api/main.py:873",
+  "key": "13dd9d9e05979bbdf76f",
+  "function": "image_preview",
+  "baseline": "SQL-0037",
+  "engine": "MySQL",
+  "decision": "预览对象生成在锁外，提交与零改行复读都匹配同资产和有效会话。并发生成同摘要允许复用，真正删除仍返回 404。",
+  "access": "uk_asset_id",
+  "variants": [
+   [
+    "UPDATE assets SET object_ref=JSON_SET(object_ref, '$.image_preview', CAST(%s AS JSON)) WHERE id=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      "assets",
+      "range",
+      "uk_asset_id",
+      1,
+      "Using where"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "8"
+ },
+ "SQL-0040": {
+  "source": "api/main.py:877",
+  "key": "5cc4da837d877bff139f",
+  "function": "image_preview",
+  "baseline": null,
+  "engine": "MySQL",
+  "decision": "预览对象生成在锁外，提交与零改行复读都匹配同资产和有效会话。并发生成同摘要允许复用，真正删除仍返回 404。",
+  "access": "资产业务唯一 id",
+  "variants": [
+   [
+    "SELECT id FROM assets WHERE id=%s AND conversation_id=%s AND is_deleted=0",
+    [
+     [
+      null,
+      null,
+      null,
+      null,
+      "no matching row in const table"
+     ]
+    ]
+   ]
+  ]
+ }
+}

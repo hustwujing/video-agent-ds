@@ -1,0 +1,138 @@
+{
+ "SQL-0364": {
+  "source": "scripts/migrate_storyboards.py:73",
+  "key": "6d177a7d5809542bd5e8",
+  "function": "apply",
+  "baseline": "SQL-0346",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。兼容安装索引、分镜和准入定义，验证临时预期表、触发器与历史变体",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "13"
+ },
+ "SQL-0365": {
+  "source": "scripts/migrate_storyboards.py:77",
+  "key": "331107a4897ca6f245a2",
+  "function": "apply",
+  "baseline": "SQL-0347",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。兼容安装索引、分镜和准入定义，验证临时预期表、触发器与历史变体",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "6"
+ },
+ "SQL-0366": {
+  "source": "scripts/migrate_storyboards.py:80",
+  "key": "8c3307a4952f081f277a",
+  "function": "apply",
+  "baseline": "SQL-0348",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。兼容安装索引、分镜和准入定义，验证临时预期表、触发器与历史变体",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "38"
+ },
+ "SQL-0367": {
+  "source": "scripts/migrate_storyboards.py:82",
+  "key": "6ce7e99ebd5f8d09894e",
+  "function": "apply",
+  "baseline": "SQL-0349",
+  "engine": "MySQL",
+  "decision": "兼容安装索引、分镜和准入定义，验证临时预期表、触发器与历史变体。参数和函数与逐条复核基线一致，在目标结构重新编译，原访问键集合保持。",
+  "access": "PRIMARY,catalog_id,name,schema_id",
+  "variants": [
+   [
+    "SELECT TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s",
+    [
+     [
+      "cat",
+      "index",
+      "name",
+      1,
+      "Using index"
+     ],
+     [
+      "sch",
+      "eq_ref",
+      "catalog_id",
+      1,
+      "Using index"
+     ],
+     [
+      "tbl",
+      "eq_ref",
+      "schema_id",
+      1,
+      "Using where"
+     ],
+     [
+      "col",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using index"
+     ],
+     [
+      "ts",
+      "eq_ref",
+      "PRIMARY",
+      1,
+      "Using index"
+     ],
+     [
+      "stat",
+      "const",
+      "PRIMARY",
+      1,
+      "Using index"
+     ]
+    ]
+   ]
+  ],
+  "baseline_observed_hits": "38"
+ },
+ "SQL-0368": {
+  "source": "scripts/migrate_storyboards.py:85",
+  "key": "ba0eacc01d322388278f",
+  "function": "apply",
+  "baseline": "SQL-0350",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。兼容安装索引、分镜和准入定义，验证临时预期表、触发器与历史变体",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "25"
+ },
+ "SQL-0369": {
+  "source": "scripts/migrate_storyboards.py:107",
+  "key": "c54dd7239f0da7cb77e6",
+  "function": "apply",
+  "baseline": "SQL-0351",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。兼容安装索引、分镜和准入定义，验证临时预期表、触发器与历史变体",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "38"
+ },
+ "SQL-0370": {
+  "source": "scripts/migrate_storyboards.py:109",
+  "key": "4e3ae847c03da064eb21",
+  "function": "apply",
+  "baseline": "SQL-0352",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。兼容安装索引、分镜和准入定义，验证临时预期表、触发器与历史变体",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "4"
+ },
+ "SQL-0371": {
+  "source": "scripts/migrate_storyboards.py:111",
+  "key": "ff10202f51478e51b535",
+  "function": "apply",
+  "baseline": "SQL-0353",
+  "engine": "control",
+  "decision": "复核连接、对象或恢复记录的生命周期。兼容安装索引、分镜和准入定义，验证临时预期表、触发器与历史变体",
+  "access": "不适用固定 DML 计划",
+  "variants": [],
+  "baseline_observed_hits": "3"
+ }
+}

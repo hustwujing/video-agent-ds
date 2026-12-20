@@ -1,0 +1,292 @@
+{
+ "SQL-0910": {
+  "source": "shared/material_schema.sql:1",
+  "key": "1e59b37a07c2937c424f",
+  "function": "DDL",
+  "baseline": "SQL-0889",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS material_upload_history (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS material_upload_history (",
+  "variants": []
+ },
+ "SQL-0911": {
+  "source": "shared/material_schema.sql:9",
+  "key": "d0168ebcc4bd4faf61f1",
+  "function": "DDL",
+  "baseline": "SQL-0890",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS material_upload_attempts (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS material_upload_attempts (",
+  "variants": []
+ },
+ "SQL-0912": {
+  "source": "shared/material_schema.sql:20",
+  "key": "758a7c62eb596e67b568",
+  "function": "DDL",
+  "baseline": "SQL-0891",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS material_examples (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS material_examples (",
+  "variants": []
+ },
+ "SQL-0913": {
+  "source": "shared/material_schema.sql:28",
+  "key": "6586bda4441756c67e91",
+  "function": "DDL",
+  "baseline": "SQL-0892",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS material_items (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS material_items (",
+  "variants": []
+ },
+ "SQL-0914": {
+  "source": "shared/material_schema.sql:44",
+  "key": "99740b15b3a56e44aec4",
+  "function": "DDL",
+  "baseline": "SQL-0893",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS material_item_versions (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS material_item_versions (",
+  "variants": []
+ },
+ "SQL-0915": {
+  "source": "shared/material_schema.sql:52",
+  "key": "e711ae58322d262d95b1",
+  "function": "DDL",
+  "baseline": "SQL-0894",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS material_item_files (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS material_item_files (",
+  "variants": []
+ },
+ "SQL-0916": {
+  "source": "shared/material_schema.sql:61",
+  "key": "ae0aac94a063fe12f71b",
+  "function": "DDL",
+  "baseline": "SQL-0895",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS material_release_state (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS material_release_state (",
+  "variants": []
+ },
+ "SQL-0917": {
+  "source": "shared/material_schema.sql:70",
+  "key": "79598f7efb1d69549c2d",
+  "function": "DDL",
+  "baseline": "SQL-0896",
+  "engine": "schema",
+  "decision": "从空库执行并核对 INSERT IGNORE INTO material_release_state(scope_key,kind_counts) VALUES('global',JSON_OB。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "INSERT IGNORE INTO material_release_state(scope_key,kind_counts) VALUES('global',JSON_OB",
+  "variants": []
+ },
+ "SQL-0918": {
+  "source": "shared/material_schema.sql:71",
+  "key": "19d8a80148e937623df7",
+  "function": "DDL",
+  "baseline": "SQL-0897",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS material_release_changes (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS material_release_changes (",
+  "variants": []
+ },
+ "SQL-0919": {
+  "source": "shared/material_schema.sql:81",
+  "key": "2c94358a297b120442f8",
+  "function": "DDL",
+  "baseline": "SQL-0898",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS material_search_documents (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS material_search_documents (",
+  "variants": []
+ },
+ "SQL-0920": {
+  "source": "shared/material_schema.sql:92",
+  "key": "ab28d2d2eab796215358",
+  "function": "DDL",
+  "baseline": "SQL-0899",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS material_search_index_state (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS material_search_index_state (",
+  "variants": []
+ },
+ "SQL-0921": {
+  "source": "shared/material_schema.sql:111",
+  "key": "c8405cdf5e2eff379b40",
+  "function": "DDL",
+  "baseline": "SQL-0900",
+  "engine": "schema",
+  "decision": "从空库执行并核对 INSERT IGNORE INTO material_search_index_state(scope_key,alias_name) VALUES('global','xi。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "INSERT IGNORE INTO material_search_index_state(scope_key,alias_name) VALUES('global','xi",
+  "variants": []
+ },
+ "SQL-0922": {
+  "source": "shared/material_schema.sql:112",
+  "key": "e059869bd8f4b9bc7f83",
+  "function": "DDL",
+  "baseline": "SQL-0901",
+  "engine": "schema",
+  "decision": "从空库执行并核对 -- Recovery also uses abandoned and unloaded state values, without a DDL migration.。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "-- Recovery also uses abandoned and unloaded state values, without a DDL migration.",
+  "variants": []
+ },
+ "SQL-0923": {
+  "source": "shared/material_schema.sql:125",
+  "key": "edf6e22f6475338baad3",
+  "function": "DDL",
+  "baseline": "SQL-0902",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS material_indexer_process_status (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS material_indexer_process_status (",
+  "variants": []
+ },
+ "SQL-0924": {
+  "source": "shared/material_schema.sql:136",
+  "key": "2f812f9da73dcfa1220e",
+  "function": "DDL",
+  "baseline": "SQL-0903",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS material_field_values (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS material_field_values (",
+  "variants": []
+ },
+ "SQL-0925": {
+  "source": "shared/material_schema.sql:144",
+  "key": "505858b3d0f18f525029",
+  "function": "DDL",
+  "baseline": "SQL-0904",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS material_version_usage (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS material_version_usage (",
+  "variants": []
+ },
+ "SQL-0926": {
+  "source": "shared/material_schema.sql:152",
+  "key": "9186ae0f182665e516bc",
+  "function": "DDL",
+  "baseline": "SQL-0905",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS conversation_material_refs (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS conversation_material_refs (",
+  "variants": []
+ },
+ "SQL-0927": {
+  "source": "shared/material_schema.sql:160",
+  "key": "72a8d13bbb76a2187e4c",
+  "function": "DDL",
+  "baseline": "SQL-0906",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS material_reference_backfill_status (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS material_reference_backfill_status (",
+  "variants": []
+ },
+ "SQL-0928": {
+  "source": "shared/material_schema.sql:168",
+  "key": "4abe32b7ccc637a902be",
+  "function": "DDL",
+  "baseline": "SQL-0907",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS material_task_refs (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS material_task_refs (",
+  "variants": []
+ },
+ "SQL-0929": {
+  "source": "shared/material_schema.sql:178",
+  "key": "09f26f2723b78e089d54",
+  "function": "DDL",
+  "baseline": "SQL-0908",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS material_task_ref_history (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS material_task_ref_history (",
+  "variants": []
+ },
+ "SQL-0930": {
+  "source": "shared/material_schema.sql:186",
+  "key": "2e346a52f3681338d21d",
+  "function": "DDL",
+  "baseline": "SQL-0909",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS material_process_cache_status (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS material_process_cache_status (",
+  "variants": []
+ },
+ "SQL-0931": {
+  "source": "shared/material_schema.sql:195",
+  "key": "311cf7c3c63790ad2a81",
+  "function": "DDL",
+  "baseline": "SQL-0910",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS material_revocations (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS material_revocations (",
+  "variants": []
+ },
+ "SQL-0932": {
+  "source": "shared/material_schema.sql:203",
+  "key": "e55a286f1f90fbdcb329",
+  "function": "DDL",
+  "baseline": "SQL-0911",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS material_sync_status (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS material_sync_status (",
+  "variants": []
+ },
+ "SQL-0933": {
+  "source": "shared/material_schema.sql:213",
+  "key": "61632e5a33550a6cda09",
+  "function": "DDL",
+  "baseline": "SQL-0912",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS material_export_control (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS material_export_control (",
+  "variants": []
+ },
+ "SQL-0934": {
+  "source": "shared/material_schema.sql:221",
+  "key": "d33a77c2dacf550676c7",
+  "function": "DDL",
+  "baseline": "SQL-0913",
+  "engine": "schema",
+  "decision": "从空库执行并核对 INSERT IGNORE INTO material_export_control(scope_key) VALUES('global')。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "INSERT IGNORE INTO material_export_control(scope_key) VALUES('global')",
+  "variants": []
+ },
+ "SQL-0935": {
+  "source": "shared/material_schema.sql:222",
+  "key": "9a49229d199e90025803",
+  "function": "DDL",
+  "baseline": "SQL-0914",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS material_export_jobs (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS material_export_jobs (",
+  "variants": []
+ },
+ "SQL-0936": {
+  "source": "shared/material_schema.sql:258",
+  "key": "05fa2472043f9104828d",
+  "function": "DDL",
+  "baseline": "SQL-0915",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS material_export_transfers (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS material_export_transfers (",
+  "variants": []
+ },
+ "SQL-0937": {
+  "source": "shared/material_schema.sql:287",
+  "key": "6f790a4d35e505a0efa6",
+  "function": "DDL",
+  "baseline": "SQL-0916",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS material_embedding_budget (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS material_embedding_budget (",
+  "variants": []
+ },
+ "SQL-0938": {
+  "source": "shared/material_schema.sql:298",
+  "key": "ea100624654cbb00e738",
+  "function": "DDL",
+  "baseline": "SQL-0917",
+  "engine": "schema",
+  "decision": "从空库执行并核对 CREATE TABLE IF NOT EXISTS material_embedding_inputs (。业务表以标准定义为准，触发器和种子另核对。",
+  "access": "CREATE TABLE IF NOT EXISTS material_embedding_inputs (",
+  "variants": []
+ }
+}

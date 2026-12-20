@@ -13,7 +13,8 @@ class PostAudioAvailability(unittest.TestCase):
         self.fixture = fixtures.PostAudioExpectation()
         self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
-        fixtures.observe(self, self.fixture)
+        if type(self) is PostAudioAvailability and self._testMethodName.startswith("test_"):
+            fixtures.observe(self, self.fixture)
         self.root = self.fixture.root
         preset = {'preset_id': 'edit_documentary_test', 'name': '山间纪录短片',
                   'duration_align_mode': '保留生成原时长', 'burn_subtitles': False,
