@@ -28,6 +28,11 @@ class SSERejections(RealMySQL):
                 if reason != 'local':
                     self.assertEqual(records[0]['conversation_id'], cid)
                 self.assertIn('稍后重试', response.json()['detail'])
+                error = response.json()['error']
+                self.assertEqual(error['code'], f'sse_{reason}_capacity')
+                self.assertEqual(error['phase'], 'admission')
+                self.assertEqual(records[0]['error_code'], error['code'])
+                self.assertTrue(error['retryable'])
         finally:
             client.close()
             app.dependency_overrides.pop(owner, None)

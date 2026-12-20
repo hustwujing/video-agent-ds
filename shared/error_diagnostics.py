@@ -47,6 +47,59 @@ def exception_details(error):
     return {'exception_chain': chain}
 
 
+# Only these bounded structural fields may cross an execution boundary.
+# Never trust a child-supplied task ID, path, exception message or retry hint.
+FAULT_TYPES = frozenset({
+    'ValueError', 'TypeError', 'KeyError', 'IndexError', 'AssertionError', 'RuntimeError',
+    'AttributeError', 'FileNotFoundError', 'FileExistsError', 'PermissionError', 'OSError',
+    'IOError', 'TimeoutError', 'TimeoutExpired', 'ConnectionError', 'ConnectionResetError',
+    'BrokenPipeError', 'WriteError', 'ReadError', 'ReadTimeout', 'ConnectTimeout', 'SSLError',
+    'SSLEOFError', 'RemoteProtocolError', 'ClientError', 'BotoCoreError', 'EndpointConnectionError',
+    'OperationalError', 'IntegrityError', 'DatabaseError', 'RedisError', 'JSONDecodeError',
+    'UnicodeDecodeError', 'CalledProcessError', 'OperationError', 'ExportError', 'LeaseLost',
+    'MemoryError', 'LinAlgError', 'DataError', 'Cancelled', 'MilvusException', 'SandboxException', 'ModuleNotFoundError', 'OtherError',
+})
+FAULT_NUMBERS = {'errno':(-65535,65535), 'database_code':(0,65535), 'http_status':(100,599),
+                 'returncode':(-255,255), 'json_line':(1,2**31-1), 'json_column':(1,2**31-1)}
+
+
+def boundary_detail(value):
+    if not isinstance(value, dict):
+        return {}
+    result = {}
+    for key in ('exception_type','cause_type'):
+        kind = value.get(key)
+        if isinstance(kind,str) and kind in FAULT_TYPES:
+            result[key] = kind
+    for key,(low,high) in FAULT_NUMBERS.items():
+        number = value.get(key)
+        if type(number) is int and low <= number <= high:
+            result[key] = number
+    return result
+
+
+def boundary_error(error):
+    """Get an exception and its bounded cause without rendering arbitrary text."""
+    try:
+        chain = exception_details(error)['exception_chain']
+        inner = chain[-1]
+        fields = {**chain[0], **inner, 'exception_type':chain[0]['type']}
+        if fields['exception_type'] not in FAULT_TYPES:
+            fields['exception_type'] = 'OtherError'
+        if len(chain)>1:
+            fields['cause_type'] = inner['type']
+        if type(error).__module__ == 'subprocess':
+            fields['returncode'] = getattr(error, 'returncode', None)
+        if type(error).__module__ == 'botocore.exceptions':
+            response = getattr(error,'response',None)
+            info = response.get('ResponseMetadata') if isinstance(response,dict) else None
+            if isinstance(info,dict):
+                fields['http_status'] = info.get('HTTPStatusCode')
+        return boundary_detail(fields)
+    except Exception:
+        return {'exception_type':'OtherError'}
+
+
 def kind(value):
     return {dict: 'object', list: 'array', str: 'string', int: 'number', float: 'number',
             bool: 'boolean', type(None): 'null'}.get(type(value), 'other')

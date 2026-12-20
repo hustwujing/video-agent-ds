@@ -11,7 +11,7 @@ import re
 import sys
 
 from scripts.real_machine_acceptance import FileLogCapture, ProcessCollector, evaluate_collected
-from shared import db
+from shared import db, sandbox_issues
 
 POLICY = {'schema_version': 1, 'log_phases': ['execution', 'verification'],
           'expected_errors': [], 'agent_required': True}
@@ -28,6 +28,23 @@ def log_argument(value):
     if not separator or role not in ROLES or not path:
         raise ValueError('process-log must be api|dsh|media|gateway=PATH')
     return role, Path(path).absolute()
+
+
+def script_diagnostics(value):
+    """Bounded private projection. A SQL issue alone cannot identify a tool call."""
+    if not isinstance(value, dict):
+        return []
+    recent = value.get('recent_issues')
+    rows = [value.get('first_issue'), *(recent[-8:] if isinstance(recent,list) else [])]
+    result = {}
+    for row in rows:
+        detail = sandbox_issues.safe_failure(row)
+        if not detail:
+            continue
+        seq, revision = row.get('sequence'), row.get('revision')
+        if type(seq) is int and 0 < seq < 2**63 and type(revision) is int and 0 <= revision < 2**31:
+            result[revision,seq] = dict(detail,sequence=seq,revision=revision)
+    return list(result.values())
 
 
 def sql_snapshot(cid):
@@ -51,9 +68,14 @@ def sql_snapshot(cid):
             if not ids:
                 return result
             marks = ','.join(['%s'] * len(ids))
-            cur.execute('SELECT job_id,conversation_id,execution_id,execution_revision,event_cursor '
+            cur.execute('SELECT job_id,conversation_id,execution_id,execution_revision,event_cursor,last_issue '
                         'FROM sandbox_agent_jobs WHERE job_id IN (' + marks + ') AND is_deleted=0 LIMIT 9', ids)
             result['executions'] = list(cur.fetchall())
+            for row in result['executions']:
+                # Do not archive raw diagnostics, even in the SQL receipt.
+                detail = script_diagnostics(db.decode(row.pop('last_issue',None)))
+                if detail:
+                    row['script_diagnostics'] = detail
             cur.execute('SELECT request_id,job_id,conversation_id,execution_id,state FROM model_gateway_requests '
                         'WHERE job_id IN (' + marks + ') ORDER BY id LIMIT 257', ids)
             result['models'] = list(cur.fetchall())
@@ -400,6 +422,11 @@ class EditCapture:
                   'service_roles': self.roles, 'policy': self.policy,
                   'sandbox_calls': sum(map(len, sandbox_calls.values())), 'director_calls': len(director_calls),
                   'director_model_requests': director_models,
+                  'script_diagnostics': {row['job_id']:row['script_diagnostics']
+                      for row in executions.values() if row.get('script_diagnostics')},
+                  'failure_details': [{key:row[key] for key in ('sha256','identities','event','error_code',
+                      'error_phase','script_failure','runner_failure','boundary','retryable') if key in row}
+                      for row in owned_errors[:100]],
                   'owned_error_count': len(owned_errors), 'owned_error_refs': [row['sha256'] for row in owned_errors[:100]],
                   'collection_sha256': _save(self.directory / 'collection.json', collection, limit=16 * 1024**2),
                   'claim_sha256': _save(self.directory / 'claim.json', claim)}

@@ -37,20 +37,73 @@ class SandboxToolEvents(unittest.TestCase):
                        'code_tool.subprocess.Popen=local\ncode_tool.main()')
             requests=[{'id':identifier,'method':'tools/call','params':{'name':name,'arguments':{'code':code}}}
                 for identifier,name,code in [('first','execute_python','print(2)'),
-                    ('second','execute_bash','exit 7'),('third','execute_python','import time;time.sleep(3)')]]
+                    ('second','execute_bash','exit 7'),
+                    ('measurement','execute_python','assert False, "width: expected=320 actual=319"'),('third','execute_python','import time;time.sleep(3)')]]
             completed=subprocess.run([sys.executable,'-c',bootstrap,str(root)],
                 input=''.join(json.dumps(row)+'\n' for row in requests),text=True,capture_output=True,timeout=10,
                 env={**os.environ,'PYTHONPATH':str(ROOT/'sandbox-runtime')+':'+str(ROOT/'shared'),
                      'XIAOBAI_TASK_ACTIVITY':str(root/'activity'),'XIAOBAI_SANDBOX_CODE_TIMEOUT_SECONDS':'1'})
             self.assertEqual(completed.returncode,0,completed.stderr)
             notices=[json.loads(line) for line in (root/'activity').read_text().splitlines()]
-            self.assertEqual(len(notices),6)
-            self.assertEqual([row['native_call_id'] for row in notices[::2]],['first','second','third'])
-            self.assertEqual([row['operation'] for row in notices[::2]],['execute_python','execute_bash','execute_python'])
-            self.assertEqual([row['exit_code'] for row in notices[1::2]],[0,7,124])
-            self.assertEqual([row['outcome'] for row in notices[1::2]],['completed','failed','failed'])
+            self.assertEqual(len(notices),8)
+            self.assertEqual(notices[5]['script_failure'],dict(code='script_python_error',exception_type='AssertionError',
+                             line=1,metric='width',expected='320',actual='319'))
+            self.assertNotIn('assert False',json.dumps(notices))
+            self.assertNotIn('stderr',json.dumps(notices))
+            self.assertNotIn('script_failure',notices[1])
+            self.assertEqual([row['native_call_id'] for row in notices[::2]],['first','second','measurement','third'])
+            self.assertEqual([row['operation'] for row in notices[::2]],['execute_python','execute_bash','execute_python','execute_python'])
+            self.assertEqual([row['exit_code'] for row in notices[1::2]],[0,7,1,124])
+            self.assertEqual([row['outcome'] for row in notices[1::2]],['completed','failed','failed','failed'])
             for start,end in zip(notices[::2],notices[1::2]):self.assertEqual(start['id'],end['id'])
             self.assertNotIn('time.sleep',json.dumps(notices))
+
+    def test_original_numeric_failure_reaches_private_receipt_and_host_only(self):
+        from shared import sandbox_agents, sandbox_issues
+        from real_edit_acceptance import script_diagnostics
+        stderr = ('Traceback (most recent call last):\n  File "<stdin>", line 8, in <module>\n'
+                  '    private_source\nAssertionError: box_bounds_outside_not_white: expected=<60 actual=255\n')
+        issue = fixture.code_tool.failure_issue({'exit_code':1,'stderr':stderr,'stdout':'PRIVATE'})
+        event = sandbox_issues.retain(None, issue, 41, 0)
+        expected = dict(code='script_python_error',exception_type='AssertionError',line=8,
+                        metric='box_bounds_outside_not_white',expected='<60',actual='255')
+        self.assertEqual(script_diagnostics(event), [dict(expected,sequence=41,revision=0)])
+        self.assertNotIn('actual',sandbox_issues.public(issue))
+        tool = dict(kind='tool.end', execution_id='owned', call_id='owned:one',
+                    operation='execute_python',outcome='failed',exit_code=1,
+                    script_failure=dict(expected,reason='PRIVATE',raw='PRIVATE',call_id='owned:two'))
+        logged = sandbox_agents._tool_event(tool,'owned')
+        self.assertEqual(logged['script_failure'],expected)
+        self.assertEqual(logged['call_id'],'owned:one')
+        self.assertEqual(logged['error_code'],'sandbox_tool_failed')
+        self.assertNotIn('PRIVATE',json.dumps(logged))
+        for outcome in ('completed','unknown','cancelled'):
+            self.assertNotIn('script_failure',sandbox_agents._tool_event(dict(tool,outcome=outcome),'owned'))
+        with self.assertRaises(ValueError):
+            sandbox_agents._tool_event(tool,'other')
+        for extra in (dict(actual=True), dict(metric='private_source'), dict(metric=[]),
+                      dict(actual='3.0 PRIVATE'), dict(expected='0/0'), dict(actual='1'*2000),
+                      dict(stderr_tail='AssertionError: fps: expected=24 actual=12\nAssertionError')):
+            self.assertNotIn('metric',sandbox_issues.safe_failure(dict(expected,**extra)))
+
+    def test_native_failure_details_are_bound_to_failed_call(self):
+        tail = 'Traceback (most recent call last):\n  File "<stdin>", line 22\nAssertionError: fps: expected=24 actual=25'
+        for harness,events in [('codex',[
+            {'type':'item.started','item':{'type':'command_execution','id':'original'}},
+            {'type':'item.completed','item':{'type':'command_execution','id':'original','exit_code':1,
+                                             'aggregated_output':tail}}]),
+            ('claude',[
+            {'type':'assistant','message':{'content':[{'type':'tool_use','id':'original','name':'Bash'}]}},
+            {'type':'user','message':{'content':[{'type':'tool_result','tool_use_id':'original',
+                         'is_error':True,'content':[{'type':'text','text':tail}]}]}}])]:
+            with self.subTest(harness=harness):
+                records=self.native(harness,events)
+                start,end=[r for r in records if r['kind'].startswith('tool.')]
+                self.assertEqual(start['call_id'],end['call_id'])
+                self.assertEqual(end['outcome'],'failed')
+                self.assertEqual(end['script_failure'],dict(code='script_python_error',line=22,
+                    exception_type='AssertionError',metric='fps',expected='24',actual='25'))
+                self.assertNotIn('Traceback',json.dumps(end))
 
     def native(self,harness,events):
         with tempfile.TemporaryDirectory() as temporary:

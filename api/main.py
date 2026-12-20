@@ -69,6 +69,22 @@ ADMISSION_FAILURES = {
 }
 
 
+RATE_FAILURES = {
+    category: Failure(f'api_{category}_rate_limited', f'{label}请求速率已达上限，本次请求尚未受理',
+                      'admission', '请按等待提示稍后重试', True)
+    for category, label in (('submit', '提交'), ('register', '注册'), ('login', '登录'),
+                            ('read', '读取'), ('resource', '资源访问'), ('write', '写入'),
+                            ('control', '控制操作'), ('sse', '实时连接'))
+}
+
+
+def sse_failure(rejection):
+    database = rejection.reason == 'database'
+    code = 'sse_registration_unavailable' if database else f'sse_{rejection.reason}_capacity'
+    return Failure(code, rejection.message, 'infrastructure' if database else 'admission',
+                   '保留原对话，等待重新连接', True)
+
+
 class SSEStream(StreamingResponse):
     def __init__(self, content, lease, cid, wake, lost):
         super().__init__(content, media_type='text/event-stream',
@@ -100,6 +116,8 @@ async def request_capacity(request, call_next):
         request.scope['xiaobai_rejection'] = rejection
         failure = ADMISSION_FAILURES.get(rejection.get('reason'),
             Failure('api_capacity', '请求名额暂时不足，本次请求尚未受理', 'admission', '请稍后重试', True))
+        if rejection.get('reason') == 'rate':
+            failure = RATE_FAILURES.get(rejection.get('category'), failure)
         return JSONResponse({"detail": failure.message, "error": failure.public(), "waiting": True}, status_code=503,
                             headers={"Retry-After": str(retry)})
     request.scope["xiaobai_admitted"] = True
@@ -115,8 +133,8 @@ async def request_capacity(request, call_next):
                 priority_token = request_hint.set((message_path[1],request.scope['message_priority_hint']))
         if request_gate.category(request.method,path)=='sse' and not sse_limiter.available():
             request.scope['xiaobai_sse_rejection'] = 'local'
-            return JSONResponse({'detail':'当前服务实时连接较多，请稍后重试'},status_code=503,
-                                headers={'Retry-After':str(configured('SSE_RETRY_SECONDS'))})
+            return await http_failure(request, HTTPException(503, sse_failure(SSERejected('local')),
+                                      headers={'Retry-After':str(configured('SSE_RETRY_SECONDS'))}))
         # Raw media uploads stream separately; every other write has a bounded body,
         # including missing or misleading Content-Type/Content-Length headers.
         raw_upload = request.method == 'POST' and (path == '/api/library/uploads' or
@@ -200,25 +218,42 @@ app.add_middleware(TraceMiddleware)
 
 @app.exception_handler(Overloaded)
 async def overloaded(request, error):
-    return JSONResponse({"detail": error.message, "waiting": True}, status_code=error.status,
+    failure = Failure('queue_owner_full' if error.status == 429 else 'queue_busy', error.message,
+                      'admission', '本次请求尚未受理，请保留原请求编号并等待空位', True)
+    if request is not None:
+        request.scope['xiaobai_http_failure'] = failure
+    return JSONResponse({"detail": error.message, "waiting": True, "error":failure.public()}, status_code=error.status,
                         headers={"Retry-After": str(configured("QUEUE_RETRY_SECONDS")), "Cache-Control": "no-store"})
 
 
 @app.exception_handler(StarletteHTTPException)
 async def http_failure(request, error):
-    if isinstance(error.detail, Failure):
+    unavailable = error.status_code >= 500 or error.status_code == 429
+    if isinstance(error.detail, Failure) and not (unavailable and error.detail.phase == 'input_validation'):
+        if unavailable:
+            request.scope['xiaobai_http_failure'] = error.detail
         return JSONResponse({'detail':error.detail.message, 'error':error.detail.public()},
                             status_code=error.status_code, headers=error.headers)
     status_names = {400: "invalid_input", 401: "not_authenticated", 403: "permission_denied",
                     404: "not_found", 409: "state_conflict", 413: "payload_too_large",
                     408: "request_timeout", 405: "method_not_allowed", 416: "invalid_range", 422: "invalid_input",
-                    429: "too_many_requests", 503: "overloaded"}
+                    429: "too_many_requests", 503: "service_unavailable"}
     detail = error.detail if isinstance(error.detail, str) else "请求失败"
     guidance = {401: "登录后重试", 403: "从当前 Studio 页面重新操作", 404: "检查文件或对话是否仍存在",
                 409: "刷新页面后确认当前状态", 413: "缩小文件或请求大小后重试", 416: "重新打开文件或从头下载",
                 429: "按 Retry-After 稍后重试", 503: "按 Retry-After 稍后重试"}
+    if unavailable:
+        # A status alone cannot authorize replay of a write or prove non-acceptance.
+        read = request.method in ('GET','HEAD')
+        failure = Failure(status_names.get(error.status_code, "request_failed"), detail,
+                          'admission' if error.status_code == 429 else 'infrastructure',
+                          guidance.get(error.status_code, '请稍后刷新') if read else '先核对原请求状态，避免重复提交',
+                          read and error.status_code in {429,503}, 'none' if read else 'unknown')
+        request.scope['xiaobai_http_failure'] = failure
+        return JSONResponse({'detail':detail,'error':failure.public()},status_code=error.status_code,headers=error.headers)
     failure = Failure(status_names.get(error.status_code, "request_failed"), detail,
-                      "authorization" if error.status_code in {401, 403} else "input_validation",
+                      {401:"authorization",403:"authorization",404:"lookup",408:"request_receive",
+                       409:"state_conflict"}.get(error.status_code, "input_validation"),
                       guidance.get(error.status_code, "检查当前操作和请求参数"))
     return JSONResponse({"detail": detail, "error": failure.public()}, status_code=error.status_code,
                         headers=error.headers)
@@ -241,7 +276,9 @@ async def invalid_request(request, error):
 def health():
     sync=getattr(app.state,'material_sync',None)
     if configured('LIBRARY_SYNC_ENABLED') and (not sync or not sync.ready.is_set()):
-        return JSONResponse({'status':'warming','detail':'素材检索正在建立基准'},status_code=503)
+        failure = Failure('material_sync_warming', '素材检索正在建立基准', 'startup', '请等待素材检索就绪', True)
+        return JSONResponse({'status':'warming','detail':failure.message,'error':failure.public()}, status_code=503,
+                            headers={'Retry-After':str(configured('QUEUE_RETRY_SECONDS'))})
     with db.tx() as cur:
         cur.execute("SELECT 1")
     return {"status": "ok"}
@@ -325,7 +362,8 @@ def logout(request: Request, response: Response, uid: str = Depends(owner)):
         live_state.revoke(accounts.token_hash(request.cookies[COOKIE]))
     except RedisError as error:
         obs.event('auth.logout.revoke_failed', error_type=type(error).__name__, **exception_details(error))
-        raise HTTPException(503, '退出登录暂未完成，请稍后重试',
+        raise HTTPException(503, Failure('logout_unconfirmed','退出登录暂未完成，请稍后重试',
+                            'authorization','请确认当前登录状态',False,'unknown'),
                             headers={'Retry-After': str(configured('QUEUE_RETRY_SECONDS'))}) from None
     with db.tx() as cur:
         cur.execute("DELETE FROM login_sessions WHERE token_hash=%s AND owner_id=%s",
@@ -511,7 +549,7 @@ async def events(cid: str, request: Request, after: int = 0, uid: str = Depends(
         lease=await asyncio.to_thread(sse_limiter.acquire,uid,cid)
     except SSERejected as error:
         request.scope['xiaobai_sse_rejection'] = error.reason
-        raise HTTPException(error.status,error.message,headers={'Retry-After':str(configured('SSE_RETRY_SECONDS'))}) from None
+        raise HTTPException(error.status,sse_failure(error),headers={'Retry-After':str(configured('SSE_RETRY_SECONDS'))}) from None
     wake = broker.subscribe(cid)
     lost = asyncio.Event()
     try:

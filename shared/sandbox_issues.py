@@ -152,6 +152,87 @@ def diagnostic(value):
     return result
 
 
+# Untrusted stderr and native tool output never cross this projection. Keep
+# measurement names finite too: a syntactically valid identifier can be a secret.
+METRICS = frozenset({
+    'width', 'height', 'fps', 'avg_frame_rate', 'r_frame_rate', 'frame_count',
+    'decoded_frames', 'nb_read_frames', 'duration', 'duration_seconds', 'audio_duration_seconds',
+    'sample_rate', 'audio_rms', 'frequency_hz', 'audio_frequency_hz',
+    'pixel_value', 'box_bounds_outside_not_white', 'box_bounds_inside_white',
+    'alpha', 'nonzero_alpha_pixels', 'foreground_pixels', 'margin',
+})
+_NUMBER = r'-?[0-9]{1,9}(?:\.[0-9]{1,9}|/[1-9][0-9]{0,8})?'
+_EXPECTED = re.compile(r'(?:[<>]=?|==)?' + _NUMBER)
+_ACTUAL = re.compile(r'(?:' + _NUMBER + r'|missing|N/A)')
+_ASSERTION = re.compile(r'AssertionError: ([a-z_]{1,48}): expected[= ](\S{1,24}?)[,]? actual[= ](\S{1,24})')
+
+
+RUNNER_STEPS = frozenset({'environment','inputs','context','harness','result_validation','collection'})
+RUNNER_ERRORS = frozenset(PYTHON_FAILURES) | {
+    'FileNotFoundError','PermissionError','OSError','TimeoutError','TimeoutExpired',
+    'JSONDecodeError','UnicodeDecodeError','ModuleNotFoundError','OtherError',
+}
+
+
+def runner_failure(value):
+    if not isinstance(value, dict):
+        return {}
+    step = value.get('step')
+    if not isinstance(step, str) or step not in RUNNER_STEPS:
+        return {}
+    kind = value.get('exception_type')
+    result = {'step':step, 'exception_type':kind if isinstance(kind,str) and kind in RUNNER_ERRORS else 'OtherError'}
+    number = value.get('errno')
+    if type(number) is int and -65535 <= number <= 65535:
+        result['errno'] = number
+    return result
+
+
+def runner_error(step, error):
+    return runner_failure({'step':step, 'exception_type':type(error).__name__,
+                           'errno':error.errno if isinstance(error,OSError) else None})
+
+
+def safe_failure(value):
+    """Allow only bounded structural fields, on both sides of the sandbox."""
+    if not isinstance(value, dict):
+        return {}
+    code = value.get('code')
+    if not isinstance(code, str) or code not in MESSAGES or not code.startswith('script_'):
+        return {}
+    result = {'code': code}
+    kind = value.get('exception_type')
+    if isinstance(kind, str) and kind in PYTHON_FAILURES:
+        result['exception_type'] = kind
+    line = value.get('line')
+    if type(line) is int and 1 <= line <= 100000:
+        result['line'] = line
+    if code == 'script_command_failed':
+        tail = value.get('stderr_tail')
+        if isinstance(tail, str):
+            if re.search(r'(?m)^RESULT: FAILED(?:$|:)',tail[-DIAGNOSTIC_TEXT_BYTES:]):
+                result['reported_check_failure'] = True
+        elif value.get('reported_check_failure') is True:
+            result['reported_check_failure'] = True
+        return result
+    if code != 'script_python_error' or kind != 'AssertionError':
+        return result
+    metric, expected, actual = (value.get(k) for k in ('metric', 'expected', 'actual'))
+    tail = value.get('stderr_tail')
+    if isinstance(tail, str) and tail:
+        # Never attach an earlier assertion to the current exception.
+        last = tail[-DIAGNOSTIC_TEXT_BYTES:].rstrip().splitlines()
+        match = _ASSERTION.fullmatch(last[-1]) if last else None
+        if not match:
+            return result
+        metric, expected, actual = match.groups()
+    if (isinstance(metric, str) and metric in METRICS
+            and isinstance(expected, str) and _EXPECTED.fullmatch(expected)
+            and isinstance(actual, str) and _ACTUAL.fullmatch(actual)):
+        result.update(metric=metric, expected=expected, actual=actual)
+    return result
+
+
 def public(value):
     code = value.get("code")
     if not isinstance(code, str) or code not in MESSAGES:

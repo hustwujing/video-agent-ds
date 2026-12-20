@@ -191,3 +191,7 @@ generation_state_capacity 表示本批新增生成空间不足，减少目标后
 原因，返回 `reference_source_unavailable`，阶段 `reference_metadata`，不可自动重试，
 副作用 `none`。不得报为内部执行异常或要求用户再次选择同一项。提示上传原片或提供
 可访问的原片链接。封面不能用于替代原片。
+
+## HTTP 阶段与副作用
+
+429 和 5xx 禁止兜底到 input_validation。准入层保留 admission，区分注册、消息等提交、控制、写入、读取、连接、队列和资源占用。依赖不可用保留具体阶段，预热使用 startup。未分类 503 使用 service_unavailable / infrastructure。未知写操作不得根据状态码推断未受理，返回 unknown 并先核对原请求。明确的字段校验才提示修改参数。公开错误不拼入原始异常或工具输出。

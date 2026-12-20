@@ -51,3 +51,19 @@
 发布前发现实际运行的 Media Worker 多出未启用的 `@1` 实例：三个进程均配置 MEDIA_WORKER_COUNT=2；原巡检只检查预期列表，遗漏额外进程。确认无活跃任务后停止多余 `@1`，保留正式 `media-worker.service` 与 `media-worker@2.service`。`observe_services.collect_inventory` 新增同角色实际实例盘点，独立列出 unexpected_units/missing_active_units；最多 64 个单位、256 KiB 输出、10 秒总期限，异常明确失败而非按零实例解释。命令失败同时保存原异常链与退出码。不会自动停止未知实例或改配置。部署时使用正式列表逐一重启，并在巡检中持续比较实际集合，不能仅报告预期服务均 active。
 
 发布前结果：44 项组件回归、40 项隔离依赖/恢复回归通过（两组含重叠）；网关与缓存后续改动后对应 21 项再次通过。9 项服务盘点测试、4 项 manifest 保真检查通过；两条新增 Case 严格验收均 passed、0 needs_review。相关文件中 102 处 SQL 执行调用 AST 与基线一致；原 1043 条 manifest 登记逐项保留。规范链接检查、编译及 diff 检查通过。全量 Case 和十万用户混合压测未重跑。
+
+## 2026-12-20 错误透传复核
+
+| 边界 | 发现与修正 | 核验入口 |
+|---|---|---|
+| API 准入 | 限流已经在鉴权前发生，原 rate 提示无法区分注册和提交。按真实类别生成固定码，保留额度、等待头和聚合窗口 | test_admission_messages、test_api_gate |
+| API 异常与流 | 原 HTTP 字符串兜底会将 503 写成输入校验。补足检索、同步、历史、预览、退出、SSE、资源、队列、预热，裸 ValueError 不能作为已确认的请求参数问题 | check_sse_rejections、test_catalog_api、test_overload_bounds |
+| 导演与媒体 | 工具、进度、终态、延期观察原来缺阶段、重试状态或底层原因。保留异常链并沿用原任务和账本 | test_error_boundary_diagnostics、test_generation_receipts |
+| 沙箱 | MCP 和原生工具保留可验证摘要。运行器按输入校验、上下文、执行、结果校验与产物收集分步，回执仍先核对执行身份、期限和版本 | test_v6_sandbox_tool_events、test_real_edit_acceptance、test_sandbox_recovery |
+| 子进程 | 导出打包和投递按任务及原租约指纹关联，训练、识别保留受限原因和进程退出码。异常退出没有有效摘要时不猜异常 | test_error_propagation、test_catalog_training_process、test_v6_local_asr、check_material_exports、check_material_export_delivery |
+| 存储与索引 | 上传与分镜保留结构化原因。索引错误状态行只保留固定不变量和有界事实，记录上报失败，不泄漏 SDK 响应 | test_interaction_media_upload、test_v6_storyboard_storage、test_material_indexer_housekeeping |
+| 验收 | 保留日志原行摘要、任务与调用身份。不得用相邻告警推断某次调用的原因，也不得用成功交付抹掉中途失败 | test_error_propagation、test_message_rejections、test_real_machine_runner |
+
+线上 API 已留存的聚合记录在北京时间 11:11:13 记录一次 submit.rate，创建对话和四次消息在约 0.15 秒内占满同进程五个即时令牌。11:22:32 的 register.rate 为同进程约 0.69 秒内再次注册，额度每秒一次。两个套件采集到同一条注册拒绝。两处均为 503，各一次。约一秒后分别出现成功响应，聚合记录不能证明后续请求和原请求身份相同。此结论仅限已保存的 API 日志，不涵盖入口代理或所有供应商。三条视频编辑历史失败仍按各自的工具和传输证据保留。
+
+上线前检查在途任务、租约及外部未决，备份运行配置和上版代码，检查 Nginx。停写后再次核对空闲，按已推送提交同步并检查现有数据库版本，启动网关、索引、Worker 和 API，核对进程与有效配置、健康和鉴权。此次不改变表、配置、前端、模型、任务阶段或重试策略。回退在空闲后恢复原提交并按相同顺序重启。新字段缺失不能触发回放。未增加数据库往返、远程调用、任务、轮询、常驻队列或并发名额。容量压力和真实外部链路按套件分别报告。

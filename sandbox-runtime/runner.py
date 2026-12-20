@@ -12,7 +12,7 @@ import time
 from threading import Event, Lock, Thread
 
 from model_transport import atomic, server
-from sandbox_issues import classify, diagnostic
+from sandbox_issues import classify, diagnostic, safe_failure, runner_error
 from task_contract import validate_status
 from task_activity import IDENTITY,KINDS,MAX_MS,REPORT_LIMIT,REPORT_INTERVAL,report_text
 from remote_worker import capabilities, collect_artifacts, MAX_OUTPUT_BYTES
@@ -41,7 +41,7 @@ POLICY = SECURITY_POLICY + """你是小白的沙箱执行助手。任务是使�
 开始处理前逐项提取原用户要求中的交付条件；格式、内容、数量、清理、裁切、留白和字节保持等独立条件不能互相替代。按实际文件类型选择验证方法，未知或不透明文件按原字节处理，不强行当作图片、视频或文本解码。
 可以先写验证函数，但先生成并关闭交付文件，再调用回读验证。首次执行要包含实际生成步骤，确认输出与验证使用同一目标路径，不要提前运行只验证模式或故意触发失败来检查断言。若实际生成失败，保留错误并修复，不能跳过任何验证。
 完成前重新打开最终交付文件，对每项可测条件运行断言并记录实测值；验证必须读取保存后的文件，不能引用生成前的变量、预览图或口头自述。只确认文件存在、格式正确或四角透明，不代表内容、杂点清理和边界也合格。检查 alpha 内容时不能忽略低但非零的像素，除非用户明确接受该阈值；清理后必须重算内容边界。
-每项数值验收独立断言，失败消息必须包含受控指标名、预期值和实际值，不要只写无消息的组合 assert。帧率按有理数比较，不要求字符串拼写相同；声明帧率、平均帧率、实际解码帧数是不同指标，按用户要求分别核对。需要实际帧数时启用 ffprobe 的 count_frames 或实际解码；缺失或 N/A 表示未测得，不能默认成零或成功。诊断只记录有界数值或缺失标记，不输出路径、文本元数据、用户正文、凭证或完整探测结果。断言失败后保留原失败和测量，修正产物后另行复测，不能删掉断言或调低用户要求来通过。
+每项数值验收独立断言，失败消息使用“指标名: expected=预期数值 actual=实际数值”格式，指标名使用固定英文名（例如 width、height、fps、decoded_frames、duration_seconds、pixel_value、audio_rms），缺失值写 missing，不要只写无消息的组合 assert。帧率按有理数比较，不要求字符串拼写相同；声明帧率、平均帧率、实际解码帧数是不同指标，按用户要求分别核对。需要实际帧数时启用 ffprobe 的 count_frames 或实际解码；缺失或 N/A 表示未测得，不能默认成零或成功。诊断只记录有界数值或缺失标记，不输出路径、文本元数据、用户正文、凭证或完整探测结果。断言失败后保留原失败和测量，修正产物后另行复测，不能删掉断言或调低用户要求来通过。
 一项检查未通过就在当前任务、当前预算内修正并重新读回验证；无法完成则如实提交 failed/blocked 和未满足条件。全部原要求有对应证据才调用 finish_task('completed')。summary 只引用实测结果，不能把未检查项写成通过；明确不能自动验证的语义条件及限制。
 只把本次要交付的有效文件写到 /workspace/edit/deliverables，中间数据留在 /workspace/edit/work。
 输入文件的路径在任务说明中提供。文件路径用现有工具读取，禁止把过期版本当最新版本交付。
@@ -136,7 +136,7 @@ class Journal:
             self.tool_invocations += 1
             return harness + ':' + str(self.tool_invocations) + ':'
 
-    def tool(self, identity, operation, outcome, *, exit_code=None, native_call_id=None):
+    def tool(self, identity, operation, outcome, *, exit_code=None, native_call_id=None, failure=None):
         if isinstance(identity,str) and self.execution_id:
             identity = self.execution_id + ':' + identity
         with self.lock:
@@ -159,6 +159,8 @@ class Journal:
             if type(exit_code) is int and -2**31 <= exit_code < 2**31:payload['exit_code'] = exit_code
             if isinstance(native_call_id, str) and IDENTITY.fullmatch(native_call_id):
                 payload['native_call_id'] = native_call_id
+            if outcome == 'failed' and (detail := safe_failure(failure)):
+                payload['script_failure'] = detail
             self._emit('tool.start' if outcome == 'started' else 'tool.end', payload)
 
     def tool_summary(self):
@@ -322,7 +324,7 @@ stream_max_retries = 0
             proc.stdin.close()
             failed = False
             tool_kinds={}
-            def operation(identity, operation_name, status, *, outcome=None, exit_code=None):
+            def operation(identity, operation_name, status, *, outcome=None, exit_code=None, failure=None):
                 if not journal or not hasattr(journal,'activity'):return
                 if not isinstance(identity,str) or not IDENTITY.fullmatch(identity):
                     if hasattr(journal,'tool'):journal.tool(identity,operation_name,'unknown')
@@ -335,7 +337,7 @@ stream_max_retries = 0
                 journal.activity(identity,kind,status)
                 if hasattr(journal,'tool'):
                     journal.tool(call_prefix+identity,operation_name,'started' if status == 'started' else outcome or 'unknown',
-                                 exit_code=exit_code,native_call_id=identity)
+                                 exit_code=exit_code,native_call_id=identity,failure=failure)
             for line in proc.stdout:
                 try:
                     value = json.loads(line)
@@ -354,15 +356,17 @@ stream_max_retries = 0
                     item = value.get("item", {})
                     if item.get("type") == "agent_message":
                         journal.text(item.get("text"))
+                    issue = None
                     if item.get("type") == "command_execution" and type(item.get("exit_code")) is int and item["exit_code"]:
                         output=str(item.get("aggregated_output", ""))[-8192:]
-                        journal.emit("issue", issue=diagnostic({**classify(output,item["exit_code"]),"stderr_tail":output}))
+                        issue = diagnostic({**classify(output,item["exit_code"]),"stderr_tail":output})
+                        journal.emit("issue", issue=issue)
                     if item.get('type') in {'command_execution','file_change','mcp_tool_call'}:
                         code = item.get('exit_code')
                         outcome = ('completed' if code == 0 else 'failed') if type(code) is int else (
                             'failed' if item.get('status') == 'failed' or item.get('error') else
                             'completed' if item.get('status') == 'completed' else 'unknown')
-                        operation(str(item.get('id','')),item['type'],'finished',outcome=outcome,exit_code=code)
+                        operation(str(item.get('id','')),item['type'],'finished',outcome=outcome,exit_code=code,failure=issue)
                 elif kind == "item.started" and value.get("item", {}).get("type") in {'command_execution','file_change','mcp_tool_call'}:
                     journal.stage("agent_running")
                     item=value['item'];operation(str(item.get('id','')),item['type'],'started')
@@ -374,11 +378,18 @@ stream_max_retries = 0
                     for block in value.get("message", {}).get("content", []):
                         if isinstance(block,dict) and block.get('type')=='tool_result':
                             outcome = _claude_tool_outcome(block)
-                            if outcome is not None:
-                                operation(str(block.get('tool_use_id','')),'','finished',outcome=outcome)
+                            issue = None
                             if outcome == 'failed':
-                                output=str(block.get("content", ""))[-8192:]
-                                journal.emit("issue", issue=diagnostic({**classify(output,1),"stderr_tail":output}))
+                                content = block.get("content", "")
+                                if isinstance(content,list):
+                                    content = '\n'.join(b['text'][-8192:] for b in content[-8:]
+                                                        if isinstance(b,dict) and isinstance(b.get('text'),str))
+                                output = content[-8192:] if isinstance(content,str) else ''
+                                issue = diagnostic({**classify(output,1),"stderr_tail":output})
+                            if outcome is not None:
+                                operation(str(block.get('tool_use_id','')),'','finished',outcome=outcome,failure=issue)
+                            if issue:
+                                journal.emit("issue", issue=issue)
                 elif kind in {"turn.failed", "error"} or (kind == "result" and value.get("is_error")):
                     failed = True
             return proc.wait() == 0 and not failed
@@ -474,7 +485,7 @@ def main(revision):
                 if path.is_file():
                     with path.open('rb') as source:
                         source.seek(offsets[kind])
-                        while line:=source.readline(4096):
+                        while line:=source.readline(8192 if kind == 'issue' else 4096):
                             if kind=='report' and source.tell()>65536:break
                             if not line.endswith(b'\n'):break
                             offsets[kind]=source.tell()
@@ -488,7 +499,8 @@ def main(revision):
                                     else:
                                         journal.activity(value.get('id'),value.get('kind'),value.get('status'))
                                         journal.tool(value.get('id'),value.get('operation'),value.get('outcome'),
-                                            exit_code=value.get('exit_code'),native_call_id=value.get('native_call_id'))
+                                            exit_code=value.get('exit_code'),native_call_id=value.get('native_call_id'),
+                                            failure=value.get('script_failure'))
                             except (ValueError,RuntimeError,TypeError):continue
             if draining:return
             done.wait(.15)
@@ -504,6 +516,7 @@ def main(revision):
     status_file.unlink(missing_ok=True)
     os.environ['XIAOBAI_TASK_RESULT_JSON'] = str(status_file)
     receipt = {"revision": revision, "artifacts": [], "exit_code": 1, "timed_out": False}
+    step = 'environment'
     try:
         journal.stage("agent_reading")
         evidence = {"protocol_version": spec.get('protocol_version', 1),
@@ -511,6 +524,7 @@ def main(revision):
                     "helper_api": __import__("edit_kit").api_reference(),
                     "delivery": {k: spec.get(k) for k in ('result_mode', 'expected_artifacts')}}
         if spec.get('protocol_version', 1) >= 2:
+            step = 'inputs'
             import hashlib
             missing_inputs = []
             for item in spec['inputs']:
@@ -530,11 +544,14 @@ def main(revision):
                                                         'missing_inputs': missing_inputs})
                 journal.text('任务受阻：输入素材缺失或校验不一致。')
                 return
+        step = 'context'
         atomic(ROOT / "context.json", json.dumps(evidence, ensure_ascii=False).encode())
         prompt = task_prompt(spec, evidence)
         journal.stage("agent_applying_update" if revision else "agent_writing")
+        step = 'harness'
         ok,agent_retries = run_with_retries(spec,prompt,gateway,journal,delivery,status_file)
         receipt["agent_retries"] = agent_retries
+        step = 'result_validation'
         journal.stage("agent_checking")
         if status_file.exists():
             from remote_worker import read_report
@@ -542,13 +559,16 @@ def main(revision):
                 receipt['task_result'] = validate_status(read_report(status_file))
                 if spec.get('result_mode') == 'text' and receipt['task_result']['status'] == 'completed':
                     journal.text(receipt['task_result'].get('summary', ''))
-            except (OSError, ValueError):
+            except (OSError, ValueError) as error:
+                receipt['runner_failure'] = runner_error(step, error)
                 receipt['task_result'] = {'status': 'invalid'}
         if ok:
+            step = 'collection'
             children, error = collect_artifacts(delivery, MAX_OUTPUT_BYTES)
             receipt.update(exit_code=0, artifacts=children, artifact_error=error)
     except Exception as error:
-        receipt["error_type"] = type(error).__name__
+        receipt['runner_failure'] = runner_error(step, error)
+        receipt['error_type'] = receipt['runner_failure']['exception_type']
     finally:
         done.set()
         monitor.join(timeout=2)

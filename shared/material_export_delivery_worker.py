@@ -1,5 +1,6 @@
 """Bounded independent BOSS handoff; resumable SQL intent and immutable identity."""
 import hashlib
+from .error_diagnostics import boundary_error, boundary_detail, report
 import json
 import logging
 import os
@@ -121,7 +122,7 @@ def child(folder,parent):
     except Exception as error:
         # Never serialize SDK exception text or signed URLs to user records/logs.
         log.warning('Export delivery child failed: %s',type(error).__name__)
-        outcome={'error':'export_delivery_failed'}
+        outcome={'error':'export_delivery_failed','boundary':boundary_error(error)}
     (folder/'result.json').write_text(json.dumps(outcome))
 
 
@@ -138,6 +139,7 @@ def execute(job,stopping):
                 raise RuntimeError('Export delivery lease lost')
             next_heartbeat=time.monotonic()+5
     phase = 'cleanup' if job['verified'] or job['discard'] else 'transfer'
+    evidence = {}
     observed = 'failed'
     observe_stage(job, phase, 'started')
     try:
@@ -149,6 +151,8 @@ def execute(job,stopping):
                        timeout=value('LIBRARY_EXPORT_UPLOAD_TIMEOUT_SECONDS'),check=check,pass_fds=(lease_fd,),
                        on_stderr=lambda _:None,output_limit=128*1024)
             check()
+            if result.returncode:
+                evidence = boundary_detail({'returncode':result.returncode})
             path=folder/'result.json'
             if result.returncode or not path.is_file() or path.stat().st_size>16384:
                 raise RuntimeError('Export delivery subprocess interrupted')
@@ -160,12 +164,14 @@ def execute(job,stopping):
             if delivery.verified(job,outcome['ref']):
                 observed = 'committed'
         else:
+            evidence = boundary_detail(outcome.get('boundary'))
             delivery.failed(job,outcome.get('error','export_delivery_failed'))
     except Exception as error:
+        evidence = {**boundary_error(error), **evidence}
         log.warning('Export delivery execution failed: %s',type(error).__name__)
         delivery.failed(job,'export_delivery_interrupted')
     finally:
-        observe_stage(job, phase, observed)
+        observe_stage(job, phase, observed, evidence)
 
 
 def loop(stopping):
@@ -175,8 +181,10 @@ def loop(stopping):
             if job:
                 execute(job,stopping)
                 continue
-        except Exception:
-            log.exception('Export delivery scheduler failed')
+        except Exception as error:
+            report("material.export.scheduler.failed",level=logging.ERROR,phase="delivery",
+                   boundary=boundary_error(error))
+            log.warning('Export delivery scheduler failed')
         wake.wait(5);wake.clear()
 
 

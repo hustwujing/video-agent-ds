@@ -302,7 +302,9 @@ def execute_pinned_job(job):
                 if job["phase"] == "executing" and not provider.recorded_project(job):
                     failure = PROVIDER["SUBMISSION_UNKNOWN"]
                     obs.event("job.end", status=media.finish(job, result={"message": failure.message,
-                                                                        "error": failure.public()}, failed=True))
+                                                                        "error": failure.public()}, failed=True),
+                              error_code=failure.code,error_phase=failure.phase,retryable=failure.retryable,
+                              side_effect_state=failure.side_effect_state)
                     return
             check()
             obs.capture("job", "input", db.decode(job["payload"]))
@@ -396,7 +398,8 @@ def execute_pinned_job(job):
                 media.pause(job, 0)
                 return
             obs.event("job.end", status=status, asset_count=len(outputs),
-                      error_code=failure.code if failure else None, error_phase=failure.phase if failure else None)
+                      error_code=failure.code if failure else None, error_phase=failure.phase if failure else None,
+                      **(dict(retryable=failure.retryable,side_effect_state=failure.side_effect_state) if failure else {}))
         except media.AwaitRemote as pending:
             media.pause(job, pending.delay, pending.phase, pending.workspace,
                         collection_retry=pending.collection_retry, event_stage=pending.event_stage)
@@ -440,7 +443,8 @@ def execute_pinned_job(job):
             cause = error.__cause__ if isinstance(error, OperationError) else error
             if job["kind"] == "agent_edit" and agent_job.retryable_observation(cause):
                 if media.retry_remote(job, "sandbox_observation_retry"):
-                    obs.event("job.deferred", phase="sandbox_observation", error_type=type(cause).__name__)
+                    obs.event("job.deferred", phase="sandbox_observation", error_type=type(cause).__name__,
+                              error_code=failure.code, error_phase=failure.phase, **exception_details(error))
                     return
             if job["kind"] == "agent_edit" and failure.code == "sandbox_allocation_pending":
                 if media.retry_remote(job, "sandbox_allocation_checking"):
@@ -458,7 +462,7 @@ def execute_pinned_job(job):
                     # A failed CLI or snapshot cannot prove which siblings were safe to start.
                     media.pause(job, configured("GENERATION_POLL_SECONDS"), "recover_provider")
                     obs.event("job.deferred", phase="recover_provider", error_code=failure.code,
-                              error_phase=failure.phase, error_type=type(error).__name__)
+                              error_phase=failure.phase, error_type=type(error).__name__, **exception_details(error))
                     return
                 if pending.get("unknown") or pending.get("submitting"):
                     failure = PROVIDER["SUBMISSION_UNKNOWN"]
@@ -472,6 +476,7 @@ def execute_pinned_job(job):
                 terminal.update(task_status='blocked', missing_inputs=getattr(error, 'missing_inputs', []))
             status = media.finish(job, result=terminal, failed=True,analysis_result=job.get('_analysis_result'))
             obs.event("job.end", level=logging.WARNING, status=status, error_code=failure.code,
+                      retryable=failure.retryable,side_effect_state=failure.side_effect_state,
                       error_phase=failure.phase, error_type=type(error).__name__, **exception_details(error))
 
 

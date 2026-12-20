@@ -21,6 +21,7 @@ from aliyun import (APP, SANDBOX_USER, WORK_DIR, _configuration, collect, invent
                     allocation, creation_rejection)
 from shared import db, media, sandbox_agents, sandbox_issues, telemetry as obs
 from shared.errors import Failure, OperationError
+from shared.error_diagnostics import report
 from shared.objects import ObjectStore, digest
 from shared.runtime_config import value as configured
 from shared.settings import DATA, ROOT
@@ -321,12 +322,19 @@ def run(job, workspace, store, manifest):
             cur.execute("UPDATE sandbox_agent_jobs SET execution_revision=revision,execution_id=NULL,capability_hash=NULL "
                         "WHERE job_id=%s AND execution_revision=%s AND is_deleted=0", (jid, revision))
         raise media.AwaitRemote("await_sandbox", 0, event_stage="agent_applying_update")
+    runner = sandbox_issues.runner_failure(receipt.get('runner_failure'))
     if receipt.get("exit_code") != 0:
         diagnostic=sandbox_issues.diagnostic(obs.scrub(receipt.get("last_issue") or {}))
-        obs.event("sandbox.agent_failed",error_type=receipt.get("error_type"),error_code=diagnostic.get("code"),
-                  diagnostic_sha256=diagnostic.get("stderr_tail_sha256"),agent_retries=receipt.get("agent_retries",0),
+        kind = receipt.get('error_type')
+        retries = receipt.get('agent_retries',0)
+        issue = sandbox_issues.public(diagnostic)
+        report("sandbox.agent_failed",job_id=jid, execution_id=state['execution_id'], revision=revision,
+                  error_type=kind if isinstance(kind,str) and kind in sandbox_issues.RUNNER_ERRORS else 'OtherError',
+                  error_code=issue['code'] if issue else 'sandbox_agent_failed',
+                  error_phase=issue['phase'] if issue else 'sandbox_execution', runner_failure=runner,
+                  diagnostic_sha256=diagnostic.get("stderr_tail_sha256"),
+                  agent_retries=retries if type(retries) is int and 0 <= retries <= 1000 else None,
                   **{key:diagnostic[key] for key in ('transport_stage','transport_error_type','request_sent','response_bytes','http_status') if key in diagnostic})
-        issue = sandbox_issues.public(receipt.get("last_issue") or {})
         return {"ok": False, "status": "failed", "revision": revision, "title": spec["title"],
                 "failure_reason": issue or {"code": "sandbox_agent_failed", "message": "沙箱执行助手未能完成任务",
                                             "phase": "sandbox_execution"}}
@@ -339,6 +347,8 @@ def run(job, workspace, store, manifest):
         effective.update({k: v for k, v in update.items() if k in ('result_mode', 'expected_artifacts')})
     error = delivery_error(effective, receipt.get('task_result'), receipt.get('artifacts', []))
     if error:
+        report('sandbox.delivery_failed',job_id=jid, execution_id=state['execution_id'], revision=revision,
+               error_code=error['code'], error_phase='sandbox_delivery', runner_failure=runner)
         outcome = receipt.get('task_result') if isinstance(receipt.get('task_result'), dict) else {}
         return {'ok': False, 'status': 'failed', 'revision': revision, 'title': spec['title'],
                 'task_status': outcome.get('status', 'failed'),

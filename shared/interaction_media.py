@@ -10,6 +10,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from . import db, process, telemetry as obs
+from .error_diagnostics import boundary_detail
 from .errors import Failure, OperationError
 from .runtime_config import value
 from .library_paths import current, resolve_material_file
@@ -52,6 +53,7 @@ def _put(path, store, *, deadline, check, byte_limit):
         kind = response.get('error_type', '')
         reason = response.get('reason')
         obs.event('interaction.media_upload.failed', error_code='storage_write_failed', error_phase='storage_write',
+                  boundary=boundary_detail(response.get("boundary")),
                   error_type=kind if isinstance(kind, str) and re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,63}', kind) else 'UploadError',
                   reason=reason if reason in {'source_missing', 'preview_size_limit', 'storage_write_failed'} else 'invalid_child_result',
                   byte_limit=byte_limit, actual_bytes=response.get('actual_bytes') if type(response.get('actual_bytes')) is int else None,

@@ -28,7 +28,10 @@ class CatalogAPI(unittest.TestCase):
                 studio.catalog(q='query',kind='character',page_size=10,uid='owned')
         self.assertEqual(caught.exception.status_code,503)
         self.assertEqual(caught.exception.headers['Retry-After'],'5')
-        self.assertNotIn('private',caught.exception.detail)
+        failure = caught.exception.detail
+        self.assertNotIn('private',str(failure.public()))
+        self.assertEqual((failure.code, failure.phase), ('material_search_unavailable','material_search'))
+        self.assertTrue(failure.retryable)
         report.assert_called_once()
 
     def test_query_keeps_auxiliary_types_without_applying_blueprint_facets_to_characters(self):

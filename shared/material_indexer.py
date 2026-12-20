@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import secrets
@@ -15,8 +16,45 @@ from threading import Event
 from . import db,material_search,materials,telemetry as obs
 from .runtime_config import value
 from .settings import DATA
+from .error_diagnostics import boundary_detail, boundary_error, exception_details, report as diagnostic_event
 
-log=logging.getLogger(__name__)
+# Only fixed local invariant failures may contribute text to the status row.
+INDEX_CHECKS = frozenset({
+    'Active collection marked retired',
+    'Active collection marked unloaded',
+    'Invalid index schedule column',
+    'Material change references missing item identity',
+    'Material descriptor exceeds index memory budget',
+    'Material encoder build deadline exceeded',
+    'Material encoder training process failed',
+    'Material projection references missing immutable version',
+    'Material search document exceeds write byte budget',
+    'Material search document hash mismatch',
+    'Material search document projection differs from immutable version',
+    'Milvus baseline document count mismatch',
+    'Milvus baseline sample verification failed',
+    'Milvus caught-up count/checksum mismatch',
+    'MySQL material search projection checksum mismatch',
+})
+
+
+def training_failure(raw):
+    if not isinstance(raw,bytes) or len(raw)>2048:
+        return {}
+    try:
+        result = json.loads(raw)
+    except (ValueError, RecursionError):
+        return {}
+    return boundary_detail(result.get('boundary')) if isinstance(result,dict) else {}
+
+
+def index_failure(error):
+    fields = boundary_error(error)
+    if type(error) in (RuntimeError, TimeoutError, ValueError) and error.args:
+        reason = error.args[0]
+        if type(reason) is str and len(reason) <= 120 and reason in INDEX_CHECKS:
+            fields['reason'] = reason
+    return fields
 
 
 def chunks(values,size):
@@ -311,6 +349,10 @@ class Indexer:
                 timeout=max(.001,deadline-time.monotonic()), check=check,
                 on_stderr=lambda _:None, output_limit=65536)
             if result.returncode or not output.is_file():
+                diagnostic_event('material.encoder.failed',level=logging.WARNING,error_phase='index_training',
+                                 error_code='encoder_process_failed',returncode=result.returncode,
+                                 response_present=output.is_file(),
+                                 boundary=training_failure(getattr(result,'stdout',None)))
                 raise RuntimeError('Material encoder training process failed')
             with output.open('rb') as stream:
                 Encoder.from_bytes(stream.read(value('LIBRARY_SEMANTIC_MODEL_BYTES')+1))
@@ -448,8 +490,8 @@ class Indexer:
         """Keep unrelated bounded cleanup failures from poisoning a valid index."""
         try:return operation()
         except Exception as error:
-            log.warning('Material housekeeping failed: %s',name,exc_info=True)
-            obs.event('material.housekeeping.failed',level=logging.WARNING,operation=name,error_type=type(error).__name__)
+            diagnostic_event('material.housekeeping.failed',level=logging.WARNING,operation=name,
+                             error_code='material_housekeeping_failed',error_phase='cleanup',boundary=boundary_error(error))
             return None
 
     def cleanup(self):
@@ -530,13 +572,18 @@ class Indexer:
         self.release_retired();self.audit_unloaded();self.sweep_obsolete();self.cleanup();self.report('leader',index=self.renew())
 
     def fail(self,error):
-        message=(type(error).__name__+': '+str(error))[:1000]
+        detail = index_failure(error)
+        message = ' '.join(f'{key}={item}' for key,item in detail.items())
         try:
             with db.tx() as cur:
                 cur.execute("UPDATE material_search_index_state SET state='error',error=%s,lease_token=NULL,lease_until=NULL,mtime=NOW(6) WHERE scope_key='global' AND lease_token=%s AND lease_until>NOW(6) AND is_deleted=0",(message,self.token))
             self.report('error',message)
-        except Exception:pass
-        material_search.reset_client();obs.event('material.index.failed',level=logging.WARNING,error_type=type(error).__name__)
+        except Exception as secondary:
+            diagnostic_event('material.index.report_failed',level=logging.ERROR,error_phase='index_reporting',
+                             error_code='material_index_report_failed',boundary=boundary_error(secondary))
+        diagnostic_event('material.index.failed',level=logging.WARNING,error_phase='index_cycle',
+                         error_code='material_index_failed',boundary=detail, **exception_details(error))
+        material_search.reset_client()
 
     def run(self):
         self.report('starting')
@@ -547,5 +594,5 @@ class Indexer:
                     self.cycle();self.stop.wait(value('LIBRARY_INDEX_POLL_SECONDS'))
                 except LeaseLost:self.report('standby');self.stop.wait(value('LIBRARY_INDEX_POLL_SECONDS'))
                 except Exception as error:
-                    log.exception('Material index cycle failed');self.fail(error);self.stop.wait(value('LIBRARY_INDEX_ERROR_RETRY_SECONDS'))
+                    self.fail(error);self.stop.wait(value('LIBRARY_INDEX_ERROR_RETRY_SECONDS'))
         finally:self.close()

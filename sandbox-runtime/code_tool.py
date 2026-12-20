@@ -10,7 +10,7 @@ import sys
 import tempfile
 import traceback
 
-from sandbox_issues import classify, diagnostic
+from sandbox_issues import classify, diagnostic, safe_failure
 from activity import begin,finish
 
 TOOL_LANGUAGES = {"execute_python": "python", "execute_bash": "bash"}
@@ -50,7 +50,8 @@ def execute(language, args, *, request_id=None):
         return result
     finally:
         exit_code = result.get('exit_code') if isinstance(result, dict) else None
-        finish(identity, operation=operation, exit_code=exit_code,
+        issue = failure_issue(result) if type(exit_code) is int and exit_code else None
+        finish(identity, operation=operation, exit_code=exit_code, failure=safe_failure(issue),
                outcome=('completed' if exit_code == 0 else 'failed') if type(exit_code) is int else 'unknown')
 
 
@@ -115,7 +116,7 @@ def failure_issue(value):
     classification = ({'code': 'script_arguments_invalid'} if error.get('code') == 'invalid_input'
                       and error.get('side_effect_state') == 'none' else
                       classify(stderr + "\n" + stdout, value["exit_code"]))
-    return diagnostic({**classification,
+    return diagnostic({**classification, "line":value.get('syntax_line',classification.get('line')),
                        "stderr_tail":stderr, "stdout_tail":stdout})
 
 
@@ -135,11 +136,9 @@ def main():
             value = call(params, request_id=request["id"])
             if value["exit_code"] and os.environ.get("XIAOBAI_SCRIPT_ISSUES"):
                 issue = failure_issue(value)
-                if value.get("syntax_line"):
-                    issue["line"] = value["syntax_line"]
                 path = Path(os.environ["XIAOBAI_SCRIPT_ISSUES"])
                 with path.open("a", encoding="utf-8") as sink:
-                    sink.write(json.dumps(issue) + "\n")
+                    sink.write(json.dumps(issue, ensure_ascii=False) + "\n")
             result = {"isError": value["exit_code"] != 0,
                       "content": [{"type": "text", "text": json.dumps(value, ensure_ascii=False)}]}
         else:

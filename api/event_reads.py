@@ -1,5 +1,6 @@
 """Read immutable event payloads only after checking their SQL byte lengths."""
 from fastapi import HTTPException
+from shared.errors import Failure
 from shared.runtime_config import value
 
 
@@ -21,7 +22,8 @@ def select_prefix(metadata, limit):
         if size > maximum:
             if selected:
                 break
-            raise HTTPException(503, '历史消息超过读取容量，请联系管理员；原始消息仍保留')
+            raise HTTPException(503, Failure('history_message_limit','历史消息超过读取容量，请联系管理员；原始消息仍保留',
+                'history_read','提供排查编号检查读取上限，请勿重复发送原消息'))
         if selected and used+size > budget:
             break
         selected.append(row['seq'])
@@ -39,7 +41,8 @@ def page(cur, cid, query, args, limit, *, context_budget=None):
         # Context cannot be silently truncated: control cards may depend on it.
         total = sum(row['payload_bytes'] for row in metadata)
         if total > context_budget[0] or any(row['payload_bytes'] > value('EVENT_PAYLOAD_BYTES') for row in metadata):
-            raise HTTPException(503, '历史上下文超过读取容量，请联系管理员；原始消息仍保留')
+            raise HTTPException(503, Failure('history_context_limit','历史上下文超过读取容量，请联系管理员；原始消息仍保留',
+                'history_read','提供排查编号检查读取上限，请勿重复发送原消息'))
         context_budget[0] -= total
         ids = [row['seq'] for row in metadata]
         more = False

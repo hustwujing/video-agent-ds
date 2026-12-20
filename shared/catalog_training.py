@@ -166,4 +166,9 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except Exception as error:
+        from .error_diagnostics import boundary_error
+        print(json.dumps({'boundary': boundary_error(error)}), flush=True)
+        raise SystemExit(1) from None

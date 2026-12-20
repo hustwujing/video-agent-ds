@@ -24,7 +24,11 @@ def observe(record, item):
     if (item['event'] == 'http.server.end' and record.get('method') == 'POST'
             and record.get('route') == '/api/conversations/{cid}/messages'
             and record.get('timing_scope') == 'http_response' and record.get('response_complete') is True
-            and record.get('client_disconnected') is False and item['signals'] == ['status']
+            and record.get('client_disconnected') is False
+            and (item['signals'] == ['status'] or (
+                item['signals'] == ['status', 'structured_error'] and record.get('status') == 429
+                and record.get('error_code') == 'queue_owner_full' and record.get('error_phase') == 'admission'
+                and record.get('side_effect_state') == 'none' and record.get('retryable') is True))
             and record.get('status') in (404, 409, 429)):
         item['message_rejection'] = True
     if (item['event'] == 'admission.rejected' and item['signals'] == ['failed_event']

@@ -14,6 +14,8 @@ from shared.errors import Cancelled, Failure, OperationError, record, safe_reaso
 from shared.lease import heartbeat
 from shared.runtime_config import value as configured
 
+from shared.error_diagnostics import exception_details
+
 APP = "updream-video-agent-ds"
 
 SANDBOX_STEPS = {
@@ -38,6 +40,7 @@ def sandbox_step(step):
         message, guidance, retryable = SANDBOX_STEPS[step]
         failure = Failure(f"sandbox_{step}_failed", message, f"sandbox_{step}", guidance, retryable)
         obs.event("sandbox.step.failed", error_code=failure.code, error_type=type(error).__name__,
+                  error_phase=failure.phase, retryable=failure.retryable, **exception_details(error),
                   reason=safe_reason(str(error)), frames=exception_site(error))
         raise OperationError(failure) from error
 

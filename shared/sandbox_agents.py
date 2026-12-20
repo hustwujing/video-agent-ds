@@ -126,6 +126,9 @@ def _tool_event(event, execution_id):
                             else 'tool_result_not_confirmed' if event['outcome'] == 'unknown' else 'tool_cancelled')
     if event['outcome'] == 'failed':
         result.update(error_code='sandbox_tool_failed',error_phase='execution',side_effect_state='unknown')
+        detail = sandbox_issues.safe_failure(event.get('script_failure'))
+        if detail and kind == 'tool.end':
+            result['script_failure'] = detail
     native = event.get('native_call_id')
     if isinstance(native,str) and IDENTITY.fullmatch(native):result['native_call_id'] = native
     return result

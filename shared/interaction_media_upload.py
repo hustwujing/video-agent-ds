@@ -42,7 +42,8 @@ def main():
             raise ValueError('Preview size changed')
         response = {'ok': True, 'ref': ref}
     except Exception as error:
-        response = {'ok': False, 'error_type': type(error).__name__, **failure}
+        from shared.error_diagnostics import boundary_error
+        response = {'ok': False, 'error_type': type(error).__name__, 'boundary':boundary_error(error), **failure}
     print(json.dumps(response), flush=True)
 
 

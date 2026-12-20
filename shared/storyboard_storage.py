@@ -15,6 +15,7 @@ import sys
 from time import monotonic
 
 from . import process, telemetry as obs
+from .error_diagnostics import boundary_error, boundary_detail
 from .errors import OperationError, safe_reason
 from .objects import ObjectStore, digest, storage_access
 from .runtime_config import OPTIONS, value
@@ -172,6 +173,7 @@ def run(store, action, path, *, ref=None, check=None, deadline, purpose='storybo
         raise failure('storyboard_deadline', '分镜工具已到总时限，未启动对象传输')
     started = monotonic()
     code = None
+    evidence = {}
     reason = None
     phase = purpose
     object_size = ref.get('size') if ref else path.stat().st_size if path.is_file() else None
@@ -190,12 +192,14 @@ def run(store, action, path, *, ref=None, check=None, deadline, purpose='storybo
             raise failure(code, f'分镜对象{action}进程失败：exit_code={result.returncode}，期限 {timeout:.1f} 秒')
         response = json.loads(response_path.read_bytes())
         if not response.get('ok'):
+            evidence = boundary_detail(response.get('boundary'))
             code = response.get('code') or 'storyboard_storage_failed'
             reason = safe_reason(response.get('reason', 'storage_child_no_cause'))
             raise failure(code, f"分镜对象{action}失败：{code}，{response.get('error_type')}；"
                                f"原因 {reason}；对象 {(ref or {}).get('sha256', '尚未归档')}，大小 {object_size} 字节")
         return response['ref']
     except subprocess.TimeoutExpired as error:
+        evidence = boundary_error(error)
         code = 'storyboard_storage_timeout'
         reason = f'storage_{action}_wall_clock_exceeded, limit_seconds={timeout:.3f}'
         if action == 'get':
@@ -204,6 +208,7 @@ def run(store, action, path, *, ref=None, check=None, deadline, purpose='storybo
     except BaseException as error:
         code = code or (error.failure.code if isinstance(error, OperationError) else 'storyboard_storage_interrupted')
         phase = error.failure.phase if isinstance(error, OperationError) else 'storage'
+        evidence = evidence or boundary_error(error)
         reason = reason or error_detail(error)
         if action == 'get':
             path.unlink(missing_ok=True)
@@ -213,6 +218,7 @@ def run(store, action, path, *, ref=None, check=None, deadline, purpose='storybo
                   action=action, error_code=code.replace('storyboard_', purpose + '_', 1) if code else None,
                   sha256=(ref or {}).get('sha256'),
                   error_phase=phase if code else None,
+                  **({'boundary':evidence} if evidence else {}),
                   reason=reason, object_bytes=object_size, maximum_bytes=maximum,
                   elapsed_ms=round((monotonic() - started) * 1000), timeout_seconds=round(timeout, 3))
 
@@ -240,7 +246,7 @@ def main():
         response = {'ok': True, 'ref': transfer(request)}
     except Exception as error:
         response = {'ok': False, 'code': error.failure.code if isinstance(error, OperationError)
-                    else 'storyboard_storage_failed', 'error_type': type(error).__name__, 'reason': error_detail(error)}
+                    else 'storyboard_storage_failed', 'error_type': type(error).__name__, 'boundary':boundary_error(error), 'reason': error_detail(error)}
     args.response.write_text(json.dumps(response))
 
 

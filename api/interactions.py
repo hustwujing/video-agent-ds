@@ -62,7 +62,8 @@ def script_page(cid: str, gate_id: str, index: int, revision: int, uid: str = De
     try:
         return JSONResponse(script_pages.read(manifest, index), headers={'Cache-Control': 'private, no-store'})
     except Overloaded:
-        raise HTTPException(503, '剧本预览繁忙，请稍后再试', headers={'Retry-After': '5'}) from None
+        raise HTTPException(503, Failure('script_preview_busy','剧本预览繁忙，请稍后再试',
+                            'admission','请稍后重新打开原页',True), headers={'Retry-After': '5'}) from None
     except (ValueError, OperationError, OSError) as error:
         import logging
         from shared import telemetry

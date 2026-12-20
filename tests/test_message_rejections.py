@@ -45,6 +45,13 @@ class MessageRejections(unittest.TestCase):
             self.assertFalse(policy.bind(case, 'original', self.collect(case, repeat=True)))
             self.assertFalse(any('error_code' in row for row in rows))
 
+    def test_structured_owner_rejection_must_match_the_same_reason(self):
+        case = 'user_rapid_burst_capacity'
+        fields = dict(error_code='queue_owner_full', error_phase='admission', side_effect_state='none', retryable=True)
+        self.assertEqual(len(policy.bind(case, 'original', self.collect(case, change=fields))), 2)
+        for key, value in [('error_code','queue_busy'), ('error_phase','input_validation'), ('retryable',False)]:
+            self.assertFalse(policy.bind(case,'original',self.collect(case,change={**fields,key:value})))
+
     def test_unrelated_and_partial_rejections(self):
         for case in policy.CASES:
             for change in (dict(trace_id='0'*32), dict(request_id='0'*32), dict(conversation_id='foreign'),

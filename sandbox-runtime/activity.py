@@ -53,6 +53,11 @@ def begin(kind='execute', *, operation=None, request_id=None):
     return identity
 
 
-def finish(identity,kind='execute', *, operation=None, outcome='unknown', exit_code=None):
+def finish(identity,kind='execute', *, operation=None, outcome='unknown', exit_code=None, failure=None):
+    detail = {}
+    if failure and outcome == 'failed':
+        from sandbox_issues import safe_failure
+        detail = safe_failure(failure)
     notice(identity,kind,'finished',operation=operation,outcome=outcome,
+           **({'script_failure':detail} if detail else {}),
            **({'exit_code':exit_code} if type(exit_code) is int else {}))

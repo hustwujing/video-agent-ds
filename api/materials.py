@@ -11,7 +11,8 @@ from .pagination import bounds,pack,encode_cursor,decode_cursor,decode_int_curso
 from .studio import media_response
 from shared import db,materials,material_search,telemetry as obs
 from shared.storage_budget import require_space
-from shared.errors import OperationError
+from shared.errors import Failure, OperationError
+from shared.error_diagnostics import exception_details, report as diagnostic_event
 from shared.runtime_config import value
 from shared.settings import DATA
 
@@ -26,7 +27,8 @@ def recent_sync_nodes(cur):
                 "WHERE is_deleted=0 AND checked_at>NOW(6)-INTERVAL %s SECOND ORDER BY checked_at DESC,id DESC LIMIT %s",
                 (value('LIBRARY_SYNC_SECONDS')*3,limit+1))
     rows=cur.fetchall()
-    if len(rows)>limit:raise HTTPException(503,'近期同步进程记录过多，状态暂不可用，请稍后重试',headers={'Retry-After':str(value('QUEUE_RETRY_SECONDS'))})
+    if len(rows)>limit:raise HTTPException(503,Failure('material_sync_status_limit',
+        '近期同步进程记录过多，状态暂不可用，请稍后重试','material_status','稍后刷新状态，无需重新上传素材',True),headers={'Retry-After':str(value('QUEUE_RETRY_SECONDS'))})
     return sorted((row for row in rows if row['service'] and row['state']!='stopped'),key=lambda row:(row['service'],row['node'],row['id']))
 
 
@@ -36,7 +38,8 @@ def active_indexer_count(cur):
                 "WHERE is_deleted=0 AND heartbeat_at>NOW(6)-INTERVAL %s SECOND ORDER BY heartbeat_at DESC,id DESC LIMIT %s",
                 (value('LIBRARY_INDEX_PROCESS_STALE_SECONDS'),limit+1))
     rows=cur.fetchall()
-    if len(rows)>limit:raise HTTPException(503,'近期索引进程记录过多，状态暂不可用，请稍后重试',headers={'Retry-After':str(value('QUEUE_RETRY_SECONDS'))})
+    if len(rows)>limit:raise HTTPException(503,Failure('material_index_status_limit',
+        '近期索引进程记录过多，状态暂不可用，请稍后重试','material_status','稍后刷新状态，无需重新上传素材',True),headers={'Retry-After':str(value('QUEUE_RETRY_SECONDS'))})
     return len(rows)
 
 
@@ -113,11 +116,12 @@ def listing(q:str='',kind:str='',readiness:str='',cursor:str|None=None,page_size
         from shared.catalog_gate import gate,Busy
         try:
             with gate.acquire():item_ids=material_search.item_candidates(q,kind,readiness,page_size+1,offset)
-        except Busy as error:raise HTTPException(503,str(error),headers={'Retry-After':'1'}) from None
+        except Busy as error:raise HTTPException(503,Failure('material_search_busy',str(error),
+            'admission','请稍后重试当前检索',True),headers={'Retry-After':'1'}) from None
         except Exception as error:
-            from shared.error_diagnostics import exception_details, report as diagnostic_event
             diagnostic_event('catalog.search_failed', **exception_details(error))
-            raise HTTPException(503,'素材检索暂不可用，请稍后重试',headers={'Retry-After':'5'}) from error
+            raise HTTPException(503,Failure('material_search_unavailable','素材检索暂不可用，请稍后重试',
+                'material_search','请稍后重试当前检索，无需修改关键词',True),headers={'Retry-After':'5'}) from error
     with db.tx() as cur:
         admin=materials.is_admin(cur,uid)
         fields='id AS row_id,item_key AS id,kind,slug,entity_id,title,description,tags,readiness,file_count,size_bytes,owner_id,revision,preview_ref,ctime AS created_at,mtime AS updated_at,created_by_name,last_uploaded_by'
@@ -262,20 +266,32 @@ async def upload(request:Request,filename:str='',uid:str=Depends(owner)):
             return {**result,'upload_id':ident}
     except Exception as error:
         if isinstance(error,HTTPException):status,reason=error.status_code,str(error.detail)
-        elif isinstance(error,OperationError):status,reason=503,error.failure.message+'。'+error.failure.guidance
+        elif isinstance(error,OperationError):
+            status = 422 if error.failure.phase == 'input_validation' else 503
+            reason = error.failure.message+'。'+error.failure.guidance
         elif isinstance(error,TimeoutError):status,reason=408,'接收素材包超时，请检查网络或缩小素材包后重新上传'
         elif isinstance(error,PermissionError):status,reason=403,str(error)
         elif isinstance(error,json.JSONDecodeError):status,reason=422,f'JSON 格式错误：第 {error.lineno} 行、第 {error.colno} 列，{error.msg}。请检查引号、逗号和括号后重新压缩上传'
         elif isinstance(error,materials.MaterialError):status,reason=422,str(error)
         elif isinstance(error,(ValueError,KeyError,TypeError,AttributeError)):status,reason=422,'素材元信息格式错误：'+str(error)+'。请按对应示例包检查字段名称、对象／数组类型和引用文件后重试'
-        else:status,reason=503,'上传处理暂时失败，素材尚未完成入库。请稍后重试，仍失败时提供上传记录编号排查'
+        else:status,reason=503,'上传结果暂时无法确认，请先核对原上传记录并提供记录编号排查'
         reason=reason[:4000]
         try:await asyncio.to_thread(upload_result,ident,'failed',count,error=reason)
         except Exception as record_error:
-            obs.event('library.upload.failure_record_unavailable',upload_id=ident,error_type=type(record_error).__name__,original_error_type=type(error).__name__)
-        if isinstance(error,OperationError):
-            return JSONResponse({'detail':reason,'error':error.failure.public(),'upload_id':ident},status_code=status,
-                                headers={'X-Upload-Id':ident,'Retry-After':str(value('QUEUE_RETRY_SECONDS'))})
+            diagnostic_event('library.upload.failure_record_unavailable',upload_id=ident,
+                             error_type=type(record_error).__name__,original_error_type=type(error).__name__,
+                             **exception_details(record_error))
+        if isinstance(error,OperationError) or status == 503:
+            failure = error.failure if isinstance(error,OperationError) else Failure(
+                'material_upload_unconfirmed',reason,'material_upload','先检查原上传记录，避免重复发布',False,'unknown')
+            request.scope['xiaobai_http_failure'] = failure
+            diagnostic_event('library.upload.failed',upload_id=ident,error_code=failure.code,error_phase=failure.phase,
+                             side_effect_state=failure.side_effect_state, **exception_details(error))
+            headers = {'X-Upload-Id':ident}
+            if status == 503:
+                headers['Retry-After'] = str(value('QUEUE_RETRY_SECONDS'))
+            return JSONResponse({'detail':reason,'error':failure.public(),'upload_id':ident},status_code=status,
+                                headers=headers)
         raise HTTPException(status,reason,headers={'X-Upload-Id':ident,**({'Retry-After':str(value('QUEUE_RETRY_SECONDS'))} if status==503 else {})}) from None
 
 

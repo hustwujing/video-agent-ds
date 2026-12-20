@@ -10,6 +10,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from shared.errors import safe_reason
+from shared.error_diagnostics import boundary_error
 
 
 def main():
@@ -55,7 +56,7 @@ def main():
         # Never emit transcript, input path, credentials or a native traceback.
         response = {'ok': False, 'code': 'asr_process_failed',
                     'message': '本地语音识别失败：' + type(error).__name__,
-                    'error_type': type(error).__name__, 'reason': safe_reason(str(error)) or type(error).__name__}
+                    'error_type': type(error).__name__, 'boundary':boundary_error(error), 'reason': safe_reason(str(error)) or type(error).__name__}
     encoded = json.dumps(response, ensure_ascii=False, allow_nan=False).encode()
     if len(encoded) > request['output_bytes']:
         raise ValueError('ASR encoded result exceeds limit')

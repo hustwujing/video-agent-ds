@@ -91,7 +91,7 @@ class UserCaseJournal(unittest.TestCase):
     def test_burst_preserves_initial_requests_and_respects_per_process_rate(self):
         with patch.dict(os.environ, XIAOBAI_API_INSTANCE_COUNT='2', XIAOBAI_CLUSTER_SUBMIT_RPS='11',
                         XIAOBAI_CLUSTER_SUBMIT_RATE_BURST='9'):
-            self.assertEqual(entry.submission_delays(11), [0]*5 + [.2]*6)
+            self.assertEqual(entry.submission_delays(11), [0]*4 + [.2]*7)
             self.assertEqual(entry.submission_delays(2), [0,0])
             with self.assertRaises(ValueError):
                 entry.submission_delays(102)

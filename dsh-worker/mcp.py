@@ -10,6 +10,7 @@ from threading import Thread, RLock
 from time import perf_counter
 
 from shared import db, telemetry as obs, turns
+from shared.error_diagnostics import exception_details
 from shared.errors import Failure, from_exception, exception_site, safe_reason
 from shared.runtime_config import value as configured
 
@@ -114,6 +115,7 @@ def _call_tool(tools, params):
                   side_effect_state=failure.side_effect_state,
                   reason=safe_reason(failure.message),
                   error_type=type(error).__name__, error_site=exception_site(error),
+                  retryable=failure.retryable, **exception_details(error),
                   duration_ms=round((perf_counter() - clock) * 1000))
         # Freeze the reference before leaving the worker's trace context.
         result = failure.public()
@@ -127,7 +129,7 @@ def _call_tool(tools, params):
             except Exception as error:
                 failure = from_exception(error)
                 obs.event("mcp.progress_failed", operation=name, error_type=type(error).__name__,
-                          error_code=failure.code, error_phase='progress',
+                          error_code=failure.code, error_phase='progress', **exception_details(error),
                           reason=safe_reason(failure.message), result_count=0)
     if name == "read_file":
         obs.capture("mcp", "output", {"size_bytes": value["size_bytes"], "next_offset": value["next_offset"]},

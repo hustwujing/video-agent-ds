@@ -10,6 +10,7 @@ import tempfile
 from time import monotonic
 
 from . import process, telemetry as obs
+from .error_diagnostics import boundary_detail, boundary_error
 from .errors import Cancelled, OperationError, Failure, safe_reason
 from .runtime_config import value
 from .settings import DATA
@@ -50,6 +51,7 @@ def transcribe(path, *, language=None, duration=None, timeout=None, check=None):
     deadline = value('ASR_TIMEOUT_SECONDS')
     identity = {'job_id': os.getenv('XIAOBAI_MEDIA_JOB_ID'), 'phase': 'speech_transcription'}
     reason = None
+    evidence = {}
     try:
         if check:
             check()
@@ -87,6 +89,7 @@ def transcribe(path, *, language=None, duration=None, timeout=None, check=None):
                                str(request), str(output)], timeout=deadline, check=check, env=env,
                               on_stderr=lambda line: None, output_limit=value('ASR_OUTPUT_BYTES'))
             if run.returncode != 0 or not output.is_file():
+                evidence = boundary_detail({'returncode':run.returncode})
                 reason = f'child_returncode={run.returncode}; response_present={output.is_file()}'
                 raise OperationError(Failure('asr_process_failed', '本地语音识别进程未返回完整结果',
                     'speech_transcription', '原片已保留，请查看排查记录', False, 'none'))
@@ -96,6 +99,7 @@ def transcribe(path, *, language=None, duration=None, timeout=None, check=None):
             result = json.loads(output.read_bytes())
             validate_result(result, limit)
             if not result['ok']:
+                evidence = boundary_detail(result.get("boundary"))
                 reason = safe_reason(str(result.get('reason') or result.get('error_type') or 'child reported failure'))
                 raise OperationError(Failure('asr_process_failed', '本地语音识别失败', 'speech_transcription',
                     '原片已保留，请查看排查记录', False, 'none'))
@@ -113,6 +117,7 @@ def transcribe(path, *, language=None, duration=None, timeout=None, check=None):
             '本地语音识别超时' if isinstance(error, subprocess.TimeoutExpired) else '本地语音识别未完成',
             'speech_transcription', '原片已保留，请查看排查记录', False, 'none')
         obs.event('asr.failed', level=logging.ERROR, **identity, error_code=failure.code,
+                  error_phase=failure.phase, boundary=evidence or boundary_error(error),
                   reason=reason or safe_reason(str(error)), duration_sec=str(duration)[:32], max_duration_sec=limit,
                   elapsed_ms=round((monotonic()-started)*1000), timeout_seconds=deadline,
                   memory_bytes=value('ASR_MEMORY_BYTES'), cpu_threads=value('ASR_CPU_THREADS'),

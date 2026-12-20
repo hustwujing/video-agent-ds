@@ -91,6 +91,10 @@ class TraceMiddleware:
                                           "请稍后重试，无需重新登录", True)
                 else:
                     failure = from_exception(error, "internal")
+                if isinstance(error, ValueError):
+                    # Request parsing has its own handler. A stray ValueError is an internal fault.
+                    failure = Failure('internal_value_error', '服务内部处理失败', 'internal',
+                                      '请先核对原任务状态并提供排查编号', False, 'unknown')
                 obs.event("http.server.error", level=logging.ERROR, error_type=type(error).__name__, **exception_details(error),
                           error_code=failure.code, error_phase=failure.phase, error_site=exception_site(error))
                 obs.capture("http.server.error", "output", {"error": str(error)})
@@ -122,6 +126,10 @@ class TraceMiddleware:
                     sse_reason = scope.get('xiaobai_sse_rejection')
                     if isinstance(sse_reason, str) and sse_reason in ('owner','conversation','local','cluster','database'):
                         identifiers['sse_rejection_reason'] = sse_reason
+                    failure = scope.get('xiaobai_http_failure')
+                    if isinstance(failure, Failure):
+                        identifiers.update(error_phase=failure.phase, error_code=failure.code,
+                                           side_effect_state=failure.side_effect_state, retryable=failure.retryable)
                     if scope.get('xiaobai_admitted'):
                         obs.event("http.server.end", method=method, route=route, status=status,
                                   duration_ms=round((perf_counter()-clock)*1000),timing_scope="http_response",response_complete=response_complete,response_bytes=response_bytes,client_disconnected=client_disconnected,**identifiers)

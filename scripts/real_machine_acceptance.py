@@ -12,6 +12,8 @@ from pathlib import Path
 import re
 
 from shared.errors import safe_reason
+from shared.error_diagnostics import boundary_detail
+from shared.sandbox_issues import runner_failure, safe_failure
 from scripts import corrupt_video_evidence, message_rejections
 
 
@@ -334,6 +336,16 @@ class ProcessCollector:
         if type(record.get('sequence')) is int and 0 < record['sequence'] <= 2**63-1:
             observation['data']['sequence'] = record['sequence']
         if signals:
+            if event == 'tool.end' and record.get('outcome') == 'failed':
+                if detail := safe_failure(record.get('script_failure')):
+                    observation['script_failure'] = detail
+            if event in {'sandbox.agent_failed','sandbox.delivery_failed'}:
+                if detail := runner_failure(record.get('runner_failure')):
+                    observation['runner_failure'] = detail
+            if detail := boundary_detail(record.get('boundary')):
+                observation['boundary'] = detail
+            if type(record.get('retryable')) is bool:
+                observation['retryable'] = record['retryable']
             # reason is a public error field; arbitrary body/message/text is never read.
             observation['reason'] = safe_reason(record.get('reason', ''))
         if (event == 'job.result.prepared' and record.get('service') == 'media-worker'

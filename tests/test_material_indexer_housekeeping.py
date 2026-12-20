@@ -21,6 +21,12 @@ class MaterialIndexerHousekeeping(unittest.TestCase):
         event.assert_called_once()
         self.assertEqual(event.call_args.kwargs['operation'],'conversation_deletion')
 
+    def test_projection_diagnostics_do_not_expose_remote_text(self):
+        check = 'Milvus caught-up count/checksum mismatch'
+        self.assertEqual(material_indexer.index_failure(RuntimeError(check))['reason'], check)
+        self.assertEqual(material_indexer.index_failure(RuntimeError('private')), {'exception_type':'RuntimeError'})
+        self.assertEqual(material_indexer.index_failure(OSError(28,'private'))['errno'],28)
+
     def test_valid_reconcile_restores_error_state_to_ready(self):
         cursor=Cursor()
         @contextmanager

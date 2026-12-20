@@ -153,6 +153,12 @@ class Bounds(unittest.TestCase):
             self.assertEqual([m['status'] for m in messages if m['type']=='http.response.start'],[200,503])
             self.assertEqual(trace.rejection_reasons,{'resource.resource_connections':1})
             self.assertEqual(trace.rejected,{503:1})
+            body = json.loads(messages[-1]['body'])
+            self.assertTrue(body['waiting'])
+            self.assertEqual(body['error']['code'],'api_resource_capacity')
+            self.assertEqual(body['error']['phase'],'admission')
+            self.assertEqual(body['error']['side_effect_state'],'none')
+            self.assertTrue(body['error']['reference'])
             # A storm of distinct paths does not create one diagnostic label per URL.
             for index in range(1000):
                 rejected_scope={**scope,'path':f'/api/conversations/private-{index}/files/private-file-{index}'}

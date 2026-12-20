@@ -2,6 +2,7 @@
 from contextlib import contextmanager
 import fcntl
 import hashlib
+from .error_diagnostics import boundary_error, boundary_detail, report
 import json
 import logging
 import os
@@ -192,17 +193,18 @@ def child(folder, parent):
         build(job, folder)
     except Exception as error:
         failure = error.public() if isinstance(error, exports.ExportError) else exports.failure('export_storage_failed', '读取或保存素材包失败，请稍后重新创建导出任务')
-        (folder / 'result.json').write_text(json.dumps({'error': failure}), encoding='utf-8')
+        (folder / 'result.json').write_text(json.dumps({'error': failure, 'boundary':boundary_error(error)}), encoding='utf-8')
         log.warning('Export child failed: %s', type(error).__name__)
 
 
-def observe_stage(job, phase, outcome):
+def observe_stage(job, phase, outcome, evidence=None):
     """Observe the original attempt. A committed write still needs SQL status verification."""
     try:
         from . import telemetry
         attempt = hashlib.sha256(job['lease'].encode()).hexdigest()[:32]
         telemetry.event('material.export.stage', job_id=job['job_key'], call_id=attempt,
-                        phase=phase, outcome=outcome)
+                        phase=phase, outcome=outcome,
+                        **({'boundary':boundary_detail(evidence)} if outcome == 'failed' and evidence else {}))
     except Exception:
         # Observability must never trigger a second finish or another transfer.
         return
@@ -219,6 +221,7 @@ def execute(job, stopping):
             if not exports.heartbeat(job):
                 raise exports.ExportError('导出已取消或执行已过期', 'export_stopped', 409)
             next_heartbeat = time.monotonic()+5
+    evidence = {}
     observed = 'failed'
     observe_stage(job, 'pack', 'started')
     try:
@@ -232,17 +235,22 @@ def execute(job, stopping):
                          timeout=value('LIBRARY_EXPORT_TIMEOUT_SECONDS'), check=check, pass_fds=(lease_fd,),
                          on_stderr=lambda _: None, output_limit=256*1024)
             check()
+            if result.returncode:
+                evidence = boundary_detail({'returncode':result.returncode})
             if result.returncode or not (folder / 'result.json').is_file():
                 raise exports.ExportError('导出进程中断，请重新创建任务', 'export_interrupted', 409)
             if (folder / 'result.json').stat().st_size > 16384:
                 raise RuntimeError('Export result exceeds bound')
             outcome = json.loads((folder / 'result.json').read_text())
+        if outcome.get('error'):
+            evidence = boundary_detail(outcome.get('boundary'))
         accepted = exports.finish(job, outcome.get('ref'), outcome.get('error'))
         if accepted and outcome.get('ref') and not outcome.get('error'):
             observed = 'committed'
         from .material_export_delivery_worker import wake
         wake.set()
     except Exception as error:
+        evidence = {**boundary_error(error), **evidence}
         if isinstance(error, subprocess.TimeoutExpired):
             failure = exports.failure('export_timeout', '导出超时，请缩小范围后重新创建任务')
         elif isinstance(error, exports.ExportError):
@@ -255,7 +263,7 @@ def execute(job, stopping):
         log.warning('Export execution failed: %s', type(error).__name__)
         exports.finish(job, error=failure)
     finally:
-        observe_stage(job, 'pack', observed)
+        observe_stage(job, 'pack', observed, evidence)
 
 
 def loop(stopping):
@@ -265,8 +273,10 @@ def loop(stopping):
             if job:
                 execute(job, stopping)
                 continue
-        except Exception:
-            log.exception('Export scheduler failed')
+        except Exception as error:
+            report("material.export.scheduler.failed",level=logging.ERROR,phase="pack",
+                   boundary=boundary_error(error))
+            log.warning('Export scheduler failed')
         stopping.wait(5)
 
 

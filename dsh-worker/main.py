@@ -252,11 +252,12 @@ def execute_turn(runtime, bridge, conversation, turn):
                     except Exception as diagnostic_error:
                         from shared.errors import exception_site
                         obs.event('director.model_failure_lookup_failed',error_type=type(diagnostic_error).__name__,
-                                  exception_site=exception_site(diagnostic_error))
+                                  exception_site=exception_site(diagnostic_error),**exception_details(diagnostic_error))
             obs.capture("turn.failure", "output", {"type": type(error).__name__, "detail": str(error)})
             status = turns.finish(conversation, turn, failure={"code": failure.code, "text": failure.message,
                                                                "error": failure.public(turn["id"])})
             obs.event("turn.end", level=logging.WARNING, status=status, error_code=failure.code,
+                      error_phase=failure.phase, retryable=failure.retryable,side_effect_state=failure.side_effect_state,
                       error_type=type(error).__name__, **exception_details(error))
         finally:
             runtime.close()
