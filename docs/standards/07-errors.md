@@ -203,3 +203,5 @@ generation_state_capacity 表示本批新增生成空间不足，减少目标后
 只有最后一行 ValueError 明确显示 float 或 int 读取空字符串时，安全摘要才可标记 empty_numeric_input，提示脚本读到空字段并保留行号。其他转换失败不推断空值，默认不向用户输出待转换的内容、命令、堆栈或路径。该错误仍为 script_python_error，阶段 sandbox_execution。
 
 计划修改遇到排队或执行中的媒体任务必须给出 media_plan_busy；计划、审批报价或选项卡片基于过期工作区发布必须给出 workspace_changed。二者归入 publication，均无本次业务提交且不可自动重放，不占参数纠正次数。原样重试非参数失败必须保留原机器码和阶段，不得按提示文案判断或改成参数校验。
+
+追加回执异常与原模型请求未决同时发生时，保留 director_append_unknown / reconciliation，用户提示同时说明模型请求结果未确认。仅有模型未决时仍用 director_model_outcome_unknown。两者禁止重发，取消和失租约裁决优先。

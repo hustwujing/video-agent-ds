@@ -173,6 +173,27 @@ def execute(runtime, bridge, conversation, turn):
         finally:obs.event('turn.processing.end',processing_elapsed_ms=round((time.monotonic()-started)*1000),timing_scope='worker_execution')
 
 
+def execution_error(error, inbox, cid, lease):
+    # An append failure can interrupt an in-flight model call. Preserve the
+    # causal receipt error even if the native stream ends before inbox.check().
+    pending = inbox.error
+    if isinstance(pending, OperationError) and pending.failure.code == 'director_append_unknown':
+        error = pending
+    failure = from_exception(error, 'execution')
+    try:
+        from shared import director_model_requests
+        unresolved = director_model_requests.execution_failure(cid, lease)
+    except Exception as diagnostic_error:
+        from shared.errors import exception_site
+        obs.event('director.model_failure_lookup_failed', error_type=type(diagnostic_error).__name__,
+                  exception_site=exception_site(diagnostic_error), **exception_details(diagnostic_error))
+        return failure
+    if unresolved and failure.code == 'director_append_unknown':
+        return Failure(failure.code, '追加消息的投递和本轮模型请求的结果均未确认', failure.phase,
+                       '请核对原任务和消息，系统不会自动重复提交', False, 'unknown')
+    return unresolved or failure
+
+
 def execute_turn(runtime, bridge, conversation, turn):
     cid, sid = conversation["id"], conversation["session_id"]
     phase = "initialization"
@@ -243,20 +264,15 @@ def execute_turn(runtime, bridge, conversation, turn):
                 failure = Failure("native_session_unavailable", "会话检查点恢复失败", phase, "使用排查编号查看恢复日志")
             elif phase == "checkpoint":
                 failure = Failure("checkpoint_failed", "会话检查点保存失败", phase, "使用排查编号查看存储日志")
+            elif phase == 'execution':
+                failure = execution_error(error, inbox, cid, conversation['lease'])
             else:
                 failure = from_exception(error, phase)
-                if phase == 'execution':
-                    try:
-                        from shared import director_model_requests
-                        failure = director_model_requests.execution_failure(cid, conversation['lease']) or failure
-                    except Exception as diagnostic_error:
-                        from shared.errors import exception_site
-                        obs.event('director.model_failure_lookup_failed',error_type=type(diagnostic_error).__name__,
-                                  exception_site=exception_site(diagnostic_error),**exception_details(diagnostic_error))
             obs.capture("turn.failure", "output", {"type": type(error).__name__, "detail": str(error)})
             status = turns.finish(conversation, turn, failure={"code": failure.code, "text": failure.message,
                                                                "error": failure.public(turn["id"])})
             obs.event("turn.end", level=logging.WARNING, status=status, error_code=failure.code,
+                      reason=failure.code, failed_count=int(status == 'failed'),
                       error_phase=failure.phase, retryable=failure.retryable,side_effect_state=failure.side_effect_state,
                       error_type=type(error).__name__, **exception_details(error))
         finally:

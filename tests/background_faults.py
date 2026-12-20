@@ -280,6 +280,27 @@ def mcp_rules(selector):
 
 
 def rules(suite, selector):
+    if suite == 'check_director_inbox_flow':
+        def observed(code, phase, count, metrics):
+            return dict(code=code, phase=phase, injection_point=selector, min_count=count, max_count=count,
+                        expected_data_by_event=metrics)
+        if selector == 'test_input_contexts_keep_attachments_handoff_and_unknown_side_effect_guards':
+            return [observed('owned_unknown', 'reconciliation', 4,
+                             {'tool.retry.blocked': {'retry_limit': 0}, 'tool.end': {'result_count': 0}})]
+        lost = selector == 'test_accepted_append_with_lost_rpc_receipt_fails_unknown_without_replay'
+        if lost or selector == 'test_native_process_death_fails_both_inputs_without_replaying':
+            events = {'model.http.stream_error': {'request_sent': True, 'response_bytes': 0},
+                      'model.http.end': {'request_sent': True, 'response_bytes': 0},
+                      'director.model_result': {'model_completed': False}}
+            faults = []
+            if lost:
+                faults.append(observed('director_append_unknown', 'reconciliation', 2,
+                                       {'director.append.unknown': {'retry_limit': 0}, 'turn.end': {'failed_count': 1}}))
+            else:
+                events['turn.end'] = {'failed_count': 1}
+            return faults + [observed('director_model_outcome_unknown', 'model_request', len(events), events)]
+        return []
+
     if suite=='check_director_inbox_native' and selector=='test_busy_append_is_idempotent_and_reaches_next_step_before_turn_ends':
         return [dict(code='append_conflict',phase='inbox',injection_point=selector,
                      min_count=1,max_count=1,expected_data=dict(result_count=0))]

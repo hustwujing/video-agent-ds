@@ -13788,7 +13788,43 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "director_append_unknown",
+            "phase": "reconciliation",
+            "injection_point": "test_accepted_append_with_lost_rpc_receipt_fails_unknown_without_replay",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "director.append.unknown": {
+                "retry_limit": 0
+              },
+              "turn.end": {
+                "failed_count": 1
+              }
+            }
+          },
+          {
+            "code": "director_model_outcome_unknown",
+            "phase": "model_request",
+            "injection_point": "test_accepted_append_with_lost_rpc_receipt_fails_unknown_without_replay",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data_by_event": {
+              "model.http.stream_error": {
+                "request_sent": true,
+                "response_bytes": 0
+              },
+              "model.http.end": {
+                "request_sent": true,
+                "response_bytes": 0
+              },
+              "director.model_result": {
+                "model_completed": false
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -13872,7 +13908,23 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "owned_unknown",
+            "phase": "reconciliation",
+            "injection_point": "test_input_contexts_keep_attachments_handoff_and_unknown_side_effect_guards",
+            "min_count": 4,
+            "max_count": 4,
+            "expected_data_by_event": {
+              "tool.retry.blocked": {
+                "retry_limit": 0
+              },
+              "tool.end": {
+                "result_count": 0
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -13914,7 +13966,31 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "director_model_outcome_unknown",
+            "phase": "model_request",
+            "injection_point": "test_native_process_death_fails_both_inputs_without_replaying",
+            "min_count": 4,
+            "max_count": 4,
+            "expected_data_by_event": {
+              "model.http.stream_error": {
+                "request_sent": true,
+                "response_bytes": 0
+              },
+              "model.http.end": {
+                "request_sent": true,
+                "response_bytes": 0
+              },
+              "director.model_result": {
+                "model_completed": false
+              },
+              "turn.end": {
+                "failed_count": 1
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

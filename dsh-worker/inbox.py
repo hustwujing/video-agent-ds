@@ -39,6 +39,16 @@ class Inbox:
             self.error = error
             self.runtime.interrupt()
 
+    def append_unknown(self, child, error=None):
+        failure = Failure('director_append_unknown', '追加消息的投递结果尚未确认',
+                          'reconciliation', '请先核对当前任务结果，不要重复提交付费任务', False, 'unknown')
+        details = {} if error is None else dict(error_type=type(error).__name__, **exception_details(error))
+        obs.event('director.append.unknown', conversation_id=self.conversation['id'], turn_id=child['id'],
+                  origin_turn_id=self.turn['id'], error_code=failure.code, error_phase=failure.phase,
+                  reason='append_transport_failed' if error is not None else 'invalid_append_receipt',
+                  side_effect_state=failure.side_effect_state, retryable=False, retry_limit=0, **details)
+        raise OperationError(failure) from error
+
     def drain(self):
         with self.runtime.inbox_lock:
             if self.closed:
@@ -55,16 +65,14 @@ class Inbox:
                 try:
                     reply = self.runtime.append(child['id'], request)
                 except Exception as error:
-                    obs.event('director.append.unknown', conversation_id=self.conversation['id'],
-                              turn_id=child['id'], error_type=type(error).__name__, **exception_details(error))
-                    raise OperationError(Failure('director_append_unknown', '追加消息的投递结果尚未确认',
-                        'reconciliation', '请先核对当前任务结果，不要重复提交付费任务', False, 'unknown')) from error
+                    self.append_unknown(child, error)
+                if not isinstance(reply, dict):
+                    self.append_unknown(child)
                 if reply.get('status') == 'closed':
                     director_inbox.reject_closed(self.conversation, self.turn, child)
                     return
                 if reply.get('status') != 'accepted' or reply.get('messageId') != child['id']:
-                    raise OperationError(Failure('director_append_unknown', '追加消息的投递结果尚未确认',
-                        'reconciliation', '请先核对当前任务结果，不要重复提交付费任务', False, 'unknown'))
+                    self.append_unknown(child)
                 director_inbox.acknowledge(self.conversation, self.turn, child)
                 obs.event('director.append.accepted', conversation_id=self.conversation['id'],
                           turn_id=child['id'], origin_turn_id=self.turn['id'], queue_wait_ms=child['queue_wait_ms'])
