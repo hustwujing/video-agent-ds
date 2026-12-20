@@ -81,7 +81,14 @@ class StoryboardProtocol(unittest.TestCase):
         self.assertEqual(shot['blocking'], '画右前景站立')
         self.assertEqual(shot['beats'], original['script_shots'][1]['beats'])
         self.assertEqual(shot['continue_from_shot'], 'a')
+        shot['present_slots'] = ['甲', '乙', '甲']
         view = protocol._build_a2a_response(result)
+        self.assertEqual(view['present_slots'], ['甲', '乙'])
+        self.assertNotIn('required_asset_slots', view)
+        shot['present_slots'].append('x' * 4096)
+        overflow = protocol._build_a2a_response(result)
+        self.assertNotIn('present_slots', overflow)
+        self.assertIn('超出摘要上限', overflow['next_action_hint'])
         self.assertNotIn('artifact', view)  # Main injects the exact persisted revision.
         self.assertIn('storyboard_revision=2', view['next_action_hint'])
         self.assertIn("storyboard_task_id='" + self.session()['task_id'] + "'", view['next_action_hint'])

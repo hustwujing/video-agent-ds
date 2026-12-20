@@ -407,6 +407,32 @@ def _normalize_and_validate_artifact(
 
 
 
+def _slot_guidance(session, shots, response):
+    """Return exact distinct keys, without raw assets or partial identifiers."""
+    snapshot = session.get("_script_snapshot")
+    if snapshot:
+        field = "required_asset_slots"
+        labels = (item["slot_id"] for item in snapshot["production"].get("cast_assets") or []
+                  if item.get("ref_token"))
+        hint = ("编剧转分镜仅按 required_asset_slots 原名传入已确认的素材绑定，"
+                "列表为空时省略 slots，文字角色及场景道具由原稿恢复。禁止新增角色或改名。")
+    else:
+        field = "present_slots"
+        labels = (key for shot in shots for key in shot.get("present_slots") or [])
+        hint = "独立分镜按 present_slots 的原名绑定对应角色，作为 slots 的键，不可换成其他称呼。"
+    keys = {}
+    budget = 4096
+    for label in labels:
+        if label in keys:
+            continue
+        if len(keys) >= 128 or len(label) > budget:
+            return "角色槽位超出摘要上限，请核对原稿和分镜，勿推测槽位立项。"
+        budget -= len(label)
+        keys[label] = None
+    response[field] = list(keys)
+    return hint
+
+
 def _build_a2a_response(sess: dict[str, Any]) -> dict[str, Any]:
     state_str = str(sess.get("status") or "failed")
     resp: dict[str, Any] = {
@@ -432,6 +458,7 @@ def _build_a2a_response(sess: dict[str, Any]) -> dict[str, Any]:
     elif state_str == "completed":
         art = sess.get("artifact") or {}
         shots = art.get("script_shots") or []
+        slot_hint = _slot_guidance(sess, shots, resp)
         resp["director_notes"] = sess.get("director_notes") or ""
         resp["artifact_version"] = int(sess.get("artifact_version") or 1)
         resp["validation_warnings"] = sess.get("validation_warnings") or []
@@ -453,7 +480,7 @@ def _build_a2a_response(sess: dict[str, Any]) -> dict[str, Any]:
             for index, s in enumerate(shots)
         ]
         resp["next_action_hint"] = (
-            f"分镜拍摄单已定稿（{len(shots)} 段，v{resp['artifact_version']}）。"
+            f"{slot_hint}分镜拍摄单已定稿（{len(shots)} 段，v{resp['artifact_version']}）。"
             f"同时传 storyboard_task_id='{sess['task_id']}'、storyboard_revision={sess['revision']} 引用原方案。"
             "混编在 segments 各段成对引用 storyboard_task_id 与 storyboard_revision，模板须逐镜等时长，混编整片重新确认。"
             "plan_init 必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组；"

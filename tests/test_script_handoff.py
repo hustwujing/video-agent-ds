@@ -80,6 +80,19 @@ class Handoff(unittest.TestCase):
         self.assertNotIn('generation_settings', json.dumps(messages))
         result = storyboard.apply_reply(session, messages, json.dumps({'a2a_state': 'completed', 'artifact': self.raw}))
         self.assertEqual(result['artifact']['script_lineage']['script_task_id'], 'a'*32)
+        view = storyboard._build_a2a_response(result)
+        self.assertEqual(view['required_asset_slots'], [])
+        self.assertNotIn('present_slots', view)
+        self.assertIn('列表为空时省略 slots', view['next_action_hint'])
+        self.assertEqual(handoff.plan_slots(snapshot, {})['A']['name'], '小安')
+        with self.assertRaisesRegex(ValueError, '未确认的角色'):
+            handoff.plan_slots(snapshot, {'主角': {'name': '小安'}})
+        snapshot['production']['cast_assets'] = [{'slot_id': 'A', 'ref_token': 'upload:owned'}]
+        view = storyboard._build_a2a_response(result)
+        self.assertEqual(view['required_asset_slots'], ['A'])
+        self.assertNotIn('upload:owned', json.dumps(view))
+        with self.assertRaisesRegex(ValueError, '已确认'):
+            handoff.plan_slots(snapshot, {})
         self.assertNotIn('script_confirmed', result['artifact'])
         self.assertFalse(result['artifact']['script_shots'][0]['script_review_required'])
 

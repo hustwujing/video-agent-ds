@@ -34,6 +34,9 @@ class StoryboardInjectionContract(unittest.TestCase):
                               'storyboard_task_id', 'storyboard_revision'):
                     self.assertIn(field, text)
                 self.assertIn('包括 null、空对象和空数组', text)
+                if name in ('plan_init', 'director', 'policy'):
+                    for field in ('present_slots', 'required_asset_slots', '列表为空时省略 slots'):
+                        self.assertIn(field, text)
                 if name != 'plan_init':
                     self.assertIn('stage="script"', text)
                     self.assertIn('payload={}', text)
