@@ -172,6 +172,42 @@ class V4WorkflowSafety(unittest.TestCase):
             with self.assertRaises(TimeoutError): flow.read_preview('GET',workflow.BASE+'/api/preview')
         self.assertEqual(signal.getsignal(signal.SIGALRM),before)
 
+    def test_authenticated_storage_redirect_preserves_only_range(self):
+        flow = self.flow()
+        origin = 'https://files.invalid'
+        location = origin + '/object?X-Amz-Signature=test'
+        first, second = Mock(), Mock()
+        first.open.return_value = Response(b'', 307, {'Location': location})
+        second.open.return_value = Response(b'ab', 206, {'Content-Range': 'bytes 0-1/4'})
+        with patch.object(workflow, 'boss_public_origin', return_value=origin), \
+                patch.object(workflow.urllib.request, 'build_opener', side_effect=[first, second]) as build:
+            result = flow.read_preview('GET', workflow.BASE + '/api/preview',
+                                       {'Cookie': 'test', 'Authorization': 'test', 'Range': 'bytes=0-127'})
+        self.assertEqual(result[:2], (206, b'ab'))
+        self.assertEqual(len(build.call_args.args), 1)
+        self.assertEqual(second.open.call_args.args[0].header_items(), [('Range', 'bytes=0-127')])
+        self.assertEqual(second.open.call_args.args[0].full_url, location)
+
+    def test_storage_redirect_rejects_other_origins_chains_and_unsigned_links(self):
+        flow = self.flow()
+        origin = 'https://files.invalid'
+        signed = '/object?X-Amz-Signature=test'
+        with patch.object(workflow, 'boss_public_origin', return_value=origin):
+            for location in (origin + '.evil' + signed, origin + '@evil' + signed, origin + '/unsigned',
+                             'http://files.invalid' + signed, origin + signed + '#fragment', None):
+                with self.assertRaises(ValueError):
+                    flow.storage_request(location, {})
+            opener = Mock()
+            opener.open.side_effect = [Response(b'', 307, {'Location': origin + signed}) for _ in range(4)]
+            with patch.object(workflow.urllib.request, 'build_opener', return_value=opener):
+                for method, auth in [('GET', False), ('HEAD', True)]:
+                    status, _, _ = flow.read_preview(method, workflow.BASE + '/api/preview', authenticated=auth)
+                    self.assertEqual(status, 307)
+                self.assertEqual(opener.open.call_count, 2)
+                with self.assertRaises(ValueError):
+                    flow.read_preview('GET', workflow.BASE + '/api/preview')
+                self.assertEqual(opener.open.call_count, 4)
+
     def test_anonymous_preview_sends_no_original_cookie(self):
         flow = self.flow()
         cookie=Cookie(0,'session','test-only',None,False,'127.0.0.1',False,False,'/',True,False,None,True,None,None,{},False)

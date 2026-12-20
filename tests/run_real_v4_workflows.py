@@ -16,6 +16,7 @@ import urllib.parse
 import urllib.request
 
 from shared import db
+from shared.objects import boss_public_origin
 from run_real_user_chaos_matrix import BASE, Client
 from shared.settings import DATA
 from user_case_journal import wall_deadline
@@ -170,6 +171,20 @@ class Workflow:
         self.report['steps'].append({'name': name, **evidence})
         self.save()
 
+    @staticmethod
+    def storage_request(location, headers):
+        origin = boss_public_origin()
+        if (not origin or not location or len(location) > 8192 or not location.startswith(origin + '/')
+                or '#' in location or any(ord(c) < 33 or ord(c) > 126 for c in location)):
+            raise ValueError('Unexpected preview storage origin')
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(location).query, max_num_fields=32)
+        if len(query.get('X-Amz-Signature', [])) != 1:
+            raise ValueError('Expected a signed preview URL')
+        request = urllib.request.Request(location, method='GET')
+        if headers and headers.get('Range') == 'bytes=0-127':
+            request.add_header('Range', 'bytes=0-127')
+        return request
+
     def read_preview(self, method, target, headers=None, *, authenticated=True):
         from http.cookiejar import CookieJar
         self.require_open()
@@ -182,6 +197,18 @@ class Workflow:
         with wall_deadline(min(45, self.client.remaining())):
             try: response = opener.open(request, timeout=min(45, self.client.remaining()))
             except urllib.error.HTTPError as error: response = error
+            if response.status == 307 and authenticated and method == 'GET':
+                with response:
+                    storage = self.storage_request(response.headers.get('Location'), headers)
+                # Separate opener, no cookie jar, no further redirects, same wall deadline.
+                try:
+                    response = urllib.request.build_opener(NoRedirect()).open(
+                        storage, timeout=min(45, self.client.remaining()))
+                except urllib.error.HTTPError as error:
+                    response = error
+                if 300 <= response.status < 400:
+                    response.close()
+                    raise ValueError('Unexpected second preview redirect')
             with response:
                 content = response.read(8*1024*1024 + 1)
                 if len(content) > 8*1024*1024:
