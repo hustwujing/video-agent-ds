@@ -11,6 +11,7 @@ from deepseek_harness import DeepSeekHarness
 from shared.settings import DATA,ROOT
 sys.path.insert(0,str(ROOT/'sandbox-runtime'))
 import model_transport
+from scripts.real_machine_hooks import DirectToolEvidence
 
 
 class NativeModelRetry(unittest.TestCase):
@@ -40,8 +41,25 @@ class NativeModelRetry(unittest.TestCase):
                 process=None
                 try:
                     harness.start();process=harness.client._proc
-                    try:harness.start_session('unknown-fixture').run('Return the word done.')
-                    except Exception:pass  # Failure is expected; submission counts are the invariant.
+                    trace = self.enterContext(DirectToolEvidence(self._testMethodName,
+                        {'execution_id':root.name}))
+                    def invoke():
+                        try:
+                            harness.start_session('unknown-fixture').run('Return the word done.')
+                        except Exception:
+                            if not issues or issues[0].get('code') != 'model_outcome_unknown':
+                                raise
+                        return issues[0]
+
+                    def observed(issue):
+                        self.assertEqual(issue.get('http_status'),409)
+                        self.assertEqual(issue['code'],'model_outcome_unknown')
+                        return dict(result_category='bridge_rejection', submit_count=len(upstream_calls),
+                                    response_bytes=issue['response_bytes'], request_sent=issue['request_sent'],
+                                    failure=dict(error_code=issue['code'],error_phase='model',
+                                                 reason=issue['code'],side_effect_state='unknown'))
+
+                    trace.call('deepseek.native_session',invoke,observed,injection_point=self._testMethodName)
                     self.assertEqual(upstream_calls,['/v1/models/deepseek/v1/messages'])
                     self.assertEqual(sum(row[-1]=='started' for row in activity),1)
                     expected = dict(code='model_outcome_unknown', request_sent=True, http_status=409,
@@ -56,6 +74,26 @@ class NativeModelRetry(unittest.TestCase):
         finally:
             for server in (bridge,upstream):server.shutdown();server.server_close()
             for thread in threads:thread.join(timeout=3)
+
+        def identity():
+            self.assertEqual(upstream_calls,['/v1/models/deepseek/v1/messages'])
+            self.assertTrue(all(row == expected for row in issues))
+            return dict(matched_count=len(issues),expected_count=len(issues))
+
+        def route():
+            self.assertIsNotNone(process.returncode)
+            self.assertFalse(any(t.is_alive() for t in threads))
+            self.assertEqual(trace.calls[0]['name'],'deepseek.native_session')
+            return dict(result_count=len(trace.calls))
+
+        def unique():
+            count = sum(row[-1]=='started' for row in activity)
+            self.assertEqual((count,len(upstream_calls)),(1,1))
+            return dict(submit_count=len(upstream_calls),expected_count=count)
+
+        trace.assertion('original_identity_preserved',identity)
+        trace.assertion('dedicated_tools_first',route)
+        trace.assertion('no_duplicate_side_effects',unique)
 
 
 if __name__=='__main__':unittest.main(verbosity=2)

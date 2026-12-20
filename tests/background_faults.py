@@ -280,6 +280,24 @@ def mcp_rules(selector):
 
 
 def rules(suite, selector):
+    if suite == 'check_model_bridge':
+        def rule(code, count, sent, phase='model'):
+            return dict(code=code, phase=phase, injection_point=selector, min_count=count, max_count=count,
+                        expected_data=dict(submit_count=sent))
+        if selector == 'test_unknown_or_missing_agent_issue_does_not_restart_harness':
+            return [rule('harness_stopped',3,1)]
+        if selector == 'test_slow_local_headers_use_bounded_slots_and_expire':
+            return [rule('bridge_capacity',1,0,'admission')]
+        if selector in {'test_original_gateway_unknown_blocks_native_sdk_retry',
+                        'test_lost_response_headers_never_replays',
+                        'test_slow_headers_are_terminated_by_total_clock',
+                        'test_heartbeat_stream_cannot_extend_bridge_deadline',
+                        'test_diagnostic_write_failure_cannot_disable_deadline_or_unknown_latch'}:
+            return [rule('model_outcome_unknown',1,1),rule('bridge_blocked',1,0)]
+    if (suite == "check_model_native_retry"
+            and selector == "test_native_sdk_stops_after_original_unknown_without_second_post"):
+        return [dict(code='model_outcome_unknown',phase='model',injection_point=selector,
+                     min_count=1,max_count=1,expected_data=dict(submit_count=1,response_bytes=0,request_sent=True))]
     if suite == "check_code_tool_diagnostics":
         return mcp_rules(selector)
     specs = CASES.get(suite, {}).get(selector, [])

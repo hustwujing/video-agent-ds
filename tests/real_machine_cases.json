@@ -27724,7 +27724,28 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "model_outcome_unknown",
+            "phase": "model",
+            "injection_point": "test_heartbeat_stream_cannot_extend_bridge_deadline",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "submit_count": 1
+            }
+          },
+          {
+            "code": "bridge_blocked",
+            "phase": "model",
+            "injection_point": "test_heartbeat_stream_cannot_extend_bridge_deadline",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "submit_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -27766,7 +27787,28 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "model_outcome_unknown",
+            "phase": "model",
+            "injection_point": "test_lost_response_headers_never_replays",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "submit_count": 1
+            }
+          },
+          {
+            "code": "bridge_blocked",
+            "phase": "model",
+            "injection_point": "test_lost_response_headers_never_replays",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "submit_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -27850,7 +27892,28 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "model_outcome_unknown",
+            "phase": "model",
+            "injection_point": "test_original_gateway_unknown_blocks_native_sdk_retry",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "submit_count": 1
+            }
+          },
+          {
+            "code": "bridge_blocked",
+            "phase": "model",
+            "injection_point": "test_original_gateway_unknown_blocks_native_sdk_retry",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "submit_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -27892,7 +27955,28 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "model_outcome_unknown",
+            "phase": "model",
+            "injection_point": "test_slow_headers_are_terminated_by_total_clock",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "submit_count": 1
+            }
+          },
+          {
+            "code": "bridge_blocked",
+            "phase": "model",
+            "injection_point": "test_slow_headers_are_terminated_by_total_clock",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "submit_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -27934,7 +28018,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "bridge_capacity",
+            "phase": "admission",
+            "injection_point": "test_slow_local_headers_use_bounded_slots_and_expire",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "submit_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -27976,7 +28071,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "harness_stopped",
+            "phase": "model",
+            "injection_point": "test_unknown_or_missing_agent_issue_does_not_restart_harness",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data": {
+              "submit_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -28076,7 +28182,28 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "model_outcome_unknown",
+            "phase": "model",
+            "injection_point": "test_diagnostic_write_failure_cannot_disable_deadline_or_unknown_latch",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "submit_count": 1
+            }
+          },
+          {
+            "code": "bridge_blocked",
+            "phase": "model",
+            "injection_point": "test_diagnostic_write_failure_cannot_disable_deadline_or_unknown_latch",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "submit_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -28160,7 +28287,20 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "model_outcome_unknown",
+            "phase": "model",
+            "injection_point": "test_native_sdk_stops_after_original_unknown_without_second_post",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "submit_count": 1,
+              "response_bytes": 0,
+              "request_sent": true
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
