@@ -14694,7 +14694,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "scan_limit",
+            "phase": "counters",
+            "min_count": 1,
+            "max_count": 1,
+            "injection_point": "test_audit_bound_exceeded_is_not_reported_as_reconciled",
+            "expected_data": {
+              "result_count": 3
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -14734,7 +14745,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "counter_mismatch",
+            "phase": "comparison",
+            "min_count": 1,
+            "max_count": 1,
+            "injection_point": "test_bounded_audit_ignores_retained_zero_counters_and_fences_drift",
+            "expected_data": {
+              "result_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -14894,7 +14916,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "lease_lost",
+            "phase": "ownership",
+            "min_count": 1,
+            "max_count": 1,
+            "injection_point": "test_expired_lease_recovers_original_slot_and_rejects_old_writer",
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -15108,7 +15141,28 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "discovery_model_rate_limit",
+            "phase": "admission",
+            "min_count": 1,
+            "max_count": 1,
+            "injection_point": "test_completed_calls_still_consume_rate_and_archived_unknown_consumes_capacity",
+            "expected_data": {
+              "result_count": 0
+            }
+          },
+          {
+            "code": "discovery_model_busy",
+            "phase": "admission",
+            "min_count": 1,
+            "max_count": 1,
+            "injection_point": "test_completed_calls_still_consume_rate_and_archived_unknown_consumes_capacity",
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -15149,7 +15203,19 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "discovery_model_busy",
+            "phase": "admission",
+            "min_count": 1,
+            "max_count": 1,
+            "injection_point": "test_concurrent_jobs_obey_global_inflight_budget",
+            "expected_data": {
+              "result_count": 1,
+              "submit_count": 4
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -15283,7 +15349,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "discovery_model_budget",
+            "phase": "reference_research",
+            "min_count": 1,
+            "max_count": 1,
+            "injection_point": "test_invoker_does_not_resend_completed_call_or_exceed_task_budget",
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -15324,7 +15401,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "lease_lost",
+            "phase": "ownership",
+            "min_count": 1,
+            "max_count": 1,
+            "injection_point": "test_receipt_reuse_survives_lease_change",
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -15365,7 +15453,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "discovery_model_unknown",
+            "phase": "reference_research",
+            "min_count": 2,
+            "max_count": 2,
+            "injection_point": "test_unknown_blocks_replay_and_changed_input_until_late_receipt",
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -18170,7 +18269,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "cancelled",
+            "phase": "cancellation",
+            "min_count": 1,
+            "max_count": 1,
+            "injection_point": "test_cancel_kills_stalled_staging_process",
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -18210,7 +18320,28 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "discovery_timeout",
+            "phase": "reference_research",
+            "min_count": 1,
+            "max_count": 1,
+            "injection_point": "test_expired_job_and_oversize_index_fail_before_storage",
+            "expected_data": {
+              "result_count": 0
+            }
+          },
+          {
+            "code": "index_too_large",
+            "phase": "input_validation",
+            "min_count": 1,
+            "max_count": 1,
+            "injection_point": "test_expired_job_and_oversize_index_fail_before_storage",
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -18290,7 +18421,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "discovery_timeout",
+            "phase": "reference_research",
+            "min_count": 1,
+            "max_count": 1,
+            "injection_point": "test_stalled_object_request_cannot_outlive_job_deadline",
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -23595,7 +23737,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "discovery_model_unknown",
+            "phase": "reference_research",
+            "min_count": 2,
+            "max_count": 2,
+            "injection_point": "test_expiry_releases_model_slot_without_replay_or_late_parent_mutation",
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

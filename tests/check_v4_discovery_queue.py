@@ -13,6 +13,7 @@ import pymysql
 
 from shared import db, media, media_queue
 from shared.runtime_config import media_slots
+from discovery_process_checks import tracked_sql
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -28,25 +29,42 @@ def claim_process(role, barrier, output):
 
 
 class DiscoveryQueue(unittest.TestCase):
+    def audit_result(self, reason):
+        from shared import admission, admission_audit
+        emit = admission_audit.emit
+        findings = []
+        def checked(result):
+            if result['status'] == 'ok':
+                return emit(result)
+            findings.append(result['reason_code'])
+            return emit(result, error_code=result['reason_code'], result_count=result['task_count'])
+        with patch.object(admission_audit, 'emit', checked):
+            healthy = self.observe('admission.audit', admission.audit,
+                lambda ok:{'result_category':'audit_result', 'result_count':int(ok)})
+        self.assertEqual(findings, [reason] if reason else [])
+        return healthy
+
+    @tracked_sql(1, [], 'admission.audit')
     def test_bounded_audit_ignores_retained_zero_counters_and_fences_drift(self):
-        from shared import admission
         self.job('image_search')
         with db.tx() as cur:
             cur.executemany('INSERT INTO queue_admission_usage(category,owner_id,active_count) VALUES(%s,%s,0)',
                             [('discovery', db.ident()) for _ in range(40)])
-        self.assertTrue(admission.audit())
+        self.assertTrue(self.audit_result(None))
         with db.tx() as cur:
             cur.execute("UPDATE queue_admission_usage SET active_count=active_count+1 WHERE category='discovery' AND owner_id=''")
-        self.assertFalse(admission.audit())
+        self.assertFalse(self.audit_result('counter_mismatch'))
         with db.tx() as cur:
             cur.execute("SELECT resource FROM media_admission WHERE resource='queue_corrupt:discovery'")
             self.assertIsNone(cur.fetchone())
 
+    @tracked_sql(3, [], 'admission.audit')
     def test_audit_bound_exceeded_is_not_reported_as_reconciled(self):
         from shared import admission
         for _ in range(3): self.job('image_search')
         with patch.object(admission, 'AUDIT_MAX_ACTIVE', 2):
-            self.assertFalse(admission.audit())
+            self.assertFalse(self.audit_result('scan_limit'))
+        self.assertTrue(self.audit_result(None))
 
     def setUp(self):
         self.previous = dict(os.environ)
@@ -104,6 +122,7 @@ class DiscoveryQueue(unittest.TestCase):
             media_queue.finish(cur, row)
             cur.execute("UPDATE media_jobs SET status='completed',phase='done',lease=NULL,lease_until=NULL WHERE id=%s", (job['id'],))
 
+    @tracked_sql(5, [], 'media_queue.enqueue')
     def test_sql_and_scheduler_classify_search_separately(self):
         expected = {}
         for kind in ('image_search', 'reference_discover', 'reference_analyze', 'video_read', 'run_generation'):
@@ -118,17 +137,22 @@ class DiscoveryQueue(unittest.TestCase):
             counts = {r['category']: r['active_count'] for r in cur.fetchall()}
             self.assertEqual({k: counts[k] for k in ('discovery', 'editing', 'generation')}, {'discovery': 2, 'editing': 2, 'generation': 1})
 
+    def claim(self, category, admission=True):
+        return self.observe('media.claim.' + category, lambda:media.claim(category, admission=admission))
+
+    @tracked_sql(3, [], 'media.claim.editing')
     def test_discovery_full_does_not_block_editing_and_completion_releases(self):
         os.environ['XIAOBAI_CLUSTER_DISCOVERY_CONCURRENCY'] = '1'
         jobs = {self.job('image_search'), self.job('reference_discover')}
         editing = self.job('video_read')
-        first = media.claim('discovery', admission=True)
+        first = self.claim('discovery')
         self.assertIn(first['id'], jobs)
-        self.assertIsNone(media.claim('discovery', admission=True))
-        self.assertEqual(media.claim('editing', admission=True)['id'], editing)
+        self.assertIsNone(self.claim('discovery'))
+        self.assertEqual(self.claim('editing')['id'], editing)
         self.complete(first)
-        self.assertIn(media.claim('discovery', admission=True)['id'], jobs - {first['id']})
+        self.assertIn(self.claim('discovery')['id'], jobs - {first['id']})
 
+    @tracked_sql(8, [], 'media.claim.processes')
     def test_independent_workers_enforce_cluster_execution_cap(self):
         for _ in range(6):
             self.job('image_search')
@@ -139,7 +163,10 @@ class DiscoveryQueue(unittest.TestCase):
                     for role in ('discovery',)*4+('editing',)*2]
         try:
             for child in children: child.start()
-            results = [output.get(timeout=25) for _ in children]
+            results = self.observe('media.claim.processes',
+                lambda:[output.get(timeout=25) for _ in children],
+                lambda rows:{'result_category':'child_claims','result_count':sum(bool(job) for _,job,_ in rows),
+                             'resource_count':len(rows)})
             for child in children:
                 child.join(timeout=5)
                 self.assertEqual(child.exitcode,0)
@@ -158,26 +185,28 @@ class DiscoveryQueue(unittest.TestCase):
             cur.execute("SELECT running_count FROM media_queue_usage WHERE category='discovery' AND is_deleted=0")
             self.assertEqual(cur.fetchone()['running_count'], 2)
         for job in claimed+editing: self.complete(job)
-        self.assertIsNotNone(media.claim('discovery', admission=True), 'Waiting discovery task never entered')
+        self.assertIsNotNone(self.claim('discovery'), 'Waiting discovery task never entered')
 
+    @tracked_sql(1, [], 'media.owned.expired')
     def test_expired_lease_recovers_original_slot_and_rejects_old_writer(self):
         os.environ['XIAOBAI_CLUSTER_DISCOVERY_CONCURRENCY'] = '1'
         jid = self.job('image_search')
-        old = media.claim('discovery', admission=True)
+        old = self.claim('discovery')
         with db.tx() as cur:
             cur.execute('UPDATE media_jobs SET lease_until=NOW(6)-INTERVAL 1 SECOND WHERE id=%s', (jid,))
             cur.execute('UPDATE media_job_queue SET lease_until=NOW(6)-INTERVAL 1 SECOND WHERE job_id=%s', (jid,))
-        restored = media.claim('discovery', admission=False)
+        restored = self.claim('discovery', admission=False)
         self.assertEqual(restored['id'], jid)
         self.assertNotEqual(restored['lease'], old['lease'])
         with self.assertRaises(db.LeaseLost):
             with db.tx() as cur:
-                media.owned(cur, old, lock=True)
+                self.observe('media.owned.expired', lambda:media.owned(cur, old, lock=True))
         with db.tx() as cur:
             cur.execute("SELECT running_count FROM media_queue_usage WHERE category='discovery' AND is_deleted=0")
             self.assertEqual(cur.fetchone()['running_count'], 1)
         self.complete(restored)
 
+    @tracked_sql(1, [], 'media.cancel')
     def test_cancellation_and_rollback_preserve_admission_counts(self):
         jid = self.job('image_search')
         with db.tx() as cur:
@@ -187,22 +216,25 @@ class DiscoveryQueue(unittest.TestCase):
             pass
         with self.assertRaises(Rollback):
             with db.tx() as cur:
-                self.assertEqual(media.cancel(cur, cid, jid), 'cancelled')
+                self.assertEqual(self.observe('media.cancel', lambda:media.cancel(cur, cid, jid)), 'cancelled')
                 raise Rollback()
         with db.tx() as cur:
             cur.execute("SELECT active_count FROM queue_admission_usage WHERE category='discovery' AND owner_id=''")
             self.assertEqual(cur.fetchone()['active_count'], 1)
-            self.assertEqual(media.cancel(cur, cid, jid), 'cancelled')
-            self.assertEqual(media.cancel(cur, cid, jid), 'cancelled')
+            self.assertEqual(self.observe('media.cancel', lambda:media.cancel(cur, cid, jid)), 'cancelled')
+            self.assertEqual(self.observe('media.cancel', lambda:media.cancel(cur, cid, jid)), 'cancelled')
         with db.tx() as cur:
             cur.execute("SELECT active_count FROM queue_admission_usage WHERE category='discovery' AND owner_id=''")
             self.assertEqual(cur.fetchone()['active_count'], 0)
 
+    @tracked_sql(0, [], 'media_slots.discovery')
     def test_discovery_slots_are_independent_and_floor_to_zero(self):
         os.environ.update(XIAOBAI_MEDIA_WORKER_COUNT='3', XIAOBAI_CLUSTER_DISCOVERY_ADMISSION_SLOTS='2',
                           XIAOBAI_CLUSTER_DISCOVERY_POLL_SLOTS='8', XIAOBAI_CLUSTER_GENERATION_ADMISSION_SLOTS='12',
                           XIAOBAI_CLUSTER_GENERATION_POLL_SLOTS='12')
-        self.assertEqual(media_slots('discovery'), (0, 2))
+        slots = self.observe('media_slots.discovery', lambda:media_slots('discovery'),
+            lambda pair:{'result_category':'admission_and_poll', 'result_count':pair[0], 'resource_count':pair[1]})
+        self.assertEqual(slots, (0, 2))
 
 
 if __name__ == '__main__':
