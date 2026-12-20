@@ -211,7 +211,7 @@ class LegacyPaidBoundaries(unittest.TestCase):
         subprocess.run([ffmpeg,'-hide_banner','-loglevel','error','-f','lavfi','-i','color=red:s=32x16:r=12:d=1',
                         '-an','-c:v','libx264','-pix_fmt','yuv420p',str(source)],check=True,timeout=15,capture_output=True)
         body=source.read_bytes();ref=self.ref(body)
-        rows=[{'id':'9'*32,'name':'eeeeeeee-result.mp4','media_type':'video/mp4','object_ref':json.dumps(ref)}]
+        rows=[{'id':'9'*32,'name':'eeeeeeee-0-shot_v1.mp4','media_type':'video/mp4','object_ref':json.dumps(ref)}]
         refs=[{'item_id':1,'item_version':2,'is_deleted':0},{'item_id':2,'item_version':3,'is_deleted':0}]
         packages=[{'id':1,'kind':'blueprint','entity_id':'original_blueprint'},
                   {'id':2,'kind':'character','entity_id':'original_character'}]
@@ -219,26 +219,31 @@ class LegacyPaidBoundaries(unittest.TestCase):
         @contextmanager
         def tx():yield cur
         (self.root/'tmp').mkdir()
+        self.flow.report['attempts'].append(dict(job_id='e'*32,cid=self.case['cid'],shot_ids=['shot']))
+        settled = [dict(job_id='e'*32,conversation_id=self.case['cid'],item_id='shot',state='completed',
+                        task_id='task',request_key='original')]
+        job = dict(status='completed',result=dict(provider_attempts=settled,video_results=[
+            dict(shot_id='shot',task_id='task',status='completed',local_path='shot_v1.mp4',tech_ok=True,version=1)]))
         with patch.object(shoot.db,'tx',tx),patch.object(shoot,'DATA',self.root),patch.object(objects,'ObjectStore') as store:
             store.return_value.iter_bytes.side_effect=lambda *args: (chunk for chunk in (body,))
-            cur.fetchall.side_effect=[rows,refs,packages]
-            result=shoot.verify(self.case,'e'*32,{'status':'completed','result':{}},
+            cur.fetchall.side_effect=[rows,refs,packages,settled]
+            result=shoot.verify(self.case,'e'*32,job,
                                 expected_entities=('original_blueprint','original_character'),minimum_packages=2,portrait=False,budget=self.flow)
             self.assertEqual(result['content'],{'bytes':len(body),'sha256':ref['sha256']})
             self.assertEqual(result['video_packets'],12)
             self.assertEqual((result['width'],result['height']),(32,16))
-            cur.fetchall.side_effect=[rows,refs,packages]
+            cur.fetchall.side_effect=[rows,refs,packages,settled]
             with self.assertRaisesRegex(RuntimeError,'portrait'):
-                shoot.verify(self.case,'e'*32,{'status':'completed','result':{}},portrait=True,budget=self.flow)
+                shoot.verify(self.case,'e'*32,job,portrait=True,budget=self.flow)
             cur.fetchall.side_effect=[rows,refs*33]
             before=store.return_value.iter_bytes.call_count
             with self.assertRaisesRegex(RuntimeError,'package count'):
-                shoot.verify(self.case,'e'*32,{'status':'completed','result':{}},budget=self.flow)
+                shoot.verify(self.case,'e'*32,job,budget=self.flow)
             self.assertEqual(store.return_value.iter_bytes.call_count,before)
             for bad_items in (packages[:1],packages+[packages[0]]):
                 cur.fetchall.side_effect=[rows,refs,bad_items]
                 with self.assertRaisesRegex(RuntimeError,'package identity'):
-                    shoot.verify(self.case,'e'*32,{'status':'completed','result':{}},budget=self.flow)
+                    shoot.verify(self.case,'e'*32,job,budget=self.flow)
                 self.assertEqual(store.return_value.iter_bytes.call_count,before)
 
     def test_sandbox_update_parent_fence_and_cancel_block_before_followup_insert(self):

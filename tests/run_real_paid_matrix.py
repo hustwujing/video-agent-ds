@@ -57,22 +57,23 @@ def wait_accepted(jid,budget,timeout=180):
     raise TimeoutError('Provider did not accept the paid canary')
 
 
-def probe_assets(case,jid,minimum,*,budget):
+def probe_assets(case,jid,minimum,*,budget,result):
+    from legacy_shoot_capture import delivered_videos
     with db.tx() as cur:
         assets=original_video_assets(cur,case,jid)
-    if len(assets)<minimum:raise RuntimeError(f'Expected {minimum} playable videos, got {len(assets)}')
+    selected = delivered_videos(jid, assets, result['result'], attempts(jid,budget), minimum)
     ffprobe=shutil.which('ffprobe')
     if not ffprobe:raise RuntimeError('ffprobe is required')
     evidence=[]
     with tempfile.TemporaryDirectory(dir=DATA/'tmp') as folder:
-        for index,asset in enumerate(assets):
+        for index,(asset,receipt) in enumerate(selected):
             from legacy_paid_budget import download_video
             target=Path(folder)/f'{index}.mp4';content=download_video(db.decode(asset['object_ref']),target,budget=budget)
             run=subprocess.run([ffprobe,'-v','error','-select_streams','v:0','-count_packets','-show_entries',
                 'stream=width,height,nb_read_packets:format=duration','-of','json',str(target)],capture_output=True,text=True,timeout=30,check=True)
             info=json.loads(run.stdout);stream=(info.get('streams') or [{}])[0];duration=float((info.get('format') or {}).get('duration') or 0)
             if duration<=0 or int(stream.get('nb_read_packets') or 0)<=0:raise RuntimeError('Paid result is not playable')
-            evidence.append({'asset_id':asset['id'],'content':content,'duration_sec':duration,'width':int(stream['width']),
+            evidence.append({**receipt,'asset_id':asset['id'],'content':content,'duration_sec':duration,'width':int(stream['width']),
                              'height':int(stream['height']),'packets':int(stream['nb_read_packets'])})
     return evidence
 
@@ -83,7 +84,7 @@ def normal(selector,scenario,shots=None,replay=False,*,budget):
         case,plan,manifest,_=start_case(scenario,budget);selected=shots or [scenario['shot_id']]
         jid=submit(case,plan,manifest,selected,replay=replay,budget=budget);result=wait_job(jid,PROVIDER_TIMEOUT)
         if result['status']!='completed':raise RuntimeError('Paid workflow failed: '+json.dumps(result['result'],ensure_ascii=False)[:1000])
-        videos=probe_assets(case,jid,len(selected),budget=budget);rows=attempts(jid,budget)
+        videos=probe_assets(case,jid,len(selected),budget=budget,result=result);rows=attempts(jid,budget)
         if replay and len(rows)!=1:raise RuntimeError('Duplicate confirmation created multiple provider attempts')
         budget.settle(jid,result['status'],rows=rows)
         return {'case':selector,'passed':True,'job_id':jid,'provider_tasks':[r['task_id'] for r in rows],'videos':videos}
@@ -96,7 +97,7 @@ def trouble_batch(budget):
         case,plan,manifest,_=start_case(TROUBLE,budget);selected=['shot_01','shot_05','shot_10']
         jid=submit(case,plan,manifest,selected,budget=budget);result=wait_job(jid,PROVIDER_TIMEOUT);rows=attempts(jid,budget)
         if result['status']=='completed':
-            videos=probe_assets(case,jid,3,budget=budget)
+            videos=probe_assets(case,jid,3,budget=budget,result=result)
             budget.settle(jid,result['status'],rows=rows)
             return {'case':'paid_v3_trouble_batch','passed':True,'job_id':jid,'outcome':'all_completed',
                     'provider_tasks':[row['task_id'] for row in rows],'videos':videos}
@@ -105,7 +106,7 @@ def trouble_batch(budget):
         rejected=[row for row in rows if row['state']=='rejected' and row['error_code']=='INSUFFICIENT_CREDIT' and not row['task_id']]
         if code!='insufficient_credit' or not completed or not rejected or len(rows)!=len(selected):
             raise RuntimeError('Trouble batch failed outside the bounded credit-exhaustion contract: '+json.dumps(result,ensure_ascii=False)[:1200])
-        videos=probe_assets(case,jid,len(completed),budget=budget)
+        videos=probe_assets(case,jid,len(completed),budget=budget,result=result)
         budget.settle(jid,result['status'],rows=rows)
         return {'case':'paid_v3_trouble_batch','passed':True,'job_id':jid,'outcome':'credit_exhaustion_preserved_partial_results',
                 'completed_provider_tasks':[row['task_id'] for row in completed],'rejected_without_task':len(rejected),'videos':videos}
@@ -146,7 +147,7 @@ def restarted(budget):
         if (result['status'] != 'completed' or len(final) != 1 or final[0]['state'] != 'completed'
                 or any(final[0][key] != original[key] for key in ('request_key','task_id'))):
             raise RuntimeError('Worker restart replayed or lost the provider task')
-        videos=probe_assets(case,jid,1,budget=budget)
+        videos=probe_assets(case,jid,1,budget=budget,result=result)
         budget.settle(jid,result['status'],rows=final)
         return {'case':'paid_restart_after_acceptance','passed':True,'job_id':jid,'provider_task':original['task_id'],'videos':videos}
     finally:budget.cleanup(case)

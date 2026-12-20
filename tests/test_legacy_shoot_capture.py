@@ -29,6 +29,32 @@ class ShootProofTests(unittest.TestCase):
                             settled=True,reserved_credits=1,shot_ids=['shot'],
                             provider_requests=[dict(self.provider,item_id='shot',task_id='task',state='completed')])
 
+    def test_bind_final_takes_beside_reference_assets(self):
+        from legacy_shoot_capture import delivered_videos
+        jid = '1234abcd' + 'e'*24
+        assets, requests, videos = [], [], []
+        for i in range(3):
+            shot, task = f'shot_{i}', f'task_{i}'
+            name = f'{shot}_v1.mp4'
+            assets.extend([dict(id=f'ref{i}',name=f'1234abcd-{i}-{shot}_silent_up.mp4'),
+                           dict(id=f'take{i}',name=f'1234abcd-{i+3}-{name}')])
+            requests.append(dict(job_id=jid, item_id=shot,task_id=task,state='completed'))
+            videos.append(dict(shot_id=shot,task_id=task,version=1,status='completed',
+                               local_path='generated/'+name,tech_ok=True))
+        def matched():
+            return delivered_videos(jid,assets,dict(video_results=videos),requests[::-1],3)
+        self.assertEqual([v['id'] for v, _ in matched()], ['take0','take1','take2'])
+        for change in (dict(version=2),dict(tech_ok=False),dict(shot_id='shot_1'),
+                       dict(task_id='task_1'),dict(media_job_id='different'),dict(status='failed'),
+                       dict(local_path='shot_0_silent_up.mp4')):
+            with patch.dict(videos[0], change), self.assertRaises(ValueError):
+                matched()
+        with patch.dict(assets[1], name='1234abcd-3-unrelated-shot_0_v1.mp4'), self.assertRaises(ValueError):
+            matched()
+        assets.append(dict(assets[1],id='duplicate'))
+        with self.assertRaises(ValueError):
+            matched()
+
     def test_wire_and_terminal_match_the_original_task(self):
         rows = [dict(r,identities=r) for r in self.events]
         self.assertTrue(exact_generation(self.attempt,rows))
@@ -100,6 +126,7 @@ class ShootProofTests(unittest.TestCase):
                                 continue
                             out.write(json.dumps(r)+'\n')
                     return dict(case=selector,passed=True,job_id='job',asset_id='video',duration_sec=2,
+                                shot_id='shot',task_id='task',version=1,
                                 video_packets=20,content=dict(bytes=12,sha256='b'*64))
                 output = StringIO()
                 with redirect_stdout(output):
@@ -138,6 +165,7 @@ class ShootProofTests(unittest.TestCase):
                     attempt.update(cancel_intent=dict(job_id=jid,cid=cid))
                 else:
                     videos.append(dict(asset_id='v'+str(index),duration_sec=1,packets=1,
+                                       job_id=jid,shot_id='shot',task_id=task,version=1,
                                        content=dict(bytes=1,sha256='f'*64)))
                 attempts.append(attempt)
                 fixtures.append(dict(identity=dict(cid=cid,tid=tid),cleanup_complete=True))

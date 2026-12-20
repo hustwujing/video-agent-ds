@@ -11,6 +11,35 @@ from shared.settings import DATA
 from v6_video_acceptance import MediaPoolProof, VideoAudit
 
 
+def delivered_videos(jid, assets, result, requests, expected):
+    """Bind new Takes to their original task. A job can also publish reference videos."""
+    import re
+    completed = [r for r in requests if r.get('state') == 'completed']
+    videos = [v for v in result.get('video_results', []) if v.get('status') == 'completed']
+    wanted = {(r['item_id'], r['task_id']) for r in completed}
+    if (not expected or len(completed) != expected or len(videos) != expected
+            or any(r['job_id'] != jid or not r['task_id'] for r in completed)
+            or len({s for s, _ in wanted}) != expected or len({t for _, t in wanted}) != expected
+            or {(v.get('shot_id'), v.get('task_id')) for v in videos} != wanted):
+        raise ValueError('Completed Takes differ from original provider tasks')
+    selected = []
+    for v in videos:
+        sid, version = v['shot_id'], v.get('version')
+        filename = f'{sid}_v{version}.mp4'
+        if (type(version) is not int or version < 1 or v.get('tech_ok') is not True
+                or v.get('media_job_id') not in (None, jid)
+                or Path(v.get('local_path') or '').name != filename):
+            raise ValueError('Invalid original Take version, job or technical result')
+        pattern = re.escape(jid[:8]) + r'-[0-9]{1,2}-' + re.escape(filename)
+        matches = [asset for asset in assets if re.fullmatch(pattern, asset['name'])]
+        if len(matches) != 1:
+            raise ValueError('Missing or ambiguous asset for original Take')
+        selected.append((matches[0], dict(job_id=jid, shot_id=sid, task_id=v['task_id'], version=version)))
+    if len({asset['id'] for asset, _ in selected}) != expected:
+        raise ValueError('Asset reused across Takes')
+    return selected
+
+
 def cancelled_lifecycle(rows):
     edges = [r for r in rows if r['event'] in ('job.start','job.deferred','job.end')]
     if (len(edges) < 2 or len(edges)%2 or edges[0]['event']!='job.start'
@@ -124,6 +153,11 @@ class ShootCapture(VideoAudit):
                 or not all(v.get('asset_id') and v['content']['bytes'] > 0
                            and len(v['content']['sha256']) == 64 and v['duration_sec'] > 0
                            and v.get('packets',v.get('video_packets',0)) > 0 for v in videos)):
+            return False
+        expected = Counter((a['job_id'], r['item_id'], r['task_id']) for a in attempts if a['state']=='completed'
+                           for r in a['provider_requests'])
+        if (Counter((v.get('job_id'), v.get('shot_id'), v.get('task_id')) for v in videos) != expected
+                or any(type(v.get('version')) is not int or v['version'] < 1 for v in videos)):
             return False
         tasks = []
         for index,attempt in enumerate(attempts):

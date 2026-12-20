@@ -249,10 +249,10 @@ def verify(case,jid,result,*,expected_entities=(),minimum_packages=1,portrait=No
             raise RuntimeError('Original media package identity is missing or duplicated')
         packages=[{'kind':indexed[row['item_id']]['kind'],'entity_id':indexed[row['item_id']]['entity_id'],
                    'item_version':row['item_version']} for row in refs if not row['is_deleted']]
-    expected={Path(item.get('local_path','')).name for item in (result['result'] or {}).get('video_results',[]) if item.get('local_path')}
-    if expected:
-        assets=[asset for asset in assets if any(asset['name'].endswith('-'+name) for name in expected)]
-    if not assets:raise RuntimeError('Completed material shoot has no final video asset')
+    from legacy_shoot_capture import delivered_videos
+    attempts = (result['result'] or {}).get('provider_attempts') or []
+    requests = budget.provider_rows(jid) if budget else [dict(row, job_id=jid) for row in attempts]
+    (asset,receipt), = delivered_videos(jid, assets, result['result'], requests, 1)
     kinds={row['kind'] for row in packages};entities={row['entity_id'] for row in packages if row.get('entity_id')}
     if 'blueprint' not in kinds or 'character' not in kinds or len(packages)<minimum_packages:raise RuntimeError('Media task did not inherit the required exact package set')
     if not set(expected_entities)<=entities:raise RuntimeError('Media task exact package set is missing: '+repr(sorted(set(expected_entities)-entities)))
@@ -260,7 +260,7 @@ def verify(case,jid,result,*,expected_entities=(),minimum_packages=1,portrait=No
     if not ffprobe:raise RuntimeError('ffprobe is required for the paid real-machine case')
     with tempfile.TemporaryDirectory(dir=DATA/'tmp') as folder:
         from legacy_paid_budget import download_video
-        target=Path(folder)/'result.mp4';content=download_video(db.decode(assets[0]['object_ref']),target,budget=budget)
+        target=Path(folder)/'result.mp4';content=download_video(db.decode(asset['object_ref']),target,budget=budget)
         probe=subprocess.run([ffprobe,'-v','error','-select_streams','v:0','-count_packets','-show_entries',
             'stream=width,height,nb_read_packets:format=duration','-of','json',str(target)],capture_output=True,text=True,timeout=30,check=True)
         info=json.loads(probe.stdout);stream=(info.get('streams') or [{}])[0];duration=float((info.get('format') or {}).get('duration') or 0)
@@ -268,8 +268,7 @@ def verify(case,jid,result,*,expected_entities=(),minimum_packages=1,portrait=No
             raise RuntimeError('Generated video is not decodable or has no frames')
         if portrait is True and int(stream['width'])>=int(stream['height']):raise RuntimeError('Expected a portrait V3 result')
         if portrait is False and int(stream['width'])<=int(stream['height']):raise RuntimeError('Expected a landscape V3 result')
-    attempts=(result['result'] or {}).get('provider_attempts') or []
-    return {'conversation_id':case['cid'],'job_id':jid,'asset_id':assets[0]['id'],'asset_name':assets[0]['name'],
+    return {**receipt,'conversation_id':case['cid'],'asset_id':asset['id'],'asset_name':asset['name'],
             'duration_sec':duration,'width':int(stream['width']),'height':int(stream['height']),'video_packets':int(stream['nb_read_packets']),
             'content':content,'packages':packages,'provider_tasks':[item.get('task_id') for item in attempts if item.get('task_id')]}
 
