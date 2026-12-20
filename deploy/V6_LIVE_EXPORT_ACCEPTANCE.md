@@ -74,3 +74,9 @@ and owner are retained. Python, Chromium, download checks and original logout no
 XIAOBAI_REAL_FRONTEND prefix, defaulting to the loopback Nginx deployment. No cookie path is widened.
 A local HTTP regression verifies a cookie scoped to a subdirectory. The current full-library size
 and service budget are recorded in [V6 material export limit](V6_MATERIAL_EXPORT_LIMIT.md).
+
+Each original cleanup probe checks a verified transfer's exact host prefix, byte count and SHA
+against the remote reference. Only after SQL reports done does it perform the real host HEAD.
+The manifest requires exactly one stored_file_missing HTTP 404 for each owned job, scoped to
+the original or browser probe. An unexpected object, error code, job, count or phase still fails.
+The 8c94d02 selected run's two undeclared errors remain failed in the original record.

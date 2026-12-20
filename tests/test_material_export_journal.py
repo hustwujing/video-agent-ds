@@ -188,6 +188,9 @@ class ExportJournal(unittest.TestCase):
                         stream.write(json.dumps(event)+'\n')
             for check in REQUIRED_CHECKS:
                 evidence.assertion(check, lambda:{'result_count':1})
+            evidence._emit('object.access_failed', job_id=job, error_code='stored_file_missing',
+                           error_phase='storage_read', http_status=404, injection_point='original_host_copy_removed',
+                           reason='verified_transfer_host_copy_removed')
             evidence.phase('delivery', 1)
             evidence.preserve_business_logs()
             journal.state['business_passed'] = True
@@ -202,7 +205,7 @@ class ExportJournal(unittest.TestCase):
         original = collector.report()
         verdict = evaluate_collected(case, claim, original, single_selector=True)
         self.assertEqual(verdict['status'], 'passed', verdict)
-        for mutation in ('attempt','job','duplicate','unrelated','incomplete','role','missing'):
+        for mutation in ('attempt','job','duplicate','unrelated','incomplete','role','missing','wrong_object'):
             bad = copy.deepcopy(original)
             stages = [r for r in bad['observations'] if r['event']=='material.export.stage']
             auth = next(r for r in bad['observations'] if r.get('export_revoked_session'))
@@ -213,6 +216,9 @@ class ExportJournal(unittest.TestCase):
             if mutation=='incomplete': auth.pop('export_revoked_session')
             if mutation=='role': stages[0]['source_id'] = 'process_output'
             if mutation=='missing': bad['observations'].remove(stages[-1])
+            if mutation=='wrong_object':
+                failed = next(r for r in bad['observations'] if r['event']=='object.access_failed')
+                failed['identities']['job_id'] = 'd'*32
             self.assertNotEqual(evaluate_collected(case, claim, bad, single_selector=True)['status'],'passed', mutation)
 
     def test_export_telemetry_failure_does_not_replay_finish(self):

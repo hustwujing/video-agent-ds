@@ -25148,6 +25148,26 @@
             "expected_data": {
               "status": 401
             }
+          },
+          {
+            "code": "stored_file_missing",
+            "phase": "storage_read",
+            "injection_point": "original_host_copy_removed",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "http_status": 404
+            }
+          },
+          {
+            "code": "stored_file_missing",
+            "phase": "storage_read",
+            "injection_point": "browser_host_copy_removed",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "http_status": 404
+            }
           }
         ],
         "agent_required": false,
@@ -25218,6 +25238,16 @@
             "max_count": 1,
             "expected_data": {
               "status": 401
+            }
+          },
+          {
+            "code": "stored_file_missing",
+            "phase": "storage_read",
+            "injection_point": "original_host_copy_removed",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "http_status": 404
             }
           }
         ],

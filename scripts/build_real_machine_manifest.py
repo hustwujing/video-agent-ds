@@ -1328,6 +1328,13 @@ def build():
             case['acceptance_policy']['expected_errors']=[dict(code='session_not_found',
                 phase='authorization', injection_point='revoked_export_session',
                 min_count=1, max_count=1, expected_data={'status':401})]
+            probes = ['original_host_copy_removed']
+            if case['selector']=='live_material_export_selected':
+                probes.append('browser_host_copy_removed')
+            for probe in probes:
+                case['acceptance_policy']['expected_errors'].append(dict(code='stored_file_missing',
+                    phase='storage_read', injection_point=probe, min_count=1, max_count=1,
+                    expected_data={'http_status':404}))
         if case['suite_command']=='tests/check_live_export_contract.py':
             case['acceptance_policy'].update(LIVE_EXPORT_CONTRACT_POLICY)
             case['impacts']=list(dict.fromkeys([*case['impacts'],'materials','mysql','storage','deletion']))

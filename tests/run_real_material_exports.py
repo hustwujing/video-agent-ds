@@ -14,7 +14,7 @@ import urllib.request
 import urllib.error
 import zipfile
 
-from shared import db, material_exports as exports
+from shared import db, material_exports as exports, telemetry
 from material_export_acceptance import (Journal, ExportEvidence, call_once, cleanup, preflight, log_argument, read_private, write_new, owned_snapshot, http_deadline)
 from shared.process import run as run_process
 from shared.objects import ObjectStore, boss_public_origin
@@ -36,7 +36,7 @@ def export_base():
     return base
 
 
-def check_delivery(client,uid,key):
+def check_delivery(client,uid,key,probe):
     deadline=time.monotonic()+3900
     while time.monotonic()<deadline:
         with db.tx() as cur:
@@ -48,9 +48,17 @@ def check_delivery(client,uid,key):
     else:raise TimeoutError('BOSS handoff did not finish')
     assert transfer['verified']
     local=db.decode(transfer['local_ref']);remote=db.decode(transfer['boss_ref'])
-    try:ObjectStore().verify_size(local)
-    except OperationError as error:assert error.failure.code=='stored_file_missing'
-    else:raise AssertionError('Host export object still exists after cleanup')
+    if (local.get('prefix') != 'material-exports/' + key or local.get('size') != remote.get('size')
+            or local.get('sha256') != remote.get('sha256')):
+        raise ValueError('Transfer identity changed before local removal probe')
+    with telemetry.bind(injection_point=probe, job_id=key, reason='verified_transfer_host_copy_removed'):
+        try:
+            ObjectStore().verify_size(local)
+        except OperationError as error:
+            if error.failure.code != 'stored_file_missing':
+                raise
+        else:
+            raise AssertionError('Host export object still exists after cleanup')
     assert exports.download(uid,key)==remote
     class NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self,*args,**kwargs):return None
@@ -188,7 +196,7 @@ def _run(scope, output, journal, evidence):
         _,history=client.call('GET','/api/library/exports?page_size=1');assert history['items'][0]['id']==job_key and history['items'][0]['status']=='completed'
         report.update(archive_size=size,archive_sha256=sha.hexdigest(),verified_packages=len(entries),kinds=sorted(expected_kinds),idempotency=True,history_restored=True)
         archive_path.unlink();report['download_scratch_removed']=True
-        report['delivery']=evidence.call('verify_original_boss_delivery', lambda:check_delivery(client,uid,job_key),
+        report['delivery']=evidence.call('verify_original_boss_delivery', lambda:check_delivery(client,uid,job_key,'original_host_copy_removed'),
             lambda result:{'result_category':'immutable_bytes_verified','actual_bytes':result['bytes']});save()
         if scope=='selected':
             # Exercise the public static deployment and actual browser actions,
@@ -213,7 +221,7 @@ def _run(scope, output, journal, evidence):
             assert browser_ref['size']==browser['size'] and browser_ref['sha256']==browser['sha256']
             report['live_browser']=browser
             report['browser_delivery']=evidence.call('verify_browser_boss_delivery',
-                lambda:check_delivery(client,uid,browser_key),
+                lambda:check_delivery(client,uid,browser_key,'browser_host_copy_removed'),
                 lambda result:{'result_category':'immutable_bytes_verified','actual_bytes':result['bytes']})
         def assert_identity():
             with db.tx() as cur: jobs=owned_snapshot(journal,cur)

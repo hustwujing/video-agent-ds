@@ -563,6 +563,17 @@ def evaluate_collected(case, evidence, collection, *, single_selector=False, for
         if (not worker_refs or len(jobs) != (2 if case['selector'].endswith('_selected') else 1)
                 or worker_refs != proof.get('export_stage_refs') or proof.get('collection_scope') != 'distributed'):
             missing.append('missing_original_export_stages')
+        else:
+            for key, point in zip(jobs, ('original_host_copy_removed', 'browser_host_copy_removed')):
+                probes = [row for row in collection['observations'] if row.get('injection_point') == point
+                          and row['event'] == 'object.access_failed' and row['source_id'] == 'process_output'
+                          and row['identities'].get('job_id') == key
+                          and row['identities'].get('execution_id') == owned.get('execution_id')
+                          and row.get('reason') == 'verified_transfer_host_copy_removed'
+                          and row.get('error_code') == 'stored_file_missing'
+                          and row['data'].get('http_status') == 404]
+                if len(probes) != 1:
+                    missing.append('missing_original_host_cleanup_probe')
     for item in collection['observations']:
         if live_export:
             item = export_revocation(item, owned) or item
