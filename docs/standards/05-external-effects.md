@@ -292,3 +292,7 @@ image_per_task。模型若配置 image_per_task_by_model_and_resolution，则逐
 视频估价按冻结模型查 credit_estimates.video_per_sec_by_model，逐项覆盖
 video_per_sec_by_resolution 的同分辨率估算。未匹配的分辨率仍沿用原值。
 只接受 480p、720p、1080p 与正整数。该映射不改变实际拍摄模型、时长或参数。
+
+### 原沙箱连接复用
+
+Media Worker 启动后、载入固定版本 SDK 前将 SANDBOX_SDK_KEEPALIVE_SECONDS 映射到 E2B_KEEPALIVE_EXPIRY。只控制空闲连接复用，不能作为请求超时、执行期限或重试预算。观察期间连接断开仍由 Media Worker 按原 job、lease、sandbox_id 和 execution 续办。禁止因 TLS 失败另建实例或重发已启动的编辑。验证需同时检查 SDK 读取值、空闲后实际 TCP 连接、端到端回执和副作用次数。

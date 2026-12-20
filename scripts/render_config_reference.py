@@ -149,7 +149,7 @@ API_REJECTION_LOG_SECONDS|鉴权前拒绝请求的日志聚合间隔秒数，默
 CLUSTER_READ_RPS|普通 GET／HEAD 查询集群每秒速率，默认 100；含首页会话列表、轻量状态、历史、素材检索和 healthz，鉴权前内存判定。按 API 进程数向下取整。
 CLUSTER_RESOURCE_RPS|文件、结果、运行方案和下载读取的集群每秒速率，默认 60；与普通查询分开，保留已受理任务交付通道。
 CLUSTER_CONTROL_RPS|取消与单任务状态查询的集群每秒速率，默认 20；与图片和下载分开，不因预览加载占满令牌。
-CLUSTER_WRITE_RPS|未归入登录、注册、提交的其他写请求集群每秒速率，默认 20；包含文件上传意向、完成确认、素材修改和删除。
+CLUSTER_WRITE_RPS|未归入登录、注册、提交的其他写请求集群每秒速率，默认 20；包含空建、复制对话、文件上传意向、完成确认、素材修改和删除。复制对话还需提交额度。
 CLUSTER_READ_RATE_BURST|普通查询、资源读取、取消／状态三类各自允许的额外立即突发量，默认集群 32；向下均分后每进程再加 1 个基础令牌，空闲最多累积到此值。提交单独使用 CLUSTER_SUBMIT_RATE_BURST；其他写类使用 CLUSTER_WRITE_RATE_BURST。
 CLUSTER_API_CONTROL_RESERVED|在 CLUSTER_API_RESERVED_REQUESTS 内再预留给取消及单任务查询的集群并发数，默认 4；图片、下载和 SSE 握手也不能占用。不能超过预留总量。
 API_JSON_MAX_BYTES|非流式写请求在解析与鉴权前允许读取的最大字节数，默认 1 MiB；即使没有或伪造 Content-Length 也逐块检查，超限 413；原始 ZIP／附件走独立流式大小限制。
@@ -250,7 +250,7 @@ BROWSER_IDLE_POLL_MS|空闲会话的状态检查基准毫秒数；实际间隔�
 CLUSTER_API_REQUEST_LIMIT|集群 API 请求并发预算；0 为自动：ceil(CLUSTER_SUBMIT_RPS × API_TARGET_SECONDS) + CLUSTER_API_RESERVED_REQUESTS；正整数直接覆盖总量。每 API 进程向下均分，不包含响应头返回后的流传输时长。
 CLUSTER_API_RESERVED_REQUESTS|API 总预算中预留给查任务、取消、事件和下载的份额；普通请求额度为总额度减预留额度，其中控制专用额度见 CLUSTER_API_CONTROL_RESERVED。
 API_TARGET_SECONDS|自动推导 API 并发额度时采用的可容忍请求处理时长，单位秒，默认 2 秒。仅用于容量计算，不强制取消数据库事务；显式配置并发总量后不参与计算。
-CLUSTER_SUBMIT_RATE_BURST|提交类额外立即放行的集群突发量，默认 8；按 API 进程数向下均分后每进程加 1 个基础令牌。两 API 时各可短时放行 5 次，建会话和第一条消息仍共享提交速率。0 仅保留基础令牌。其他入口不受此项影响，余数不分配。
+CLUSTER_SUBMIT_RATE_BURST|提交类额外立即放行的集群突发量，默认 8；按 API 进程数向下均分后每进程加 1 个基础令牌。两 API 时各可短时放行 5 次，空建会话仅计入普通写入，复制会话与第一条消息共享提交速率。0 仅保留基础令牌。其他入口不受此项影响，余数不分配。
 CLUSTER_WRITE_RATE_BURST|普通写类额外立即放行的集群突发量，默认 32；按 API 进程数向下均分后加 1 个基础令牌。双 API 时各 17，覆盖最多 8 个附件的申请/完成连续请求；持续速率仍由 CLUSTER_WRITE_RPS 控制，普通并发与控制预留不变。0 只保留基础令牌。
 CLUSTER_API_RATE_BURST|登录、注册和 SSE 握手额外立即放行的集群突发量（查询/资源/控制、提交与普通写入另有配置）；按 API 进程数向下均分后，再加每进程 1 个基础令牌。默认 0，速率 10 时单进程约每 100ms 放行一次，空闲不积攒额外突发。区别于 Nginx 的 CLUSTER_INGRESS_BURST。
 MAX_INPUT_FILES|每条消息或剪辑请求最多附带的文件数。
@@ -324,7 +324,7 @@ SANDBOX_CLEANUP_RETRY_SECONDS|删除或回收沙箱失败后的重试间隔秒�
 CLUSTER_ENTRY_RPS|兼容旧配置保留；首页 Nginx 限流已回退，不再生效；首页与静态文件不占 API 业务额度。
 CLUSTER_LOGIN_RPS|集群登录每秒请求预算；API 按进程数向下均分，在鉴权前用本地内存计数。
 CLUSTER_REGISTER_RPS|集群注册每秒请求预算；API 按进程数向下均分，与登录和提交分别计数。某类速率小于进程数而分得 0 时，该类请求返回 503。
-CLUSTER_SUBMIT_RPS|集群消息、确认审批、素材库导入、工作台操作及创建对话共用的每秒请求预算；API 按进程数向下均分，在鉴权前检查，不访问数据库或 Redis，不依赖 Nginx 限速。
+CLUSTER_SUBMIT_RPS|集群消息、确认审批、素材库导入、工作台操作及复制对话共用的每秒请求预算；API 按进程数向下均分，在鉴权前检查，不访问数据库或 Redis，不依赖 Nginx 限速。
 CLUSTER_INGRESS_BURST|兼容旧配置保留；Nginx 限流已回退，不再生效；API 突发额度改用 CLUSTER_API_RATE_BURST。
 INGRESS_IP_RPS|兼容旧配置保留；Nginx 的单 IP 写入限流已回退，不再生效；API 通过分类速率及 MySQL 账号任务额度保护提交。
 ADMISSION_CACHE_SECONDS|可选 Nginx 缓存旧等待客户端的 API 内存可用提示的秒数；提示不查 MySQL 或 Redis，不保证提交成功。新客户端直接重试受保护的提交接口，不查询此提示。
@@ -336,6 +336,7 @@ SANDBOX_TTL_BUFFER_SECONDS|在任务执行时限之外追加的沙箱保活秒�
 SANDBOX_PREPARATION_SECONDS|沙箱从开始分配到完成依赖检查和运行文件写入的墙钟上限；到期后停止续租并回收旧沙箱。
 SANDBOX_PREPARATION_RETRIES|确认模型尚未启动且没有副作用时，准备超时或可重试的分配、连接、依赖检查、输入传输失败后，回收原环境并在同一任务内创建新沙箱的最大次数。用尽后终态失败，导演不能自行另建任务，须等待用户明确要求重试。
 SANDBOX_AGENT_RETRIES|沙箱模型已经启动后，明确没有任务结果、没有交付文件且错误属于脚本或无副作用临时模型错误时，在同一 execution、同一沙箱内自动调整的最大次数，默认 5；共享任务总时限与模型预算，产生交付或终态回执后立即禁止重试。
+SANDBOX_SDK_KEEPALIVE_SECONDS|Media Worker 在载入沙箱 SDK 前设置的空闲连接保留秒数。0 禁止复用空闲连接。不会增加请求、延长任务期限或改变重试次数。
 SANDBOX_PROVIDER_REQUEST_TIMEOUT_SECONDS|宿主 Worker 调用沙箱平台单个 SDK 请求的超时秒数；创建另以此值与准备剩余期限的较小者限制子进程总墙钟。
 SANDBOX_MAX_INPUT_FILES|一个沙箱任务显式选择的去重素材文件数量上限，独立于每条消息的附件数量限制。
 SANDBOX_MAX_UPDATES|单个沙箱任务允许追加的用户修改轮次数，默认 1000；达到上限后明确要求结束当前任务并新建任务，防止恢复时无界读取历史更新。
@@ -416,6 +417,7 @@ DESCRIPTIONS.update({
 
 
 def scope(name, group):
+    if name=='SANDBOX_SDK_KEEPALIVE_SECONDS': return 'Media Worker 每个 SDK 连接池'
     if name in {'INGRESS_INSTANCE_COUNT','CLUSTER_ENTRY_RPS','CLUSTER_INGRESS_BURST','INGRESS_IP_RPS','SSE_CONNECT_IP_RPS'}:
         return '兼容解析，不再限流'
     specific={

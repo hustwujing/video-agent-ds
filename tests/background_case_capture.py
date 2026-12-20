@@ -30,6 +30,8 @@ REVIEWED = {
     "check_provider_domains": "ProviderDomains",
     "check_sandbox_reconciliation": "SandboxReconciliation",
     "check_sandbox_create": "SandboxCreate",
+    "check_gateway_transport": "GatewayTransport",
+    "check_director_model_relay": "DirectorModelRelay",
     "check_activity_refresh": "ActivityRefresh"
 }
 RESTORES = {
@@ -122,6 +124,7 @@ class FaultObserver:
         self.lock = threading.Lock()
         self.invalid = False
         self.started = set()
+        self.transport_ids = []
         self.models = set()
         self.sandbox_events = []
 
@@ -154,6 +157,13 @@ class FaultObserver:
                     or data.get('error_type') and 'error_type' not in fields):
                 self.invalid = True
                 return True
+            if event in {'model.http.end','model.http.stream_error','director.upstream_failure',
+                         'sandbox.model_upstream','sandbox.model_transport_failed','sandbox.model_stream_failed'}:
+                request = data.get('model_request_id')
+                if not isinstance(request, str) or not request:
+                    self.invalid = True
+                    return True
+                self.transport_ids.append(request)
             if event.endswith('.model_result'):
                 request = data.get('model_request_id')
                 if (not isinstance(request, str) or not request or request in self.models
@@ -393,6 +403,9 @@ def install(cls):
         if (source.stem == 'check_sandbox_reconciliation'
                 and selector == 'test_duplicate_create_never_calls_provider_twice'):
             return original(self,result)
+        if (source.stem == 'check_director_model_relay' and
+                selector == 'test_installed_native_sdk_does_not_repeat_unknown_post'):
+            return original(self,result)
         identity = dict(run_id=uuid.uuid4().hex)
         scope = dict(case=selector, **identity)
         profile = BackgroundProfile
@@ -403,6 +416,9 @@ def install(cls):
         if source.stem in ('check_sandbox_create','check_sandbox_reconciliation'):
             from sandbox_case_capture import SandboxProfile
             profile = SandboxProfile
+        if source.stem in ('check_gateway_transport','check_director_model_relay'):
+            from relay_case_capture import RelayProfile
+            profile = RelayProfile
         proof = profile(getattr(self, selector))
         previous, count = outcome(result), result.testsRun
         with telemetry.bind(**scope):

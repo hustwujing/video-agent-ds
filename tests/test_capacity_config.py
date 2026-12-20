@@ -6,6 +6,23 @@ from scripts.render_ingress import render
 
 
 class CapacityConfigTests(unittest.TestCase):
+    def test_sandbox_pool_expiry_is_bounded_before_sdk_import(self):
+        import os
+        import subprocess
+        import sys
+        from shared.runtime_config import value
+        for invalid in ('-1', '301', 'bad'):
+            with patch.dict(os.environ, XIAOBAI_SANDBOX_SDK_KEEPALIVE_SECONDS=invalid):
+                with self.assertRaises(ValueError):
+                    validate()
+        for limit in (0, 3, 300):
+            with patch.dict(os.environ, XIAOBAI_SANDBOX_SDK_KEEPALIVE_SECONDS=str(limit)):
+                self.assertEqual(value('SANDBOX_SDK_KEEPALIVE_SECONDS'), limit)
+                env = dict(os.environ, E2B_KEEPALIVE_EXPIRY=str(limit))
+                raw = subprocess.check_output([sys.executable, '-c',
+                    'from e2b.api import limits; print(limits.keepalive_expiry)'],env=env,timeout=15)
+                self.assertEqual(int(raw),limit)
+
     def test_legacy_generation_deadline_bounds(self):
         for limit in ('0','3601','5'):
             with patch.dict('os.environ', XIAOBAI_GENERATION_LEGACY_POLL_TIMEOUT_SECONDS=limit,

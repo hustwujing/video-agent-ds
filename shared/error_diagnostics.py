@@ -78,6 +78,22 @@ def boundary_detail(value):
     return result
 
 
+def observed_boundary(record):
+    """Extract safe diagnostics from both explicit boundaries and native logs."""
+    if detail := boundary_detail(record.get('boundary')):
+        return detail
+    fields = {'exception_type':record.get('error_type')}
+    chain = record.get('exception_chain')
+    if isinstance(chain, list) and 1 <= len(chain) <= 3 and all(isinstance(item,dict) for item in chain):
+        if not fields['exception_type']:
+            fields['exception_type'] = chain[0].get('type')
+        if len(chain) > 1:
+            fields['cause_type'] = chain[-1].get('type')
+        for key in FAULT_NUMBERS:
+            fields[key] = chain[-1].get(key, chain[0].get(key))
+    return boundary_detail(fields)
+
+
 def boundary_error(error):
     """Get an exception and its bounded cause without rendering arbitrary text."""
     try:

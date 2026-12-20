@@ -365,6 +365,7 @@ GROUPS = {
         ("SANDBOX_PREPARATION_SECONDS", 180, 30, 1800, "Wall-clock limit for allocation, capability checks and runtime staging"),
         ("SANDBOX_PREPARATION_RETRIES", 1, 0, 5, "Fresh-sandbox retries after timeout or retryable preparation failure before model execution"),
         ("SANDBOX_AGENT_RETRIES", 5, 0, 10, "Same-execution model retries after a side-effect-free sandbox failure"),
+        ("SANDBOX_SDK_KEEPALIVE_SECONDS", 3, 0, 300, "Maximum idle time for sandbox SDK pooled connections"),
         ("SANDBOX_PROVIDER_REQUEST_TIMEOUT_SECONDS", 60, 5, 300, "Per-request timeout for the sandbox provider SDK"),
         ("SANDBOX_MAX_INPUT_FILES", 32, 1, 1000, "Distinct selected files per sandbox task"),
         ("SANDBOX_MAX_UPDATES", 1000, 1, 10000, "Follow-up revisions accepted by one sandbox task"),

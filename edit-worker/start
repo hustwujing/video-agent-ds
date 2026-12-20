@@ -4,4 +4,7 @@ dir=$(cd -- "$(dirname -- "$0")" && pwd -P)
 service=media-worker
 source "$dir/../shared/configure.sh"
 cd -- "$root"
+# The pinned SDK builds its connection pool limits at import time.
+E2B_KEEPALIVE_EXPIRY=$("$root/.venv/bin/python" -m shared.runtime_config --get SANDBOX_SDK_KEEPALIVE_SECONDS)
+export E2B_KEEPALIVE_EXPIRY
 exec "$root/.venv/bin/python" "$root/scripts/service_runner.py" "$root/.venv/bin/python" "$dir/main.py" "$@"

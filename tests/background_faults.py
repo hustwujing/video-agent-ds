@@ -76,7 +76,92 @@ def cleanup(code, **fields):
     return ('sandbox.cleanup.failed',code,'sandbox_cleanup',fields)
 
 
+UNKNOWN = 'director_model_outcome_unknown'
+INTERRUPTED = 'model_connection_interrupted_after_send'
+
+
+def blocked(code=UNKNOWN):
+    return ('director.model_rejected',code,'admission',
+            dict(status=400,error_code=code,error_phase='admission',reason=code,request_sent=False))
+
+
+def relay_error(status, reason, *, code=UNKNOWN, exception=None, refused=False, retry=False):
+    state = 'unknown' if code == UNKNOWN else 'rejected'
+    detail = dict(error_phase='model_request',error_code=code)
+    sent = code != 'director_model_preconnect_failed'
+    events = []
+    if refused:
+        events.append(('director.upstream_failure',code,'model_request',dict(http_status=status)))
+    if exception:
+        events.append(('model.http.stream_error',code,'model_request',
+                       dict(**detail,error_type=exception,reason=reason,request_sent=sent)))
+    events += [
+        ('director.model_result',code,'model_request',
+         dict(**detail,status=state,reason='original_model_request_'+state,model_completed=False)),
+        ('model.http.end',code,'model_request',
+         dict(**detail,status=status,route='/v1/messages',reason=reason,outcome=state,request_sent=sent))]
+    if retry:
+        events.append(blocked())
+    return events
+
+
+DENIED = relay_error(400,'upstream_http_rejected',code='director_model_rejected',refused=True)
+UNCONFIRMED = relay_error(503,'upstream_http_result_unconfirmed',refused=True,retry=True)
+INCOMPLETE = relay_error(200,'model_response_terminal_not_observed',retry=True)
+RESET = relay_error(None,INTERRUPTED,exception='RemoteDisconnected')
+
+RELAY_FAULTS = {
+    'test_error_body_trickle_does_not_delay_known_rejection_or_reclassify_unknown': DENIED,
+    'test_error_evidence_storage_failure_keeps_provider_detail_and_outcome': DENIED,
+    'test_explicit_rejection_permits_bounded_original_retry':
+        relay_error(429,'upstream_http_rejected',code='director_model_throttled',refused=True),
+    'test_heartbeat_cannot_extend_total_deadline_and_no_repost': INCOMPLETE,
+    'test_json_success_stable_identity_and_duplicate_block': [blocked('director_model_duplicate')],
+    'test_known_error_preserves_safe_detail_and_private_original_identity': DENIED,
+    'test_late_response_after_cancellation_never_finishes_parent': [blocked('director_model_scope_invalid')],
+    'test_malformed_and_oversize_error_bodies_never_escape_to_client': DENIED * 3,
+    'test_native_sdk_receives_provider_rejection_detail_without_repost': DENIED,
+    'test_oversized_response_is_bounded_unknown':
+        relay_error(200,'model_transport_failed_before_terminal_result',exception='ValueError'),
+    'test_partial_stream_without_message_stop_remains_unknown': INCOMPLETE,
+    'test_preconnect_failure_releases_local_occupancy':
+        relay_error(None,'model_connection_failed_before_send',
+                    code='director_model_preconnect_failed',exception='ConnectionRefusedError'),
+    'test_process_death_after_post_keeps_identity_until_injected_expiry': [blocked(),blocked()],
+    'test_relay_shutdown_interrupts_only_owned_connections': RESET,
+    'test_slow_headers_cannot_extend_total_deadline': relay_error(200,INTERRUPTED,exception='BrokenPipeError'),
+    'test_socket_reset_after_post_is_unknown_and_blocks_changed_body': RESET + [blocked()],
+    'test_unknown_error_detail_does_not_enable_native_paid_retry': UNCONFIRMED,
+    'test_unterminated_stop_stays_unknown_and_cannot_repeat': INCOMPLETE,
+    'test_upstream_503_is_not_exposed_as_retryable': UNCONFIRMED,
+}
+
+def gateway_result(state='unknown', code='model_outcome_unknown'):
+    return ('sandbox.model_result',code,'model_request',dict(status=state,error_code=code))
+
+
+def gateway_transport(kind='TimeoutError'):
+    return [gateway_result(),('sandbox.model_transport_failed','model_outcome_unknown',
+                              'model_request',dict(error_type=kind))]
+
+
+GATEWAY_FAULTS = {
+    'test_http_heartbeat_cannot_extend_total_deadline': [
+        ('sandbox.model_stream_failed','model_outcome_unknown','model_request',dict(error_type='TimeoutError')),
+        gateway_result()],
+    'test_http_known_rejection_can_retry_after_no_effect': [
+        ('sandbox.model_upstream','model_throttled','model_request',dict(status=429,harness='deepseek')),
+        gateway_result('rejected','model_throttled')],
+    'test_http_lost_headers_keeps_budget_and_stops_retry': gateway_transport('RemoteProtocolError'),
+    'test_http_slow_headers_total_deadline_blocks_changed_retry': gateway_transport(),
+    'test_two_gateway_processes_share_one_global_pending_slot': gateway_transport(),
+}
+
+
+
 CASES = {
+    'check_gateway_transport': GATEWAY_FAULTS,
+    'check_director_model_relay': RELAY_FAULTS,
     'check_sandbox_create': {
         'test_explicit_create_refusals_close_original_and_never_auto_recreate': [
             *refused(400), *refused(401), *refused(429)],
@@ -180,7 +265,18 @@ CASES = {
 def rules(suite, selector):
     specs = CASES.get(suite, {}).get(selector, [])
     counts = Counter((code, phase) for _,code,phase,_ in specs)
-    return [dict(code=code, phase=phase, injection_point=selector, min_count=count, max_count=count,
-                 expected_data={'failed_count':1, **{k:v for k,v in fields.items() if k in ('status','limit','model_completed') and type(v) in (int,bool)}})
-            for (code,phase),count in counts.items()
-            for fields in [next(f for _,c,p,f in specs if c == code and p == phase)]]
+    result = []
+    for (code, phase), count in counts.items():
+        data = {}
+        for event, c, p, fields in specs:
+            if (code, phase) != (c, p):
+                continue
+            expected = dict(failed_count=1)
+            expected.update({key:value for key,value in fields.items()
+                             if key in ('status','limit','model_completed') and type(value) in (int,bool)})
+            if data.setdefault(event, expected) != expected:
+                raise ValueError('Conflicting fault assertions for the same event')
+        requirement = dict(expected_data_by_event=data) if len(data)>1 else dict(expected_data=next(iter(data.values())))
+        result.append(dict(code=code,phase=phase,injection_point=selector,
+                           min_count=count,max_count=count,**requirement))
+    return result

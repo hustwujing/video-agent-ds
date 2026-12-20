@@ -168,3 +168,7 @@ GENERATION_LEGACY_POLL_TIMEOUT_SECONDS 仅约束旧工作区请求的继续排�
 每个索引批次最多 64 个输入。向量维数和调用总期限由 `LIBRARY_EMBEDDING_DIMENSIONS` 和
 `LIBRARY_EMBEDDING_TIMEOUT_SECONDS` 约束。端点、模型或维数变化必须新建基线并重新核对内存和
 部署容量。无授权不得开启。
+
+### 沙箱 SDK 连接池
+
+SANDBOX_SDK_KEEPALIVE_SECONDS 范围 0～300，默认 3 秒，所有 Media Worker 使用同一值。启动器在 SDK 首次导入前导出，0 表示不保留空闲连接。该值按连接池生效，不按实例数切分。变更时核对 TLS 握手负载、观察池和超时，禁止同时放宽并发、请求预算或副作用重试。

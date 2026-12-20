@@ -10422,8 +10422,14 @@
             "injection_point": "test_dependency_failure_keeps_backoff_and_never_reads_sql",
             "min_count": 2,
             "max_count": 2,
-            "expected_data": {
-              "failed_count": 1
+            "expected_data_by_event": {
+              "state.read.unavailable": {
+                "failed_count": 1
+              },
+              "http.server.end": {
+                "failed_count": 1,
+                "status": 503
+              }
             }
           }
         ],
@@ -10626,8 +10632,14 @@
             "injection_point": "test_native_cluster_and_existing_live_lifecycle",
             "min_count": 2,
             "max_count": 2,
-            "expected_data": {
-              "failed_count": 1
+            "expected_data_by_event": {
+              "state.read.unavailable": {
+                "failed_count": 1
+              },
+              "http.server.end": {
+                "failed_count": 1,
+                "status": 503
+              }
             }
           },
           {
@@ -27371,7 +27383,23 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "model_outcome_unknown",
+            "phase": "model_request",
+            "injection_point": "test_http_heartbeat_cannot_extend_total_deadline",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "sandbox.model_stream_failed": {
+                "failed_count": 1
+              },
+              "sandbox.model_result": {
+                "failed_count": 1
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -27413,7 +27441,24 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "model_throttled",
+            "phase": "model_request",
+            "injection_point": "test_http_known_rejection_can_retry_after_no_effect",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "sandbox.model_upstream": {
+                "failed_count": 1,
+                "status": 429
+              },
+              "sandbox.model_result": {
+                "failed_count": 1
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -27455,7 +27500,23 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "model_outcome_unknown",
+            "phase": "model_request",
+            "injection_point": "test_http_lost_headers_keeps_budget_and_stops_retry",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "sandbox.model_result": {
+                "failed_count": 1
+              },
+              "sandbox.model_transport_failed": {
+                "failed_count": 1
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -27497,7 +27558,23 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "model_outcome_unknown",
+            "phase": "model_request",
+            "injection_point": "test_http_slow_headers_total_deadline_blocks_changed_retry",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "sandbox.model_result": {
+                "failed_count": 1
+              },
+              "sandbox.model_transport_failed": {
+                "failed_count": 1
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -27833,7 +27910,23 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "model_outcome_unknown",
+            "phase": "model_request",
+            "injection_point": "test_two_gateway_processes_share_one_global_pending_slot",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "sandbox.model_result": {
+                "failed_count": 1
+              },
+              "sandbox.model_transport_failed": {
+                "failed_count": 1
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -29480,6 +29573,9 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "suite_args": [
+        "--relay-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -29521,12 +29617,36 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "suite_args": [
+        "--relay-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "director_model_throttled",
+            "phase": "model_request",
+            "injection_point": "test_explicit_rejection_permits_bounded_original_retry",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data_by_event": {
+              "director.upstream_failure": {
+                "failed_count": 1
+              },
+              "director.model_result": {
+                "failed_count": 1,
+                "model_completed": false
+              },
+              "model.http.end": {
+                "failed_count": 1,
+                "status": 429
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -29562,12 +29682,44 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "suite_args": [
+        "--relay-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "director_model_outcome_unknown",
+            "phase": "model_request",
+            "injection_point": "test_heartbeat_cannot_extend_total_deadline_and_no_repost",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "director.model_result": {
+                "failed_count": 1,
+                "model_completed": false
+              },
+              "model.http.end": {
+                "failed_count": 1,
+                "status": 200
+              }
+            }
+          },
+          {
+            "code": "director_model_outcome_unknown",
+            "phase": "admission",
+            "injection_point": "test_heartbeat_cannot_extend_total_deadline_and_no_repost",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1,
+              "status": 400
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -29603,6 +29755,9 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "suite_args": [
+        "--relay-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -29669,12 +29824,27 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "suite_args": [
+        "--relay-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "director_model_duplicate",
+            "phase": "admission",
+            "injection_point": "test_json_success_stable_identity_and_duplicate_block",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1,
+              "status": 400
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -29710,12 +29880,27 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "suite_args": [
+        "--relay-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "director_model_scope_invalid",
+            "phase": "admission",
+            "injection_point": "test_late_response_after_cancellation_never_finishes_parent",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1,
+              "status": 400
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -29751,12 +29936,36 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "suite_args": [
+        "--relay-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "director_model_outcome_unknown",
+            "phase": "model_request",
+            "injection_point": "test_oversized_response_is_bounded_unknown",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data_by_event": {
+              "model.http.stream_error": {
+                "failed_count": 1
+              },
+              "director.model_result": {
+                "failed_count": 1,
+                "model_completed": false
+              },
+              "model.http.end": {
+                "failed_count": 1,
+                "status": 200
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -29792,12 +30001,44 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "suite_args": [
+        "--relay-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "director_model_outcome_unknown",
+            "phase": "model_request",
+            "injection_point": "test_partial_stream_without_message_stop_remains_unknown",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "director.model_result": {
+                "failed_count": 1,
+                "model_completed": false
+              },
+              "model.http.end": {
+                "failed_count": 1,
+                "status": 200
+              }
+            }
+          },
+          {
+            "code": "director_model_outcome_unknown",
+            "phase": "admission",
+            "injection_point": "test_partial_stream_without_message_stop_remains_unknown",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1,
+              "status": 400
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -29833,12 +30074,35 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "suite_args": [
+        "--relay-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "director_model_preconnect_failed",
+            "phase": "model_request",
+            "injection_point": "test_preconnect_failure_releases_local_occupancy",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data_by_event": {
+              "model.http.stream_error": {
+                "failed_count": 1
+              },
+              "director.model_result": {
+                "failed_count": 1,
+                "model_completed": false
+              },
+              "model.http.end": {
+                "failed_count": 1
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -29874,12 +30138,27 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "suite_args": [
+        "--relay-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "director_model_outcome_unknown",
+            "phase": "admission",
+            "injection_point": "test_process_death_after_post_keeps_identity_until_injected_expiry",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "failed_count": 1,
+              "status": 400
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -29915,6 +30194,9 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "suite_args": [
+        "--relay-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -29956,12 +30238,35 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "suite_args": [
+        "--relay-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "director_model_outcome_unknown",
+            "phase": "model_request",
+            "injection_point": "test_relay_shutdown_interrupts_only_owned_connections",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data_by_event": {
+              "model.http.stream_error": {
+                "failed_count": 1
+              },
+              "director.model_result": {
+                "failed_count": 1,
+                "model_completed": false
+              },
+              "model.http.end": {
+                "failed_count": 1
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -29997,12 +30302,36 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "suite_args": [
+        "--relay-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "director_model_outcome_unknown",
+            "phase": "model_request",
+            "injection_point": "test_slow_headers_cannot_extend_total_deadline",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data_by_event": {
+              "model.http.stream_error": {
+                "failed_count": 1
+              },
+              "director.model_result": {
+                "failed_count": 1,
+                "model_completed": false
+              },
+              "model.http.end": {
+                "failed_count": 1,
+                "status": 200
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -30038,12 +30367,46 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "suite_args": [
+        "--relay-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "director_model_outcome_unknown",
+            "phase": "model_request",
+            "injection_point": "test_socket_reset_after_post_is_unknown_and_blocks_changed_body",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data_by_event": {
+              "model.http.stream_error": {
+                "failed_count": 1
+              },
+              "director.model_result": {
+                "failed_count": 1,
+                "model_completed": false
+              },
+              "model.http.end": {
+                "failed_count": 1
+              }
+            }
+          },
+          {
+            "code": "director_model_outcome_unknown",
+            "phase": "admission",
+            "injection_point": "test_socket_reset_after_post_is_unknown_and_blocks_changed_body",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1,
+              "status": 400
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -30079,6 +30442,9 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "suite_args": [
+        "--relay-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -30120,12 +30486,47 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "suite_args": [
+        "--relay-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "director_model_outcome_unknown",
+            "phase": "model_request",
+            "injection_point": "test_upstream_503_is_not_exposed_as_retryable",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data_by_event": {
+              "director.upstream_failure": {
+                "failed_count": 1
+              },
+              "director.model_result": {
+                "failed_count": 1,
+                "model_completed": false
+              },
+              "model.http.end": {
+                "failed_count": 1,
+                "status": 503
+              }
+            }
+          },
+          {
+            "code": "director_model_outcome_unknown",
+            "phase": "admission",
+            "injection_point": "test_upstream_503_is_not_exposed_as_retryable",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1,
+              "status": 400
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -30161,6 +30562,9 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "suite_args": [
+        "--relay-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -30202,6 +30606,9 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "suite_args": [
+        "--relay-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -30243,6 +30650,9 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "suite_args": [
+        "--relay-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -30284,6 +30694,9 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "suite_args": [
+        "--relay-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -30325,12 +30738,44 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "suite_args": [
+        "--relay-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "director_model_outcome_unknown",
+            "phase": "model_request",
+            "injection_point": "test_unterminated_stop_stays_unknown_and_cannot_repeat",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "director.model_result": {
+                "failed_count": 1,
+                "model_completed": false
+              },
+              "model.http.end": {
+                "failed_count": 1,
+                "status": 200
+              }
+            }
+          },
+          {
+            "code": "director_model_outcome_unknown",
+            "phase": "admission",
+            "injection_point": "test_unterminated_stop_stays_unknown_and_cannot_repeat",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1,
+              "status": 400
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -30757,12 +31202,36 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "suite_args": [
+        "--relay-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "director_model_rejected",
+            "phase": "model_request",
+            "injection_point": "test_error_body_trickle_does_not_delay_known_rejection_or_reclassify_unknown",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data_by_event": {
+              "director.upstream_failure": {
+                "failed_count": 1
+              },
+              "director.model_result": {
+                "failed_count": 1,
+                "model_completed": false
+              },
+              "model.http.end": {
+                "failed_count": 1,
+                "status": 400
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -30798,12 +31267,36 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "suite_args": [
+        "--relay-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "director_model_rejected",
+            "phase": "model_request",
+            "injection_point": "test_error_evidence_storage_failure_keeps_provider_detail_and_outcome",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data_by_event": {
+              "director.upstream_failure": {
+                "failed_count": 1
+              },
+              "director.model_result": {
+                "failed_count": 1,
+                "model_completed": false
+              },
+              "model.http.end": {
+                "failed_count": 1,
+                "status": 400
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -30839,12 +31332,36 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "suite_args": [
+        "--relay-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "director_model_rejected",
+            "phase": "model_request",
+            "injection_point": "test_known_error_preserves_safe_detail_and_private_original_identity",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data_by_event": {
+              "director.upstream_failure": {
+                "failed_count": 1
+              },
+              "director.model_result": {
+                "failed_count": 1,
+                "model_completed": false
+              },
+              "model.http.end": {
+                "failed_count": 1,
+                "status": 400
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -30880,12 +31397,36 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "suite_args": [
+        "--relay-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "director_model_rejected",
+            "phase": "model_request",
+            "injection_point": "test_malformed_and_oversize_error_bodies_never_escape_to_client",
+            "min_count": 9,
+            "max_count": 9,
+            "expected_data_by_event": {
+              "director.upstream_failure": {
+                "failed_count": 1
+              },
+              "director.model_result": {
+                "failed_count": 1,
+                "model_completed": false
+              },
+              "model.http.end": {
+                "failed_count": 1,
+                "status": 400
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -30921,12 +31462,36 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "suite_args": [
+        "--relay-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "director_model_rejected",
+            "phase": "model_request",
+            "injection_point": "test_native_sdk_receives_provider_rejection_detail_without_repost",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data_by_event": {
+              "director.upstream_failure": {
+                "failed_count": 1
+              },
+              "director.model_result": {
+                "failed_count": 1,
+                "model_completed": false
+              },
+              "model.http.end": {
+                "failed_count": 1,
+                "status": 400
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -30962,12 +31527,47 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "isolated MySQL, real sockets/native SDK/process death; short deadline injected only in owned fixture; no paid model or cloud availability claim",
+      "suite_args": [
+        "--relay-only"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "director_model_outcome_unknown",
+            "phase": "model_request",
+            "injection_point": "test_unknown_error_detail_does_not_enable_native_paid_retry",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data_by_event": {
+              "director.upstream_failure": {
+                "failed_count": 1
+              },
+              "director.model_result": {
+                "failed_count": 1,
+                "model_completed": false
+              },
+              "model.http.end": {
+                "failed_count": 1,
+                "status": 503
+              }
+            }
+          },
+          {
+            "code": "director_model_outcome_unknown",
+            "phase": "admission",
+            "injection_point": "test_unknown_error_detail_does_not_enable_native_paid_retry",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1,
+              "status": 400
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -31638,8 +32238,13 @@
             "injection_point": "test_explicit_create_refusals_close_original_and_never_auto_recreate",
             "min_count": 2,
             "max_count": 2,
-            "expected_data": {
-              "failed_count": 1
+            "expected_data_by_event": {
+              "sandbox.create.failed": {
+                "failed_count": 1
+              },
+              "sandbox.creation.rejected": {
+                "failed_count": 1
+              }
             }
           },
           {
@@ -31648,8 +32253,13 @@
             "injection_point": "test_explicit_create_refusals_close_original_and_never_auto_recreate",
             "min_count": 2,
             "max_count": 2,
-            "expected_data": {
-              "failed_count": 1
+            "expected_data_by_event": {
+              "sandbox.create.failed": {
+                "failed_count": 1
+              },
+              "sandbox.creation.rejected": {
+                "failed_count": 1
+              }
             }
           },
           {
@@ -31658,8 +32268,13 @@
             "injection_point": "test_explicit_create_refusals_close_original_and_never_auto_recreate",
             "min_count": 2,
             "max_count": 2,
-            "expected_data": {
-              "failed_count": 1
+            "expected_data_by_event": {
+              "sandbox.create.failed": {
+                "failed_count": 1
+              },
+              "sandbox.creation.rejected": {
+                "failed_count": 1
+              }
             }
           }
         ],
@@ -31710,8 +32325,13 @@
             "injection_point": "test_late_refusal_after_expiry_preserves_release_and_identity",
             "min_count": 2,
             "max_count": 2,
-            "expected_data": {
-              "failed_count": 1
+            "expected_data_by_event": {
+              "sandbox.create.failed": {
+                "failed_count": 1
+              },
+              "sandbox.creation.rejected": {
+                "failed_count": 1
+              }
             }
           }
         ],
@@ -31762,8 +32382,13 @@
             "injection_point": "test_late_refusal_after_parent_lease_change_only_closes_original",
             "min_count": 2,
             "max_count": 2,
-            "expected_data": {
-              "failed_count": 1
+            "expected_data_by_event": {
+              "sandbox.create.failed": {
+                "failed_count": 1
+              },
+              "sandbox.creation.rejected": {
+                "failed_count": 1
+              }
             }
           }
         ],
@@ -31866,8 +32491,16 @@
             "injection_point": "test_rejected_cleanup_preserves_user_reason_and_stale_cleanup_cannot_reopen",
             "min_count": 3,
             "max_count": 3,
-            "expected_data": {
-              "failed_count": 1
+            "expected_data_by_event": {
+              "sandbox.create.failed": {
+                "failed_count": 1
+              },
+              "sandbox.creation.rejected": {
+                "failed_count": 1
+              },
+              "job.result.prepared": {
+                "failed_count": 1
+              }
             }
           }
         ],
@@ -31918,8 +32551,13 @@
             "injection_point": "test_restart_after_persisted_refusal_preserves_reason_and_blocks_preparation_retry",
             "min_count": 2,
             "max_count": 2,
-            "expected_data": {
-              "failed_count": 1
+            "expected_data_by_event": {
+              "sandbox.create.failed": {
+                "failed_count": 1
+              },
+              "sandbox.creation.rejected": {
+                "failed_count": 1
+              }
             }
           }
         ],
@@ -35405,8 +36043,14 @@
             "injection_point": "test_session_dependency_failure_is_distinct_from_login_expiry",
             "min_count": 2,
             "max_count": 2,
-            "expected_data": {
-              "failed_count": 1
+            "expected_data_by_event": {
+              "state.read.unavailable": {
+                "failed_count": 1
+              },
+              "http.server.end": {
+                "failed_count": 1,
+                "status": 503
+              }
             }
           }
         ],
@@ -35496,8 +36140,14 @@
             "injection_point": "test_state_dependency_failures_preserve_specific_public_reason",
             "min_count": 2,
             "max_count": 2,
-            "expected_data": {
-              "failed_count": 1
+            "expected_data_by_event": {
+              "state.read.unavailable": {
+                "failed_count": 1
+              },
+              "http.server.end": {
+                "failed_count": 1,
+                "status": 503
+              }
             }
           },
           {
@@ -35506,8 +36156,14 @@
             "injection_point": "test_state_dependency_failures_preserve_specific_public_reason",
             "min_count": 2,
             "max_count": 2,
-            "expected_data": {
-              "failed_count": 1
+            "expected_data_by_event": {
+              "state.read.unavailable": {
+                "failed_count": 1
+              },
+              "http.server.end": {
+                "failed_count": 1,
+                "status": 503
+              }
             }
           },
           {
@@ -35516,8 +36172,14 @@
             "injection_point": "test_state_dependency_failures_preserve_specific_public_reason",
             "min_count": 2,
             "max_count": 2,
-            "expected_data": {
-              "failed_count": 1
+            "expected_data_by_event": {
+              "state.read.unavailable": {
+                "failed_count": 1
+              },
+              "http.server.end": {
+                "failed_count": 1,
+                "status": 503
+              }
             }
           }
         ],

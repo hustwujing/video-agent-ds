@@ -12,7 +12,7 @@ from pathlib import Path
 import re
 
 from shared.errors import safe_reason
-from shared.error_diagnostics import boundary_detail
+from shared.error_diagnostics import observed_boundary
 from shared.sandbox_issues import runner_failure, safe_failure
 from scripts import corrupt_video_evidence, message_rejections
 
@@ -342,7 +342,7 @@ class ProcessCollector:
             if event in {'sandbox.agent_failed','sandbox.delivery_failed'}:
                 if detail := runner_failure(record.get('runner_failure')):
                     observation['runner_failure'] = detail
-            if detail := boundary_detail(record.get('boundary')):
+            if detail := observed_boundary(record):
                 observation['boundary'] = detail
             if type(record.get('retryable')) is bool:
                 observation['retryable'] = record['retryable']

@@ -44,6 +44,19 @@ class ErrorPropagation(unittest.TestCase):
         self.assertEqual(row['boundary'], detail)
         self.assertEqual(diagnostics.boundary_detail(dict(exception_type=[],http_status=999,errno=False)), {})
 
+    def test_transport_error_and_deferral_keep_safe_types_without_exception_text(self):
+        error = dict(event='sandbox.step.failed', error_code='sandbox_connection_failed',
+                     error_phase='sandbox_connection', error_type='WriteError')
+        chain = [dict(type='OperationError'),dict(type='WriteError',sites=['PRIVATE']),
+                 dict(type='SSLEOFError',errno=8,body='PRIVATE')]
+        direct, deferred, invalid = self.observe(error, dict(error, event='job.deferred', exception_chain=chain),
+            dict(error,error_type='PRIVATE',exception_chain=[True],boundary={'exception_type':'PRIVATE'}))
+        self.assertEqual(direct['boundary'],dict(exception_type='WriteError'))
+        self.assertEqual(deferred['boundary'],dict(exception_type='WriteError',cause_type='SSLEOFError',errno=8))
+        self.assertNotIn('boundary',invalid)
+        self.assertEqual(diagnostics.observed_boundary(dict(error,boundary=dict(exception_type='RuntimeError'))),
+                         dict(exception_type='RuntimeError'))
+
     def test_training_invalid_spool_retains_sqlite_failure(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

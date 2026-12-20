@@ -564,4 +564,15 @@ c.getresponse().read()
         with self.assertRaises(ValueError):parser.feed(b'data: '+b'x'*(512*1024))
 
 
-if __name__=='__main__':unittest.main(verbosity=2)
+if __name__=='__main__':
+    if sys.argv[1:] == ['--relay-only']:
+        from background_case_capture import install
+        install(DirectorModelRelay)
+        names = unittest.defaultTestLoader.getTestCaseNames(DirectorModelRelay)
+        memory_cases = {'test_memory_changes_cannot_bypass_original_request_deduplication',
+                        'test_memory_validation_precedes_ledger_and_upstream',
+                        'test_count_tokens_observes_same_ephemeral_memory_without_model_reservation'}
+        if not memory_cases.issubset(names):
+            raise RuntimeError('Memory cases must have their own isolated probes')
+        sys.argv[1:] = ['DirectorModelRelay.' + name for name in names if name not in memory_cases]
+    unittest.main(verbosity=2)

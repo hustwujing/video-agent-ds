@@ -89,6 +89,8 @@ def preserve_case_ids(cases):
         if (case['suite_command']=='tests/check_external_reconciliation.py' and not args
                 and case['selector']!='test_wrong_nested_terminal_cannot_close_original'):
             args = ('--ledger-only',)
+        if case['suite_command']=='tests/check_director_model_relay.py' and not args and not isolated_extension(case):
+            args = ('--relay-only',)
         if (isolated := isolated_extension(case)) and not args:
             args = tuple(isolated)
         return (case['suite_command'],case['selector'],args)
@@ -1227,6 +1229,8 @@ def build():
         if (case['suite_command']=='tests/check_external_reconciliation.py'
                 and case['selector']!='test_wrong_nested_terminal_cannot_close_original'):
             case['suite_args'] = ['--ledger-only']
+        if case['suite_command']=='tests/check_director_model_relay.py' and not isolated_extension(case):
+            case['suite_args'] = ['--relay-only']
         if isolated := isolated_extension(case):
             case['suite_args'] = isolated
         if case['suite_command']=='tests/check_non_character_slots.py' or (

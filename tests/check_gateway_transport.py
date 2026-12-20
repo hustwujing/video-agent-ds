@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import socket
+import tempfile
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -124,10 +125,11 @@ class GatewayTransport(fixtures.GatewayLifecycle):
         listener=socket.socket();listener.bind(('127.0.0.1',0));listener.listen(8)
         other=f'http://127.0.0.1:{listener.getsockname()[1]}'
         with patch.dict(os.environ,{'XIAOBAI_GATEWAY_INFLIGHT_LIMIT':'1'}):
+            child_log = self.enterContext(tempfile.TemporaryFile())
             child=subprocess.Popen([sys.executable,'-m','uvicorn','main:app','--app-dir','model-gateway',
                 '--fd',str(listener.fileno()),'--lifespan','off','--log-level','critical','--no-access-log'],
                 cwd=Path(__file__).resolve().parents[1],pass_fds=(listener.fileno(),),
-                stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+                stdout=child_log,stderr=subprocess.STDOUT)
             try:
                 deadline=time.monotonic()+5
                 while time.monotonic()<deadline:
@@ -148,6 +150,15 @@ class GatewayTransport(fixtures.GatewayLifecycle):
                 try:child.wait(timeout=5)
                 except subprocess.TimeoutExpired:child.kill();child.wait(timeout=5)
                 listener.close()
+                child_log.seek(0)
+                raw = child_log.read(65537)
+                self.assertLessEqual(len(raw),65536)
+                from shared import telemetry
+                for line in raw.splitlines():
+                    event = json.loads(line)
+                    self.assertEqual(event['pid'],child.pid)
+                    self.assertTrue(event['event'].startswith('sandbox.model'))
+                    telemetry.log.info(line.decode('utf-8'))
 
     def test_thousand_gateway_arrivals_respect_equal_share_before_sql(self):
         from fastapi import HTTPException
@@ -177,4 +188,7 @@ class GatewayTransport(fixtures.GatewayLifecycle):
 for _name in tuple(fixtures.GatewayLifecycle.__dict__):
     if _name.startswith('test_'):setattr(GatewayTransport,_name,None)
 
-if __name__=='__main__':unittest.main()
+if __name__=='__main__':
+    from background_case_capture import install
+    install(GatewayTransport)
+    unittest.main(verbosity=2)
