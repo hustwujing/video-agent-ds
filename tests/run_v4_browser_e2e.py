@@ -3,6 +3,7 @@
 All records, processes and object bytes belong to this disposable test. This
 is not evidence of live model decisions, cloud BOSS or paid generation.
 """
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,16 +13,98 @@ import sys
 import time
 
 from run_ultimate_100k import ROOT, atomic, port, request, server_process, until
+from check_catalog_selection import CatalogSelection
 from check_v4_preview_tools import PreviewTools
 from check_v4_script_tools import ScriptTools
 from distributed_lab import HTTPServices
-from shared import accounts, db, library_paths, script_confirmation, turns
+from shared import accounts, db, library_paths, materials, script_confirmation, turns
 from shared.objects import ObjectStore
+from shared.catalog_selection import require_tokens
 from shared.lease import heartbeat
+from scripts.real_machine_hooks import DirectToolEvidence
 
 
-def run():
-    work = ROOT / '.data/v4/browser-e2e' / secrets.token_hex(6)
+def seed_replacement(fixture):
+    pack = 'char_replacement'
+    CatalogSelection.material(fixture, (fixture.cid, fixture.uid, fixture.tid, fixture.lease), pack)
+    folder = fixture.templates / 'characters' / pack
+    folder.mkdir()
+    manifest = json.loads((fixture.art.parent / 'manifest.json').read_text())
+    manifest.update(pack_id=pack, canonical_name='替换角色')
+    (folder / 'manifest.json').write_text(json.dumps(manifest))
+    image = fixture.style_art.read_bytes()
+    assert image != fixture.art.read_bytes()
+    (folder / 'art.png').write_bytes(image)
+    return image
+
+
+def publish_materials(fixture):
+    for slug in ('char_test', 'char_replacement', 'platform', 'shared_assets'):
+        shared = slug in ('platform', 'shared_assets')
+        kind = 'shared' if shared else 'character'
+        folder = fixture.templates / slug if shared else fixture.templates / 'characters' / slug
+        archive = fixture.folder / (slug + '.zip')
+        descriptor = materials.package_folder(folder, archive, kind=kind, slug=slug)
+        ref = fixture.store.put(archive)
+        descriptor['package_ref'] = ref
+        with db.tx() as cur:
+            if shared:
+                cur.execute("INSERT INTO material_items(item_key,kind,slug,entity_id,title,description,tags,readiness,"
+                            "metadata,package_ref,file_index,file_count,size_bytes,revision) "
+                            "VALUES(%s,'shared',%s,%s,%s,'','[]','ready',%s,%s,'[]',0,0,1)",
+                            (db.ident(), slug, slug, descriptor['title'], db.encode(descriptor['metadata']), db.encode(ref)))
+                cur.execute("INSERT INTO conversation_material_refs(conversation_id,item_id,item_version) "
+                            "VALUES(%s,%s,1)", (fixture.cid, cur.lastrowid))
+            cur.execute("SELECT m.id FROM material_items m JOIN conversation_material_refs r ON m.id=r.item_id "
+                        "WHERE r.conversation_id=%s AND r.item_version=1 AND m.kind=%s AND m.slug=%s "
+                        "AND m.is_deleted=0 AND r.is_deleted=0 LIMIT 2", (fixture.cid, kind, slug))
+            item, = cur.fetchall()
+            cur.execute("UPDATE material_items SET package_ref=%s,file_index=%s,file_count=%s,size_bytes=%s "
+                        "WHERE id=%s", (db.encode(ref), db.encode(descriptor['file_index']),
+                                       descriptor['file_count'], descriptor['size_bytes'], item['id']))
+            cur.execute("INSERT INTO material_item_versions(item_id,item_version,release_revision,descriptor,"
+                        "content_sha256) VALUES(%s,1,1,%s,%s)", (item['id'], db.encode(descriptor), ref['sha256']))
+
+
+def verify_traffic(work):
+    # Inspect the original child logs after the final access check and API shutdown.
+    unexpected = []
+    rejected = []
+    views = replies = 0
+    digests = {}
+    for name in ('api.log', 'nginx/error.log', 'nginx.log', 'browser.log', 'redis.log'):
+        path = work / name
+        with path.open('rb') as stream:
+            data = stream.read(4 * 1024 * 1024 + 1)
+        if len(data) > 4 * 1024 * 1024:
+            raise AssertionError('Child log exceeds inspection bound')
+        digests[name] = hashlib.sha256(data).hexdigest()
+        for line in data.decode().splitlines():
+            if any(word in line for word in ('Traceback (most recent call last)', 'ERROR:', '[error]', '[crit]')):
+                unexpected.append(name)
+            if name != 'api.log' or not line.startswith('{'):
+                continue
+            item = json.loads(line)
+            if item.get('error_type') or item.get('error_code') or item.get('event', '').endswith(('.failed', '.error')):
+                unexpected.append(name)
+            if item.get('event') != 'http.server.end':
+                continue
+            route, status = item.get('route'), item['status']
+            if status >= 400:
+                if route != '/api/conversations/{cid}/interactions/{gate_id}/media/{option_id}/{index}' or item['method'] != 'GET':
+                    unexpected.append(name)
+                rejected.append(status)
+            if route == '/api/conversations/{cid}/runs/{rid}/view' and status == 200:
+                views += 1
+            if route == '/api/conversations/{cid}/interactions/{gate_id}/responses' and status == 202:
+                replies += 1
+    assert not unexpected, ('Unexpected child errors', len(unexpected))
+    assert rejected == [409, 404] and views > 0 and replies == 5, (rejected, views, replies)
+    atomic(work/'traffic.json', {'sha256': digests, 'rejections': rejected, 'views': views, 'responses': replies})
+    return {'result_count': views, 'submit_count': replies}
+
+
+def exercise(work, evidence):
     work.mkdir(parents=True, mode=0o700)
     for directory in ('tmp', 'objects'):
         (work/directory).mkdir(mode=0o700)
@@ -34,6 +117,7 @@ def run():
         PreviewTools.setUpClass(); database = True
         fixture = PreviewTools(); fixture.setUp()
         ScriptTools.seed(fixture)
+        replacement = seed_replacement(fixture)
         storage = HTTPServices()
         environment = {key:value for key,value in os.environ.items()
                        if key in {'PATH','LANG','LC_ALL','TZ','CHROME_PATH','NODE_PATH'} or key.startswith('XIAOBAI_DB_')}
@@ -55,6 +139,7 @@ def run():
         for path in fixture.store.local.glob('**/*'):
             if path.is_file(): remote.put(path)
         fixture.store = remote
+        publish_materials(fixture)
         password, salt = secrets.token_hex(16), secrets.token_bytes(16)
         username = 'browser-' + fixture.uid
         with db.tx() as cur:
@@ -74,7 +159,11 @@ def run():
             cache.close()
         # Creating a card publishes its event, so the owned Redis must already
         # be ready; setup must not manufacture a dependency failure.
-        first = fixture.card('char:char_test', allow_refresh=True, allow_custom=True, allow_upload=True)
+        def card_result(card):
+            return {'result_category': card['gate_type'], 'result_revision': card['revision']}
+
+        first = evidence.call('ask_user', lambda: fixture.card('char:char_test', allow_refresh=True,
+                                                               allow_custom=True, allow_upload=True), card_result)
         # The seed turn is fixture setup, not a queue claim. Every subsequent
         # continuation is claimed and finished through the production protocol.
         with db.tx() as cur:
@@ -109,7 +198,8 @@ http {{ include /etc/nginx/mime.types; access_log off;
             except OSError: return False
         until(static_ready, 10, 'Nginx startup')
         atomic(work/'fixture.json', {'base':base,'cid':fixture.cid,'username':username,'password':password,
-                                    'first':first, 'image_hex':fixture.art.read_bytes().hex()})
+                                    'first':first, 'image_hex':fixture.art.read_bytes().hex(),
+                                    'replacement_hex':replacement.hex()})
         browser = server_process(['node',str(ROOT/'tests/check_v4_browser_e2e.cjs')], environment, work/'browser.log')
         processes.append(browser)
         for phase in ('refresh','select','custom','edit','confirm'):
@@ -128,16 +218,23 @@ http {{ include /etc/nginx/mime.types; access_log off;
                     tool = fixture.tool('step-'+phase)
                     if phase == 'refresh':
                         # Refresh response increments revision before the new choices.
-                        result = fixture.card('style:style_test', allow_refresh=True, allow_custom=True,
-                                              allow_upload=True, refresh_of=first['id'], expected_revision=2)
+                        result = evidence.call('ask_user', lambda: fixture.card(
+                            'char:char_replacement', allow_refresh=True, allow_custom=True,
+                            allow_upload=True, refresh_of=first['id'], expected_revision=2), card_result)
                     elif phase == 'select':
-                        result = tool.ask_user({'gate_type':'clarify_choice','title':'补充任意文件',
-                            'options':[{'id':'a','label':'按现有资料继续'}], 'allow_custom':True,'allow_upload':True})
+                        with db.tx() as cur:
+                            db.fence(cur, fixture.cid, fixture.lease)
+                            require_tokens(cur, fixture.cid, ['char:char_replacement'])
+                        result = evidence.call('ask_user', lambda: tool.ask_user({
+                            'gate_type': 'clarify_choice', 'title': '补充任意文件',
+                            'options': [{'id': 'a', 'label': '按现有资料继续'}],
+                            'allow_custom': True, 'allow_upload': True}), card_result)
                     elif phase == 'custom':
                         assert payload['attachments'][0]['name'].endswith('configuration.bin'), payload
-                        result = tool.ask_user({'gate_type':'script_confirm','title':'确认剧本','run_id':fixture.run})
+                        result = evidence.call('ask_user', lambda: tool.ask_user({
+                            'gate_type': 'script_confirm', 'title': '确认剧本', 'run_id': fixture.run}), card_result)
                     elif phase == 'edit':
-                        result = tool.interaction_edit(payload)
+                        result = evidence.call('interaction_edit', lambda: tool.interaction_edit(payload), card_result)
                         assert result['script_doc']['title'] == '雨后重逢'
                         with db.tx() as cur: assert not script_confirmation.read(cur,fixture.cid,fixture.run)['script_confirmed']
                     else:
@@ -155,7 +252,7 @@ http {{ include /etc/nginx/mime.types; access_log off;
             assert cur.fetchone() is None, 'Browser confirmation unexpectedly generated media'
             cur.execute('SELECT running_count FROM director_queue_usage WHERE scope_key=%s', ('global',))
             assert cur.fetchone()['running_count'] == 0
-        report.update(status='passed', browser=json.loads((work/'browser-report.json').read_text()),
+        report.update(status='checking', browser=json.loads((work/'browser-report.json').read_text()),
                       external_paid_submissions=storage.posts)
         assert storage.posts == 0
     except BaseException as error:
@@ -174,7 +271,38 @@ http {{ include /etc/nginx/mime.types; access_log off;
         os.environ.clear(); os.environ.update(previous)
         report['owned_processes_stopped'] = all(process.poll() is not None for process in processes)
         atomic(work/'report.json',report)
+    def verify_identity():
+        turns_seen = {row['turn_id'] for row in report['steps']}
+        assert len(turns_seen) == 5
+        with (work/'finished-refresh.json').open() as stream:
+            refreshed = json.load(stream)
+        assert refreshed['id'] == first['id'] and refreshed['revision'] == first['revision'] + 1
+        return {'matched_count': len(turns_seen)}
+
+    def verify_cleanup():
+        assert report['owned_processes_stopped'] and report['external_paid_submissions'] == 0
+        return {'resource_count': len(processes), 'submit_count': report['external_paid_submissions']}
+
+    try:
+        evidence.assertion('dedicated_tools_first', lambda: verify_traffic(work))
+        evidence.assertion('original_identity_preserved', verify_identity)
+        evidence.assertion('no_duplicate_side_effects', verify_cleanup)
+    except BaseException as error:
+        report.update(status='failed', error_type=type(error).__name__)
+        raise
+    else:
+        report['status'] = 'passed'
+    finally:
+        atomic(work/'report.json', report)
     print(json.dumps({'event':'v4.browser.pass','steps':len(report['steps']),'output':str(work)}),flush=True)
 
 
-if __name__ == '__main__': run()
+def run():
+    work = ROOT / '.data/v4/browser-e2e' / secrets.token_hex(12)
+    with DirectToolEvidence('login_preview_refresh_upload_script_confirmation_owner_isolation',
+                            {'execution_id': work.name}) as evidence:
+        exercise(work, evidence)
+
+
+if __name__ == '__main__':
+    run()

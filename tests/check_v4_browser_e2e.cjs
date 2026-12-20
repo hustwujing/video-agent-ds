@@ -33,10 +33,10 @@ async function finished(phase, page) {
     const context=await browser.newContext(), page=await context.newPage();
     page.setDefaultTimeout(40000);
     page.on('pageerror',error=>errors.push(error.message));
+    page.on('response',response=>{
+      if (response.status()>=500) errors.push('Server error '+response.status());
+    });
     page.on('response',response=>{if(response.url().includes('/events?')) responses.push(response.status());});
-    page.on('response',async response=>{if(response.url().endsWith('/activity')) {
-      try { console.log('Activity',response.status(),await response.text()); } catch {}
-    }});
     await page.goto(fixture.base+'/login.html?conversation='+fixture.cid);
     await page.locator('input[name="username"]').fill(fixture.username);
     await page.locator('input[name="password"]').fill(fixture.password);
@@ -63,6 +63,14 @@ async function finished(phase, page) {
     }
     const refreshed=await submit('refresh',card(fixture.first.id).locator('[data-a="interactionRefreshOne"]').first());
     assert.equal(refreshed.revision,2);
+    assert.equal(refreshed.id,fixture.first.id);
+    assert.equal(refreshed.gate_type,'catalog_assets');
+    assert.equal(refreshed.selection_mode,'multi');
+    assert.equal(refreshed.options[0].ref_token,'char:char_replacement');
+    const replacement=await context.request.get(new URL(refreshed.options[0].media[0].url,fixture.base+'/').href);
+    assert.equal(replacement.status(),200);
+    assert.equal((await replacement.body()).toString('hex'),fixture.replacement_hex);
+    assert.equal((await context.request.get(preview)).status(),409);
     await page.waitForFunction(id=>activeTab()?.interactions.get(id)?.revision===2&&activeTab().interactions.get(id).status==='pending',fixture.first.id);
     await card(fixture.first.id).locator('[data-a="interactionPick"]').first().click();
     const custom=await submit('select',card(fixture.first.id).locator('[data-a="interactionConfirm"]'));
