@@ -24173,7 +24173,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "script_arguments_invalid",
+            "phase": "mcp",
+            "injection_point": "test_native_tools_recover_invalid_input_and_execute_each_interpreter_once",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "exit_code": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

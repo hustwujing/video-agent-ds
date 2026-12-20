@@ -187,7 +187,7 @@ def main(argv=None):
     deadline=wall_deadline();deadline.__enter__()
     try:
         journal.start(current)
-        items=select_items((('shared','platform'),('shared','shared_assets'),('blueprint','bp_gesture_control_dance'),('character','char_genshin_hutao')))
+        items=select_items((('shared','platform'),('shared','shared_assets'),('blueprint','bp_gesture_control_dance'),('character','char_dafeiyu')))
         case=journal.invoke('create_fixture',original,lambda:create_case(items,original_identity=original),lambda result:dict(result))
         catalog=search('手指舞',['blueprint'],{},5,0)
         candidates=catalog['results']
@@ -201,7 +201,7 @@ def main(argv=None):
         with tempfile.TemporaryDirectory(dir=DATA/'tmp') as folder,library_paths.pinned_task('turn',case['tid'],case['cid']):
             workspace=Path(folder)/case['cid'];workspace.mkdir()
             plan=run_cli(['plan-init','--blueprint','bp_gesture_control_dance','--variant','gesture_7s',
-                '--slots-json','{"Slot_Dancer":"char_genshin_hutao"}','--aspect-ratio','9:16','--enable-audio','false',
+                '--slots-json','{"Slot_Dancer":"char_dafeiyu"}','--aspect-ratio','9:16','--enable-audio','false',
                 '--conversation-id',case['cid'],'--hook-title','V3 全阶段真机'],workspace)
             assert plan['schema_version']=='video_agent.run_state/v6' and not plan['missing_gaps'];run_id=plan['run_id']
             plan=run_cli(['plan-patch','--run-id',run_id,'--stage','shot_states','--payload-json','{"shot_states":{"shot_02":"skip"}}'],workspace)

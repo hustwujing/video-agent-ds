@@ -6,6 +6,9 @@ import sys
 import tempfile
 import threading
 import unittest
+import uuid
+
+from scripts.real_machine_hooks import DirectToolEvidence
 
 from deepseek_harness import DeepSeekHarness
 from deepseek_harness_runtime import resolve_bundled_launch_args
@@ -47,13 +50,21 @@ class SandboxToolsNative(unittest.TestCase):
             root = Path(temp); work = root/'work'; work.mkdir()
             bootstrap = ('import sys,code_tool\noriginal=code_tool.subprocess.Popen\n'
                          'def local_process(*args,**kwargs):\n kwargs["cwd"]=sys.argv[1]\n return original(*args,**kwargs)\n'
-                         'code_tool.subprocess.Popen=local_process\ncode_tool.main()')
+                         'code_tool.subprocess.Popen=local_process\n'
+                         'import json, pathlib\n'
+                         'invoke=code_tool.call\n'
+                         'def observe(params, *, request_id=None):\n'
+                         ' value=invoke(params,request_id=request_id)\n'
+                         ' row=[str(request_id),params["name"],value["exit_code"],value.get("error",{})]\n'
+                         ' with pathlib.Path(sys.argv[2]).open("a") as out: print(json.dumps(row),file=out)\n'
+                         ' return value\n'
+                         'code_tool.call=observe\ncode_tool.main()')
             patch = root/'tools.json'
             patch.write_text(json.dumps([{'id':name,'disabled':True} for name in
                 ('persistent-bash','persistent-pwsh','tool-fs','tool-working-directory','mcp-resources')]+
                 [{'insert':[{'id':'xiaobai-code','name':'@deepseek-ai/dsh-mcp-client','config':{
                     'serverName':'xiaobai_code','transport':'stdio','command':sys.executable,
-                    'args':['-c',bootstrap,str(work)]}}]}]))
+                    'args':['-c',bootstrap,str(work),str(root/'replies.ndjson')]}}]}]))
             server = ThreadingHTTPServer(('127.0.0.1',0), Model); server.daemon_threads=True
             thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()
             harness = DeepSeekHarness(profile='sdk-minimal', dsh_home=str(root/'home'), cwd=str(work), runtime_cwd=str(work),
@@ -62,11 +73,21 @@ class SandboxToolsNative(unittest.TestCase):
                 patches=(str(patch),), _launch_args=(*resolve_bundled_launch_args(),'--profile','sdk-minimal','--patch',str(patch)),
                 env={'DSH_PERMISSION_MODE':'danger-full-access','TMPDIR':str(root),'DSH_HOME':str(root/'home'),
                      'PYTHONPATH':str(ROOT/'sandbox-runtime')+':'+str(ROOT/'shared'),
+                     'XIAOBAI_TASK_ACTIVITY':str(root/'activity.ndjson'),
                      'XIAOBAI_SCRIPT_ISSUES':str(root/'issues.ndjson')})
+            trace = self.enterContext(DirectToolEvidence(self._testMethodName, {'execution_id':uuid.uuid4().hex}))
+
+            def records(name):
+                path = root / (name + '.ndjson')
+                self.assertLess(path.stat().st_size, 65536)
+                return [json.loads(line) for line in path.read_text().splitlines()]
+
             process = None
             try:
                 harness.start(); process = harness.client._proc
-                result = harness.start_session('tools-fixture').run('Execute the fixture operations.')
+                result = trace.call('sandbox.mcp_exchange',
+                    lambda: harness.start_session('tools-fixture').run('Execute the fixture operations.'),
+                    lambda reply: dict(result_category='native_tools',result_count=len(requests)))
                 self.assertEqual(result.final_response, 'tools-complete')
                 self.assertEqual((work/'executions').read_text(), 'PB')
                 self.assertEqual(len(requests), 4)
@@ -75,7 +96,36 @@ class SandboxToolsNative(unittest.TestCase):
                     self.assertEqual({t['name'] for t in tools},
                         {'mcp__xiaobai_code__execute_python','mcp__xiaobai_code__execute_bash'})
                     self.assertTrue(all(t['input_schema']['required'] == ['code'] for t in tools))
-                issues = [json.loads(line) for line in (root/'issues.ndjson').read_text().splitlines()]
+                issues = records('issues')
+                replies = records('replies')
+                events = records('activity')
+
+                def route():
+                    self.assertEqual([(r[1], r[2]) for r in replies], [
+                        ('execute_python', 1), ('execute_python', 0), ('execute_bash', 0)])
+                    self.assertEqual(replies[0][3], dict(code='invalid_input', phase='input_validation',
+                                                        retryable=True, side_effect_state='none'))
+                    for index, row in enumerate(replies, 1):
+                        trace.mcp_reply(trace.calls[0], index, row[2], issues[0]['code'] if row[2] else None)
+                    return {'matched_count':len(replies)}
+
+                def unique():
+                    self.assertEqual(len(events), 4)
+                    self.assertEqual(len({r[0] for r in replies}), 3)
+                    self.assertEqual(len({e['id'] for e in events}), 2)
+                    return {'result_count':len(events)//2}
+
+                def identity():
+                    for start, end, reply in zip(events[::2], events[1::2], replies[1:], strict=True):
+                        self.assertEqual([start['native_call_id'],start['operation']],reply[:2])
+                        self.assertEqual(start['status'], 'started')
+                        self.assertEqual(end['id'], start['id'])
+                        self.assertEqual((end['status'],end['outcome'],end['exit_code']),('finished','completed',0))
+                    return {'matched_count':len(events)//2}
+
+                trace.assertion('dedicated_tools_first',route)
+                trace.assertion('no_duplicate_side_effects',unique)
+                trace.assertion('original_identity_preserved',identity)
                 self.assertEqual([issue['code'] for issue in issues], ['script_arguments_invalid'])
                 self.assertIn('No script was started', json.dumps(requests[1]['messages']))
             finally:

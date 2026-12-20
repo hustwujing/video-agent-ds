@@ -1305,6 +1305,9 @@ def build():
             case['acceptance_policy']['expected_errors']=rules
         if case['suite_command']=='tests/run_real_machine_expansion.py' and case['selector'] in MILVUS_EXPECTED_ERRORS:
             case['acceptance_policy']['expected_errors']=MILVUS_EXPECTED_ERRORS[case['selector']]
+        if case['suite_command']=='tests/check_sandbox_tools_native.py':
+            case['acceptance_policy']['expected_errors']=[dict(code='script_arguments_invalid', phase='mcp',
+                injection_point=case['selector'],min_count=1,max_count=1,expected_data=dict(exit_code=1))]
         if case['suite_command']=='tests/run_pagination_check.py':
             case['acceptance_policy']['expected_errors']=PAGINATION_EXPECTED_ERRORS[case['selector']]
         if case['suite_command']=='tests/run_real_v6_workflows.py':

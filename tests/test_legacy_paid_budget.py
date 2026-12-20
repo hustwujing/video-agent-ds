@@ -35,6 +35,15 @@ class LegacyPaidBudget(unittest.TestCase):
         self.items = [{'id': 'a'*32, 'current_version': 'v1'}]
         self.output = self.root / 'original.json'
 
+    def test_gesture_and_multi_actor_fixtures_keep_the_selected_material_identity(self):
+        gesture = next(row for row in templates.SCENARIOS if row['selector']=='paid_v3_gesture_control')
+        for scenario in (gesture, matrix.GESTURE, matrix.TROUBLE):
+            self.assertIn('大肥鱼', scenario['topic'])
+            self.assertEqual(scenario['characters'][0], 'char_dafeiyu')
+            self.assertEqual(tuple(scenario['slots'].values()), scenario['characters'])
+        self.assertEqual(matrix.TROUBLE['characters'], ('char_dafeiyu', 'char_doubao'))
+        self.assertNotEqual(matrix.GESTURE['characters'], matrix.SINGLE['characters'])
+
     def flow(self, limit=10):
         return journal.PaidInvocation(self.output, limit)
 

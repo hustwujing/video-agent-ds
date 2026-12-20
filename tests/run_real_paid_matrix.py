@@ -19,16 +19,16 @@ from run_real_v3_template_shoots import compile_plan
 
 
 GESTURE={'blueprint':'bp_gesture_control_dance','variant':'gesture_7s','shot_id':'shot_01',
-         'slots':{'Slot_Dancer':'char_genshin_hutao'},'topic':'胡桃在城市天台跟随前景手势跳舞',
-         'aspect_ratio':'9:16','enable_audio':False,'portrait':True,'characters':('char_genshin_hutao',)}
+         'slots':{'Slot_Dancer':'char_dafeiyu'},'topic':'大肥鱼在城市天台跟随前景手势跳舞',
+         'aspect_ratio':'9:16','enable_audio':False,'portrait':True,'characters':('char_dafeiyu',)}
 SINGLE={'blueprint':'bp_seawater_filter_rewrite','variant':'filter_highlight','shot_id':'filter_exec_001',
         'slots':{'Slot_Lead':'char_doubao','Slot_Opening_Prop':'一张星光通行证','Slot_Scene':'未来城市屋顶花园'},
         'topic':'豆包独自启动海水过滤器','aspect_ratio':'16:9','enable_audio':True,'portrait':False,
         'characters':('char_doubao',),'expected_cast':'single'}
 TROUBLE={'blueprint':'bp_trouble_maker','variant':'highlight_3shot','shot_id':'shot_05',
-         'slots':{'Slot_Lead_A':'char_genshin_hutao','Slot_Lead_B':'char_doubao'},
-         'topic':'胡桃和豆包完成三镜卡点双人舞','aspect_ratio':'16:9','enable_audio':False,'portrait':False,
-         'characters':('char_genshin_hutao','char_doubao')}
+         'slots':{'Slot_Lead_A':'char_dafeiyu','Slot_Lead_B':'char_doubao'},
+         'topic':'大肥鱼和豆包完成三镜卡点双人舞','aspect_ratio':'16:9','enable_audio':False,'portrait':False,
+         'characters':('char_dafeiyu','char_doubao')}
 PROVIDER_TIMEOUT=int(os.getenv('XIAOBAI_REAL_PROVIDER_TIMEOUT','2400'))
 
 

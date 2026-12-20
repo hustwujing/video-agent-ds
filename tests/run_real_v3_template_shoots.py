@@ -18,9 +18,9 @@ SCENARIOS=(
     {
         'selector':'paid_v3_gesture_control',
         'blueprint':'bp_gesture_control_dance','variant':'gesture_7s','shot_id':'shot_01',
-        'slots':{'Slot_Dancer':'char_genshin_hutao'},'topic':'胡桃在城市天台跟随前景手势跳舞',
+        'slots':{'Slot_Dancer':'char_dafeiyu'},'topic':'大肥鱼在城市天台跟随前景手势跳舞',
         'aspect_ratio':'9:16','enable_audio':False,'portrait':True,
-        'characters':('char_genshin_hutao',),
+        'characters':('char_dafeiyu',),
     },
     {
         'selector':'paid_v3_seawater_filter',
