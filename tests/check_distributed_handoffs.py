@@ -118,4 +118,7 @@ class DistributedHandoffs(unittest.TestCase):
                 finally:handle.close()
 
 
-if __name__=='__main__':unittest.main(verbosity=2)
+if __name__ == '__main__':
+    from request_case_capture import install
+    install(DistributedHandoffs)
+    unittest.main(verbosity=2)

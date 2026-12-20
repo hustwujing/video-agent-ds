@@ -164,6 +164,11 @@ class SubmissionBurst(RealMySQL):
                 for process in processes:
                     try: process.wait(timeout=5)
                     except subprocess.TimeoutExpired: process.kill();process.wait(timeout=5)
+            from request_case_capture import review_api_logs
+            self.api_log_reviews = review_api_logs(Path(work))
 
 
-if __name__ == '__main__': unittest.main(verbosity=2)
+if __name__ == '__main__':
+    from request_case_capture import install
+    install(SubmissionBurst)
+    unittest.main(verbosity=2)

@@ -152,4 +152,6 @@ class MediaSchedulerSQL(unittest.TestCase):
 
 
 if __name__ == '__main__':
+    from request_case_capture import install
+    install(MediaSchedulerSQL)
     unittest.main(verbosity=2)

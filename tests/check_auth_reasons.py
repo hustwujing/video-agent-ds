@@ -231,4 +231,7 @@ class AuthReasons(lab.RealMySQL):
             self.assertNotIn('xiaobai_auth_failure',request.scope)
 
 
-if __name__=='__main__':unittest.main(verbosity=2)
+if __name__ == '__main__':
+    from request_case_capture import install
+    install(AuthReasons)
+    unittest.main(verbosity=2)

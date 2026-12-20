@@ -115,4 +115,7 @@ class TaskSources(lab.RealMySQL):
             self.assertEqual(cur.fetchone()['revision'], 3)
 
 
-if __name__ == '__main__': unittest.main(verbosity=2)
+if __name__ == '__main__':
+    from request_case_capture import install
+    install(TaskSources)
+    unittest.main(verbosity=2)
