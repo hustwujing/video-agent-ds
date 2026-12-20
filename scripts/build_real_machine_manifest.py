@@ -8,6 +8,7 @@ from pathlib import Path
 
 
 ROOT=Path(__file__).resolve().parents[1]
+MESSAGE_REJECTIONS = runpy.run_path(str(ROOT/'scripts/message_rejections.py'))
 V6_EXPECTED_ERRORS=runpy.run_path(str(ROOT/'tests/v6_acceptance_policies.py'))['EXPECTED_ERRORS']
 V6_GUARD_ERRORS=runpy.run_path(str(ROOT/'tests/v6_final_guard_policies.py'))['EXPECTED_ERRORS']
 if V6_EXPECTED_ERRORS.keys() & V6_GUARD_ERRORS.keys():
@@ -1241,6 +1242,9 @@ def build():
                 case['acceptance_policy']['expected_errors'] = [
                     dict(code='cache_report_failed', phase='cache_report', injection_point='owned_cache_write',
                          min_count=faults, max_count=faults, expected_data={'revision': 1})]
+        if (case['suite_command'] == 'tests/run_real_user_chaos_matrix.py'
+                and case['selector'] in MESSAGE_REJECTIONS['CASES']):
+            case['acceptance_policy']['expected_errors'] = MESSAGE_REJECTIONS['rules'](case['selector'])
         if case['id']=='RM-SANDBOX-FAILURE-SEMANTICS-001':
             case['acceptance_policy']['expected_errors']=[{
                 'code':'model_outcome_unknown','phase':'model',

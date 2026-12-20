@@ -13,6 +13,7 @@ import urllib.parse
 import urllib.request
 
 from shared import db
+from shared.runtime_config import value as runtime_value
 import owned_case_cleanup
 from user_case_journal import UserJournal, MAX_BODY, MAX_REQUEST, wall_deadline, validate_receipt
 
@@ -28,6 +29,7 @@ class Client:
     def __init__(self):
         self.cookies=CookieJar();self.opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.cookies))
         self.uid=None;self.cid=None;self.last_turn_id=None;self.username=None;self.pending_result=None
+        self.rejection=None
         self.journal=None;self.deadline=time.monotonic()+CASE_SECONDS;self.cleanup_deadline=None
 
     def remaining(self):
@@ -84,6 +86,10 @@ class Client:
                     if known:self.journal.resolved(record,status,payload,rejected=status>=400)
                     else:raise RuntimeError('Original API side effect is unconfirmed; HTTP '+str(status))
                 if status not in expected:raise AssertionError(f'{method} {path}: HTTP {status}')
+                if method=='POST' and path.endswith('/messages') and status in (404,409,429):
+                    self.rejection={'trace':response_headers.get('X-Trace-ID'),
+                                    'request':response_headers.get('X-Request-ID'),
+                                    'retry':response_headers.get('Retry-After'),'status':status}
                 return status,payload
         except BaseException as error:
             if record and self.journal.blocked:self.journal.unknown(record,error)
@@ -275,38 +281,83 @@ def duplicate_click():
     finally:client.cleanup()
 
 
-def reused_request_id_conflict():
-    client=Client().start('user_reused_request_id_conflict')
+def rejection_case(name, capture):
+    from scripts.message_rejections import CASES as rejections
+    expected, point = rejections[name]
+    limit = runtime_value('QUEUE_OWNER_LIMIT') if expected == 429 else 1
+    client = Client().start(name)
+    statuses, accepted, refs = [], [], {}
+
+    def send(*args, **kwargs):
+        status, payload = client.message(*args, **kwargs)
+        statuses.append(status)
+        if status == 202:
+            accepted.append(client.last_turn_id)
+        return status, payload
+
     try:
-        key='conflict-'+db.ident()[:12];client.message('第一条消息，不执行工具。',key)
-        status,payload=client.message('同一请求号但内容已改变。',key,expected=(409,))
-        assert status==409 and '请求号' in payload.get('detail','');client.wait_idle()
-        return emit('user_reused_request_id_conflict',client,http_status=status)
-    finally:client.cleanup()
+        if point == 'reused_request_id':
+            key = 'conflict-' + db.ident()[:12]
+            send('第一条消息，不执行工具。', key)
+            _, rejection = send('同一请求号但内容已改变。', key, expected=(409,))
+        elif point == 'missing_attachment':
+            _, rejection = send('请理解这个附件。', 'missing-' + db.ident()[:12], ['f'*32], expected=(404,))
+            send('刚才附件没上传成功，请告诉我怎么做，不要执行工具。', 'missing-help-' + db.ident()[:10])
+        else:
+            for index in range(limit + 1):
+                status, rejection = send(f'这是快速连发的第 {index+1} 条，只做文字回复，不要执行工具。',
+                                         f'burst-{index}-{db.ident()[:10]}', expected=(202,429))
+                if status == 429:
+                    break
+        if accepted:
+            client.wait_idle()
+        wanted = [404, 202] if expected == 404 else [202]*limit + [expected]
+        if statuses != wanted or len(set(accepted)) != limit or not client.rejection:
+            raise AssertionError(f'Unexpected admission sequence: {statuses}')
+        detail = rejection.get('detail', '')
+        if {409:'请求号', 404:'附件', 429:'账号'}[expected] not in detail:
+            raise AssertionError('Unexpected rejection reason')
+        if expected == 429 and ('等待' not in detail or rejection.get('waiting') is not True
+                                or int(client.rejection['retry'] or 0) <= 0):
+            raise AssertionError('Missing account backpressure instructions')
+        if capture:
+            refs['submission'] = capture.submission(client, client.rejection, len(accepted))
+        with db.tx() as cur:
+            cur.execute('SELECT id,status,source FROM turns FORCE INDEX(ix_turn_conversation) '
+                        'WHERE conversation_id=%s AND is_deleted=0 ORDER BY sequence_id LIMIT 102', (client.cid,))
+            rows = cur.fetchall()
+            cur.execute('SELECT id FROM media_jobs FORCE INDEX(ix_media_conversation) '
+                        'WHERE conversation_id=%s LIMIT 1', (client.cid,))
+            if (cur.fetchone() or [row['id'] for row in rows] != accepted
+                    or any(row['source'] != 'user' or row['status'] != 'completed' for row in rows)):
+                raise AssertionError('Accepted turns did not complete exactly once or produced media jobs')
+        if capture:
+            refs['execution'] = capture.phase(client, 'execution', result_count=len(rows), resource_count=0)
+        result = emit(name, client, statuses=statuses, accepted_count=len(accepted))
+        if capture:
+            client.pending_result = None
+            refs['delivery'] = capture.phase(client, 'delivery', result_count=result['visible_chars'])
+    finally:
+        cleaned = client.cleanup()
+    if capture:
+        result['cleanup_complete'] = cleaned
+        if cleaned:
+            refs['cleanup'] = capture.phase(client, 'cleanup', matched_count=1)
+        capture.finish_rejection(client, result, refs, accepted)
+        print(json.dumps(result, ensure_ascii=False), flush=True)
+    return result
 
 
-def rapid_burst_capacity():
-    client=Client().start('user_rapid_burst_capacity')
-    try:
-        statuses=[]
-        for index in range(3):
-            status,_=client.message(f'这是快速连发的第 {index+1} 条，只做文字回复。',f'burst-{index}-{db.ident()[:10]}',expected=(202,429));statuses.append(status)
-        assert statuses.count(429)>=1,statuses
-        client.wait_idle();turns,_,_=database_rows(client)
-        assert all(row['status']=='completed' for row in turns if row['source']=='user')
-        return emit('user_rapid_burst_capacity',client,statuses=statuses)
-    finally:client.cleanup()
+def reused_request_id_conflict(*, capture=None):
+    return rejection_case('user_reused_request_id_conflict', capture)
 
 
-def missing_attachment():
-    client=Client().start('user_missing_attachment')
-    try:
-        status,payload=client.message('请理解这个附件。','missing-'+db.ident()[:12],['f'*32],expected=(404,))
-        assert status==404 and '附件' in payload.get('detail','')
-        # Give this API-only rejection a user-visible event through a normal follow-up.
-        client.message('刚才附件没上传成功，请告诉我怎么做，不要执行工具。','missing-help-'+db.ident()[:10]);client.wait_idle()
-        return emit('user_missing_attachment',client,http_status=status)
-    finally:client.cleanup()
+def rapid_burst_capacity(*, capture=None):
+    return rejection_case('user_rapid_burst_capacity', capture)
+
+
+def missing_attachment(*, capture=None):
+    return rejection_case('user_missing_attachment', capture)
 
 
 def corrupt_video():
@@ -390,12 +441,16 @@ def main():
     if os.getenv('XIAOBAI_RUN_REAL_USER_CHAOS')!='1':raise RuntimeError('Set XIAOBAI_RUN_REAL_USER_CHAOS=1 for real model/provider cases')
     capture=None
     if args.process_log:
-        if args.case!='simple_help' or not args.output:
-            parser.error('Direct answer log capture requires --case simple_help and a new --output')
+        from scripts.message_rejections import CASES as rejections
+        from user_rejection_capture import RejectionCapture
+        selector = 'user_' + (args.case or '')
+        if (args.case!='simple_help' and selector not in rejections) or not args.output:
+            parser.error('Direct answer log capture requires a supported single case and a new --output')
         from real_edit_acceptance import log_argument
         from user_help_acceptance import HelpCapture
-        capture=HelpCapture([log_argument(raw) for raw in args.process_log],
-                            args.output.with_suffix('.process'),'user_simple_help')
+        capture_type = HelpCapture if args.case=='simple_help' else RejectionCapture
+        capture=capture_type([log_argument(raw) for raw in args.process_log],
+                            args.output.with_suffix('.process'),selector)
         capture.preflight()
     results=[]
     try:

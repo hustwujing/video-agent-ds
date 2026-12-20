@@ -62,6 +62,10 @@ class UserCaseJournal(unittest.TestCase):
                 status,payload,mode=outer.responses.popleft()
                 body=payload if isinstance(payload,bytes) else json.dumps(payload).encode()
                 self.send_response(status)
+                if mode=='limit':
+                    self.send_header('X-Request-ID','a'*32)
+                    self.send_header('X-Trace-ID','b'*32)
+                    self.send_header('Retry-After','3')
                 if mode=='redirect':self.send_header('Location','/api/other')
                 self.send_header('Content-Type','application/json');self.end_headers()
                 try:
@@ -83,6 +87,13 @@ class UserCaseJournal(unittest.TestCase):
 
     def reply(self,status=202,payload=None,mode='normal'):
         self.responses.append((status,{'turn_id':'b'*32} if payload is None else payload,mode))
+
+    def test_rejected_message_keeps_server_ids_without_retry(self):
+        self.reply(429,{'detail':'当前账号任务较多，请等待已有任务完成','waiting':True},'limit')
+        self.client.message('owned synthetic','original-request',expected=(202,429))
+        self.assertEqual(len(self.calls),1)
+        self.assertEqual(self.client.rejection,dict(trace='b'*32,request='a'*32,retry='3',status=429))
+        self.assertIsNone(self.client.last_turn_id)
 
     def test_exact_message_intent_before_actual_post_and_private_receipt(self):
         self.reply();self.client.message('owned synthetic','original-request')

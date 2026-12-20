@@ -7063,7 +7063,18 @@
           "delivery",
           "cleanup"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "message_rejected",
+            "phase": "admission",
+            "injection_point": "reused_request_id",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "status": 409
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -7116,7 +7127,28 @@
           "delivery",
           "cleanup"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "message_rejected",
+            "phase": "admission",
+            "injection_point": "account_limit",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "status": 429
+            }
+          },
+          {
+            "code": "owner_limit_reached",
+            "phase": "admission",
+            "injection_point": "account_limit",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "http_status": 429
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -7168,7 +7200,18 @@
           "delivery",
           "cleanup"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "message_rejected",
+            "phase": "admission",
+            "injection_point": "missing_attachment",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "status": 404
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

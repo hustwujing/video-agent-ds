@@ -1,4 +1,5 @@
 import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -37,6 +38,12 @@ class PlannedDurationTests(unittest.TestCase):
         checked = [(state, "shot_01", 22)]
         for stage, payload, shot_id, duration in cases:
             checked.append((orchestrator.patch_run_stage(run_id, stage, payload), shot_id, duration))
+        from scripts.real_machine_hooks import DirectToolEvidence
+        with DirectToolEvidence(self._testMethodName, {"run_id": run_id}) as evidence:
+            self.check_duration_requests(run_id, checked, evidence)
+
+    def check_duration_requests(self, run_id, checked, evidence):
+        results, downloads = [], []
         for state, shot_id, duration in checked:
             with self.subTest(shot_id=shot_id, duration=duration):
                 shot = next(sh for sh in state["video_shots"] if sh["shot_id"] == shot_id)
@@ -48,21 +55,65 @@ class PlannedDurationTests(unittest.TestCase):
                 self.assertEqual(shot["dialogue_timing"]["current_duration_sec"], duration)
                 self.assertFalse(shot["dialogue_timing"]["needs_split"])
                 submitted = []
+                task = f"owned-{shot_id}-{duration}"
+                url = f"https://owned.invalid/{task}.mp4"
+
+                def transfer(source, destination, limit):
+                    self.assertEqual(source, url)
+                    subprocess.run([
+                        "ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
+                        f"color=size=32x32:rate=1:duration={duration}", "-threads", "1",
+                        "-c:v", "libx264", "-f", "mp4", str(destination),
+                    ], check=True, timeout=20)
+                    size = destination.stat().st_size
+                    self.assertLessEqual(size, limit)
+                    return size
 
                 def record_request(cmd):
                     params_path = Path(cmd[cmd.index("--params-json") + 1])
                     submitted.append(json.loads(params_path.read_text())["duration"])
-                    return {"ok": True, "data": {"task_id": "local", "node_id": 1, "result_urls": []}}
+                    return {"ok": True, "data": {"task_id": task, "node_id": 1, "result_urls": [url]}}
 
                 # Prefer a shorter fallback to exercise the real route loop and command builder.
                 shot["prefer_route"] = "fallback_2"
-                result = executor._execute_single_video_shot(
-                    run_id, Path(self.directory.name), shot, orchestrator.load_adapter_policy(),
-                    None, False, record_request, state_snapshot=state,
-                )
+                # Each plan revision is a separate submission with its own durable task ID.
+                root = Path(self.directory.name) / task
+                with (patch.object(orchestrator, "RUNS_ROOT", root),
+                      patch("shared.transfers.download", side_effect=transfer) as download):
+                    orchestrator.save_run_state(state)
+                    result = evidence.call("execute_single_video_shot", lambda: executor._execute_single_video_shot(
+                        run_id, root / run_id, shot, orchestrator.load_adapter_policy(),
+                        None, False, record_request, state_snapshot=state,
+                    ), lambda row: {"result_category": row["status"], "submit_count": len(submitted)})
+                    stored = orchestrator.load_run_state(run_id)
+                    current = next(s for s in stored["video_shots"] if s["shot_id"] == shot_id)
+                    self.assertEqual(current["active_task_id"], task)
+                downloads.append(download.call_count)
+                results.append((task, shot_id, duration, result))
                 self.assertEqual(result["status"], "completed")
                 self.assertEqual(submitted, [duration])
                 self.assertEqual(result["attempts"][0]["error"]["code"], "UNSUPPORTED_DURATION")
+
+        def verify_route():
+            self.assertEqual(len(results), len(checked))
+            for _, _, duration, result in results:
+                self.assertEqual(result["route_used"], "primary")
+                self.assertEqual(result["duration_actual_sec"], duration)
+                self.assertGreater(Path(result["local_path"]).stat().st_size, 0)
+            return {"result_count": len(results)}
+
+        def verify_identity():
+            for task, shot_id, _, result in results:
+                self.assertEqual((result["task_id"], result["shot_id"]), (task, shot_id))
+            return {"matched_count": len(results)}
+
+        def verify_downloads():
+            self.assertEqual(downloads, [1] * len(checked))
+            return {"resource_count": sum(downloads)}
+
+        evidence.assertion("dedicated_tools_first", verify_route)
+        evidence.assertion("original_identity_preserved", verify_identity)
+        evidence.assertion("no_duplicate_side_effects", verify_downloads)
 
     def test_existing_plan_can_refresh_dialogue_and_use_fixed_duration_on_auto_route(self):
         state = self.create()
