@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'experiments/video-agent'))
 from core import orchestrator
+from scripts.real_machine_hooks import DirectToolEvidence
 from core.media_ops import extract_run_style_frame
 
 
@@ -27,20 +28,55 @@ class SelectedTakeFrame(unittest.TestCase):
                         active_take_index=1,takes=[{'local_path':str(files['v1'])},{'local_path':str(files['v2'])}])
             orchestrator.save_run_state(state)
             orchestrator.patch_run_stage(rid,'select_take',{'shot_id':sid,'take_index':0})
-            selected=extract_run_style_frame(rid,'generated:'+sid)
-            original=extract_run_style_frame(rid,'original:'+sid)
+            trace = self.enterContext(DirectToolEvidence(self._testMethodName, {'run_id':rid}))
+            frames, sources = [], []
+            def extract(source, *, missing=False):
+                def invoke():
+                    sources.append(source)
+                    if missing:
+                        with self.assertRaises(FileNotFoundError):
+                            extract_run_style_frame(rid, source)
+                        return None
+                    frame = extract_run_style_frame(rid, source)
+                    self.assertEqual(frame['source'], source)
+                    self.assertTrue(Path(frame['local_path']).is_file())
+                    frames.append(frame)
+                    return frame
+                return trace.call('extract_run_style_frame', invoke,
+                    lambda row: dict(result_category='frame' if row else 'source_missing', result_count=int(bool(row))))
+            selected=extract('generated:'+sid)
+            original=extract('original:'+sid)
             self.assertEqual(selected['source_video_path'],str(files['v1']))
             self.assertEqual(original['source_video_path'],str(files['original']))
             self.assertNotEqual(Path(selected['local_path']).read_bytes(),Path(original['local_path']).read_bytes())
-            self.assertEqual(extract_run_style_frame(rid,sid)['source_video_path'],str(files['original']))
+            self.assertEqual(extract(sid)['source_video_path'],str(files['original']))
             files['v1'].unlink()
-            with self.assertRaises(FileNotFoundError):extract_run_style_frame(rid,'generated:'+sid)
+            extract('generated:'+sid, missing=True)
             state=orchestrator.load_run_state(rid);shot=state['video_shots'][0]
             shot.pop('takes');shot.pop('active_take_index');shot['generated_local_path']=str(files['v2'])
             orchestrator.save_run_state(state)
-            self.assertEqual(extract_run_style_frame(rid,'generated:'+sid)['source_video_path'],str(files['v2']))
+            self.assertEqual(extract('generated:'+sid)['source_video_path'],str(files['v2']))
             files['original'].unlink()
-            with self.assertRaises(FileNotFoundError):extract_run_style_frame(rid,'original:'+sid)
+            extract('original:'+sid, missing=True)
+
+            def route():
+                self.assertEqual([c['name'] for c in trace.calls], ['extract_run_style_frame'] * 6)
+                self.assertEqual(sources, ['generated:'+sid, 'original:'+sid, sid, 'generated:'+sid,
+                                           'generated:'+sid, 'original:'+sid])
+                return dict(matched_count=len(sources))
+            def identity():
+                self.assertEqual([row['source_video_path'] for row in frames],
+                                 [str(files[key]) for key in ('v1','original','original','v2')])
+                return dict(matched_count=len(frames))
+            def unique():
+                saved = orchestrator.load_run_state(rid)['style_frames']
+                self.assertEqual([r['frame_id'] for r in saved], [r['frame_id'] for r in frames])
+                self.assertEqual(len(set(r['frame_id'] for r in saved)), 4)
+                self.assertEqual(len(list((root/'style_frames').glob('*.png'))), 4)
+                return dict(resource_count=len(saved))
+            trace.assertion('dedicated_tools_first',route)
+            trace.assertion('original_identity_preserved',identity)
+            trace.assertion('no_duplicate_side_effects',unique)
 
 
 if __name__=='__main__':unittest.main()

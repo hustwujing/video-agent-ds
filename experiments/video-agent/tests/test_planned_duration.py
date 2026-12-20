@@ -9,6 +9,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from core import executor, orchestrator
+from scripts.real_machine_hooks import DirectToolEvidence
 
 
 class PlannedDurationTests(unittest.TestCase):
@@ -38,7 +39,6 @@ class PlannedDurationTests(unittest.TestCase):
         checked = [(state, "shot_01", 22)]
         for stage, payload, shot_id, duration in cases:
             checked.append((orchestrator.patch_run_stage(run_id, stage, payload), shot_id, duration))
-        from scripts.real_machine_hooks import DirectToolEvidence
         with DirectToolEvidence(self._testMethodName, {"run_id": run_id}) as evidence:
             self.check_duration_requests(run_id, checked, evidence)
 
@@ -135,12 +135,31 @@ class PlannedDurationTests(unittest.TestCase):
         route = shot["adapter_routes"]["fallback_2"]
         route["model"] = "sed2-5"
         route["params"]["duration"] = -1
-        result = executor._execute_single_video_shot(
+        trace = self.enterContext(DirectToolEvidence(self._testMethodName, {'run_id':state['run_id']}))
+        result = trace.call('execute_single_video_shot', lambda: executor._execute_single_video_shot(
             state["run_id"], Path(self.directory.name), shot, orchestrator.load_adapter_policy(),
             None, True, self.fail, state_snapshot=state,
-        )
+        ), lambda row: dict(result_category=row['route_used'], result_count=int(row['params']['duration']==22)))
+        self.confirm_plan(trace, state, ['execute_single_video_shot'])
         self.assertEqual(result["route_used"], "fallback_2")
         self.assertEqual(result["params"]["duration"], 22)
+
+    def confirm_plan(self, trace, state, names):
+        def route():
+            self.assertEqual([c['name'] for c in trace.calls], names)
+            return dict(matched_count=len(names))
+        def identity():
+            saved = orchestrator.load_run_state(state['run_id'])
+            self.assertEqual((saved['run_id'], saved['plan_version']), (state['run_id'], state['plan_version']))
+            return dict(result_revision=saved['plan_version'])
+        def unique():
+            saved = [p.parent.name for p in orchestrator.RUNS_ROOT.glob('*/run_state.json')]
+            self.assertEqual(saved, [state['run_id']])
+            self.assertFalse(state['video_shots'][0].get('active_task_id'))
+            return dict(resource_count=len(saved))
+        trace.assertion('dedicated_tools_first', route)
+        trace.assertion('original_identity_preserved', identity)
+        trace.assertion('no_duplicate_side_effects', unique)
 
     def test_route_specific_durations_and_failed_patch_leave_plan_consistent(self):
         policy = orchestrator.load_adapter_policy()
@@ -148,14 +167,23 @@ class PlannedDurationTests(unittest.TestCase):
         for bucket in policy["video_routes"]["多图配干声重拍"].values():
             bucket["primary"]["duration_mode"] = "round_clamp_4_15"
         with patch.object(orchestrator, "load_adapter_policy", return_value=policy):
-            with self.assertRaisesRegex(ValueError, "4～15"):
-                self.create(22)
-            st = self.create(15)
+            trace = self.enterContext(DirectToolEvidence(self._testMethodName, {'execution_id':Path(self.directory.name).name}))
+            def rejected(invoke):
+                with self.assertRaisesRegex(ValueError, '4～15'):
+                    invoke()
+                return dict(result_category='duration_rejected', result_count=0)
+            trace.call('init_run_plan', lambda: rejected(lambda: self.create(22)), dict)
+            st = trace.call('init_run_plan', lambda: self.create(15),
+                            lambda result: dict(result_category='created', result_revision=result['plan_version']))
             run_id = st["run_id"]
-            with self.assertRaisesRegex(ValueError, "4～15"):
-                orchestrator.patch_run_stage(run_id, "script", {"items": [{"shot_id": "shot_01", "duration_sec": 22}]})
+            trace.call('patch_run_stage', lambda: rejected(lambda: orchestrator.patch_run_stage(
+                run_id, 'script', {'items':[{'shot_id':'shot_01','duration_sec':22}]})), dict)
+            self.assertEqual(orchestrator.load_run_state(run_id)['plan_version'], st['plan_version'])
             self.assertEqual(orchestrator.load_run_state(run_id)["video_shots"][0]["duration_sec"], 15)
-            st = orchestrator.patch_run_stage(run_id, "script", {"items": [{"shot_id": "shot_01", "dialogue": "等我回来。" * 20}]})
+            st = trace.call('patch_run_stage', lambda: orchestrator.patch_run_stage(
+                run_id, 'script', {'items':[{'shot_id':'shot_01','dialogue':'等我回来。'*20}]}),
+                lambda result: dict(result_category='patched', result_revision=result['plan_version']))
+            self.confirm_plan(trace, st, ['init_run_plan']*2+['patch_run_stage']*2)
             self.assertTrue(st["video_shots"][0]["dialogue_timing"]["needs_split"])
             self.assertIn("15s", st["dialogue_timing_warnings"][0]["warning"])
 

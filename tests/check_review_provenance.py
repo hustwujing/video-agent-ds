@@ -11,6 +11,7 @@ class ReviewProvenance(unittest.TestCase):
         self.fixture = fixtures.PostAudioExpectation()
         self.fixture.setUp()
         self.addCleanup(self.fixture.doCleanups)
+        fixtures.observe(self, self.fixture)
         self.fixture.patch({'expect_audio': False})
 
     def review(self, model='review-model-fixture', speech=None, rubric=True):
