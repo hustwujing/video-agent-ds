@@ -46,9 +46,9 @@ class AdmissionMessages(unittest.TestCase):
         from fastapi import HTTPException
         from fastapi.testclient import TestClient
         from shared.errors import Failure
-        for path, category in (('/api/register','register'),('/api/conversations','submit')):
+        for path, category in (('/api/register','register'),('/api/conversations','write'),('/api/conversations/c/messages','submit')):
             gate = Gate(clock=lambda:0)
-            gate.burst = gate.submit_burst = 1
+            gate.burst = gate.submit_burst = gate.write_burst = 1
             gate.rates[category] = 1
             self.assertTrue(gate.acquire('POST',path)[0])
             gate.release('POST',path)
@@ -79,6 +79,27 @@ class AdmissionMessages(unittest.TestCase):
             value = json.loads(response.body)
             self.assertEqual((response.status_code,value['status'],value['error']['phase']), (503,'warming','startup'))
 
+    def test_copy_rejected_before_auth_without_leaking_a_slot(self):
+        from api.main import app
+        from fastapi.testclient import TestClient
+        from api.auth import owner
+        gate = Gate(clock=lambda:0)
+        gate.write_burst = 4
+        gate.rates['submit'] = 0
+        client = TestClient(app.build_middleware_stack())
+        self.addCleanup(client.close)
+        def unexpected_owner():
+            raise AssertionError('copy rejection reached auth')
+        with patch('api.main.request_gate',gate), patch.dict(app.dependency_overrides,{owner:unexpected_owner}):
+            response = client.post('/api/conversations',json={'copy_from':'a'*32})
+            self.assertEqual(response.status_code,503)
+            self.assertTrue(response.json()['waiting'])
+            self.assertEqual(response.json()['error']['code'],'api_operation_unavailable')
+            self.assertGreater(int(response.headers['Retry-After']),0)
+        self.assertEqual(gate.inflight,0)
+        self.assertEqual(gate.buckets['write'].tokens,3)
+        self.assertNotIn('submit',gate.buckets)
+
     def test_upload_does_not_turn_a_storage_failure_into_validation(self):
         from api import materials
         from shared.errors import Failure, OperationError
@@ -100,8 +121,8 @@ class AdmissionMessages(unittest.TestCase):
         for rate,code,retryable in ((1,'api_submit_rate_limited',True),(0,'api_operation_unavailable',False)):
             gate=Gate(clock=lambda:0);gate.rates['submit']=rate;gate.submit_burst=1
             if rate:
-                self.assertTrue(gate.acquire('POST','/api/conversations')[0]);gate.release('POST','/api/conversations')
-            request=SimpleNamespace(url=SimpleNamespace(path='/api/conversations'),method='POST',scope={})
+                self.assertTrue(gate.acquire('POST','/api/conversations/c/messages')[0]);gate.release('POST','/api/conversations/c/messages')
+            request=SimpleNamespace(url=SimpleNamespace(path='/api/conversations/c/messages'),method='POST',scope={})
             handler=AsyncMock(side_effect=AssertionError('rejection reached handler'))
             with patch('api.main.request_gate',gate):response=asyncio.run(request_capacity(request,handler))
             error=json.loads(response.body)['error']

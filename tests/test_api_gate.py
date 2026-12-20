@@ -70,8 +70,29 @@ class GateTests(unittest.TestCase):
     def test_independent_classes_and_shared_submission_budget(self):
         for path in ('/api/conversations','/api/login','/api/register'):
             self.assertTrue(self.gate.acquire('POST',path)[0])
+        self.assertEqual(self.gate.category('POST','/api/conversations'),'write')
+        self.assertTrue(self.gate.available())
+        self.assertEqual(self.gate.copy_submission(),(None,0))
         self.assertFalse(self.gate.acquire('POST','/api/conversations/c/studio-actions')[0])
         self.assertTrue(self.gate.acquire('GET','/api/conversations/c/events')[0])
+
+    def test_copy_and_messages_atomically_share_only_one_submit_bucket(self):
+        self.assertTrue(self.gate.acquire('POST','/api/conversations')[0])
+        self.assertFalse(self.gate.acquire('POST','/api/conversations')[0])
+        self.assertNotIn('submit',self.gate.buckets)
+        def race(index):
+            if index % 2:
+                return self.gate.copy_submission()[0] is None
+            path = '/api/conversations/c/messages'
+            ok, _ = self.gate.acquire('POST',path)
+            if ok:
+                self.gate.release('POST',path)
+            return ok
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            self.assertEqual(sum(pool.map(race,range(100))),1)
+        self.assertEqual(self.gate.inflight,1)
+        self.gate.release('POST','/api/conversations')
+        self.assertEqual((self.gate.inflight,self.gate.ordinary,self.gate.noncontrol),(0,0,0))
 
     def test_interaction_response_shares_message_submission_budget(self):
         path = '/api/conversations/c/interactions/g/responses'

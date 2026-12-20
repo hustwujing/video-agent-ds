@@ -45,7 +45,7 @@ class Gate:
             if path == '/api/register': return 'register'
             if path in {'/api/library/uploads', '/api/library/exports'}:return 'submit'
             if '/approvals/' in path or '/interactions/' in path and path.endswith('/responses'): return 'submit'
-            if path == '/api/conversations' or re.fullmatch(r'/api/conversations/[^/]+/(messages|studio-actions)', path):
+            if re.fullmatch(r'/api/conversations/[^/]+/(messages|studio-actions)', path):
                 return 'submit'
         if method == 'GET' and re.fullmatch(r'/api/conversations/[^/]+/events', path):
             return 'sse'
@@ -87,27 +87,38 @@ class Gate:
                 return deny('request_capacity', value('QUEUE_RETRY_SECONDS'))
             if not priority and self.ordinary >= self.ordinary_limit:
                 return deny('ordinary_capacity', value('QUEUE_RETRY_SECONDS'))
-            if category:
-                rate = self.rates[category]
-                if rate == 0:
-                    return deny('rate_disabled', value('QUEUE_RETRY_SECONDS'))
-                now = self.clock()
-                burst = self.read_burst if category in {"read","resource","control"} else self.burst
-                if category == 'submit':
-                    burst = self.submit_burst
-                elif category == 'write':
-                    burst = self.write_burst
-                bucket = self.buckets.setdefault(category, Bucket(burst, now))
-                bucket.tokens = min(burst, bucket.tokens + max(0, now - bucket.updated) * rate)
-                bucket.updated = now
-                if bucket.tokens + 1e-9 < 1:
-                    return deny('rate', max(1, ceil((1 - bucket.tokens) / rate)))
-                bucket.tokens = max(0, bucket.tokens - 1)
+            reason, retry = self._take_rate(category)
+            if reason:
+                return deny(reason, retry)
             self.inflight += 1
             self.ordinary += int(not priority)
             self.noncontrol += int(not control)
             self.uploads += int(upload)
             return True, 0
+
+    def _take_rate(self, category):
+        # Caller holds self.lock. No I/O or concurrent slot allocation here.
+        rate = self.rates[category]
+        if rate == 0:
+            return 'rate_disabled', value('QUEUE_RETRY_SECONDS')
+        now = self.clock()
+        burst = self.read_burst if category in {"read","resource","control"} else self.burst
+        if category == 'submit':
+            burst = self.submit_burst
+        elif category == 'write':
+            burst = self.write_burst
+        bucket = self.buckets.setdefault(category, Bucket(burst, now))
+        bucket.tokens = min(burst, bucket.tokens + max(0, now - bucket.updated) * rate)
+        bucket.updated = now
+        if bucket.tokens + 1e-9 < 1:
+            return 'rate', max(1, ceil((1 - bucket.tokens) / rate))
+        bucket.tokens = max(0, bucket.tokens - 1)
+        return None, 0
+
+    def copy_submission(self):
+        # The conversation request already holds one ordinary write slot.
+        with self.lock:
+            return self._take_rate('submit')
 
     def release(self, method, path):
         with self.lock:

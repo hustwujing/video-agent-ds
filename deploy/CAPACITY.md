@@ -8,7 +8,9 @@
 
 ## API 自带的准入保护
 
-API 在登录鉴权查库前，用同一个进程内模块检查速率和并发，不访问 MySQL 或 Redis，不依赖配置 Nginx。消息、创建对话、审批确认、素材库导入和工作台操作共用 CLUSTER_SUBMIT_RPS；登录、注册和 SSE 建连分别计数。普通查询、文件读取、取消／单任务状态和其他写入分别由 CLUSTER_READ_RPS、CLUSTER_RESOURCE_RPS、CLUSTER_CONTROL_RPS、CLUSTER_WRITE_RPS 控制；读类使用 CLUSTER_READ_RATE_BURST，提交使用 CLUSTER_SUBMIT_RATE_BURST，普通写类使用 CLUSTER_WRITE_RATE_BURST，登录/注册/SSE 握手使用 CLUSTER_API_RATE_BURST。各 API 按集群总速率除以 API_INSTANCE_COUNT 向下取整，份额为 0 的请求类别返回 503。所有同类型进程使用相同配置；负载不均时空闲进程额度不借给繁忙进程。
+API 在登录鉴权查库前，用同一个进程内模块检查速率和并发，不访问 MySQL 或 Redis，不依赖配置 Nginx。空建对话只计入 CLUSTER_WRITE_RPS。复制请求通过该写入门并解析出非空 copy_from 后，在鉴权查库前与消息、审批确认、素材库导入和工作台操作共用 CLUSTER_SUBMIT_RPS；登录、注册和 SSE 建连分别计数。普通查询、文件读取、取消／单任务状态和其他写入分别由 CLUSTER_READ_RPS、CLUSTER_RESOURCE_RPS、CLUSTER_CONTROL_RPS、CLUSTER_WRITE_RPS 控制；读类使用 CLUSTER_READ_RATE_BURST，提交使用 CLUSTER_SUBMIT_RATE_BURST，普通写类使用 CLUSTER_WRITE_RATE_BURST，登录/注册/SSE 握手使用 CLUSTER_API_RATE_BURST。各 API 按集群总速率除以 API_INSTANCE_COUNT 向下取整，份额为 0 的请求类别返回 503。所有同类型进程使用相同配置；负载不均时空闲进程额度不借给繁忙进程。
+
+2026-12-20 发布时确认无在途业务，备份配置，核验兼容迁移与 Nginx，再同步更新全部 API。无需改表、改配置或重启执行器。验证提交耗尽时空建仍进鉴权，复制与发消息返回带 Retry-After 的提交限流错误，并确认没有新增任务。回滚时同步恢复两台 API 的旧代码，空建将再次消耗提交额度。不自动重放创建或复制请求。
 
 CLUSTER_API_RATE_BURST 默认 0，表示每进程的登录、注册和 SSE 握手各只保留一个即时令牌；速率 10 时约每 100ms 放行一次，空闲不会积攒额外突发。正值是集群额外突发额度，先均分再加基础令牌。超限立即返回 503 和 Retry-After，不在 API 内等待，也不进入鉴权和数据库。
 

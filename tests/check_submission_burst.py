@@ -16,6 +16,17 @@ from shared.api_gate import Gate
 
 
 class SubmissionBurst(RealMySQL):
+    @classmethod
+    def setUpClass(cls):
+        from isolated_cache import isolated_cache
+        super().setUpClass()
+        cls.addClassCleanup(super().tearDownClass)
+        cls.enterClassContext(isolated_cache(Path(os.environ['XIAOBAI_DATA'])/'tmp'))
+
+    @classmethod
+    def tearDownClass(cls):
+        pass  # Class cleanups close the cache before restoring SQL settings.
+
     def setUp(self):
         from api.main import app
         self.app = app
@@ -44,8 +55,8 @@ class SubmissionBurst(RealMySQL):
         body = {'text':'Owned first message', 'request_id':db.ident()}
         accepted = self.client.post(path, json=body)
         self.assertEqual(accepted.status_code, 202, accepted.text)
-        # Five slots: conversation creation plus four deliveries of the same message.
-        for _ in range(3):
+        # All five submission slots remain available after empty creation.
+        for _ in range(4):
             replay = self.client.post(path, json=body)
             self.assertEqual(replay.status_code, 202, replay.text)
             self.assertEqual(replay.json()['turn_id'], accepted.json()['turn_id'])
@@ -67,13 +78,26 @@ class SubmissionBurst(RealMySQL):
             previous = Gate(clock=lambda:self.now)
         with patch('api.main.request_gate', previous):
             cid = self.create()
+            self.assertNotIn('submit', previous.buckets)
             self.now = .059
-            result = self.client.post('/api/conversations/'+cid+'/messages',
-                                      json={'text':'Owned baseline', 'request_id':db.ident()})
-        self.assertEqual(result.status_code, 503)
+            body = {'text':'Owned baseline', 'request_id':db.ident()}
+            first = self.client.post('/api/conversations/'+cid+'/messages', json=body)
+            self.assertEqual(first.status_code,202)
+            # A second empty conversation still succeeds while submissions are exhausted.
+            other = self.create()
+            self.assertFalse(previous.available())
+            self.now += .2
+            copied = self.client.post('/api/conversations',json={'copy_from':other})
+            self.assertEqual(copied.status_code,201,copied.text)
+            with patch('shared.db.connect',side_effect=AssertionError('submission denial reached SQL')):
+                result = self.client.post('/api/conversations/'+other+'/messages', json=body)
+            self.assertEqual(result.status_code,503)
+            self.assertEqual(result.json()['error']['code'],'api_submit_rate_limited')
         with db.tx() as cur:
-            cur.execute('SELECT id FROM turns WHERE conversation_id=%s LIMIT 1', (cid,))
-            self.assertIsNone(cur.fetchone())
+            cur.execute('SELECT conversation_id,source FROM turns WHERE conversation_id IN %s ORDER BY sequence_id LIMIT 4',
+                        ((cid,other,copied.json()['id']),))
+            self.assertEqual(cur.fetchall(),[dict(conversation_id=cid,source='user'),
+                                             dict(conversation_id=copied.json()['id'],source='copy')])
         self.assertEqual(previous.inflight, 0)
 
     def test_upload_batch_recovers_original_ticket_and_keeps_exact_bytes(self):
@@ -110,8 +134,8 @@ class SubmissionBurst(RealMySQL):
             ticket=intent(name,raw); ids.append(ticket['id'])
             completed=self.client.post(base+'/'+ticket['id']+'/complete',json={})
             self.assertEqual(completed.status_code,200,completed.text)
-        for _ in range(2):
-            self.assertEqual(self.client.post(base+'/'+first['id']+'/complete',json={}).status_code,200)
+        # One ordinary write was spent on creating the conversation.
+        self.assertEqual(self.client.post(base+'/'+first['id']+'/complete',json={}).status_code,200)
         with patch('shared.db.connect',side_effect=AssertionError('exhausted write gate reached SQL')):
             self.assertEqual(self.client.post(base+'/'+first['id']+'/complete',json={}).status_code,503)
         self.assertEqual(sorted(raw for raw,_ in storage.objects.values()),sorted(raw for _,raw in samples))

@@ -10420,21 +10420,10 @@
             "code": "session_state_read_failed",
             "phase": "authorization",
             "injection_point": "test_dependency_failure_keeps_backoff_and_never_reads_sql",
-            "min_count": 1,
-            "max_count": 1,
+            "min_count": 2,
+            "max_count": 2,
             "expected_data": {
               "failed_count": 1
-            }
-          },
-          {
-            "code": "http_session_state_read_failed",
-            "phase": "authorization",
-            "injection_point": "test_dependency_failure_keeps_backoff_and_never_reads_sql",
-            "min_count": 1,
-            "max_count": 1,
-            "expected_data": {
-              "failed_count": 1,
-              "status": 503
             }
           }
         ],
@@ -10569,8 +10558,8 @@
             }
           },
           {
-            "code": "http_503",
-            "phase": "http",
+            "code": "logout_unconfirmed",
+            "phase": "authorization",
             "injection_point": "test_logout_does_not_claim_success_if_revocation_cache_write_fails",
             "min_count": 1,
             "max_count": 1,
@@ -10635,21 +10624,10 @@
             "code": "session_state_read_failed",
             "phase": "authorization",
             "injection_point": "test_native_cluster_and_existing_live_lifecycle",
-            "min_count": 1,
-            "max_count": 1,
+            "min_count": 2,
+            "max_count": 2,
             "expected_data": {
               "failed_count": 1
-            }
-          },
-          {
-            "code": "http_session_state_read_failed",
-            "phase": "authorization",
-            "injection_point": "test_native_cluster_and_existing_live_lifecycle",
-            "min_count": 1,
-            "max_count": 1,
-            "expected_data": {
-              "failed_count": 1,
-              "status": 503
             }
           },
           {
@@ -35425,21 +35403,10 @@
             "code": "session_state_timeout",
             "phase": "authorization",
             "injection_point": "test_session_dependency_failure_is_distinct_from_login_expiry",
-            "min_count": 1,
-            "max_count": 1,
+            "min_count": 2,
+            "max_count": 2,
             "expected_data": {
               "failed_count": 1
-            }
-          },
-          {
-            "code": "http_session_state_timeout",
-            "phase": "authorization",
-            "injection_point": "test_session_dependency_failure_is_distinct_from_login_expiry",
-            "min_count": 1,
-            "max_count": 1,
-            "expected_data": {
-              "failed_count": 1,
-              "status": 503
             }
           }
         ],
@@ -35527,29 +35494,18 @@
             "code": "state_cache_timeout",
             "phase": "state_read",
             "injection_point": "test_state_dependency_failures_preserve_specific_public_reason",
-            "min_count": 1,
-            "max_count": 1,
+            "min_count": 2,
+            "max_count": 2,
             "expected_data": {
               "failed_count": 1
-            }
-          },
-          {
-            "code": "http_503",
-            "phase": "http",
-            "injection_point": "test_state_dependency_failures_preserve_specific_public_reason",
-            "min_count": 3,
-            "max_count": 3,
-            "expected_data": {
-              "failed_count": 1,
-              "status": 503
             }
           },
           {
             "code": "state_cache_unavailable",
             "phase": "state_read",
             "injection_point": "test_state_dependency_failures_preserve_specific_public_reason",
-            "min_count": 1,
-            "max_count": 1,
+            "min_count": 2,
+            "max_count": 2,
             "expected_data": {
               "failed_count": 1
             }
@@ -35558,8 +35514,8 @@
             "code": "state_cache_auth_failed",
             "phase": "state_read",
             "injection_point": "test_state_dependency_failures_preserve_specific_public_reason",
-            "min_count": 1,
-            "max_count": 1,
+            "min_count": 2,
+            "max_count": 2,
             "expected_data": {
               "failed_count": 1
             }

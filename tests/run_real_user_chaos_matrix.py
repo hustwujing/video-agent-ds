@@ -299,8 +299,8 @@ def submission_delays(count):
     rate = gate.rates['submit']
     if rate < 1 or not 1 <= count <= 101:
         raise ValueError('Invalid submission capacity or burst length')
-    # Creating the conversation shares this bucket, even when all calls hit one instance.
-    return [0 if i < gate.submit_burst - 1 else 1 / rate for i in range(count)]
+    # Empty creation uses ordinary writes. All submit tokens are available to messages.
+    return [0 if i < gate.submit_burst else 1 / rate for i in range(count)]
 
 
 def rejection_case(name, capture):

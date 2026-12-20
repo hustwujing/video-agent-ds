@@ -14,12 +14,20 @@ def state(code, kind, phase='state_read'):
     return ('state.read.unavailable',code,phase,dict(error_code=code,error_phase=phase,error_type=kind))
 
 
-def http(status, auth=None, logout=False):
+def http(status, auth=None, logout=False, *, state_code=None):
     fields = dict(method='POST' if logout else 'GET', status=status,
                   route='/api/logout' if logout else '/api/conversations/{cid}/activity',
                   response_complete=True, client_disconnected=False)
     if auth:
         fields.update(auth_rejection_reason=auth, error_phase='authorization')
+    if status == 503:
+        code = 'logout_unconfirmed' if logout else auth or state_code
+        if not code:
+            raise ValueError('A 503 fixture must identify its exact failure')
+        phase = 'authorization' if logout or auth else 'state_read'
+        fields.update(error_code=code, error_phase=phase, side_effect_state='unknown' if logout else 'none',
+                      retryable=not logout)
+        return ('http.server.end',code,phase,fields)
     return ('http.server.end','http_' + (auth or str(status)), 'authorization' if auth else 'http', fields)
 
 
@@ -163,8 +171,9 @@ CASES = {
             state('session_state_timeout','TimeoutError','authorization'),http(503,'session_state_timeout')],
         'test_sse_minimum_cursor_uses_one_load_without_regression': [state('state_cursor_behind','ActivityRefreshPending')],
         'test_state_dependency_failures_preserve_specific_public_reason': [
-            state('state_cache_timeout','TimeoutError'),http(503),state('state_cache_unavailable','ConnectionError'),
-            http(503),state('state_cache_auth_failed','AuthenticationError'),http(503)]},
+            state('state_cache_timeout','TimeoutError'),http(503,state_code='state_cache_timeout'),
+            state('state_cache_unavailable','ConnectionError'),http(503,state_code='state_cache_unavailable'),
+            state('state_cache_auth_failed','AuthenticationError'),http(503,state_code='state_cache_auth_failed')]},
 }
 
 

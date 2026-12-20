@@ -103,6 +103,17 @@ class SSEStream(StreamingResponse):
             await asyncio.shield(asyncio.to_thread(self.lease.close))
 
 
+def capacity_rejection(request, rejection, retry):
+    request.scope.pop('xiaobai_admitted', None)
+    request.scope['xiaobai_rejection'] = rejection
+    failure = ADMISSION_FAILURES.get(rejection.get('reason'),
+        Failure('api_capacity', '请求名额暂时不足，本次请求尚未受理', 'admission', '请稍后重试', True))
+    if rejection.get('reason') == 'rate':
+        failure = RATE_FAILURES.get(rejection.get('category'), failure)
+    return JSONResponse({"detail": failure.message, "error": failure.public(), "waiting": True}, status_code=503,
+                        headers={"Retry-After": str(retry)})
+
+
 @app.middleware("http")
 async def request_capacity(request, call_next):
     path = request.url.path
@@ -113,13 +124,7 @@ async def request_capacity(request, call_next):
     rejection = {}
     accepted, retry = request_gate.acquire(request.method, path, rejection=rejection)
     if not accepted:
-        request.scope['xiaobai_rejection'] = rejection
-        failure = ADMISSION_FAILURES.get(rejection.get('reason'),
-            Failure('api_capacity', '请求名额暂时不足，本次请求尚未受理', 'admission', '请稍后重试', True))
-        if rejection.get('reason') == 'rate':
-            failure = RATE_FAILURES.get(rejection.get('category'), failure)
-        return JSONResponse({"detail": failure.message, "error": failure.public(), "waiting": True}, status_code=503,
-                            headers={"Retry-After": str(retry)})
+        return capacity_rejection(request, rejection, retry)
     request.scope["xiaobai_admitted"] = True
     token = control_request.set(request_gate.control(request.method, path))
     priority_token = None
@@ -173,6 +178,26 @@ class Credentials(BaseModel):
 class Conversation(BaseModel):
     title: str = Field(default="新对话", min_length=1, max_length=100)
     copy_from: str | None = Field(default=None, max_length=32)
+
+
+class CopyRateLimited(Exception):
+    def __init__(self, reason, retry):
+        self.reason, self.retry = reason, retry
+
+
+@app.exception_handler(CopyRateLimited)
+async def copy_rate_limited(request, error):
+    return capacity_rejection(request, {'category':'submit','reason':error.reason}, error.retry)
+
+
+async def conversation_body(body: Conversation):
+    # Reuse the exact parsed model consumed by create. This dependency runs
+    # before owner lookup, after the bounded body and ordinary write gate.
+    if body.copy_from:
+        reason, retry = request_gate.copy_submission()
+        if reason:
+            raise CopyRateLimited(reason, retry)
+    return body
 
 
 class Message(BaseModel):
@@ -411,7 +436,7 @@ def conversation_info(cid:str,uid:str=Depends(owner)):
 
 
 @app.post("/api/conversations", status_code=201)
-def create(body: Conversation, uid: str = Depends(owner)):
+def create(body: Conversation = Depends(conversation_body), uid: str = Depends(owner)):
     cid = db.ident()
     with db.tx() as cur:
         previous = conversation(cur, body.copy_from, uid, lock=True) if body.copy_from else {}
