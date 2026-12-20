@@ -10222,7 +10222,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "cache_release_failed",
+            "phase": "cache",
+            "injection_point": "test_cache_unlock_failure_does_not_mask_owner_rejection",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -10262,7 +10273,28 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "cache_write_failed",
+            "phase": "cache",
+            "injection_point": "test_cache_write_and_unlock_outage_cannot_fail_completed_sql_read",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          },
+          {
+            "code": "cache_release_failed",
+            "phase": "cache",
+            "injection_point": "test_cache_write_and_unlock_outage_cannot_fail_completed_sql_read",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -10382,7 +10414,29 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "session_state_read_failed",
+            "phase": "authorization",
+            "injection_point": "test_dependency_failure_keeps_backoff_and_never_reads_sql",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          },
+          {
+            "code": "http_session_state_read_failed",
+            "phase": "authorization",
+            "injection_point": "test_dependency_failure_keeps_backoff_and_never_reads_sql",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1,
+              "status": 503
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -10502,7 +10556,40 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "revoke_failed",
+            "phase": "authorization",
+            "injection_point": "test_logout_does_not_claim_success_if_revocation_cache_write_fails",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          },
+          {
+            "code": "http_503",
+            "phase": "http",
+            "injection_point": "test_logout_does_not_claim_success_if_revocation_cache_write_fails",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1,
+              "status": 503
+            }
+          },
+          {
+            "code": "http_session_not_found",
+            "phase": "authorization",
+            "injection_point": "test_logout_does_not_claim_success_if_revocation_cache_write_fails",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1,
+              "status": 401
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -10542,7 +10629,40 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "session_state_read_failed",
+            "phase": "authorization",
+            "injection_point": "test_native_cluster_and_existing_live_lifecycle",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          },
+          {
+            "code": "http_session_state_read_failed",
+            "phase": "authorization",
+            "injection_point": "test_native_cluster_and_existing_live_lifecycle",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1,
+              "status": 503
+            }
+          },
+          {
+            "code": "http_session_not_found",
+            "phase": "authorization",
+            "injection_point": "test_native_cluster_and_existing_live_lifecycle",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1,
+              "status": 401
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -10622,7 +10742,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "state_cursor_behind",
+            "phase": "state_read",
+            "injection_point": "test_sse_minimum_cursor_uses_one_load_without_regression",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -18194,7 +18325,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "stored_file_missing",
+            "phase": "storage_read",
+            "injection_point": "test_missing_historical_object_leaves_migration_closed",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -25059,7 +25201,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "pack_failed",
+            "phase": "pack",
+            "injection_point": "test_corrupt_missing_and_over_budget_sources_fail_without_download",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -25311,7 +25464,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "pack_failed",
+            "phase": "pack",
+            "injection_point": "test_real_remote_transfer_cancel_kills_child_and_releases_capacity",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -25353,7 +25517,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "pack_failed",
+            "phase": "pack",
+            "injection_point": "test_revocation_blocks_packaging_and_previously_completed_download",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -26774,7 +26949,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "model_outcome_unknown",
+            "phase": "model_request",
+            "injection_point": "test_new_execution_cannot_bypass_original_unknown",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -26942,7 +27128,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "model_outcome_unknown",
+            "phase": "model_request",
+            "injection_point": "test_unknown_blocks_original_and_changed_payload_without_extra_budget",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -27698,7 +27895,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "stored_file_missing",
+            "phase": "storage_read",
+            "injection_point": "test_cleanup_between_authorization_and_open_redirects_once",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -27908,7 +28116,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "transfer_failed",
+            "phase": "transfer",
+            "injection_point": "test_lost_create_receipt_never_replays_inside_sdk",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -28076,7 +28295,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "transfer_failed",
+            "phase": "transfer",
+            "injection_point": "test_remote_same_size_corruption_never_switches_or_deletes_local",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -28328,7 +28558,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "transfer_failed",
+            "phase": "transfer",
+            "injection_point": "test_unknown_completion_reconciles_without_second_upload",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -28773,7 +29014,19 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "director_model_throttled",
+            "phase": "model_request",
+            "injection_point": "test_known_rejection_allows_retry_but_completed_original_does_not",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1,
+              "model_completed": false
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -28896,7 +29149,19 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "director_model_outcome_unknown",
+            "phase": "model_request",
+            "injection_point": "test_original_unknown_blocks_changed_payload_and_new_lease",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1,
+              "model_completed": false
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -28937,7 +29202,19 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "model_rejected",
+            "phase": "model_request",
+            "injection_point": "test_per_input_budget_cannot_be_bypassed_by_rejected_retries",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "failed_count": 1,
+              "model_completed": false
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -33799,7 +34076,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "query_failed",
+            "phase": "connect",
+            "injection_point": "test_failure_backoff_grows_and_success_resets",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -34079,7 +34367,30 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "account_limit",
+            "phase": "admission",
+            "injection_point": "test_normal_account_and_cluster_limits_still_reject",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1,
+              "limit": 1
+            }
+          },
+          {
+            "code": "queue_count_or_age",
+            "phase": "admission",
+            "injection_point": "test_normal_account_and_cluster_limits_still_reject",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1,
+              "limit": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -34159,7 +34470,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "executor_lost",
+            "phase": "connect",
+            "injection_point": "test_process_exit_releases_session_lock_and_other_instance_recovers",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -34239,7 +34561,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "query_failed",
+            "phase": "tasks",
+            "injection_point": "test_real_mysql_statement_timeout_rolls_back_snapshot",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -34439,7 +34772,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "executor_lost",
+            "phase": "connect",
+            "injection_point": "test_two_instances_only_one_snapshot_even_after_lease_expiry",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -34602,7 +34946,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "state_cache_timeout",
+            "phase": "state_read",
+            "injection_point": "test_admitted_sse_exposes_exact_dependency_failure_and_closes",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -34722,7 +35077,29 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "session_state_timeout",
+            "phase": "authorization",
+            "injection_point": "test_session_dependency_failure_is_distinct_from_login_expiry",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          },
+          {
+            "code": "http_session_state_timeout",
+            "phase": "authorization",
+            "injection_point": "test_session_dependency_failure_is_distinct_from_login_expiry",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1,
+              "status": 503
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -34802,7 +35179,49 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "state_cache_timeout",
+            "phase": "state_read",
+            "injection_point": "test_state_dependency_failures_preserve_specific_public_reason",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          },
+          {
+            "code": "http_503",
+            "phase": "http",
+            "injection_point": "test_state_dependency_failures_preserve_specific_public_reason",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data": {
+              "failed_count": 1,
+              "status": 503
+            }
+          },
+          {
+            "code": "state_cache_unavailable",
+            "phase": "state_read",
+            "injection_point": "test_state_dependency_failures_preserve_specific_public_reason",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          },
+          {
+            "code": "state_cache_auth_failed",
+            "phase": "state_read",
+            "injection_point": "test_state_dependency_failures_preserve_specific_public_reason",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

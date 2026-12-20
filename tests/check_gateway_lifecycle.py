@@ -125,4 +125,7 @@ class GatewayLifecycle(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError,'schema drift'):apply()
 
 
-if __name__=='__main__':unittest.main()
+if __name__ == '__main__':
+    from background_case_capture import install
+    install(GatewayLifecycle)
+    unittest.main(verbosity=2)

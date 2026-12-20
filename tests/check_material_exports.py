@@ -275,11 +275,15 @@ class ExportSQL(ExportFixture):
 
     @contextmanager
     def slow_store(self):
-        started=Event();content=os.urandom(8*1024**2)
+        started=Event();release=Event();content=os.urandom(8*1024**2)
         class Handler(BaseHTTPRequestHandler):
             def log_message(self,*args):pass
             def do_GET(self):
                 self.send_response(206);self.send_header('Content-Length',str(len(content)));self.end_headers();started.set()
+                # Keep the real socket blocked until the supervisor reaps the child.
+                # A normal progress update can otherwise see cancellation first.
+                if release.wait(12):
+                    return
                 try:
                     for offset in range(0,len(content),65536):
                         self.wfile.write(content[offset:offset+65536]);self.wfile.flush();time.sleep(.15)
@@ -294,7 +298,11 @@ class ExportSQL(ExportFixture):
             with patch.dict(os.environ,{'XIAOBAI_S3_BUCKET':'owned-export-test','XIAOBAI_S3_ENDPOINT':f'http://127.0.0.1:{server.server_port}',
                                         'AWS_ACCESS_KEY_ID':'owned-test','AWS_SECRET_ACCESS_KEY':'owned-test','AWS_EC2_METADATA_DISABLED':'true'}):
                 yield started
-        finally:server.shutdown();server.server_close();thread.join(timeout=3)
+        finally:
+            release.set()
+            server.shutdown()
+            server.server_close()
+            thread.join(timeout=3)
 
     def test_real_remote_transfer_cancel_kills_child_and_releases_capacity(self):
         submitted=self.submit(scope='selected',ids=[self.items[0]['id']]);job=exports.claim()
@@ -352,4 +360,7 @@ class ExportSQL(ExportFixture):
         rows,after=exports.source_page(job,0);self.assertEqual(len(rows),5);self.assertGreater(after,0)
 
 
-if __name__=='__main__':unittest.main(verbosity=2)
+if __name__ == '__main__':
+    from background_case_capture import install
+    install(ExportSQL)
+    unittest.main(verbosity=2)

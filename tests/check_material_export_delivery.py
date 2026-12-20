@@ -297,4 +297,7 @@ class DeliverySQL(ExportFixture):
                 cur.execute("ALTER TABLE material_export_transfers MODIFY retained TINYINT GENERATED ALWAYS AS (IF(is_deleted=0 AND state NOT IN ('packing','done'),1,0)) STORED")
 
 
-if __name__=='__main__':unittest.main(verbosity=2)
+if __name__ == '__main__':
+    from background_case_capture import install
+    install(DeliverySQL)
+    unittest.main(verbosity=2)

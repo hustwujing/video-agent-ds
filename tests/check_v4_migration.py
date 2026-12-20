@@ -389,4 +389,6 @@ class V4Migration(unittest.TestCase):
 
 
 if __name__ == '__main__':
+    from background_case_capture import install
+    install(V4Migration)
     unittest.main(verbosity=2)

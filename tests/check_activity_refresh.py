@@ -362,6 +362,10 @@ class ActivityRefresh(lab.RealMySQL):
         check_live_state.main()
         check_redis_cluster.main()
         check_multi_api.main()
+        self.assertEqual(self.redis.info('server')['process_id'], self.process.pid)
 
 
-if __name__ == '__main__': unittest.main(verbosity=2)
+if __name__ == '__main__':
+    from background_case_capture import install
+    install(ActivityRefresh)
+    unittest.main(verbosity=2)

@@ -30,6 +30,7 @@ def literal_policy(path, name):
 
 
 EXPANSION_FAULTS=literal_policy('tests/expansion_capture.py','FAULTS')
+BACKGROUND_RULES=runpy.run_path(str(ROOT/'tests/background_faults.py'))['rules']
 SQL_FAULTS=literal_policy('tests/sql_case_capture.py','SQL_FAULTS')
 DISCOVERY_FAULTS=literal_policy('tests/discovery_process_checks.py','FAULTS')
 REAL_EDIT_POLICY=literal_policy('tests/real_edit_acceptance.py','POLICY')
@@ -1394,6 +1395,9 @@ def build():
             code, phase, events, data = EXPANSION_FAULTS[case['selector']]
             case['acceptance_policy']['expected_errors'].append(dict(code=code, phase=phase,
                 min_count=len(events), max_count=len(events), injection_point=case['selector'], expected_data=data))
+        if case['suite_command'].startswith('tests/check_'):
+            case['acceptance_policy']['expected_errors'].extend(
+                BACKGROUND_RULES(Path(case['suite_command']).stem, case['selector']))
         if case['selector'] in SQL_FAULTS:
             suite, code, phase, count, data = SQL_FAULTS[case['selector']]
             if case['suite_command'] == 'tests/' + suite + '.py':

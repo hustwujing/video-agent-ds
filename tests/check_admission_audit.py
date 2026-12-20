@@ -286,4 +286,7 @@ class AdmissionAudit(unittest.TestCase):
             admission_audit_schema.verify(cur)
 
 
-if __name__=='__main__':unittest.main(verbosity=2)
+if __name__ == '__main__':
+    from background_case_capture import install
+    install(AdmissionAudit)
+    unittest.main(verbosity=2)

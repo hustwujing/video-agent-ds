@@ -166,4 +166,7 @@ print(json.dumps(result),flush=True)
             with self.assertRaisesRegex(RuntimeError,'schema drift'):apply()
 
 
-if __name__=='__main__':unittest.main(verbosity=2)
+if __name__ == '__main__':
+    from background_case_capture import install
+    install(DirectorModelLifecycle)
+    unittest.main(verbosity=2)
