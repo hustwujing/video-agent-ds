@@ -438,7 +438,7 @@ def exact_reference_video_audit(*,capture=None):
     return emit('exact_reference_video_audit',capture=capture,cleanup_complete=cleaned,**evidence)
 
 
-def director_agent_custom_work_continuation():
+def director_agent_custom_work_continuation(*,capture=None):
     case=None
     try:
         case=preallocate_seed_case();create_seed_case(case);case,run_id=prepare_huaqiang_case(case);recorded_handoff(case)
@@ -449,8 +449,10 @@ def director_agent_custom_work_continuation():
         summary,checkpoint,_=callback_receipt(case,jobs[0])
         if not summary or not checkpoint:raise RuntimeError('sandbox Agent did not resume the latest director session')
         evidence=dict(conversation_id=case['cid'],run_id=run_id,job_kind=kinds[0],media_callback=True)
-    finally:cleanup_seed_case(case)
-    return emit('director_agent_custom_work_continuation',**evidence)
+        if capture:
+            capture.record(case,turns,jobs)
+    finally:cleaned=cleanup_seed_case(case)
+    return emit('director_agent_custom_work_continuation',capture=capture,cleanup_complete=cleaned,**evidence)
 
 
 CASES={fn.__name__:fn for fn in (director_native_tool_first,director_extract_qc_continuation,
@@ -467,9 +469,11 @@ def main():
     if args.process_log or args.capture_dir:
         from director_flow_capture import DirectorCapture, ROUTES
         from real_edit_acceptance import log_argument
-        if not args.process_log or not args.capture_dir or args.case not in ROUTES:
+        from seeded_edit_capture import SELECTOR, SeededEditCapture
+        if not args.process_log or not args.capture_dir or args.case not in (*ROUTES, SELECTOR):
             parser.error('Director evidence requires service logs, a new capture directory and a supported case')
-        capture=DirectorCapture([log_argument(raw) for raw in args.process_log],args.capture_dir,args.case)
+        cls = SeededEditCapture if args.case == SELECTOR else DirectorCapture
+        capture=cls([log_argument(raw) for raw in args.process_log],args.capture_dir,args.case)
         capture.preflight()
     try:
         with wall_deadline(1800):

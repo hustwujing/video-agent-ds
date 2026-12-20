@@ -80,6 +80,8 @@ def _save(path, value, *, limit=4 * 1024**2):
 
 
 class EditCapture:
+    policy = POLICY
+
     def __init__(self, logs, directory, selector, *, emit_stdout=True):
         if len(logs) > 24 or len({str(path) for _, path in logs}) != len(logs):
             raise ValueError('At most 24 distinct service logs are accepted')
@@ -114,6 +116,14 @@ class EditCapture:
             sys.stdout.write(raw.decode())
             sys.stdout.flush()
         return hashlib.sha256(raw).hexdigest()
+
+    def admission(self, snapshot, observations, coverage, missing):
+        for role, refs in coverage.items():
+            if not refs:
+                missing.add('missing_' + role + '_process_logs')
+        if not any(self.roles.get(row['source_id']) == 'api' and row['event'] == 'http.server.end'
+                   and row['data'].get('status') == 202 for row in observations):
+            missing.add('missing_original_http_admission')
 
     def finish(self, snapshot, business, *, snapshot_error=None):
         if self.finished:
@@ -238,9 +248,8 @@ class EditCapture:
             role = self.roles.get(row['source_id'])
             if role:
                 coverage[role].append(row['sha256'])
-        for role, refs in coverage.items():
-            if not refs:
-                missing.add('missing_' + role + '_process_logs')
+        self.admission(snapshot, observations, coverage, missing)
+
         def seen(role, event, key, identity):
             return any(self.roles.get(row['source_id']) == role and row['event'] == event
                        and row['identities'].get(key) == identity for row in observations)
@@ -253,9 +262,6 @@ class EditCapture:
         for identity in models:
             if not seen('gateway', 'sandbox.model_upstream', 'model_request_id', identity):
                 missing.add('missing_original_gateway_request')
-        if not any(self.roles.get(row['source_id']) == 'api' and row['event'] == 'http.server.end'
-                   and row['data'].get('status') == 202 for row in observations):
-            missing.add('missing_original_http_admission')
         grouped = defaultdict(list)
         for row in observations:
             if row['event'].startswith(('tool.', 'mcp.')):
@@ -377,21 +383,21 @@ class EditCapture:
         source_refs = [{'source_id': row['source_id']} for row in collection['sources']]
         claim = {'schema_version': 1, 'collection_scope': 'distributed', 'identities': {'conversation_id': cid},
             'process_logs': {'complete': complete, 'sources': source_refs,
-                'phases': POLICY['log_phases'], 'phase_refs': {phase: [row['sha256'] for row in collection['observations']
+                'phases': self.policy['log_phases'], 'phase_refs': {phase: [row['sha256'] for row in collection['observations']
                     if row.get('phase') == phase and row['identities'].get('conversation_id') == cid][:32]
-                    for phase in POLICY['log_phases']}, 'errors': []},
+                    for phase in self.policy['log_phases']}, 'errors': []},
             'tool_routing': {'complete': complete, 'sources': source_refs, 'mode': 'agent', 'calls': calls, 'checks': checks}}
         if len(json.dumps(claim).encode()) > 96 * 1024:
             missing.add('tool_claim_byte_limit')
             claim['process_logs']['complete'] = False
             claim['tool_routing'].update(complete=False, calls=[])
-        gate = evaluate_collected({'selector': self.selector, 'acceptance_policy': POLICY}, claim, collection)
+        gate = evaluate_collected({'selector': self.selector, 'acceptance_policy': self.policy}, claim, collection)
         reasons = sorted(set(gate['reasons']) | missing | violations)
         status = 'failed' if violations or gate['status'] == 'failed' else 'needs_review' if reasons else 'passed'
         report = {**gate, 'status': status, 'reasons': reasons,
                   'service_coverage': {role: refs[:16] for role, refs in coverage.items()},
                   'service_observation_counts': {role: len(refs) for role, refs in coverage.items()},
-                  'service_roles': self.roles, 'policy': POLICY,
+                  'service_roles': self.roles, 'policy': self.policy,
                   'sandbox_calls': sum(map(len, sandbox_calls.values())), 'director_calls': len(director_calls),
                   'director_model_requests': director_models,
                   'owned_error_count': len(owned_errors), 'owned_error_refs': [row['sha256'] for row in owned_errors[:100]],

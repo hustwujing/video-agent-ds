@@ -7745,10 +7745,11 @@
           "submission",
           "execution",
           "delivery",
-          "cleanup"
+          "cleanup",
+          "verification"
         ],
         "expected_errors": [],
-        "agent_required": false,
+        "agent_required": true,
         "required_reviews": [
           "process_logs",
           "tool_routing"

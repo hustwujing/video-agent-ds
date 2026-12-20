@@ -1291,6 +1291,9 @@ def build():
             case['acceptance_policy'].update(V6_WORKFLOW_POLICY)
         if case['suite_command']=='tests/run_real_v6_video_acceptance.py':
             case['acceptance_policy'].update(V6_VIDEO_POLICY)
+        if case['selector']=='director_agent_custom_work_continuation':
+            case['acceptance_policy']['agent_required'] = True
+            case['acceptance_policy']['log_phases'].append('verification')
         if case['suite_command']=='tests/run_real_upload_edit.py':
             case['acceptance_policy'].update(REAL_EDIT_POLICY)
             if 'video' in case.get('suite_args',[]):

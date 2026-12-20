@@ -159,6 +159,62 @@ class EditProcessEvidence(unittest.TestCase):
         self.events['media'].append(event)
         return event
 
+    def seeded(self):
+        from seeded_edit_capture import SeededEditCapture, SELECTOR
+        self.capture.capture.finish()
+        self.capture = SeededEditCapture(list(self.paths.items()), self.root / 'seed', SELECTOR, emit_stdout=False)
+        self.capture.preflight()
+        self.events['api'] = []
+        callback = self.continuation()
+        self.capture.snapshot = self.snapshot
+        self.snapshot['original_user'] = TID
+        for phase in ('submission','delivery','cleanup'):
+            self.capture._emit(CID, 'case.assertion', phase=phase, outcome='completed')
+        return callback
+
+    def test_only_sql_seeded_case_uses_the_journal_instead_of_http(self):
+        self.seeded()
+        report, _ = self.finish()
+        self.assertEqual(report['status'], 'passed', report['reasons'])
+        self.assertEqual(report['service_observation_counts']['api'], 0)
+        self.assertEqual(report['policy']['log_phases'], ['submission','execution','delivery','cleanup','verification'])
+
+    def test_seeded_only_removes_the_exact_handed_off_fixture(self):
+        from types import SimpleNamespace
+        from seeded_edit_capture import check_handoff
+        self.continuation()
+        seed = '0' * 32
+        ops = [dict(operation=name,state='received') for name in
+               ('create_fixture','prepare_workspace','handoff_seed','enqueue_user')]
+        ops[2]['receipt'] = dict(tid=seed,seed_released=True)
+        ops[3].update(receipt={'turn_id':TID},arguments={'cid':CID,'source':'user'})
+        journal = SimpleNamespace(verify=lambda case: None,blocked=False,state=dict(operations=ops))
+        case = dict(cid=CID,tid=seed,_seed=journal)
+        self.snapshot['turns'].insert(0, {**self.snapshot['turns'][0],'id':seed})
+        turns = [dict(row,source=kind) for row,kind in zip(self.snapshot['turns'],('user','user','media'))]
+        def check():
+            return check_handoff(case,turns,self.snapshot['jobs'],self.snapshot)
+        self.assertEqual(check(), TID)
+        for item,field,value in [(journal.state,'operations',ops[:-1]),(ops[3],'state','unknown'),
+                                  (ops[3]['receipt'],'turn_id',seed),(turns[2],'source','user'),
+                                  (self.snapshot['jobs'][0],'turn_id',seed),(turns[0],'status','running')]:
+            with patch.dict(item,{field:value}), self.assertRaises(ValueError):
+                check()
+
+    def test_seeded_sandbox_rejects_missing_callback(self):
+        callback = self.seeded()
+        self.events['media'].remove(callback)
+        self.assertIn('missing_original_sandbox_callback', self.finish()[0]['reasons'])
+
+    def test_ordinary_upload_still_needs_http(self):
+        self.events['api'] = []
+        self.assertIn('missing_original_http_admission', self.finish()[0]['reasons'])
+
+    def test_seeded_sandbox_rejects_duplicate_dispatch(self):
+        self.seeded()
+        self.events['dsh'].extend(self.call('mcp','run_sandbox_task','other',conversation_id=CID,turn_id=TID))
+        self.assertIn('missing_unique_original_user_dispatch', self.finish()[0]['reasons'])
+
     def test_media_completion_enqueues_exact_owned_continuation(self):
         self.continuation()
         report, _ = self.finish()
