@@ -12,7 +12,7 @@ from pathlib import Path
 import tempfile
 
 from v6_video_acceptance import (SELECTORS, VideoAudit, MediaPoolProof, continuation_binding, digest,
-                                media_file, original_receipt, require, MAX_MEDIA_BYTES)
+                                frozen_parameters, media_file, original_receipt, require, MAX_MEDIA_BYTES)
 
 
 def load_journal(path):
@@ -342,11 +342,13 @@ def workflow_class():
                 params_path = original_file(params_path)
                 params = json.loads(params_path.read_text())
                 require(params.get('duration') == expected, 'Prepared supplier duration differs')
+                frozen = frozen_parameters(receipt, take, params, jid, key, sid)
                 attempt.update(provider_request_key=key, provider_task_id=row['task_id'], artifact=artifact,
+                               workspace_params={'sha256': digest(params_path), 'size': params_path.stat().st_size},
                                wire_expected={'job_id': jid, 'request_key': key, 'task_id': row['task_id'],
                                               'duration': expected, 'generate_type': params['generate_type'],
                                               'ref_images': params.get('ref_images', []),
-                                              'params_sha256': digest(params_path), 'params_bytes': params_path.stat().st_size})
+                                              **frozen})
                 if shot.get('continue_from_shot'):
                     parent = next(item for item in state['video_shots'] if item['shot_id'] == shot['continue_from_shot'])
                     parent_take = selected_take(parent)

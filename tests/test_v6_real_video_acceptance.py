@@ -16,7 +16,7 @@ from unittest.mock import Mock, patch
 from run_real_v6_video_acceptance import (load_journal, main, pending_child, require_original_lookup,
                                          save_lookup_receipt, workflow_class)
 from v6_video_acceptance import (SELECTORS, VideoAudit, MediaPoolProof, continuation_binding, digest,
-                                media_file, original_receipt, wire_evidence)
+                                frozen_parameters, media_file, original_receipt, wire_evidence)
 
 
 class VideoAcceptanceContract(unittest.TestCase):
@@ -231,6 +231,39 @@ class VideoAcceptanceContract(unittest.TestCase):
                 self.verify_receipt([{**self.receipt, key: value}])
         with self.assertRaisesRegex(ValueError, 'Exactly one'):
             self.verify_receipt([self.receipt, self.receipt])
+
+    def test_wire_digest_uses_the_original_frozen_cli_file(self):
+        from functools import partial
+        from shared import generation_inputs, provider
+        from shared.objects import ObjectStore
+        job, shot = 'a' * 32, 'shot_01'
+        key = provider.request_key(job, 'video', shot, 'primary')
+        params = {'ref_images': ['图一', '图二'], 'generate_type': 'ref2v', 'duration': 5}
+        workspace = self.root / 'planned.json'
+        workspace.write_text(json.dumps(params, ensure_ascii=False, indent=2))
+        command = ['updream', 'generate', 'video', '--model', 'owned', '--prompt', '花瓶',
+                   '--params-json', str(workspace)]
+        self.enterContext(patch.dict(os.environ, {'XIAOBAI_S3_BUCKET': ''}))
+        store = ObjectStore()
+        store.local = self.root / 'objects'
+        with generation_inputs.prepared(command, job, key, 'video', shot, 'primary',
+                                        store=store, directory=self.root) as (ref, frozen):
+            sent = Path(frozen[frozen.index('--params-json') + 1]).read_bytes()
+        self.assertNotEqual(sent, workspace.read_bytes())
+        receipt = {'generation_input_ref': ref}
+        take = dict(receipt, model='owned', submitted_prompt='花瓶')
+        restore = partial(generation_inputs.restore, store=store, directory=self.root)
+        with patch.object(generation_inputs, 'restore', restore):
+            proof = frozen_parameters(receipt, take, params, job, key, shot)
+            self.assertEqual(proof, dict(params_bytes=len(sent), params_sha256=hashlib.sha256(sent).hexdigest()))
+            for changed in (dict(params, duration=6), dict(params, ref_images=['图二', '图一']), None):
+                with self.assertRaises(ValueError):
+                    frozen_parameters(receipt, take, changed, job, key, shot)
+            for changed in (dict(take, model='other'), dict(take, submitted_prompt='other'), {}):
+                with self.assertRaises(ValueError):
+                    frozen_parameters(receipt, changed, params, job, key, shot)
+            with self.assertRaises(ValueError):
+                frozen_parameters(receipt, take, params, job, key, 'shot_02')
 
     def test_actual_wire_requires_original_command_parameters_and_acceptance(self):
         self.assertTrue(wire_evidence(self.records(), [self.expected])['complete'])

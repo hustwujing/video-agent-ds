@@ -68,6 +68,28 @@ def continuation_binding(binding, receipt, parent_take, source_path, tail_path):
             'take_id': parent_take['take_id'], 'task_id': parent_take['task_id']}
 
 
+def frozen_parameters(receipt, take, workspace_params, job_id, request_key, shot_id):
+    """Reproduce the exact params file written by generation_inputs.prepared."""
+    from shared import generation_inputs
+    ref = receipt.get('generation_input_ref')
+    require(isinstance(ref, dict) and ref and ref == take.get('generation_input_ref'),
+            'Original frozen input reference differs or is missing')
+    body = generation_inputs.restore(ref, job_id, request_key, 'video', shot_id, 'primary')
+    params = body['params']
+    require(body['model'] == take.get('model') and body['prompt'] == take.get('submitted_prompt'),
+            'Original frozen model or prompt differs from the Take')
+    require(isinstance(params, dict) and isinstance(workspace_params, dict),
+            'Missing original video parameters')
+
+    def encode(value):
+        return json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False).encode('utf-8')
+
+    raw = encode(params)
+    require(0 < len(raw) <= 1024**2 and raw == encode(workspace_params),
+            'Workspace parameters differ from the frozen request')
+    return {'params_sha256': hashlib.sha256(raw).hexdigest(), 'params_bytes': len(raw)}
+
+
 def wire_evidence(records, expected):
     """Match actual INFO invocation hashes, immutable parameters and original acceptance.
 
