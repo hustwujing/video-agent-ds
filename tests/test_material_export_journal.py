@@ -83,6 +83,39 @@ class ExportJournal(unittest.TestCase):
         self.assertFalse(claim['acceptance']['process_logs']['complete'])
         self.assertFalse(claim['acceptance']['tool_routing']['complete'])
 
+    def test_live_ingress_preserves_registration_cookie_path(self):
+        from run_real_material_exports import export_base
+        seen = []
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+            def do_POST(self):
+                seen.append(self.path)
+                self.send_response(201)
+                self.send_header('Set-Cookie', 'xiaobai_session=fixture; HttpOnly; Path=/studio/')
+                self.end_headers()
+            def do_GET(self):
+                seen.append(self.path)
+                self.send_response(200 if self.headers.get('Cookie') == 'xiaobai_session=fixture' else 401)
+                self.end_headers()
+        with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            self.addCleanup(thread.join, 2)
+            try:
+                base = 'http://127.0.0.1:%d/studio/' % server.server_port
+                with patch.dict(os.environ, XIAOBAI_REAL_FRONTEND=base):
+                    client = ExportClient()
+                    client.export_base = export_base()
+                    client.call('POST', '/api/register', {})
+                    client.call('GET', '/api/library/items')
+                self.assertEqual(seen, ['/studio/api/register', '/studio/api/library/items'])
+                with patch.dict(os.environ, XIAOBAI_REAL_FRONTEND='http://unsafe.invalid/studio'):
+                    with self.assertRaises(ValueError):
+                        export_base()
+            finally:
+                server.shutdown()
+
     def test_total_http_deadline_stops_trickled_headers_and_body_without_retry(self):
         for phase in ('headers','body'):
             calls=[]

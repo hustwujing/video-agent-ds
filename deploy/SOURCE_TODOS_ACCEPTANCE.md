@@ -22,7 +22,7 @@
 | online-analysis2、online-query1、online-refine1 | 上传原片或读取原报告，未选外部原片或调用图片筛选。视觉传输新增可选参数仅由图片筛选显式设置，缺省请求已做回环核验 |
 | post-identity1 | 恢复已有 BOSS 图片、换图、审图事务、API、实际工具和工作区预检。原工作区快照测试保留 |
 | video-estimate1 | 720p 和 2K 报价、模型和图片规格。仅计追源范围内的 ID |
-| export-ceiling1 | 6000 项实际本地归档、限额和越界，旧 3175 项用例不计入追源 |
+| export-ceiling1、export-bytes2 | 按 20 和 32 GiB 两种字节预算实际本地归档 6000 项，验证 6001 项拒绝。旧 3175 项用例不计入追源 |
 | paid-design4 | 原图与确认完成，采集期间另有一条无法独立归属的 405，原过程失败保留 |
 | paid-design_video1 | 独立图生视频通过，原 720p 估价偏高，后续交付用例验证新估价 |
 | paid-delivery2 | 首次因合片配置修改导致原选图确认失效。修复后新会话通过 |
@@ -413,5 +413,5 @@
 | RM-TODOS-INDEX-010 | 新增 | `test_weekly_schedule_does_not_rebuild_for_an_ordinary_release` | 通过 | post-index | a209bab3 | 3 | 12 |
 | RM-TODOS-INDEX-011 | 新增 | `test_optional_embeddings_cross_instance_dedup_and_rebuild_identity` | 通过 | post-index | a209bab3 | 4 | 14 |
 | RM-NEXT-QUOTE-003 | 新增 | `test_original_character_must_bind_design_before_image_quote` | 通过 | video-estimate1 | 49110433 | 0 | 2 |
-| RM-V6-MATERIAL-EXPORT-LIMIT-002 | 新增 | `test_6000_export_at_limit_and_6001_admission_rejection` | 通过 | export-ceiling1 | 788ad5a6 | 2 | 14 |
+| RM-V6-MATERIAL-EXPORT-LIMIT-002 | 新增 | `test_6000_export_at_limit_and_6001_admission_rejection` | 通过 | export-bytes2 | 2c0e30dc | 2 | 14 |
 | RM-TODOS-DESIGN-REVIEW-020 | 新增 | `test_post_patch_preserves_bos_design_until_bytes_change` | 通过 | post-identity1 | 788ad5a6 | 0 | 12 |

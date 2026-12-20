@@ -893,6 +893,13 @@ Nginx 检查。最终请求键、任务号、Take、选图字节均保持一致�
 线程、远程调用或 SQL。API、DSH、网关、Indexer 的服务行为不变。独立验收同时检查
 原任务、原 SQL 终态、归档字节和旧凭证的拒绝回执。详见[原导出验收](V6_LIVE_EXPORT_ACCEPTANCE.md)。
 
+### R86 真实导出上线前复核
+
+online-export1 在注册后首次查素材被拒绝，API 原因为 session_missing。没有原导出
+请求或在途转存。保留原账号和失败证据，修复了验收客户端的部署子路径。全库 5326 个
+package_ref 合计 25.47 GiB，超出原先 20 GiB 限制。部署参数、两槽磁盘预留和验证边界
+见[原包字节预算](V6_MATERIAL_EXPORT_LIMIT.md)。
+
 ## M01–M16 完整验收台账
 
 回查此前过程证据还发现 design-review-native-inbox.log 的 SDK 输出管道未关闭警告。

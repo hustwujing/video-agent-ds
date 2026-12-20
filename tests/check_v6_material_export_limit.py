@@ -40,16 +40,16 @@ CURRENT_POLICY = {'agent_required': False, 'expected_errors': [
 
 class MaterialExportLimit(ExportFixture):
     def test_3175_export_exact_batches_and_5001_admission_rejection(self):
-        self.check_export(2000, 3175, 5000)
+        self.check_export(2000, 3175, 5000, 20)
 
     def test_6000_export_at_limit_and_6001_admission_rejection(self):
-        self.check_export(5000, 6000, 6000)
+        self.check_export(5000, 6000, 6000, 32)
 
-    def check_export(self, old_limit, total, limit):
+    def check_export(self, old_limit, total, limit, source_gib):
         previous_umask = os.umask(0o077)
         self.addCleanup(os.umask, previous_umask)
         settings = {'XIAOBAI_LIBRARY_MAX_ITEMS': str(limit),
-                    'XIAOBAI_LIBRARY_EXPORT_MAX_BYTES': str(20*1024**3),
+                    'XIAOBAI_LIBRARY_EXPORT_MAX_BYTES': str(source_gib*1024**3),
                     'XIAOBAI_LIBRARY_EXPORT_BATCH_SIZE': '64',
                     'XIAOBAI_LIBRARY_EXPORT_BATCH_PAUSE_MS': '500',
                     'XIAOBAI_LIBRARY_EXPORT_TIMEOUT_SECONDS': '3600',
@@ -130,11 +130,10 @@ class MaterialExportLimit(ExportFixture):
                 original_sleep(seconds)
                 pauses.append(time.monotonic()-started)
             def build_and_verify():
-                # Exercise the real cross-process disk reservation, unchanged
-                # 20 GiB source budget and per-item directory allowance.
+                # Verify each deployment budget including its per-item allowance.
                 with worker.workspace() as (folder, _):
                     reservation = int((folder/'.lease').read_text())
-                    self.assertEqual(reservation, 3*(20*1024**3+limit*2048+1024**2))
+                    self.assertEqual(reservation, 3*(source_gib*1024**3+limit*2048+1024**2))
                     with patch.object(db, 'tx', observed_tx), patch.object(exports, 'source_page', page), \
                             patch.object(worker.time, 'sleep', pause):
                         worker.build(job, folder)

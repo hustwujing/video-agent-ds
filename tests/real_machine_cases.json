@@ -46044,7 +46044,8 @@
         "no_duplicate_side_effects"
       ],
       "suite_args": [
-        "MaterialExportLimit"
+        "MaterialExportLimit.test_3175_export_exact_batches_and_5001_admission_rejection",
+        "-v"
       ],
       "evidence_scope": "owned MySQL and actual local archive; 3175 items, bounded batches and 5001 item admission refusal; no production rows or cloud availability claim",
       "acceptance_policy": {
@@ -64900,7 +64901,8 @@
         "no_duplicate_side_effects"
       ],
       "suite_args": [
-        "MaterialExportLimit"
+        "MaterialExportLimit.test_6000_export_at_limit_and_6001_admission_rejection",
+        "-v"
       ],
       "evidence_scope": "owned MySQL and actual local archive with 6000 items, old cap and 6001 item refusal; no production rows or cloud availability claim",
       "acceptance_policy": {

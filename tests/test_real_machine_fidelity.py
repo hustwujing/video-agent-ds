@@ -18,6 +18,10 @@ class RealMachineFidelity(unittest.TestCase):
         self.assertFalse(SOURCE_TODOS_EXTENSIONS - selected)
         from scripts.build_real_machine_manifest import isolated_extension
         isolated = [c for c in group if isolated_extension(c)]
+        limits = [case for case in cases if case['suite_command']=='tests/check_v6_material_export_limit.py']
+        self.assertEqual(len(limits), 2)
+        for case in limits:
+            self.assertEqual(case['suite_args'], ['MaterialExportLimit.' + case['selector'], '-v'])
         self.assertEqual(len(isolated), 11)
         self.assertIn('RM-NEXT-QUOTE-003', {case['id'] for case in isolated})
         for case in isolated:

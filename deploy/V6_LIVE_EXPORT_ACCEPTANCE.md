@@ -65,3 +65,12 @@ PYTHONPATH=.:tests:dsh-worker:edit-worker .venv/bin/python tests/check_live_expo
 Run selected and all serially, each with a new exclusive output path and full private runner stdout preservation. Preserve and inspect any original failure before starting the other scope. Do not automatically rerun on timeout, unknown submission, capacity rejection, download failure or incomplete cleanup. The selected case has two export jobs and four full archive reads (Python/browser downloads plus both independent delivery checks); all has one job and two full reads. These operations read existing material packages and consume object-store/API bandwidth, but do not invoke generation models or produce new material versions.
 
 A private prepared launcher must bind the exact deployed source, actual role-log files, unique output, free-space/configuration preflight and case policy. The private preparation is not evidence that the live cases ran. Record the independent verdict for each scope after the deployed check.
+
+## Shared ingress for live clients
+
+The first selected check at 2c0e30d registered the fixture and stopped on session_missing before
+any export intent. The direct backend URL was outside the cookie path. Its original evidence
+and owner are retained. Python, Chromium, download checks and original logout now use the same
+XIAOBAI_REAL_FRONTEND prefix, defaulting to the loopback Nginx deployment. No cookie path is widened.
+A local HTTP regression verifies a cookie scoped to a subdirectory. The current full-library size
+and service budget are recorded in [V6 material export limit](V6_MATERIAL_EXPORT_LIMIT.md).

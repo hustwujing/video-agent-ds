@@ -155,7 +155,7 @@ def call_once(client, method, path, body=None, *, expected=(200, 201, 202), time
     raw = None if body is None else json.dumps(body).encode()
     if raw is not None and len(raw) > 65536:
         raise ValueError('API request exceeds limit')
-    request = urllib.request.Request(BASE + path, data=raw, method=method,
+    request = urllib.request.Request(getattr(client, 'export_base', BASE) + path, data=raw, method=method,
                                      headers={'Content-Type': 'application/json'} if raw is not None else {})
     with http_deadline(timeout):
         try:
@@ -253,7 +253,7 @@ def cleanup(journal, client, *, receipt=None):
         original.cookies = CookieJar()
         from urllib.parse import urlsplit
         from run_real_user_chaos_matrix import BASE
-        host = urlsplit(BASE).hostname
+        host = urlsplit(getattr(client, 'export_base', BASE)).hostname
         original.cookies.set_cookie(Cookie(0, 'xiaobai_session', token, None, False, host, False, False,
                                           '/', True, False, None, True, None, None, {}))
         status, _ = call_once(original, 'GET', '/api/library/exports?page_size=1',

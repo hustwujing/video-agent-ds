@@ -21,7 +21,19 @@ from shared.objects import ObjectStore, boss_public_origin
 from shared.errors import OperationError
 from shared.storage_budget import require_data_path
 from shared.runtime_config import value
-from run_real_user_chaos_matrix import Client, BASE
+from run_real_user_chaos_matrix import Client
+
+
+def export_base():
+    # Both clients use the same ingress prefix so CookieJar enforces the deployed cookie path.
+    from urllib.parse import urlsplit
+    base = os.getenv('XIAOBAI_REAL_FRONTEND', 'http://127.0.0.1/updream-video-agent-ds').rstrip('/')
+    parsed = urlsplit(base)
+    if (parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username is not None
+            or parsed.password is not None or parsed.query or parsed.fragment
+            or (parsed.scheme == 'http' and parsed.hostname not in ('127.0.0.1', 'localhost', '::1'))):
+        raise ValueError('Unsafe export acceptance origin')
+    return base
 
 
 def check_delivery(client,uid,key):
@@ -44,7 +56,7 @@ def check_delivery(client,uid,key):
         def redirect_request(self,*args,**kwargs):return None
     opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(client.cookies),NoRedirect())
     for method in ('GET','HEAD'):
-        request=urllib.request.Request(BASE+'/api/library/exports/'+key+'/download',method=method)
+        request=urllib.request.Request(client.export_base+'/api/library/exports/'+key+'/download',method=method)
         try:
             with http_deadline(30):opener.open(request,timeout=30)
         except urllib.error.HTTPError as response:
@@ -86,7 +98,9 @@ def _run(scope, output, journal, evidence):
     report={'scope':scope,'passed':False,'business_passed':False,'cleanup_complete':False,
             'fidelity':'end_to_end_no_mock','process_status':'needs_review',
             'resource_bounds':journal.state['resource_bounds']}
-    client=ExportClient();username=journal.credentials['username']
+    client = ExportClient()
+    client.export_base = export_base()
+    username = journal.credentials['username']
     job_key=None;uid=None
     output.parent.mkdir(parents=True,exist_ok=True)
     def save():
@@ -128,7 +142,7 @@ def _run(scope, output, journal, evidence):
         initial=db.decode(exports.get(uid,job_key)['result_ref'])
         report['initial_download_storage']=initial.get('storage','host_s3')
         # CookieJar sends cookies only to their matching origin on redirects.
-        request=urllib.request.Request(BASE+'/api/library/exports/'+job_key+'/download')
+        request=urllib.request.Request(client.export_base+'/api/library/exports/'+job_key+'/download')
         archive_path=output.with_suffix('.zip');sha=hashlib.sha256();size=0;limit=report['resource_bounds']['archive_limit']
         started=time.monotonic()
         with http_deadline(1800),client.opener.open(request,timeout=60) as response,archive_path.open('xb') as file:
@@ -180,7 +194,7 @@ def _run(scope, output, journal, evidence):
             # Exercise the public static deployment and actual browser actions,
             # using only this owned account's short-lived session.
             environment={**os.environ,'EXPORT_TEST_PRIVATE_DIR':str(journal.directory),
-                'EXPORT_TEST_MAX_BYTES':str(limit),
+                'EXPORT_TEST_MAX_BYTES':str(limit), 'XIAOBAI_REAL_FRONTEND':client.export_base,
                 'EXPORT_TEST_JOB':job_key,'EXPORT_TEST_SCREENSHOT':str(output.with_suffix('.png'))}
             result=evidence.call('browser_original_export_and_download',
                 lambda:run_process(browser_command(limit),

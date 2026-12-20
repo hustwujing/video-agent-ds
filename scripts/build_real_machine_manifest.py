@@ -78,6 +78,8 @@ def preserve_case_ids(cases):
         if (case['suite_command']=='tests/check_v4_preview_tools.py' and not args
                 and case['selector']=='test_inventory_keeps_frozen_previews_after_card_archival'):
             args=('PreviewTools.' + case['selector'], '-v')
+        if case['suite_command']=='tests/check_v6_material_export_limit.py' and args==('MaterialExportLimit',):
+            args=('MaterialExportLimit.' + case['selector'], '-v')
         if (isolated := isolated_extension(case)) and not args:
             args = tuple(isolated)
         return (case['suite_command'],case['selector'],args)
@@ -1313,6 +1315,7 @@ def build():
         if case['suite_command']=='tests/check_provider_deletion.py':
             case['acceptance_policy'].update(PROVIDER_DELETION_POLICIES[case['selector']])
         if case['suite_command']=='tests/check_v6_material_export_limit.py':
+            case['suite_args'] = ['MaterialExportLimit.' + case['selector'], '-v']
             if case['selector']=='test_6000_export_at_limit_and_6001_admission_rejection':
                 case['acceptance_policy'].update(CURRENT_EXPORT_LIMIT_POLICY)
                 case['source']='owned MySQL and actual local archive with 6000 items, old cap and 6001 item refusal'
