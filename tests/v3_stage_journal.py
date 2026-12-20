@@ -44,8 +44,15 @@ def wall_deadline(seconds=TOTAL_SECONDS):
         signal.signal(signal.SIGALRM, previous)
 
 
+def selected_stages(without_public_discovery):
+    if type(without_public_discovery) is not bool:
+        raise ValueError('Invalid stage selection')
+    return tuple(s for s in SELECTORS if not without_public_discovery or s != 'adapter_reference_discover_real')
+
+
 class StageJournal:
-    def __init__(self, output, original, limits):
+    def __init__(self, output, original, limits, *, without_public_discovery=False):
+        self.selectors = selected_stages(without_public_discovery)
         original = identity(original)
         data = Path(DATA).resolve()
         if output is None:
@@ -66,7 +73,7 @@ class StageJournal:
         self.blocked = False
         self.audit = None
         self.report = {'status': 'running', 'passed': False, 'original_identity': original,
-                       'limits': limits, 'stages': [], 'operations': [], 'cleanup_complete': False,
+                       'limits': limits, 'planned_stages': list(self.selectors), 'stages': [], 'operations': [], 'cleanup_complete': False,
                        'replay': 'forbidden; interrupted identities require independent reconciliation',
                        'process_acceptance': 'needs_review; business evidence is not a process claim'}
         self.save(first=True)
@@ -102,7 +109,7 @@ class StageJournal:
         return self.blocked or any(row['status'] != 'returned' for row in self.report['operations'])
 
     def start(self, selector):
-        if self.blocked or self.report['status'] != 'running' or len(self.report['stages']) >= len(SELECTORS) or selector != SELECTORS[len(self.report['stages'])]:
+        if self.blocked or self.report['status'] != 'running' or len(self.report['stages']) >= len(self.selectors) or selector != self.selectors[len(self.report['stages'])]:
             raise RuntimeError('Stage order or journal fence rejected')
         if self.report['stages'] and not self.report['stages'][-1].get('business_passed'):
             raise RuntimeError('Previous stage did not complete')
@@ -167,7 +174,7 @@ class StageJournal:
             cleanup_error = caught
             self.report['cleanup_error_type'] = type(caught).__name__
         complete = (error is None and cleanup_error is None and self.report['cleanup_complete']
-                    and len(self.report['stages']) == len(SELECTORS)
+                    and len(self.report['stages']) == len(self.selectors)
                     and all(row['business_passed'] for row in self.report['stages']))
         claims = {}
         if self.audit:
@@ -175,7 +182,7 @@ class StageJournal:
                 with wall_deadline(60):
                     claims = self.audit.close(self.report, complete)
                 if complete:
-                    if tuple(claims) != SELECTORS:
+                    if tuple(claims) != self.selectors:
                         raise ValueError('Missing original stage proofs')
                     self.report['process_acceptance'] = 'submitted for independent runner verification'
             except BaseException as caught:

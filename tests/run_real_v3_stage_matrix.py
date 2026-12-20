@@ -186,14 +186,21 @@ def main(argv=None):
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output',type=Path,help='New report in an owned private DATA directory; existing files are refused')
     parser.add_argument('--process-log',action='append',default=[],type=Path)
+    parser.add_argument('--without-public-discovery',action='store_true',
+                        help='Run only the nine stages independent of public search. No discovery receipt is emitted.')
     args=parser.parse_args(argv)
     require_enabled()
     uid,cid,tid,lease=(db.ident() for _ in range(4))
     original={'uid':uid,'cid':cid,'tid':tid,'lease':lease,'username':'real-material-'+uid[:12]}
-    journal=StageJournal(args.output,original,stage_limits())
+    limits = stage_limits()
+    if args.without_public_discovery:
+        limits['media_submissions']['reference_discover'] = 0
+        limits['discovery_model_calls'] = 0
+        limits['discovery_output_tokens'] = 0
+    journal=StageJournal(args.output,original,limits,without_public_discovery=args.without_public_discovery)
     from v3_stage_capture import StageCapture, measurements, reported
     if args.process_log:
-        journal.audit=StageCapture(args.process_log,journal.output)
+        journal.audit=StageCapture(args.process_log,journal.output,without_public_discovery=args.without_public_discovery)
     def cli(command,*pos,**options):
         return journal.observed(command[0],lambda:run_cli(command,*pos,**options))
     print(json.dumps({'event':'stage_matrix.evidence','output':str(journal.output)}),flush=True)
@@ -274,12 +281,13 @@ def main(argv=None):
         video_jid,video_result=submit_and_wait(case,'video_read',run_id,{'asset_id':asset_id,'mode':'understand','expected_character_count':1,'title':'真实视频理解'},journal)
         results.append(journal.record('adapter_video_read_real',job_id=video_jid,result_keys=sorted(video_result)[:12]))
 
-        current='adapter_reference_discover_real'
-        journal.start(current)
-        new_turn(case,'查找手势控舞公开视频参考',journal)
-        discover_jid,discover=submit_and_wait(case,'reference_discover','',{'query':'手势控舞','scope':'bilibili','max_candidates':3,'title':'真实参考发现'},journal)
-        results.append(journal.record('adapter_reference_discover_real',job_id=discover_jid,
-                                      candidates=len(discover.get('video_candidates') or []),**discovery_evidence(discover)))
+        if not args.without_public_discovery:
+            current='adapter_reference_discover_real'
+            journal.start(current)
+            new_turn(case,'查找手势控舞公开视频参考',journal)
+            discover_jid,discover=submit_and_wait(case,'reference_discover','',{'query':'手势控舞','scope':'bilibili','max_candidates':3,'title':'真实参考发现'},journal)
+            results.append(journal.record('adapter_reference_discover_real',job_id=discover_jid,
+                                          candidates=len(discover.get('video_candidates') or []),**discovery_evidence(discover)))
 
         current='adapter_reference_analyze_real'
         journal.start(current)

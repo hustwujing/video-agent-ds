@@ -35,8 +35,9 @@ class StageProof(unittest.TestCase):
         cases = [c for c in json.loads((root/'tests/real_machine_cases.json').read_text())['cases']
                  if c['selector'] in SELECTORS]
         self.assertEqual(len(cases),10)
-        for wrong in ('','job','cleanup'):
-            with self.subTest(wrong=wrong),tempfile.TemporaryDirectory() as d, \
+        from itertools import product
+        for wrong, short in product(('', 'job', 'cleanup'), (False, True)):
+            with self.subTest(wrong=wrong, short=short),tempfile.TemporaryDirectory() as d, \
                     patch('v3_stage_capture.MediaPoolProof') as pool,patch('v3_stage_journal.DATA',Path(d)):
                 folder=Path(d)
                 (folder/'logs').mkdir()
@@ -51,19 +52,22 @@ class StageProof(unittest.TestCase):
                 outer.add_source('process_output')
                 capture=FileLogCapture(logs,outer)
                 original=dict(uid='1'*32,cid='2'*32,tid='3'*32,lease='4'*32,username='real-material-'+'1'*12)
-                journal=StageJournal(folder/'receipt.json',original,{})
-                audit=journal.audit=StageCapture(logs,journal.output)
+                journal=StageJournal(folder/'receipt.json',original,{},without_public_discovery=short)
+                audit=journal.audit=StageCapture(logs,journal.output,without_public_discovery=short)
                 out=io.StringIO()
                 with redirect_stdout(out):
                     jobs=[]
-                    for i,selector in enumerate(SELECTORS):
+                    self.assertEqual(len(journal.selectors), 9 if short else 10)
+                    self.assertEqual(journal.selectors, audit.selectors)
+                    self.assertEqual(audit.jobs, ('video_read','reference_analyze','agent_edit') if short else JOBS)
+                    for i,selector in enumerate(journal.selectors):
                         journal.start(selector)
                         if i<len(LOCAL):
                             for cmd in LOCAL[i]:
                                 journal.observed(cmd,lambda:{'ok':True})
                             journal.record(selector,checked=True)
                             continue
-                        kind=JOBS[i-len(LOCAL)]
+                        kind=audit.jobs[i-len(LOCAL)]
                         tid,jid=str(i)*32,str(i+1).rjust(32,'0')
                         jobs.append(dict(id=jid,turn_id=tid,conversation_id=original['cid'],kind=kind,status='completed'))
                         journal.invoke('media_submit',dict(tid=tid,kind=kind),lambda:dict(job_id=jid),lambda r:r)
@@ -88,6 +92,9 @@ class StageProof(unittest.TestCase):
                     self.assertNotIn('"acceptance"',out.getvalue())
                     continue
                 for case in cases:
+                    if short and case['selector']=='adapter_reference_discover_real':
+                        self.assertNotIn(case['selector'],out.getvalue())
+                        continue
                     claim=evidence_record(case['selector'],out.getvalue())
                     gate=evaluate_collected(case,claim,outer.report())
                     self.assertEqual(gate['status'],'passed',(case['id'],gate))

@@ -9,7 +9,7 @@ from seeded_sandbox_receipts import verified_tools
 from shared import db
 from shared.runtime_config import value
 from shared.settings import DATA
-from v3_stage_journal import SELECTORS
+from v3_stage_journal import SELECTORS, selected_stages
 from v6_video_acceptance import MAX_MEDIA_BYTES, MediaPoolProof, VideoAudit
 
 LOCAL = (
@@ -43,7 +43,9 @@ def reported(result, expected):
 
 
 class StageCapture(VideoAudit):
-    def __init__(self, logs, output):
+    def __init__(self, logs, output, *, without_public_discovery=False):
+        self.selectors = selected_stages(without_public_discovery)
+        self.jobs = tuple(k for k in JOBS if not without_public_discovery or k != 'reference_discover')
         paths = [Path(p).resolve() for p in logs]
         pool = MediaPoolProof(DATA,paths,value('MEDIA_WORKER_COUNT'))
         self.media = 'service_log_' + str(paths.index(pool.log.resolve()))
@@ -71,16 +73,16 @@ class StageCapture(VideoAudit):
     def check(self, report):
         jobs = self.snapshot['jobs']
         cid = report['original_identity']['cid']
-        if (self.snapshot['conversation_id']!=cid or [j['kind'] for j in jobs]!=list(JOBS)
-                or self.snapshot['providers'] or len({j['turn_id'] for j in jobs})!=len(JOBS)
-                or len({j['id'] for j in jobs})!=len(JOBS)):
+        if (self.snapshot['conversation_id']!=cid or [j['kind'] for j in jobs]!=list(self.jobs)
+                or self.snapshot['providers'] or len({j['turn_id'] for j in jobs})!=len(self.jobs)
+                or len({j['id'] for j in jobs})!=len(self.jobs)):
             raise ValueError('Unexpected stage job inventory or paid submission')
         rows = self.collector.observations
         operations = [op for op in report['operations'] if op['operation']=='media_submit']
-        if len(operations)!=len(JOBS):
+        if len(operations)!=len(self.jobs):
             raise ValueError('Stage submission count differs from SQL')
         for i, stage in enumerate(report['stages']):
-            selector = SELECTORS[i]
+            selector = self.selectors[i]
             ids,calls = self.stages[selector]
             expected = LOCAL[i] if i<len(LOCAL) else ('media.submit',)
             if (stage['case']!=selector or not stage['business_passed']
@@ -118,7 +120,7 @@ class StageCapture(VideoAudit):
             raise ValueError('Incomplete original stage observations')
         sources = [dict(source_id=key) for key in self.collector.sources]
         claims = {}
-        for selector in SELECTORS:
+        for selector in self.selectors:
             self.selector = selector
             ids,calls = self.stages[selector]
             phases = {name:[self.emit('case.phase',ids,phase=name,outcome='completed',result_count=1)]
