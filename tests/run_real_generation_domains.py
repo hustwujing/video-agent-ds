@@ -351,21 +351,35 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--max-credits', type=credit_limit, required=True,
                         help='Total quoted-credit ceiling across all stages; failures never refund it automatically')
+    parser.add_argument('--process-log', type=Path, action='append')
     args = parser.parse_args()
     require_enabled()
     flow = Canary(args.case, args.output, max_credits=args.max_credits)
+    capture = None
+    if args.process_log:
+        from generation_domain_capture import DomainCapture
+        capture = DomainCapture(flow, args.process_log)
+
+    def generate(domain, phase):
+        if capture:
+            capture.generate(domain, phase)
+        else:
+            flow.generate(domain, phase, max_credits=flow.remaining_credits())
+
+    success = False
     try:
         flow.start()
         flow.compile()
         if args.case in {'image', 'image_then_video', 'image_repair', 'image_parallel_chain'}:
-            flow.generate('image', 'design', max_credits=flow.remaining_credits())
+            generate('image', 'design')
         if args.case in {'video', 'image_then_video', 'video_repair', 'duration_audio', 'native_bgm', 'native_subtitles', 'retimed_video'}:
-            flow.generate('video', 'smoke', max_credits=flow.remaining_credits())
+            generate('video', 'smoke')
         if args.case == 'image_repair':
-            flow.generate('image', 'repair', max_credits=flow.remaining_credits())
+            generate('image', 'repair')
         if args.case == 'video_repair':
-            flow.generate('video', 'repair', max_credits=flow.remaining_credits())
+            generate('video', 'repair')
         flow.finish()
+        success = True
     except Exception as error:
         flow.report.update(error_type=type(error).__name__, error=str(error)[:2000],
                            cleanup='retained_for_reconciliation')
@@ -374,6 +388,15 @@ def main():
         except Exception as journal_error:
             error.add_note('Failure journal was not durably saved: ' + type(journal_error).__name__)
         raise
+    finally:
+        if capture:
+            primary = sys.exc_info()[1]
+            try:
+                capture.close_capture(success)
+            except Exception as error:
+                if not primary:
+                    raise
+                primary.add_note('Process capture incomplete: ' + type(error).__name__)
 
 
 if __name__ == '__main__':
