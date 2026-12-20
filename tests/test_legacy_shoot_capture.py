@@ -191,6 +191,21 @@ class ShootProofTests(unittest.TestCase):
             with patch.dict(fixtures[0],cleanup_complete=False):
                 self.assertFalse(audit.verify(result,rows))
 
+    def test_sandbox_receipt_persisted_before_cleanup_or_process_review(self):
+        from seeded_sandbox_receipts import SandboxCapture
+        audit = SandboxCapture.__new__(SandboxCapture)
+        snapshot = dict(conversation_id='owned',executions=[])
+        with tempfile.TemporaryDirectory() as folder, patch('real_edit_acceptance.sql_snapshot',return_value=snapshot):
+            audit.directory = Path(folder)
+            path = audit.directory/'sql.json'
+            with self.assertRaises(ValueError):
+                audit.save_snapshot('foreign')
+            self.assertFalse(path.exists())
+            audit.save_snapshot('owned')
+            with self.assertRaises(FileExistsError):
+                audit.save_snapshot('owned')
+            self.assertEqual(snapshot, json.loads(path.read_bytes()))
+
     def test_active_sandbox_only_accepts_original_unfinished_tool(self):
         from seeded_sandbox_receipts import SandboxCapture
         import os

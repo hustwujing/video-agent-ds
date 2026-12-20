@@ -316,6 +316,10 @@ class ObjectStore:
                     elif entry.is_file(follow_symlinks=False) and not entry.name.startswith('.'):
                         paths.append(Path(entry.path))
                         if len(paths)>maximum:raise ValueError('Workspace snapshot file limit exceeded')
+        if portable:
+            # owner_exec maps XDG_CACHE_HOME here. Enforce scan and symlink
+            # limits above, then omit runtime caches before hashing or upload.
+            paths = [p for p in paths if p.relative_to(root).parts[:2] != ('home', '.cache')]
         paths.sort()
         @contextmanager
         def content(path, relative):

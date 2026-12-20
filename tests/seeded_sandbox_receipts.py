@@ -122,6 +122,14 @@ def verified_tools(rows, snapshot, jid, media_source, gateway_source):
 
 
 class SandboxCapture(ShootCapture):
+    def save_snapshot(self, cid):
+        from real_edit_acceptance import sql_snapshot
+        snapshot = sql_snapshot(cid)
+        if snapshot['conversation_id'] != cid:
+            raise ValueError('Original sandbox conversation changed before cleanup')
+        _save(self.directory/'sql.json', snapshot)
+        self.snapshot = snapshot
+
     def running_tool(self, case, jid):
         # Observe only the captured inode without moving the collection cursor.
         _,_,fd,start,_ = next(item for item in self.capture.files if item[0]==self.media_source)
@@ -192,7 +200,6 @@ class SandboxCapture(ShootCapture):
             return False
         gateway = 'service_log_' + str(self.logs.index((self.pool.data/'logs/model-gateway.log').resolve()))
         self.calls.extend(verified_tools(rows,self.snapshot,jid,self.media_source,gateway))
-        _save(self.directory/'sql.json',self.snapshot)
         started = attempt['active_tool']
         starts = [r for r in rows if r['event']=='tool.start' and r['source_id']==self.media_source
                   and r['identities'].get('call_id')==started['call_id']]

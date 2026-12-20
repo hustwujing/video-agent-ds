@@ -126,6 +126,10 @@ class SnapshotBounds(unittest.TestCase):
         from shared.objects import WORKSPACE
         path=self.root/'runs'/'_research'/'index.json';path.parent.mkdir(parents=True)
         path.write_text(json.dumps({'path':str(self.root/'runs'/'video.mp4')}))
+        cache='home/.cache/Microsoft/DeveloperTools/.onnxruntime/deviceid'
+        device=self.root/cache
+        device.parent.mkdir(parents=True)
+        device.write_bytes(b'old')
         captured={}
         def upload(path,**kwargs):
             captured['body']=path.read_text()
@@ -133,8 +137,19 @@ class SnapshotBounds(unittest.TestCase):
         self.store.put.side_effect=upload
         previous=self.store.snapshot(self.root,portable=True)
         self.assertIn(WORKSPACE,captured['body'])
-        (self.root/'new').write_bytes(b'new')
+        self.assertNotIn(cache,previous)
+        previous[cache]=digest(device)
+        device.write_bytes(b'new session')
+        (self.root/'runs/_research/new').write_bytes(b'new')
         result=self.store.snapshot(self.root,portable=True,previous=previous,max_changes=1)
+        self.assertNotIn(cache,result)
+        from shared.media_workspace import merge
+        merged,changes=merge(previous,previous|result,previous)
+        self.assertEqual(merged[cache],previous[cache])
+        self.assertEqual(set(changes),{'runs/_research/new'})
+        from shared.media_workspace import Conflict
+        with self.assertRaisesRegex(Conflict,'media_workspace_path_forbidden'):
+            merge(previous,previous|result|{'home/.cache-other/file':digest(device)},previous)
         self.assertEqual(result['runs/_research/index.json'],previous['runs/_research/index.json'])
 
     def test_changed_after_preflight_is_refused_before_storage_write(self):

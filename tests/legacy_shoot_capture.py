@@ -198,7 +198,8 @@ class ShootCapture(VideoAudit):
         pool = self.pool_receipt()
         (self.directory / 'media-pool.json').write_text(json.dumps(pool))
         rows = self.collector.observations
-        checked = (pool['complete'] and not self.collector.missing and not any(r['signals'] for r in rows)
+        signals = [r for r in rows if r['signals']]
+        checked = (pool['complete'] and not self.collector.missing and not signals
                    and self.verify(result, rows))
         attempts = self.budget.report['attempts'][self.offset:]
         sandbox = self.selector.startswith('paid_edit_')
@@ -226,7 +227,15 @@ class ShootCapture(VideoAudit):
         (self.directory / 'review.json').write_text(json.dumps(dict(claim=claim,collection=self.collector.report())))
         print(json.dumps(dict(result,acceptance=runner_claim(claim))),flush=True)
         if not checked:
-            raise ValueError('Paid generation evidence incomplete; preserve originals without replay')
+            if signals:
+                source = signals[0]
+                status = source['data'].get('status')
+                event = source['event'] if source['event'] == 'http.server.end' else 'process'
+                raise ValueError(f'Unresolved process signals: {len(signals)}, first={event}, '
+                                 f'status={status if type(status) is int else "unknown"}')
+            if self.collector.missing or not pool['complete']:
+                raise ValueError('Incomplete original service logs or worker inventory')
+            raise ValueError('Original paid task, tool, delivery or cleanup receipts did not match')
 
 
 def run_verified(budget, selector, logs, action):

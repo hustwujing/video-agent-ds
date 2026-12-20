@@ -258,8 +258,7 @@ def sandbox_case(selector,*,restart=False,update=False,budget):
         expected='第二版剪辑计划已完成' if update else '第一版剪辑计划已完成'
         text_verified=task.get('status')=='completed' and expected==(task.get('summary') or '').strip().rstrip('。')
         if budget.audit:
-            from real_edit_acceptance import sql_snapshot
-            budget.audit.snapshot=sql_snapshot(case['cid'])
+            budget.audit.save_snapshot(case['cid'])
             if not text_verified:
                 raise ValueError('Missing expected original text delivery for this revision')
         return {'case':selector,'passed':True,'job_id':jid,'sandbox_id':started['sandbox_id'],'updates':revisions,
