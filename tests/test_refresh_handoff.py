@@ -125,6 +125,10 @@ class Binding(unittest.TestCase):
             _refresh_spec('media',request,dict(args,research_group_id='c'*32))
         self.assertEqual(_refresh_spec('user',dict(interaction_refresh=ctx),args),args)
         self.assertEqual(_refresh_spec('media',dict(result=dict(interaction_refresh=ctx)),args),args)
+        for key in ('gate_type', 'media_modality', 'selection_mode', 'run_id'):
+            with self.assertRaisesRegex(ValueError, key + '.*refresh_spec') as caught:
+                _refresh_spec('media', request, dict(args, **{key: 'untrusted-value'}))
+            self.assertNotIn('untrusted-value', str(caught.exception))
         clarify = dict(gate_type='clarify_choice',title='补充信息')
         self.assertEqual(_refresh_spec('media',dict(interaction_refresh=ctx,result={'images':[]}),clarify),clarify)
         with self.assertRaisesRegex(ValueError,'刷新'):

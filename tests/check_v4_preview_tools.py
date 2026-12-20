@@ -20,12 +20,16 @@ class PreviewTools(lab.RealMySQL):
     tool = fixture.PostAudioTools.tool
 
     def setUp(self):
-        fixture.PostAudioTools.setUp(self)
+        self.prepare_preview()
         if self._testMethodName != 'test_inventory_keeps_frozen_previews_after_card_archival':
             self.trace = self.enterContext(DirectToolEvidence(
                 self._testMethodName, {'conversation_id':self.cid, 'turn_id':self.tid}))
             self.cards = []
             self.transfers = []
+
+    def prepare_preview(self):
+        """Shared scene only. Each caller owns one evidence collector."""
+        fixture.PostAudioTools.setUp(self)
         self.templates = self.folder / 'templates'
         from check_catalog_selection import CatalogSelection
         CatalogSelection.material(self,(self.cid,self.uid,self.tid,self.lease),'char_test')
@@ -137,15 +141,18 @@ class PreviewTools(lab.RealMySQL):
         self.trace.assertion('original_identity_preserved',identity)
 
     def card(self, token, modality='image', **extra):
+        return self.ask(lambda: self.create_preview_card(token, modality, **extra))
+
+    def create_preview_card(self, token, modality='image', **extra):
         if token.startswith('research_img:'):
             from shared.research_selection import record_completion
             with db.tx() as cur:
                 record_completion(cur,{'id':db.ident(),'conversation_id':self.cid,'turn_id':self.tid,
                     'kind':'image_search','payload':{'task_type':'character_art'}},{'images':[{'ref_token':token}]})
         with library_paths.bound(self.templates):
-            return self.ask(lambda: self.tool(db.ident()).ask_user({'gate_type':'catalog_assets' if token.startswith('char:') else 'reference_select',
+            return self.tool(db.ident()).ask_user({'gate_type':'catalog_assets' if token.startswith('char:') else 'reference_select',
                 'selection_mode':'multi' if token.startswith('char:') else 'single','title':'选择参考',
-                'media_modality':modality, 'options':[{'id':'a','label':'参考一','ref_token':token}], **extra}))
+                'media_modality':modality, 'options':[{'id':'a','label':'参考一','ref_token':token}], **extra})
 
     def publish_workspace(self):
         from shared.workspace_projection import replace
@@ -156,6 +163,10 @@ class PreviewTools(lab.RealMySQL):
             replace(cur, self.cid, manifest)
 
     def verify_bytes(self, card, expected, index=0, media_type='image/png'):
+        self.check_preview_bytes(card, expected, index, media_type, trace=self.trace)
+        self.transfers.append((card['id'],card['revision'],index,len(expected)))
+
+    def check_preview_bytes(self, card, expected, index=0, media_type='image/png', *, trace=None):
         from fastapi import FastAPI
         from fastapi.testclient import TestClient
         from api.auth import owner
@@ -173,7 +184,9 @@ class PreviewTools(lab.RealMySQL):
                                                   else 'preview_not_found',error_phase='preview_read',
                                                   side_effect_state='none',reason='preview_request_rejected')
                     return summary
-                return self.trace.call('preview.'+name,invoke,summarize,injection_point=self._testMethodName)
+                if trace is None:
+                    return invoke()
+                return trace.call('preview.'+name,invoke,summarize,injection_point=self._testMethodName)
 
             result = transfer('get',lambda: client.get('/'+path))
             self.assertEqual(result.status_code, 200, result.text[:200] if result.status_code != 200 else '')
@@ -189,7 +202,6 @@ class PreviewTools(lab.RealMySQL):
             app.dependency_overrides[owner] = lambda: db.ident()
             foreign = transfer('foreign',lambda: client.get('/'+path))
             self.assertEqual(foreign.status_code,404)
-            self.transfers.append((card['id'],card['revision'],index,len(result.content)))
 
     def test_character_frozen_preview_survives_original_file_change(self):
         original = self.art.read_bytes(); card = self.card('char:char_test')

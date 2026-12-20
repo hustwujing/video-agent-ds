@@ -115,7 +115,7 @@ def exercise(work, evidence):
     previous = dict(os.environ)
     try:
         PreviewTools.setUpClass(); database = True
-        fixture = PreviewTools(); fixture.setUp()
+        fixture = PreviewTools(); fixture.prepare_preview()
         ScriptTools.seed(fixture)
         replacement = seed_replacement(fixture)
         storage = HTTPServices()
@@ -162,7 +162,7 @@ def exercise(work, evidence):
         def card_result(card):
             return {'result_category': card['gate_type'], 'result_revision': card['revision']}
 
-        first = evidence.call('ask_user', lambda: fixture.card('char:char_test', allow_refresh=True,
+        first = evidence.call('ask_user', lambda: fixture.create_preview_card('char:char_test', allow_refresh=True,
                                                                allow_custom=True, allow_upload=True), card_result)
         # The seed turn is fixture setup, not a queue claim. Every subsequent
         # continuation is claimed and finished through the production protocol.
@@ -218,7 +218,7 @@ http {{ include /etc/nginx/mime.types; access_log off;
                     tool = fixture.tool('step-'+phase)
                     if phase == 'refresh':
                         # Refresh response increments revision before the new choices.
-                        result = evidence.call('ask_user', lambda: fixture.card(
+                        result = evidence.call('ask_user', lambda: fixture.create_preview_card(
                             'char:char_replacement', allow_refresh=True, allow_custom=True,
                             allow_upload=True, refresh_of=first['id'], expected_revision=2), card_result)
                     elif phase == 'select':

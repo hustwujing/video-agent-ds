@@ -272,7 +272,7 @@ def _refresh_spec(source, request, args):
         raise ValueError('刷新编号或版本与原卡片不一致，请按当前刷新请求更新')
     for key in ('gate_type', 'media_modality', 'selection_mode', 'run_id'):
         if key in spec and spec[key] != original.get(key):
-            raise ValueError('刷新不能改变卡片类型或所属方案')
+            raise ValueError(f'刷新不能改变原卡片的 {key}，请沿用 refresh_spec 中的值，未设置则省略')
     for key in ('media_modality', 'selection_mode', 'run_id', 'allow_refresh', 'allow_custom', 'allow_upload'):
         if key in original:
             spec.setdefault(key, original[key])

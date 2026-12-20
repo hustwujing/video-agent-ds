@@ -17,7 +17,7 @@ class DesignReviewTools(OwnedRedis,lab.RealMySQL):
     tearDownClass=classmethod(fixture.CatalogSelectionTools.tearDownClass.__func__)
     setUp=fixture.CatalogSelectionTools.setUp
     tool=fixture.CatalogSelectionTools.tool
-    verify_bytes=preview.PreviewTools.verify_bytes
+    verify_bytes=preview.PreviewTools.check_preview_bytes
 
     def prepared(self):
         state=GenerationScope.state(self);state['run_id']=self.run

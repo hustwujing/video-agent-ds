@@ -14,10 +14,10 @@ from shared import accounts, db, interaction_media
 
 class CharacterAudio(lab.RealMySQL):
     tool = preview.PreviewTools.tool
-    card = preview.PreviewTools.card
+    card = preview.PreviewTools.create_preview_card
 
     def setUp(self):
-        preview.PreviewTools.setUp(self)
+        preview.PreviewTools.prepare_preview(self)
         self.voice = self.art.parent / 'voice.wav'
         with wave.open(str(self.voice), 'wb') as f:
             f.setnchannels(1); f.setsampwidth(2); f.setframerate(8000)

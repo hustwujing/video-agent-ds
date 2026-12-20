@@ -29,10 +29,10 @@ class CatalogSelectionTools(OwnedRedis,lab.RealMySQL):
 
     tool=plans.PostAudioTools.tool
     workspace=plans.PostAudioTools.workspace
-    card=preview.PreviewTools.card
+    card=preview.PreviewTools.create_preview_card
 
     def setUp(self):
-        preview.PreviewTools.setUp(self)
+        preview.PreviewTools.prepare_preview(self)
         self.enterContext(patch.dict(os.environ,{'XIAOBAI_REDIS_URL':self.redis_url,
                           'XIAOBAI_REDIS_PREFIX':'catalog-tool:'+db.ident()+':','XIAOBAI_QUEUE_OWNER_LIMIT':'16'}))
         from core.loader import load_adapter_policy
