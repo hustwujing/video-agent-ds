@@ -86,7 +86,9 @@ def research_evidence(expected):
                                              injection_point=case._testMethodName)
                     return invoke
                 owners={'media':media,'interactions':interactions,'research':research,'process':subprocess,'queue':db}
-                for label,module in (('historical','migrate_final_protocol'),('v4','migrate_v4'),('storyboards','migrate_storyboards')):
+                for label,module in (('historical','migrate_final_protocol'),('v4','migrate_v4'),
+                                     ('storyboards','migrate_storyboards'),('dispatch','convert_reference_dispatch'),
+                                     ('catalog','convert_catalog_selection'),('design','convert_design_reviews')):
                     if any(name.startswith(label+'.') for name in expected):
                         import importlib
                         owners[label]=importlib.import_module('scripts.'+module)

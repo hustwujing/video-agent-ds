@@ -6,6 +6,7 @@ import check_remaining_db_risks as fixtures
 import check_v6_research_migration as research_fixture
 from scripts import migrate_final_protocol as historical, migrate_v4 as v4
 from scripts import migrate_storyboards as storyboards, migrate_research_selection as research
+from scripts import convert_catalog_selection, convert_design_reviews, convert_reference_dispatch
 from shared import db, maintenance, v4_schema
 from v6_research_hooks import research_evidence
 
@@ -26,7 +27,8 @@ class HistoricalMigration(unittest.TestCase):
             cur.execute('DELETE FROM runtime_protocol_state')
         return identities
 
-    @research_evidence({'historical.apply':2,'storyboards.apply':1,'migration.apply':1,'schema.require_ready':2})
+    @research_evidence({'historical.apply':2,'storyboards.apply':1,'migration.apply':1,'schema.require_ready':2,
+                        'dispatch.run':1,'catalog.run':1,'design.run':1})
     def test_historical_stage_preserves_all_original_columns_and_v6_runs_outside(self):
         cid,_,answered,pending=self.old_stage()
         with maintenance.offline(test_database=True):
@@ -41,7 +43,16 @@ class HistoricalMigration(unittest.TestCase):
                 cur.execute('SELECT state FROM interaction_gates WHERE gate_id=%s',(pending,));self.assertEqual(cur.fetchone()['state'],'pending')
             with self.assertRaisesRegex(RuntimeError,'table migration required'):v4_schema.require_ready()
             storyboards.apply();result=research.apply()
-            self.assertTrue(result['preservation']['original_columns_verified']);v4_schema.require_ready()
+            self.assertTrue(result['preservation']['original_columns_verified'])
+            # This fixture starts with the current tables, but removes all protocol markers.
+            conversions = (convert_reference_dispatch, convert_catalog_selection, convert_design_reviews)
+            for conversion in conversions:
+                conversion.mark('building')
+            for conversion in conversions:
+                conversion.run()
+            for conversion in conversions:
+                conversion.mark('ready')
+            v4_schema.require_ready()
             with db.tx() as cur:
                 cur.execute('SELECT state FROM interaction_gates WHERE gate_id=%s',(pending,));self.assertEqual(cur.fetchone()['state'],'expired')
                 cur.execute('SELECT state FROM interaction_gates WHERE gate_id=%s',(answered,));self.assertEqual(cur.fetchone()['state'],'answered')

@@ -150,6 +150,8 @@ class SearchWaveCancellation(unittest.TestCase):
         # scheduler, futures and SQL cancellation fence execute unchanged.
         result={'parsed':{'sources':[],'opened_pages':[]},'pj':{},'canonical_title':'测试原片',
                 'aliases':[],'original_audio':'','summary':'明确候选','facts':[],
+                # Explicit video evidence is required before a speculative follow-up can run.
+                'has_strong_video_evidence':True,
                 'disambig':[{'title':'测试原片版本一'}],'bili_details':[]}
         def search(*args,**kwargs):
             self.work('B');self.cancel();return [{'bvid':'BV1111111111'}]
