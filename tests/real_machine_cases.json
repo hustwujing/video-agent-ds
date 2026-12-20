@@ -13651,7 +13651,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "append_conflict",
+            "phase": "inbox",
+            "injection_point": "test_busy_append_is_idempotent_and_reaches_next_step_before_turn_ends",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -14069,7 +14080,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "media_job_failed",
+            "phase": "media",
+            "injection_point": "test_completed_failed_missing_and_foreign_jobs_keep_truth",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -14109,7 +14131,28 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "lease_lost",
+            "phase": "ownership",
+            "injection_point": "test_expired_director_lease_and_cancelled_turn_cannot_request_cancel",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          },
+          {
+            "code": "turn_cancelled",
+            "phase": "cancellation",
+            "injection_point": "test_expired_director_lease_and_cancelled_turn_cannot_request_cancel",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

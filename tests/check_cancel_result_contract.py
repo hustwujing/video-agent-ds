@@ -10,13 +10,87 @@ from shared import db, media
 from shared.errors import Cancelled
 from shared.settings import DATA
 from tools import Tools
+from scripts.real_machine_hooks import DirectToolEvidence
 
 
 class CancelResultContract(lab.RealMySQL):
+    def setUp(self):
+        self.trace = self.enterContext(DirectToolEvidence(self._testMethodName,{'execution_id':db.ident()}))
+        self.owned = {}
+        self.requests = []
+
+    def request(self, context, op, arguments):
+        def invoke():
+            self.requests.append((context.cid,arguments['job_id']))
+            return context.call(op,arguments)
+
+        def classify(error):
+            if isinstance(error,Cancelled):
+                return dict(error_code='turn_cancelled',error_phase='cancellation',reason='turn_cancelled')
+            if isinstance(error,db.LeaseLost):
+                return dict(error_code='lease_lost',error_phase='ownership',reason='lease_lost')
+            return {}
+
+        return self.trace.call(op, invoke, lambda reply:dict(result_category=reply['status'],
+            result_count=int(reply['status']!='closed')),failure=classify,injection_point=self._testMethodName)
+
+    def settle(self, job, **options):
+        return self.trace.call('media.finish',lambda: media.finish(job,**options),
+            lambda status:dict(result_category='settled_'+status,result_count=1),
+            injection_point=self._testMethodName)
+
+    def tearDown(self):
+        counts = {
+            'test_running_cancellation_returns_pending_until_worker_settles':(2,2,2,2),
+            'test_two_connections_repeat_cancel_once_and_hold_quota':(2,0,1,1),
+            'test_queued_cancel_is_terminal_and_repeat_keeps_one_event':(2,0,0,1),
+            'test_completed_failed_missing_and_foreign_jobs_keep_truth':(5,0,2,1),
+            'test_expired_director_lease_and_cancelled_turn_cannot_request_cancel':(2,0,0,0),
+        }
+        normal,sandbox,finished,cancelled = counts[self._testMethodName]
+
+        def route():
+            names = [row['name'] for row in self.trace.calls]
+            self.assertCountEqual(names,['cancel_job']*normal+['cancel_sandbox_task']*sandbox+
+                                  ['media.finish']*finished)
+            self.assertEqual(len(self.requests),normal+sandbox)
+            return dict(result_count=len(names),expected_count=normal+sandbox+finished)
+
+        def identity():
+            matched = 0
+            with db.tx() as cur:
+                for jid,(cid,tid) in self.owned.items():
+                    cur.execute('SELECT conversation_id,turn_id FROM media_jobs WHERE id=%s LIMIT 1',(jid,))
+                    row = cur.fetchone()
+                    self.assertEqual((row['conversation_id'],row['turn_id']),(cid,tid))
+                    self.assertIn((cid,jid),self.requests)
+                    matched += 1
+            self.assertGreater(matched,0)
+            return dict(matched_count=matched)
+
+        def unique():
+            terminal = 0
+            for jid,(cid,_) in self.owned.items():
+                row = self.state({'conversation_id':cid,'id':jid})
+                self.assertEqual(len(row['events']),len(set(row['events'])))
+                self.assertEqual(row['running_count'],0)
+                if row['status']=='cancelled':
+                    terminal += 1
+                    self.assertIn('job.cancelled',row['events'])
+                else:
+                    self.assertEqual(row['events'],[])
+            self.assertEqual(terminal,cancelled)
+            return dict(result_count=terminal,expected_count=cancelled)
+
+        self.trace.assertion('dedicated_tools_first',route)
+        self.trace.assertion('original_identity_preserved',identity)
+        self.trace.assertion('no_duplicate_side_effects',unique)
+
     def fixture(self, *, kind='video_read', claim=True):
         uid, cid, tid, lease = self.conversation(lease=True)
         self.raw_turn(uid, cid, tid, status='running')
         jid = self.raw_job(uid, cid, tid, kind=kind)
+        self.owned[jid] = (cid,tid)
         self.addCleanup(self.cleanup_job, cid, jid)
         if claim:
             job = media.claim('editing', admission=True)
@@ -60,13 +134,13 @@ class CancelResultContract(lab.RealMySQL):
         for kind, tool in (('video_read', 'cancel_job'), ('agent_edit', 'cancel_sandbox_task')):
             with self.subTest(kind=kind):
                 context, job = self.fixture(kind=kind)
-                self.assert_pending(context.call(tool, {'job_id': job['id']}))
+                self.assert_pending(self.request(context, tool, {'job_id': job['id']}))
                 pending = self.state(job)
                 self.assertEqual((pending['status'], pending['lease'], pending['running_count']),
                                  ('running', job['lease'], 1))
                 self.assertIsNotNone(pending['cancel_requested'])
-                self.assertEqual(media.finish(job, result={'ok': True}, clean=True), 'cancelled')
-                ended = context.call(tool, {'job_id': job['id']})
+                self.assertEqual(self.settle(job, result={'ok': True}, clean=True), 'cancelled')
+                ended = self.request(context, tool, {'job_id': job['id']})
                 self.assertEqual((ended['status'], ended['message']), ('cancelled', '任务已取消'))
                 self.assertEqual(self.state(job)['running_count'], 0)
 
@@ -76,7 +150,7 @@ class CancelResultContract(lab.RealMySQL):
         barrier = Barrier(2)
         def cancel(worker):
             barrier.wait(timeout=5)
-            return worker.call('cancel_job', {'job_id': job['id']})
+            return self.request(worker, 'cancel_job', {'job_id': job['id']})
         with ThreadPoolExecutor(max_workers=2) as pool:
             futures = [pool.submit(cancel, worker) for worker in (context, second)]
             for future in futures:
@@ -84,16 +158,16 @@ class CancelResultContract(lab.RealMySQL):
         pending = self.state(job)
         self.assertEqual(pending['events'], ['job.cancel_requested'])
         self.assertEqual(pending['running_count'], 1)
-        self.assertEqual(media.finish(job, result={'ok': True}, clean=True), 'cancelled')
+        self.assertEqual(self.settle(job, result={'ok': True}, clean=True), 'cancelled')
         self.assertEqual(self.state(job)['running_count'], 0)
 
     def test_queued_cancel_is_terminal_and_repeat_keeps_one_event(self):
         context, job = self.fixture(claim=False)
-        first = context.call('cancel_job', {'job_id': job['id']})
+        first = self.request(context, 'cancel_job', {'job_id': job['id']})
         self.assertEqual(first['status'], 'cancelled')
         self.assertEqual(first['message'], '任务已取消')
         self.assertIn('不证明', first['guidance'])
-        self.assertEqual(context.call('cancel_job', {'job_id': job['id']}), first)
+        self.assertEqual(self.request(context, 'cancel_job', {'job_id': job['id']}), first)
         state = self.state(job)
         self.assertEqual(state['status'], 'cancelled')
         self.assertEqual(state['events'], ['job.cancelled'])
@@ -102,17 +176,17 @@ class CancelResultContract(lab.RealMySQL):
     def test_completed_failed_missing_and_foreign_jobs_keep_truth(self):
         for failed in (False, True):
             context, job = self.fixture()
-            status = media.finish(job, result={'ok': not failed}, failed=failed, clean=True)
-            result = context.call('cancel_job', {'job_id': job['id']})
+            status = self.settle(job, result={'ok': not failed}, failed=failed, clean=True)
+            result = self.request(context, 'cancel_job', {'job_id': job['id']})
             self.assertEqual(result['status'], status)
             self.assertIn('未改变原结果', result['guidance'])
             self.assertIsNone(self.state(job)['cancel_requested'])
         stranger, foreign = self.fixture(claim=False)
         for jid in (foreign['id'], db.ident()):
-            result = context.call('cancel_job', {'job_id': jid})
+            result = self.request(context, 'cancel_job', {'job_id': jid})
             self.assertEqual((result['status'], result['message']), ('closed', '没有可取消的任务'))
         self.assertIsNone(self.state(foreign)['cancel_requested'])
-        stranger.call('cancel_job', {'job_id': foreign['id']})
+        self.request(stranger, 'cancel_job', {'job_id': foreign['id']})
 
     def test_expired_director_lease_and_cancelled_turn_cannot_request_cancel(self):
         for expired in (False, True):
@@ -124,7 +198,7 @@ class CancelResultContract(lab.RealMySQL):
                 else:
                     cur.execute('UPDATE turns SET cancel_requested=NOW(6) WHERE id=%s', (context.turn,))
             with self.assertRaises(db.LeaseLost if expired else Cancelled):
-                context.call('cancel_job', {'job_id': job['id']})
+                self.request(context, 'cancel_job', {'job_id': job['id']})
             self.assertIsNone(self.state(job)['cancel_requested'])
             self.assertEqual(self.state(job)['events'], [])
 

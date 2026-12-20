@@ -280,6 +280,19 @@ def mcp_rules(selector):
 
 
 def rules(suite, selector):
+    if suite=='check_director_inbox_native' and selector=='test_busy_append_is_idempotent_and_reaches_next_step_before_turn_ends':
+        return [dict(code='append_conflict',phase='inbox',injection_point=selector,
+                     min_count=1,max_count=1,expected_data=dict(result_count=0))]
+
+    if suite == 'check_cancel_result_contract' and selector=='test_completed_failed_missing_and_foreign_jobs_keep_truth':
+        return [dict(code='media_job_failed',phase='media',injection_point=selector,
+                     min_count=1,max_count=1,expected_data=dict(result_count=0))]
+
+    if suite == 'check_cancel_result_contract' and selector=='test_expired_director_lease_and_cancelled_turn_cannot_request_cancel':
+        return [dict(code=code,phase=phase,injection_point=selector,min_count=1,max_count=1,
+                     expected_data=dict(result_count=0))
+                for code,phase in [('lease_lost','ownership'),('turn_cancelled','cancellation')]]
+
     if suite == 'check_v4_preview_tools':
         def exact(code,phase,count,**fields):
             return dict(code=code,phase=phase,injection_point=selector,min_count=count,max_count=count,**fields)

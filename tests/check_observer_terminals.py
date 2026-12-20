@@ -9,6 +9,7 @@ import unittest
 
 from check_real_machine_expansion import RealMySQL
 from shared import db
+from scripts.real_machine_hooks import DirectToolEvidence
 from shared.settings import DATA
 from shared.runtime_config import value
 
@@ -21,6 +22,9 @@ class ObserverTerminals(RealMySQL):
         self.state = Path(self.directory.name)/'cursor.json'
         self.uid,self.cid,self.tid,_ = self.conversation()
         self.raw_turn(self.uid,self.cid,self.tid)
+        self.trace = self.enterContext(DirectToolEvidence(self._testMethodName,
+            {'conversation_id':self.cid, 'turn_id':self.tid}))
+        self.samples = []
         # The suite shares one owned database. Drain prior test history through
         # real bounded pages before each case starts its own task transitions.
         for _ in range(10):
@@ -28,12 +32,55 @@ class ObserverTerminals(RealMySQL):
             if not snapshot.get('media_backlog') and not snapshot.get('turn_backlog'):break
         else:self.fail('Prior fixture history did not drain within the test bound')
 
+        self.baseline = len(self.samples)
+
     def observe(self):
-        run = subprocess.run([sys.executable, 'scripts/observe_active_conversations.py',
-                              '--output',str(self.output),'--state',str(self.state)],
-                             capture_output=True,text=True,timeout=30,env=os.environ)
-        self.assertEqual(run.returncode,0,run.stderr[-2000:])
-        return json.loads(self.output.read_text())
+        def invoke():
+            run = subprocess.run([sys.executable, 'scripts/observe_active_conversations.py',
+                                  '--output',str(self.output),'--state',str(self.state)],
+                                 capture_output=True,text=True,timeout=30,env=os.environ)
+            self.assertEqual(run.returncode,0,run.stderr[-2000:])
+            self.assertEqual(run.stderr.strip(),'')
+            summary = json.loads(run.stdout)
+            report = json.loads(self.output.read_text())
+            self.assertEqual(summary,{key:report[key] for key in summary})
+            checkpoint = json.loads(self.state.read_text())
+            self.assertEqual(checkpoint['version'],2)
+            self.samples.append((summary,checkpoint['last_terminal_media_pk'],checkpoint['last_turn_sequence']))
+            return report
+        return self.trace.call('observer.snapshot',invoke,lambda data:dict(result_category='snapshot',
+            result_count=data['new_terminal_media']+data['new_terminal_turns'],
+            resource_count=data['new_archived_unfinished_media']+data['new_archived_unfinished_turns']))
+
+    def tearDown(self):
+        def identity():
+            with db.tx() as cur:
+                cur.execute('SELECT conversation_id,owner_id FROM turns WHERE id=%s LIMIT 1',(self.tid,))
+                row = cur.fetchone()
+            self.assertEqual((row['conversation_id'],row['owner_id']),(self.cid,self.uid))
+            for index in (1,2):
+                cursors = [sample[index] for sample in self.samples]
+                self.assertEqual(cursors,sorted(cursors))
+            return dict(matched_count=len(self.samples))
+
+        def route():
+            self.assertGreater(len(self.samples),self.baseline)
+            self.assertEqual([call['name'] for call in self.trace.calls],['observer.snapshot']*len(self.samples))
+            return dict(result_count=len(self.samples),expected_count=len(self.trace.calls))
+
+        def unique():
+            summaries = [sample[0] for sample in self.samples[self.baseline:]]
+            self.assertEqual(len({s['observed_at'] for s in summaries}),len(summaries))
+            final = summaries[-1]
+            counts = [final[key] for key in ('new_terminal_media','new_terminal_turns',
+                      'new_archived_unfinished_media','new_archived_unfinished_turns')]
+            self.assertEqual(counts,[0]*4)
+            self.assertFalse(final['media_backlog'] or final['turn_backlog'])
+            return dict(result_count=sum(counts),matched_count=len(summaries))
+
+        self.trace.assertion('dedicated_tools_first',route)
+        self.trace.assertion('original_identity_preserved',identity)
+        self.trace.assertion('no_duplicate_side_effects',unique)
 
     def finish(self,jid,*,archived=False):
         with db.tx() as cur:
