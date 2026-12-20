@@ -147,10 +147,11 @@ SCHEMAS = [
             "expected_revision": INTEGER, "brief": STRING, "message": STRING, "answers": OBJECT,
             "feedback": STRING, "context": OBJECT, "script_task_id": STRING, "script_version": INTEGER,
             "reference_images": {"type": "array", "maxItems": 4, "items": OBJECT}}, ["action"]),
-    schema('script_writer_a2a', '编剧子 Agent 负责故事、场景与对白，不生成媒体。create 传 brief，production_mode 为 script 或 video。reply 补充回答，revise 传 feedback，局部润色另传 editable_line_ids；edit 不请求模型，dialogue_edits 精确改词，或 script_edits 修改 title/concept_direction/highlights 及 dialogue_ops。台词操作 op 为 update/delete/insert，绑定 line_id；新增另传原 scene_id、唯一新 line_id、text、slot_id、delivery，说话人须属于原稿，delivery 为 spoken/voiceover/inner_monologue。两种编辑补丁不能混用。to_video 传 video_specs。修改传 task_id 和准确 expected_revision。get 读当前或指定 artifact_version。只向主导演提问，结果未知不能重建或重发。',
+    schema('script_writer_a2a', '编剧不产媒体。create 用 brief，reply 补答，revise 用 feedback，局改加 editable_line_ids。edit 免模型，二选一：dialogue_edits 改词或 script_edits 改 title/concept_direction/highlights、dialogue_ops。op=update/delete/insert 绑定 line_id，新增用原 scene_id、新唯一 line_id、text、原角色 slot_id、delivery（spoken/voiceover/inner_monologue）。to_video 传 video_specs。修改带 task_id、expected_revision。get 读当前或指定 artifact_version。只问主导演，结果未知禁重建重发。',
            {'action': {'enum': ['create', 'reply', 'revise', 'edit', 'to_video', 'get']},
             'task_id': STRING, 'expected_revision': INTEGER, 'artifact_version': INTEGER,
-            'brief': OBJECT, 'message': STRING, 'answers': OBJECT, 'feedback': STRING,
+            'brief': {**OBJECT, 'description': 'intent 原需求，production_mode=script/video，needs_storyboard 布尔。must_keep 逐字列站位、谁对谁做什么、先后与声音要求，must_avoid 列禁项。原词 locked_dialogue:[{slot_id,text,delivery?}]。'},
+            'message': STRING, 'answers': OBJECT, 'feedback': STRING,
             'editable_line_ids': {'type': 'array', 'items': STRING, 'maxItems': 1024},
             'dialogue_edits': {'type': 'array', 'maxItems': 1024, 'items': {
                 'type': 'object', 'properties': {'line_id': STRING, 'text': STRING},

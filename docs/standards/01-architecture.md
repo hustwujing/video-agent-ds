@@ -106,3 +106,7 @@
 - 工作集达到队列上限、十万会话或十万素材时，内存、连接、磁盘和扫描量如何有界？
 
 相关现有说明：[容量](../../deploy/CAPACITY.md)、[任务协议](../../deploy/TASK_PROTOCOL.md)、[素材 V2](../../deploy/MATERIAL_LIBRARY_V2.md)。
+
+### 编剧委派的信息保真
+
+导演用 script_writer_a2a.create 传递 brief。intent 保留创作意图，must_keep 逐字保留用户指定的角色站位、动作施受方、方向、顺序及声音要求，must_avoid 记录禁项。用户锁定的台词用 locked_dialogue 按序记录角色、原文及已明确的发声方式。首次委派和补答都要保留原约束。导演仍须检查成稿并纠错，不能把自然语言约束当成已由宿主自动验证的硬条件。

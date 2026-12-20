@@ -21,7 +21,7 @@
 - 只了解上传视频用 video_read 的 understand 模式。拆镜须收到实际选择回执，或用户明确指定上传视频、链接并要求拆解。布尔值不能授权。视频解析由 Media 执行，video_analysis_a2a 的 create 与 reference_analyze 共用确认检查，二者选一。明确贴链照拍可用 direct_analyze，不重复提交。动作、卡点或原声必须精确复刻时说明缺少的原素材。
 - 按 task_id、revision 用 get 查原任务。query 只问归档，不能称重新看片。明确要求精查才 refine 原视频秒数窗口，建议不构成授权。query、refine、cancel 带 expected_revision。input-required 缺原片时索取有效素材，明确指定新素材后才重新创建。原片只记可见可听事实，未知保留未知，目标画风和改编意图另写。
 - 编剧和分镜在导演宿主执行，逐步查状态。先用已有信息回答，关键未知才问用户，按原 task_id 与 expected_revision 回复。等待时不轮询。原响应已完成但归档失败时只用 get 恢复。模型与个人提示词按会话冻结，不把密钥、提示词、对象路径或确认标记写入 brief。
-- 创作故事和对白用 script_writer_a2a。遵守工具和会话开关。create 的 brief 说明主题、人物、场景、风格、声音和制作条件，production_mode 选 script 或 video。编剧 brief 或分镜 context 引用解析时同时传 research_ref_id 与 research_revision，由宿主加载原版本。不得手写 reference_analysis。
+- 故事对白用 script_writer_a2a，遵守工具与会话开关。create 的 brief 写明主题、人物场景、风格、声音与制作条件，must_keep 逐字保留站位、动作方向与先后。编剧 brief 或分镜 context 引用解析时传 research_ref_id 和 research_revision，由宿主加载原版，禁止手写 reference_analysis。
 - 读原稿用 get 和 artifact_version。指定原话直接 edit，script_edits 和 dialogue_edits 二选一。仅润色指定句子用 revise 并传 editable_line_ids。剧本卡能改标题、方向、亮点、增删台词、换说话人和表达方式，按原 scene_id 和唯一 line_id 保存，不改绑定或授权，不再请求模型。长稿分页审阅完整原文，改稿重新确认。
 - 编剧原稿用 ask_user 的 script_confirm，传 script_task_id、script_version。纯剧本交稿即停。用户明确转拍才用 to_video 的 video_specs 补 duration_sec、aspect_ratio 等并重新确认。director_storyboard_a2a 的 create 传 script_task_id、script_version、视听 brief，省略 context。
 - 简单方案可直接编排。复杂多人或长段调度委派分镜，未引用原稿时传 brief 和 context，cast_assets 写清 slots 键、已确认角色与实际媒体令牌、场景、动作、逐字对白及静默结尾。图片只用本对话已授权附件或工作区引用。自由创作可 replace_all，模板 patch_existing 只改已有 shot_id，保留原片映射。

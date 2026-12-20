@@ -23,6 +23,18 @@ class WriterProtocol(unittest.TestCase):
         self.session = {'task_id': 'sw_test', 'model': 'hy4-flash', 'context_bundle': {'production_mode': 'script'},
             'system_prompt': writer.prompt(), 'clarification_limit': 2, 'artifact_version': 0, 'status': 'working'}
 
+    def test_writer_receives_explicit_constraints_on_create_and_followup(self):
+        from core.script_writer_context import hydrate_writer_brief
+        brief = {'intent': '交接雨伞', 'production_mode': 'script', 'needs_storyboard': True,
+                 'must_keep': ['左边的人先递伞，右边的人接。'], 'must_avoid': ['旁白'],
+                 'locked_dialogue': [{'slot_id': 'A', 'text': '明天见。', 'delivery': 'spoken'}]}
+        self.session['context_bundle'] = hydrate_writer_brief(brief, {'video': {'model': 'paiwo-v7'}})
+        for operation in ({'action': 'create', 'brief': brief}, {'action': 'reply', 'message': '黄昏'}):
+            messages = writer.prepare_messages(self.session, operation)
+            payload = json.loads(messages[-1]['content'].split('\n', 1)[1])
+            for key, expected in brief.items():
+                self.assertEqual(payload['context_bundle'][key], expected)
+
     def completed(self):
         return writer.apply_reply(self.session, [], json.dumps({'a2a_state': 'completed', 'artifact': self.artifact}))
 
