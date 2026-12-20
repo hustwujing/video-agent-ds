@@ -8,6 +8,7 @@ from time import monotonic
 from shared import db, scriptwriters as writer, director_model_requests as ledger, telemetry as obs
 from shared import storyboard_storage, storyboard_transport as transport
 from shared.child_progress import Progress
+from child_failure import task_guidance
 from shared.errors import Cancelled, OperationError, from_exception, safe_reason
 from shared.objects import ObjectStore
 from shared.runtime_config import value
@@ -253,6 +254,7 @@ class Runtime:
             if isinstance(error, Cancelled):
                 code, reason = 'scriptwriter_cancelled', '已停止本地编剧处理，原请求结果按已保存的回执保留'
             detail = writer.failure_record(code, reason, side_effect=effect, phase=phase)
+            detail['guidance'] = task_guidance(operation, detail)
             writer.fail(operation, code, unknown=effect == 'unknown', failure=detail)
             obs.event('script_writer.step_failed', level=logging.ERROR, task_id=operation['task_id'],
                 revision=operation['revision'], model_request_id=request_id, error_code=code,
@@ -260,4 +262,4 @@ class Runtime:
                 model_completed=effect == 'completed', **{key: val for key, val in observation.items() if key != 'side_effect_state'})
             if isinstance(error, (Cancelled, db.LeaseLost)):
                 raise
-            raise writer.failed(code, reason, side_effect=effect, phase=phase) from error
+            raise writer.original_failure({'failure': detail}) from error

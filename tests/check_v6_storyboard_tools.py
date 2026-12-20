@@ -215,6 +215,12 @@ class StoryboardTools(lab.RealMySQL):
                 self.assertEqual(error.exception.failure.side_effect_state, 'completed')
                 self.assertIn('length', error.exception.failure.message)
                 self.assertIn('78', error.exception.failure.message)
+                with db.tx() as cur:
+                    cur.execute('SELECT task_id, revision FROM storyboard_operations WHERE input_id=%s LIMIT 2', (self.tid,))
+                    original, = cur.fetchall()
+                self.assertIn('task_id=' + original['task_id'], error.exception.failure.guidance)
+                self.assertIn('revision=' + str(original['revision']), error.exception.failure.guidance)
+                self.assertIn('不要重发', error.exception.failure.guidance)
             self.assertEqual(model.call_count, 1)
 
     @storyboard_success(operations=('director_storyboard_a2a',)*2,requests=1,injection_point='result_storage_timeout')

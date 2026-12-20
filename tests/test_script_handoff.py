@@ -75,6 +75,7 @@ class Handoff(unittest.TestCase):
         session = {'model': 'hy4-flash', 'context_bundle': handoff.director_brief(snapshot),
                    '_script_snapshot': snapshot, 'clarification_limit': 2, 'task_id': 'd'*32, 'revision': 1}
         messages = storyboard.prepare_messages(session, {'action': 'create', 'brief': '转分镜'}, 'system')
+        self.assertIn('不要回抄 approved_script', messages[0]['content'])
         self.assertNotIn('_material_refs', json.dumps(messages))
         self.assertNotIn('generation_settings', json.dumps(messages))
         result = storyboard.apply_reply(session, messages, json.dumps({'a2a_state': 'completed', 'artifact': self.raw}))

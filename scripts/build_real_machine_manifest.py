@@ -156,6 +156,10 @@ SOURCE_TODOS_EXTENSIONS = {
 
 
 def isolated_extension(case):
+    # A class-wide run also executes the isolated segment conflict injection.
+    # Give each storyboard selector its own process and raw log.
+    if case['suite_command'] == 'tests/check_v6_storyboard_tools.py':
+        return ['StoryboardTools.' + case['selector'], '-v']
     if case['suite_command'] == 'tests/check_cache_side_effects.py':
         return ['CacheSideEffects.' + case['selector']]
     if case['suite_command'] == 'tests/run_real_machine_expansion.py':
@@ -171,7 +175,6 @@ def isolated_extension(case):
         'tests/check_external_reconciliation.py':'ExternalReconciliation',
         'tests/check_provider_outcomes.py':'ProviderOutcomes',
         'tests/check_v6_storyboard_lifecycle.py':'StoryboardLifecycle',
-        'tests/check_v6_storyboard_tools.py':'StoryboardTools',
         'tests/test_v6_storyboard_storage.py':'StorageBoundary',
     }
     if klass := classes.get(case['suite_command']):

@@ -280,6 +280,15 @@ def mcp_rules(selector):
 
 
 def rules(suite, selector):
+    if suite == 'check_distributed_faults':
+        if selector == 'test_lost_redis_notification_still_discovers_sql_task':
+            return [dict(code=code, phase='notification', injection_point=selector, min_count=1, max_count=1,
+                         expected_data=dict(failed_count=1))
+                    for code in ('parent_publish_failed', 'parent_event_publish_failed',
+                                 'waiter_wait_failed', 'waiter_event_publish_failed')]
+        if selector == 'test_kill_after_upstream_acceptance_does_not_submit_again':
+            return [dict(code='provider_submission_unknown', phase='reconciliation', injection_point=selector,
+                         min_count=1, max_count=1, expected_data=dict(result_count=0))]
 
     if suite == 'check_milvus_bounds':
         code = {'test_omitted_sdk_internal_timeout_is_bounded_by_parent_deadline':'audit_deadline',

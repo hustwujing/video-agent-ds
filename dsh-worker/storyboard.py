@@ -11,6 +11,7 @@ from shared import db, storyboards, director_model_requests as ledger, telemetry
 from shared import storyboard_transport as transport
 from shared import storyboard_storage
 from shared.child_progress import Progress
+from child_failure import task_guidance
 from shared.documents import parse
 from shared.errors import Cancelled, OperationError, from_exception, safe_reason
 from shared.objects import ObjectStore
@@ -277,6 +278,7 @@ class Runtime:
                 reason = (failure.message if failure else f'模型准入被拒绝：{code}' if isinstance(error, ledger.Rejected)
                           else from_exception(error, phase).message)
             detail = storyboards.failure_record(code, reason, side_effect=side_effect, phase=phase)
+            detail['guidance'] = task_guidance(operation, detail)
             storyboards.fail(operation, code, unknown=unknown, failure=detail)
             obs.event('storyboard.step_failed', level=logging.ERROR, task_id=operation['task_id'],
                       revision=operation['revision'], model_request_id=request_id, error_code=code,
@@ -286,11 +288,7 @@ class Runtime:
                                                       if key != 'side_effect_state'})
             if isinstance(error, (Cancelled, db.LeaseLost)):
                 raise
-            if isinstance(error, ledger.Rejected):
-                raise storyboards.failed(code, f'分镜模型准入未通过：{code}；任务 {operation["task_id"]}') from error
-            if model_completed:
-                raise storyboards.original_failure({'failure': detail}) from error
-            raise
+            raise storyboards.original_failure({'failure': detail}) from error
 
     def completed(self, task):
         if task['status'] != 'completed':

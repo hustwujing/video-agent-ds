@@ -263,7 +263,16 @@ class DistributedFaults(unittest.TestCase):
         env.update(XIAOBAI_DB_MAINTENANCE_LEASE_SECONDS='30',XIAOBAI_DB_MAINTENANCE_HEARTBEAT_SECONDS='1',XIAOBAI_DB_MAINTENANCE_DRAIN_SECONDS='1')
         env.update(extra);return env
 
+    def _callTestMethod(self, method):
+        if self._testMethodName == 'test_provider_ledger_operates_through_real_landlock_boundary':
+            return super()._callTestMethod(method)
+        from distributed_fault_capture import run
+        run(self, method)
+
     def node(self,name,mode,*args,**extra):
+        if hasattr(self, 'trace'):
+            from distributed_fault_capture import start
+            return start(self, Path(__file__), self.environment(name, **extra), mode, *args)
         child=Child(Path(__file__),self.environment(name,**extra),mode,*args);self.children.append(child);return child
 
     def conversation(self):
@@ -586,7 +595,17 @@ if __name__=='__main__':
     if len(sys.argv)>2 and sys.argv[1]=='--worker':
         try:worker(sys.argv[2],sys.argv[3:])
         except BaseException as error:
-            emit('error',error_type=type(error).__name__,message=str(error)[:250]);raise
+            mode = sys.argv[2]
+            if (mode == 'maintenance' and isinstance(error, RuntimeError)
+                    and str(error) == 'Other SQL clients remain connected; maintenance drain timed out'):
+                emit('error', error_type=type(error).__name__, message=str(error))
+            elif mode == 'maintenance_late_write' and (
+                    isinstance(error, RuntimeError) and str(error) == 'Database maintenance barrier lease was lost'
+                    or isinstance(error, pymysql.err.OperationalError) and error.args[0] == 2013):
+                emit('maintenance_exit', error_type=type(error).__name__, message=str(error)[:250])
+            else:
+                emit('error',error_type=type(error).__name__,message=str(error)[:250])
+                raise
     else:
         output=None
         if '--output' in sys.argv:

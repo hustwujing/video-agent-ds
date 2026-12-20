@@ -197,6 +197,9 @@ class WriterTools(lab.RealMySQL):
             self.assertEqual(got['a2a_state'], 'failed')
             self.assertEqual(got['side_effect_state'], 'completed')
             self.assertEqual(got['message'], caught.exception.failure.message)
+            self.assertEqual(got['error']['guidance'], caught.exception.failure.guidance)
+            self.assertIn('task_id=' + original['task_id'], caught.exception.failure.guidance)
+            self.assertIn('revision=1', caught.exception.failure.guidance)
             with self.assertRaises(OperationError):
                 self.tool('repeat-invalid').call('script_writer_a2a', CREATE)
             self.assertEqual(model.call_count, 1)

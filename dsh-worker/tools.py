@@ -142,7 +142,7 @@ SCHEMAS = [
             'expected_revision':INTEGER,'ref_id':STRING,'asset_id':STRING,'user_confirmed':BOOLEAN,
             'creative_goal':STRING,'max_shots':INTEGER,'start_sec':NUMBER,'end_sec':NUMBER,
             'question':STRING,'focus':STRING},['action']),
-    schema("director_storyboard_a2a", "分镜子导演，复杂多人／长段／自由创作使用；简单方案可直接编排。每次只执行一个有界步骤。子导演只向你反问，你先用上下文作答，确有关键未知再 ask_user。完成后同时传 storyboard_task_id 与 storyboard_revision 注入计划。plan_init 必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组；plan_patch 修订必须使用 stage=\"script\"、payload={}，其他修改单独提交。未知结果不得重建或重发。",
+    schema("director_storyboard_a2a", "复杂多人／长段／自由创作委派分镜，每次一步。create 传文本 brief，创作条件放 context 内，引用编剧稿则省略 context。只向你反问，先查上下文再 ask_user。完成后同时传 storyboard_task_id 与 storyboard_revision 注入计划。plan_init 必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组；plan_patch 修订必须使用 stage=\"script\"、payload={}，其他修改单独提交。未知结果不得重建或重发。",
            {"action": {"enum": ["create", "reply", "revise", "get"]}, "task_id": STRING,
             "expected_revision": INTEGER, "brief": STRING, "message": STRING, "answers": OBJECT,
             "feedback": STRING, "context": OBJECT, "script_task_id": STRING, "script_version": INTEGER,
@@ -203,8 +203,11 @@ def validate(name, args):
     missing = set(schema["required"]) - set(args)
     if missing:
         raise ValueError("缺少工具参数：" + "、".join(sorted(missing)))
-    if not set(args) <= set(schema["properties"]):
-        raise ValueError("工具参数不符合约定")
+    for index, key in enumerate(args, 1):
+        if key not in schema["properties"]:
+            # Unknown keys may themselves contain arbitrary text or credentials.
+            fields = "、".join(schema["properties"])
+            raise ValueError(f"{name} 第 {index} 个顶层参数不受支持，请移除或修正。允许的参数为 {fields}")
     types = {"array": list, "object": dict, "string": str, "integer": int, "boolean": bool,"number":(int,float)}
     if len(json.dumps(args, ensure_ascii=False)) > 160000:
         raise ValueError("工具参数过大")
@@ -348,7 +351,8 @@ class Tools:
                          if name in {'director_storyboard_a2a', 'script_writer_a2a'} else {}))
             raise OperationError(Failure(
                 blocked.code, blocked.message, blocked.phase,
-                "本轮已确认该工具不可用，请勿重复调用；向用户说明并保留排查编号",
+                blocked.guidance if name in {'director_storyboard_a2a', 'script_writer_a2a'}
+                else "本轮已确认该工具不可用，请勿重复调用；向用户说明并保留排查编号",
                 False, blocked.side_effect_state,
             ))
         fingerprint=db.fingerprint([name,args])

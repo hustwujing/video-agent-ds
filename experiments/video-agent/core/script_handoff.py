@@ -13,6 +13,7 @@ from .shot_compiler import estimate_dialogue_timing
 
 DIRECTOR_HANDOFF = """
 本轮已指定 approved_script，优先遵守以下交接规则。保留角色、事件、结局、总时长与画幅，只做视听转译。
+只返回一个紧凑的合法 JSON。不要回抄 approved_script、角色档案或交接说明。保留规定的全部镜头字段，动作和对白用下述引用表达，避免重复展开原文。
 原剧本不含分场预估时长。根据各场对白字数、动作密度与情绪停顿自主分配单镜 duration_sec，避免机械均分。
 长场主动拆镜，用 continue_from_shot 接力。各镜时长之和必须等于原剧本 video_specs.duration_sec。
 按原顺序覆盖所有场次，包括无声结局。每镜额外输出 source_scene_ids 数组和 dialogue_refs 数组。

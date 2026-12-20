@@ -17,6 +17,16 @@ import tools
 
 
 class DirectorRouting(unittest.TestCase):
+    def test_unknown_parameter_identifies_position_without_echoing_untrusted_content(self):
+        with self.assertRaises(ValueError) as caught:
+            tools.validate('director_storyboard_a2a', {'action': 'create', 'unsafe-user-input': 'private-value'})
+        reason = str(caught.exception)
+        self.assertIn('director_storyboard_a2a 第 2 个顶层参数', reason)
+        self.assertIn('brief', reason)
+        self.assertIn('context', reason)
+        self.assertNotIn('unsafe-user-input', reason)
+        self.assertNotIn('private-value', reason)
+
     def test_loaded_prompt_and_live_tool_contracts(self):
         with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
             root = Path(tmp)
@@ -59,6 +69,7 @@ class DirectorRouting(unittest.TestCase):
                         'L0 异常.*不得自动改方案.*video_read','跨画风.*换装.*source_refs.*不豁免多外角定妆'):
             self.assertRegex(guide, pattern)
         props = {name:spec['properties'] for name,spec in tools.BY_NAME.items()}
+        self.assertRegex(by_name['director_storyboard_a2a']['description'], 'create.*brief.*context.*编剧稿.*省略 context')
         brief = props['script_writer_a2a']['brief']['description']
         for token in ('intent', 'production_mode', 'needs_storyboard', 'must_keep', 'must_avoid',
                       'locked_dialogue', 'slot_id', 'text', 'delivery'):
