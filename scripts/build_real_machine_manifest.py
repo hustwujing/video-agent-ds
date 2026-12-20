@@ -146,6 +146,8 @@ SOURCE_TODOS_EXTENSIONS = {
 
 
 def isolated_extension(case):
+    if case['suite_command'] == 'tests/check_cache_side_effects.py':
+        return ['CacheSideEffects.' + case['selector']]
     if case['suite_command'] == 'tests/run_real_machine_expansion.py':
         # Keep unrelated failure injections out of normal class captures.
         return [case['source']]
@@ -1229,6 +1231,16 @@ def build():
                 if case['id'].startswith('RM-V6-') else [], 'agent_required':False,
             'required_reviews':['process_logs','tool_routing'], 'missing_evidence':'needs_review'}
         case['asserts']=list(dict.fromkeys([*case['asserts'],'process_log_review','tool_path_review','no_unexplained_errors','no_duplicate_side_effects']))
+        if case['suite_command'] == 'tests/check_cache_side_effects.py':
+            faults = {
+                'test_cold_package_survives_downloading_and_ready_report_failures': 2,
+                'test_integrity_error_is_preserved_when_error_reporting_also_fails': 2,
+                'test_warm_package_survives_access_report_failure': 1,
+            }.get(case['selector'], 0)
+            if faults:
+                case['acceptance_policy']['expected_errors'] = [
+                    dict(code='cache_report_failed', phase='cache_report', injection_point='owned_cache_write',
+                         min_count=faults, max_count=faults, expected_data={'revision': 1})]
         if case['id']=='RM-SANDBOX-FAILURE-SEMANTICS-001':
             case['acceptance_policy']['expected_errors']=[{
                 'code':'model_outcome_unknown','phase':'model',

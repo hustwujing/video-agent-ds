@@ -9,8 +9,9 @@ import zipfile
 import pymysql
 import check_real_machine_expansion as lab
 from distributed_lab import HTTPServices
-from shared import db, material_cache, materials, material_search, material_sync
+from shared import db, material_cache, materials, material_search, material_sync, telemetry
 from shared.objects import ObjectStore
+from scripts.real_machine_hooks import DirectToolEvidence
 
 
 class CacheSideEffects(lab.RealMySQL):
@@ -41,13 +42,51 @@ class CacheSideEffects(lab.RealMySQL):
             cur.execute('INSERT INTO material_item_versions(item_id,item_version,release_revision,descriptor,content_sha256) VALUES(%s,1,1,%s,%s)',
                         (self.item, db.encode(descriptor), ref['sha256']))
 
-    def report_failure(self):
+    def check_access(self, expected_states, verify_result, rejection=None):
         execute = pymysql.cursors.DictCursor.execute
+        event = telemetry.event
+        requests = []
+        failures = []
+        node = material_cache._node
+
         def injected(cursor, query, args=None):
             if query.startswith('INSERT INTO material_process_cache_status'):
+                requests.append((args[0], args[3], args[4], args[5]))
                 raise pymysql.err.OperationalError(2013, 'owned reporting connection fault')
             return execute(cursor, query, args)
-        return patch.object(pymysql.cursors.DictCursor, 'execute', injected)
+
+        def observe(name, **fields):
+            if name == 'material.cache_report_failed' and fields.get('error_type') == 'OperationalError':
+                failures.append((fields['item_id'], fields['item_version'], fields['cache_state']))
+                with telemetry.bind(error_code='cache_report_failed', error_phase='cache_report',
+                                    injection_point='owned_cache_write', failed_count=len(failures), revision=fields['item_version'],
+                                    reason='owned_reporting_connection_fault'):
+                    return event(name, **fields)
+            return event(name, **fields)
+
+        def access():
+            if rejection:
+                with self.assertRaisesRegex(materials.MaterialError, rejection):
+                    material_cache.ensure(self.item, 1)
+                return None
+            return material_cache.ensure(self.item, 1)
+
+        def verify_owner():
+            self.assertEqual(requests, [(node, self.item, 1, state) for state in expected_states])
+            return {'matched_count': len(requests)}
+
+        def verify_reports():
+            self.assertEqual(failures, [(self.item, 1, state) for state in expected_states])
+            return {'result_count': len(failures)}
+
+        with (patch.object(pymysql.cursors.DictCursor, 'execute', injected),
+              patch.object(telemetry, 'event', observe),
+              DirectToolEvidence(self._testMethodName, {'execution_id': node}) as evidence):
+            result = evidence.call('material_cache.ensure', access, lambda path: {
+                'result_category': 'package' if path else 'expected_rejection', 'result_count': int(bool(path))})
+            evidence.assertion('dedicated_tools_first', lambda: verify_result(result))
+            evidence.assertion('original_identity_preserved', verify_owner)
+            evidence.assertion('no_duplicate_side_effects', verify_reports)
 
     def state(self):
         with material_cache.connect() as connection:
@@ -57,57 +96,99 @@ class CacheSideEffects(lab.RealMySQL):
         package = material_cache.ensure(self.item, 1)
         with material_cache.connect() as connection:
             with connection: connection.execute('UPDATE package_cache SET last_access_at=0 WHERE item_id=?', (self.item,))
-        with self.report_failure(): result = material_cache.ensure(self.item, 1)
-        self.assertEqual(result, package)
-        self.assertEqual((result/'input.bin').read_bytes(), self.content)
-        self.assertEqual(self.state(), {'state': 'ready', 'error_code': None})
+        def verify(result):
+            self.assertEqual(result, package)
+            self.assertEqual((result/'input.bin').read_bytes(), self.content)
+            self.assertEqual(self.state(), {'state': 'ready', 'error_code': None})
+            return {'actual_bytes': (result/'input.bin').stat().st_size}
+        self.check_access(['ready'], verify)
 
     def test_cold_package_survives_downloading_and_ready_report_failures(self):
-        with self.report_failure(): result = material_cache.ensure(self.item, 1)
-        self.assertEqual((result/'input.bin').read_bytes(), self.content)
-        self.assertEqual(self.state(), {'state': 'ready', 'error_code': None})
-        self.assertEqual(list((self.cache/'package-staging').iterdir()), [])
+        def verify(result):
+            self.assertEqual((result/'input.bin').read_bytes(), self.content)
+            self.assertEqual(self.state(), {'state': 'ready', 'error_code': None})
+            self.assertEqual(list((self.cache/'package-staging').iterdir()), [])
+            return {'actual_bytes': (result/'input.bin').stat().st_size}
+        self.check_access(['downloading', 'ready'], verify)
 
     def test_integrity_error_is_preserved_when_error_reporting_also_fails(self):
         with db.tx() as cur:
             cur.execute('UPDATE material_item_versions SET content_sha256=%s WHERE item_id=%s AND item_version=1', ('0'*64, self.item))
-        with self.report_failure():
-            with self.assertRaisesRegex(materials.MaterialError, '校验值不一致'):
-                material_cache.ensure(self.item, 1)
-        self.assertEqual(self.state(), {'state': 'error', 'error_code': 'MaterialError'})
+
+        def verify(result):
+            self.assertIsNone(result)
+            self.assertEqual(self.state(), {'state': 'error', 'error_code': 'MaterialError'})
+            return {'result_count': int(bool(result))}
+        self.check_access(['downloading', 'error'], verify, '校验值不一致')
 
     def test_revocation_still_blocks_an_existing_package(self):
         material_cache.ensure(self.item, 1)
         with db.tx() as cur:
             cur.execute("INSERT INTO material_revocations(item_id,item_version,reason) VALUES(%s,1,'owned revoked')", (self.item,))
-        with self.report_failure():
-            with self.assertRaisesRegex(materials.MaterialError, '强制下架'):
-                material_cache.ensure(self.item, 1)
+
+        def verify(result):
+            self.assertIsNone(result)
+            return {'result_count': int(bool(result))}
+        self.check_access([], verify, '强制下架')
 
     def test_sync_catchup_uses_real_revision_and_reports_pending_until_ready(self):
         with db.tx() as cur:
             cur.execute("UPDATE material_release_state SET current_revision=9 WHERE scope_key='global'")
             cur.execute("UPDATE material_search_index_state SET state='building',applied_revision=8,active_collection='owned',error=NULL WHERE scope_key='global'")
-        sync=material_sync.Synchronizer();sync.next_cleanup=float('inf')
-        observed=[]
+        sync = material_sync.Synchronizer()
+        sync.next_cleanup = float('inf')
+        observed = []
+        node = sync.node
+
         def advance(_):
             with db.tx() as cur:
-                cur.execute('SELECT state,revision,error FROM material_sync_status WHERE node=%s',(sync.node,))
+                cur.execute('SELECT state,revision,error FROM material_sync_status WHERE node=%s', (node,))
                 observed.append(cur.fetchone())
-                if len(observed)==1:
+                if len(observed) == 1:
                     self.assertFalse(sync.ready.is_set())
-                    cur.execute("UPDATE material_search_index_state SET state='ready',applied_revision=9 WHERE scope_key='global'")
-                    material_search._state_cache=None
-                else:sync.stop.set()
-        with patch.object(material_sync,'cache_root',lambda:self.cache), \
-             patch.object(material_search,'_state_cache',None), \
-             patch.object(material_search,'health',return_value=True), \
-             patch.object(material_sync,'collect_abandoned'), \
-             patch.object(sync.stop,'wait',side_effect=advance):
-            sync.run()
-        self.assertEqual(observed,[{'state':'pending','revision':8,'error':None},
-                                   {'state':'ready','revision':9,'error':None}])
-        self.assertTrue(sync.ready.is_set())
+                    cur.execute("UPDATE material_search_index_state SET state='ready',applied_revision=9,"
+                                "schema_version=%s WHERE scope_key='global'", (material_search.SCHEMA_VERSION - 1,))
+                else:
+                    sync.stop.set()
+                    return
+            material_search._state_cache = None
+            self.assertFalse(material_search.ready_state()['ready'])
+            with db.tx() as cur:
+                cur.execute("UPDATE material_search_index_state SET schema_version=%s,analyzer_version=%s "
+                            "WHERE scope_key='global'", (material_search.SCHEMA_VERSION, material_search.analyzer_version()))
+            material_search._state_cache = None
+
+        def verify_transition():
+            self.assertEqual(observed, [{'state': 'pending', 'revision': 8, 'error': None},
+                                        {'state': 'ready', 'revision': 9, 'error': None}])
+            self.assertTrue(sync.ready.is_set())
+            return {'result_count': len(observed)}
+
+        def verify_node():
+            self.assertEqual(sync.node, node)
+            with db.tx() as cur:
+                cur.execute("SELECT revision FROM material_sync_status WHERE node=%s AND state='ready' LIMIT 2", (node,))
+                rows = cur.fetchall()
+            self.assertEqual(list(rows), [{'revision': 9}])
+            return {'matched_count': len(rows)}
+
+        def verify_health():
+            health.assert_called_once_with(raise_errors=True)
+            return {'result_count': health.call_count}
+
+        with (patch.object(material_sync, 'cache_root', lambda: self.cache),
+              patch.object(material_search, '_state_cache', None),
+              patch.object(material_search, '_state_cached_at', 0.0),
+              patch.object(material_search, 'health', return_value=True) as health,
+              patch.object(material_sync, 'collect_abandoned'),
+              patch.object(sync.stop, 'wait', side_effect=advance),
+              DirectToolEvidence(self._testMethodName, {'execution_id': node}) as evidence):
+            evidence.call('Synchronizer.run', sync.run,
+                          lambda _: {'result_category': 'sync_reports', 'result_count': len(observed)})
+            evidence.assertion('dedicated_tools_first', verify_transition)
+            evidence.assertion('original_identity_preserved', verify_node)
+            evidence.assertion('no_duplicate_side_effects', verify_health)
 
 
-if __name__ == '__main__': unittest.main(verbosity=2)
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

@@ -10559,12 +10559,26 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls",
+      "suite_args": [
+        "CacheSideEffects.test_cold_package_survives_downloading_and_ready_report_failures"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "cache_report_failed",
+            "phase": "cache_report",
+            "injection_point": "owned_cache_write",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "revision": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -10598,12 +10612,26 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls",
+      "suite_args": [
+        "CacheSideEffects.test_integrity_error_is_preserved_when_error_reporting_also_fails"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "cache_report_failed",
+            "phase": "cache_report",
+            "injection_point": "owned_cache_write",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "revision": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -10637,6 +10665,9 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls",
+      "suite_args": [
+        "CacheSideEffects.test_revocation_still_blocks_an_existing_package"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -10676,12 +10707,26 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls",
+      "suite_args": [
+        "CacheSideEffects.test_warm_package_survives_access_report_failure"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "cache_report_failed",
+            "phase": "cache_report",
+            "injection_point": "owned_cache_write",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "revision": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -34672,6 +34717,9 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls",
+      "suite_args": [
+        "CacheSideEffects.test_sync_catchup_uses_real_revision_and_reports_pending_until_ready"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
