@@ -34,7 +34,61 @@ def original_video_take(shot):
     return take
 
 
-def pending_child(saved, state, parent_shot):
+def claim_child(args, saved):
+    claim = args.parent_journal.with_suffix('.continuation-claim')
+    prior_path = args.previous_child_journal
+    prior_hash = None
+    if prior_path:
+        require(claim.is_file() and not claim.is_symlink() and claim.stat().st_size <= 4096
+                and claim.stat().st_uid == os.getuid() and not claim.stat().st_mode & 0o077
+                and claim.read_text() == str(prior_path.absolute()) + '\n',
+                'Previous child is not the original exclusive claim')
+        prior = load_journal(prior_path)
+        prior_hash = digest(prior_path)
+        parent = prior.get('reused_parent') or {}
+        require(prior.get('case') == saved.get('case') == SELECTORS['continuation']
+                and prior.get('parent_journal_sha256') == digest(args.parent_journal)
+                and prior['fixture'] == saved['fixture'] and prior['run_id'] == saved['run_id']
+                and prior.get('jobs') == [] and 'planned_targets' not in prior
+                and prior.get('error_type') == 'ValueError' and prior.get('error') == 'Original child route changed'
+                and prior.get('passed') is False and prior.get('max_credits') == args.max_credits
+                and len(saved.get('planned_targets') or []) == 2 and len(saved.get('jobs') or []) == 1
+                and parent.get('verified') is True and parent.get('selected') == [args.parent_shot]
+                and all(parent.get(k) and parent[k] == saved['jobs'][0].get(k)
+                        for k in ('job_id', 'approval_id', 'selected', 'domain', 'state')),
+                'Only an exact pre-approval route refusal can be recovered')
+        claim = args.parent_journal.with_suffix('.recovery-claim')
+    with claim.open('x') as stream:
+        os.fchmod(stream.fileno(), 0o600)
+        stream.write(str(args.output.absolute()) + '\n')
+        stream.flush()
+        os.fsync(stream.fileno())
+    fd = os.open(claim.parent, os.O_DIRECTORY | os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    return prior_hash
+
+
+def narrow_identical_routes(state):
+    """Only after the original pending dependency and both compiled routes match."""
+    parent, child = state['video_shots']
+    routes = child['adapter_routes']
+    primary = routes['primary']
+    def canonical(value):
+        return json.dumps(value, sort_keys=True, allow_nan=False)
+    require(set(routes) == {'primary', 'fallback_1', 'fallback_2'}
+            and canonical(routes) == canonical(parent.get('adapter_routes'))
+            and all(canonical(route) == canonical(primary) for route in routes.values())
+            and primary.get('model') and primary['model'] == state['generation_settings']['video']['model']
+            and primary['params'].get('duration') == child.get('duration_sec') == 5
+            and child.get('prefer_route') in (None, 'primary'),
+            'Pending recovery requires identical frozen five-second routes')
+    child['adapter_routes'] = {'primary': primary}
+
+
+def pending_child(saved, state, parent_shot, *, repair=False):
     """Only the exact never-submitted second target of the original two-shot case."""
     targets, jobs = saved.get('planned_targets'), saved.get('jobs')
     require(saved.get('case') == SELECTORS['continuation'] and isinstance(targets, list)
@@ -53,6 +107,8 @@ def pending_child(saved, state, parent_shot):
             and not any(child.get(key) for key in ('takes', 'task_id', 'active_task_id', 'continuation_binding',
                                                    'generated_local_path', 'result_url', 'attempts')),
             'Original child is not an untouched pending dependency of the exact parent')
+    if repair:
+        narrow_identical_routes(state)
     require(set(child.get('adapter_routes') or {}) == {'primary'}, 'Original child route changed')
     return targets[1]
 
@@ -146,7 +202,7 @@ def workflow_class():
     from run_real_generation_domains import Canary
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'experiments/video-agent'))
-    from shared import db, generation_scope, library_paths, script_confirmation, workspace_projection
+    from shared import db, generation_scope, generation_settings, library_paths, script_confirmation, workspace_projection
     from shared.business import run_cli
     from shared.settings import DATA
     from shared.workspace import metadata, read_state
@@ -189,6 +245,14 @@ def workflow_class():
                 require(len(jobs) < 5 and all(job['status'] == 'completed' and not job['cancel_requested'] for job in jobs),
                         'Original fixture has unresolved, failed or excessive work; observe original jobs only')
 
+        def check_paid_workspace(self, state, selected):
+            targets = [s for s in state['video_shots'] if s['shot_id'] in selected]
+            require([s['shot_id'] for s in targets] == selected and len(selected) == 1
+                    and set(targets[0]['adapter_routes']) == {'primary'}
+                    and targets[0]['adapter_routes']['primary']['model'] == state['generation_settings']['video']['model']
+                    and targets[0]['adapter_routes']['primary']['params']['duration'] == self.report['expected_duration'],
+                    'Approval did not retain a single frozen primary with the exact duration')
+
         def compile_video(self, *, reuse=False, parent_shot='shot_01'):
             self.owned_for_submission()
             with self.workspace() as (root, previous):
@@ -212,10 +276,13 @@ def workflow_class():
                     shots = [self.shot('shot_01', 45 if self.name == 'duration45' else 5)]
                     if self.name == 'continuation':
                         shots.append(self.shot('shot_02', 5, 'shot_01'))
-                    plan = run_cli(['plan-init', '--blueprint', 'free_create', '--max-shots', str(len(shots)),
+                    with db.tx() as cur:
+                        frozen = generation_settings.resolve(cur, db.fence(cur, self.case['cid'], self.case['lease']))
+                    plan = run_cli(['plan-init', '--generation-settings-json', db.encode(frozen), '--blueprint', 'free_create', '--max-shots', str(len(shots)),
                         '--script-shots-json', json.dumps(shots, ensure_ascii=False), '--enable-audio', 'false'], root)
                     rid = plan['run_id']
                     state = read_state(root, rid)
+                    require(state.get('generation_settings') == frozen, 'Compiler did not preserve frozen model settings')
                     self.report.update(run_id=rid, parent_shot_id='shot_01', child_shot_id='shot_02')
                 # Explicit test fixture narrows the compiler's existing primary route.
                 # No different model, shortened duration, fallback or assembly may satisfy this case.
@@ -226,28 +293,41 @@ def workflow_class():
                     primary = shot['adapter_routes']['primary']
                     require(primary.get('model') and isinstance(primary.get('params'), dict), 'Missing compiled provider route')
                     shot['adapter_routes'] = {'primary': primary}
-                state_file = root / 'runs' / rid / 'run_state.json'
-                require(state_file.is_file(), 'Compiled state path is unavailable')
-                state_file.write_text(json.dumps(state, ensure_ascii=False, indent=2) + '\n')
-                # Metadata-only hydration must not drop original videos, tail frames,
-                # Takes or other immutable references from the authoritative manifest.
-                manifest = {**previous, **self.store.snapshot(root, portable=True, previous=previous)}
-                require(len(manifest) <= 256 and sum(ref['size'] for ref in manifest.values()) <= 2 * MAX_MEDIA_BYTES,
-                        'Preserved workspace exceeds the owned fixture bound')
-                generation, creative = generation_scope.prepare(state, manifest, root), script_confirmation.prepare(state)
+                prepared = self.prepare_workspace(root, previous, state)
             with db.tx() as cur:
                 row = db.fence(cur, self.case['cid'], self.case['lease'])
                 require(db.fingerprint(db.decode(row['workspace']) or {}) == db.fingerprint(previous), 'Original workspace changed')
-                cur.execute('UPDATE conversations SET workspace=%s,active_run=%s WHERE id=%s', (db.encode(manifest), rid, self.case['cid']))
-                workspace_projection.replace(cur, self.case['cid'], manifest)
-                script_confirmation.sync(cur, self.case['cid'], creative)
-                generation_scope.sync(cur, self.case['cid'], generation)
+                self.publish_workspace(cur, rid, prepared)
             self.save()
+
+        def prepare_workspace(self, root, previous, state):
+            rid = state['run_id']
+            state_file = root / 'runs' / rid / 'run_state.json'
+            require(state_file.is_file(), 'Compiled state path is unavailable')
+            state_file.write_text(json.dumps(state, ensure_ascii=False, indent=2) + '\n')
+            # Metadata-only hydration must not drop original videos, tail frames,
+            # Takes or other immutable references from the authoritative manifest.
+            manifest = {**previous, **self.store.snapshot(root, portable=True, previous=previous)}
+            require(len(manifest) <= 256 and sum(ref['size'] for ref in manifest.values()) <= 2 * MAX_MEDIA_BYTES,
+                    'Preserved workspace exceeds the owned fixture bound')
+            generation, creative = generation_scope.prepare(state, manifest, root), script_confirmation.prepare(state)
+            return manifest, generation, creative
+
+        def publish_workspace(self, cur, rid, prepared):
+            manifest, generation, creative = prepared
+            cur.execute('UPDATE conversations SET workspace=%s,active_run=%s WHERE id=%s', (db.encode(manifest), rid, self.case['cid']))
+            workspace_projection.replace(cur, self.case['cid'], manifest)
+            script_confirmation.sync(cur, self.case['cid'], creative)
+            generation_scope.sync(cur, self.case['cid'], generation)
 
         def resume_pending_child(self, saved, parent_shot):
             self.owned_for_submission()
             with self.workspace() as (root, previous):
-                child_id = pending_child(saved, read_state(root, saved['run_id']), parent_shot)
+                state = read_state(root, saved['run_id'])
+                repair = bool(self.report.get('previous_child_journal_sha256'))
+                child_id = pending_child(saved, state, parent_shot, repair=repair)
+                if repair:
+                    prepared = self.prepare_workspace(root, previous, state)
             parent = saved['jobs'][0]
             with db.tx() as cur:
                 row = db.fence(cur, self.case['cid'], self.case['lease'])
@@ -269,6 +349,12 @@ def workflow_class():
                 require(len(jobs) == 1 and jobs[0]['id'] == parent['job_id']
                         and jobs[0]['status'] == 'completed' and not jobs[0]['cancel_requested'],
                         'Original fixture has additional or cancelled work; no child may be submitted')
+                if repair:
+                    require(row['active_run'] == saved['run_id'] and row['owner_id'] == self.case['uid']
+                            and generation_settings.resolve(cur, row) == state['generation_settings'],
+                            'Original frozen model or active run changed')
+                    self.publish_workspace(cur, saved['run_id'], prepared)
+                    self.report['primary_only_workspace_hash'] = db.fingerprint(prepared[0])
             self.report.update(parent_shot_id=parent_shot, child_shot_id=child_id,
                                recovery_mode='original_pending_child_without_recompile',
                                original_workspace_hash=db.fingerprint(previous))
@@ -397,6 +483,7 @@ def parser():
     result.add_argument('--observation-output', type=Path)
     result.add_argument('--retain-fixture', action='store_true', help='Retain successful original fixture; cleanup remains needs_review')
     result.add_argument('--parent-journal', type=Path)
+    result.add_argument('--previous-child-journal', type=Path)
     result.add_argument('--parent-shot', default='shot_01')
     result.add_argument('--process-log', type=Path, action='append', default=[])
     return result
@@ -405,6 +492,8 @@ def parser():
 def main():
     args = parser().parse_args()
     os.umask(0o077)
+    require(not args.previous_child_journal or (args.action in ('plan', 'start') and args.parent_journal
+            and args.case == 'continuation'), 'Recovery requires an explicit continuation parent')
     if args.action == 'plan':
         print(json.dumps({'case': SELECTORS[args.case], 'mode': 'offline_plan_only',
             'new_supplier_requests': 1 if args.case == 'duration45' or args.parent_journal else 2,
@@ -512,10 +601,9 @@ def main():
     try:
         if args.parent_journal:
             saved = load_journal(args.parent_journal)
-            # Exclusive ownership claim prevents repeated child starts from this journal.
-            with args.parent_journal.with_suffix('.continuation-claim').open('x') as claim:
-                claim.write(str(args.output.absolute()) + '\n')
-                claim.flush(); os.fsync(claim.fileno())
+            prior_hash = claim_child(args, saved)
+            if prior_hash:
+                flow.report['previous_child_journal_sha256'] = prior_hash
             flow.case = saved['fixture']
             flow.report.update(fixture=flow.case, run_id=saved['run_id'], parent_journal_sha256=digest(args.parent_journal))
             flow.save()

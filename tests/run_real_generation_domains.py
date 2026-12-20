@@ -169,6 +169,9 @@ class Canary:
         self.report.update(run_id=rid, expected_duration=duration)
         self.save()
 
+    # Single-request video cases additionally validate the post-quote routes.
+    check_paid_workspace = None
+
     def generate(self, domain, phase, *, selected=None, max_credits=None):
         budget = self.report.get('credit_budget')
         if budget is not None:
@@ -203,10 +206,13 @@ class Canary:
                             {'id': self.case['tid']}, root, store=self.store)
             context.manifest = manifest
             approval = context.approval(rid, {'phase': phase, 'shot_ids': selected, 'summary': '已授权的隔离真机生成验收'})
-        attempt = {'domain': domain, 'phase': phase, 'approval_id': approval['approval_id'],
-                   'selected': selected, 'quote': approval['quote'], 'state': 'intent_recorded'}
-        self.report['jobs'].append(attempt)
-        self.save()
+            attempt = {'domain': domain, 'phase': phase, 'approval_id': approval['approval_id'],
+                       'selected': selected, 'quote': approval['quote'], 'state': 'intent_recorded'}
+            self.report['jobs'].append(attempt)
+            self.save()
+            if self.check_paid_workspace:
+                self.check_paid_workspace(read_state(root, rid), selected)
+                quoted_workspace = db.fingerprint(context.manifest)
         quoted = approval['quote']['estimated_credits']
         if approval['quote']['domain'] != domain or type(quoted) is not int or quoted <= 0:
             raise RuntimeError('Wrong domain or missing price in the actual confirmation tool')
@@ -222,7 +228,10 @@ class Canary:
         # Explicit paid fixture consent, restricted to this owned session and
         # the just-created pending approval. No historic/user approval is edited.
         with db.tx() as cur:
-            db.fence(cur, self.case['cid'], self.case['lease'])
+            current = db.fence(cur, self.case['cid'], self.case['lease'])
+            if self.check_paid_workspace and (current.get('director_cancel_requested')
+                    or db.fingerprint(db.decode(current['workspace']) or {}) != quoted_workspace):
+                raise RuntimeError('Quoted workspace changed or was cancelled before consent')
             cur.execute('SELECT scope,status FROM approvals WHERE id=%s AND conversation_id=%s FOR UPDATE',
                         (approval['approval_id'], self.case['cid']))
             row = cur.fetchone()

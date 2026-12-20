@@ -38,7 +38,11 @@ XIAOBAI_RUN_PAID_MATERIAL_SHOOT=1 PYTHONPATH=.:tests:dsh-worker:experiments/vide
 
 接续替换 `--case continuation`。未提供合格父产物时计划明确为两次新请求；只缩窄编译所得的 primary 路由，不换模型或缩短时长，不提供自动 fallback。若原 primary 不支持准确时长，真实产品错误保留，不能以短片替代。
 
-准确复用使用 `--parent-journal PATH --parent-shot EXACT_ID`，并在离线 plan 中同样声明该路径。接受两种明确形状：原 journal 的唯一已完成父目标，或原有序两镜计划中仅父目标已提交完成、子目标仍为原 pending。只接受原自有 `real-material-*` 测试账号、未归档会话、原有效导演租约、原运行人工轮次、一个准确父镜头、completed job/provider/单 Take、原不可变对象及原供应商查询返回字节。单镜追加子时，metadata-only 工作区的本次 snapshot 与原 manifest 合并，保留原视频、尾帧及所有 Take 的不可变对象引用；不能把只 hydrate 的 JSON 清单当成整个工作区。原两镜恢复则完全不调用编译、不改 workspace、路由或原父 Take：要求 journal 的 planned_targets 精确为原父/子顺序，jobs 仅一个 completed 父 job；原 child 仍 pending、continue_from 精确父镜头、仅原 primary 路由，且无 Take、请求、回执或产物痕迹。事务内复核原 workspace 指纹，所有审批历史（含软删除/invalidated）必须只有该父 consumed 审批并绑定原父 job；所有媒体历史必须只有该父 completed job。任何额外意图、取消、替换身份或有界查询哨兵都拒绝。子产物核验还从准确父文件独立重新提取尾帧，不能只相信数据库里两个相同的 hash。历史普通用户、删除后的 Case、失效租约、多镜模糊匹配、未知/失败任务均拒绝；不会扫描业务会话猜父产物。父 journal 旁创建排他的 `.continuation-claim`，失败也保留，防同一父 journal 被重复 start。无合格父产物时停止，必须重新明确规划新父生成，不能静默增加费用。
+准确复用使用 `--parent-journal PATH --parent-shot EXACT_ID`，并在离线 plan 中同样声明该路径。接受两种明确形状：原 journal 的唯一已完成父目标，或原有序两镜计划中仅父目标已提交完成、子目标仍为原 pending。只接受原自有 `real-material-*` 测试账号、未归档会话、原有效导演租约、原运行人工轮次、一个准确父镜头、completed job/provider/单 Take、原不可变对象及原供应商查询返回字节。单镜追加子时，metadata-only 工作区的本次 snapshot 与原 manifest 合并，保留原视频、尾帧及所有 Take 的不可变对象引用；不能把只 hydrate 的 JSON 清单当成整个工作区。常规原两镜恢复则完全不调用编译、不改 workspace、路由或原父 Take：要求 journal 的 planned_targets 精确为原父/子顺序，jobs 仅一个 completed 父 job；原 child 仍 pending、continue_from 精确父镜头、仅原 primary 路由，且无 Take、请求、回执或产物痕迹。事务内复核原 workspace 指纹，所有审批历史（含软删除/invalidated）必须只有该父 consumed 审批并绑定原父 job；所有媒体历史必须只有该父 completed job。任何额外意图、取消、替换身份或有界查询哨兵都拒绝。子产物核验还从准确父文件独立重新提取尾帧，不能只相信数据库里两个相同的 hash。历史普通用户、删除后的 Case、失效租约、多镜模糊匹配、未知/失败任务均拒绝；不会扫描业务会话猜父产物。父 journal 旁创建排他的 `.continuation-claim`，失败也保留，防同一父 journal 被重复 start。无合格父产物时停止，必须重新明确规划新父生成，不能静默增加费用。
+
+新计划编译时先读取会话中实际的图像和视频设置，传入 plan-init 后再限定主路由。报价后核验唯一目标、主模型和准确时长，批准前在锁内复核工作区指纹和取消标记。
+
+历史夹具若因报价补齐模型设置而复制出两个完全相同的备用路由，原恢复会在创建子审批前拒绝。仅对该拒绝可在原 `--parent-journal` 基础上显式指定 `--previous-child-journal PATH` 和新的私有输出。原 claim、父 journal 摘要、父 job、审批、夹具、原上限、已验证父回执、准确错误及零子意图均须吻合。排他创建一次性 `.recovery-claim` 并同步落盘。重新核验原父文件和供应商回执，要求父子三路编译参数完全一致且仍为冻结的 5 秒模型。只移除原 pending 子的两条重复备用路由，保留父 Take、原主路由和其他对象。锁内复核工作区、原活动运行、模型设置及全部审批和任务历史后原子更新投影。保留所有历史文件，重复、未知、取消、失租或任何额外意图均停止，恢复失败不得再次提交。
 
 `start` 的输出文件必须不存在，原审批意图先 fsync；取得原 job 后再次 fsync。报价超过剩余总上限时，原 pending 意图保留，**不会批准或提交**。每阶段前复核自有 owner、租约和全部有界原任务；父失败或未决不进入子阶段。原父与子分两次准确授权，子冻结已完成父 Take。
 

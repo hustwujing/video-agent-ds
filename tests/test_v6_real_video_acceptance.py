@@ -82,6 +82,64 @@ class VideoAcceptanceContract(unittest.TestCase):
                         {**saved, 'case': SELECTORS['duration45']}):
             with self.assertRaises(ValueError):pending_child(altered, state, 'parent')
 
+    def test_exact_duplicate_routes_only_and_post_quote_check(self):
+        saved, state = self.recovery_fixture()
+        state['generation_settings'] = {'video': {'model': 'chosen'}}
+        route = {'model': 'chosen', 'params': {'duration': 5, 'sound': False}}
+        parent, child = state['video_shots']
+        child['duration_sec'] = 5
+        for shot in (parent, child):
+            shot['adapter_routes'] = {tier: deepcopy(route) for tier in ('primary', 'fallback_1', 'fallback_2')}
+        original = deepcopy(state)
+        cls = workflow_class()
+        flow = cls.__new__(cls)
+        flow.report = {'expected_duration': 5}
+        with self.assertRaises(ValueError):
+            flow.check_paid_workspace(state, ['child'])
+        with self.assertRaises(ValueError):
+            pending_child(saved, state, 'parent')
+        for key, value in [('sound', 0), ('duration', 6)]:
+            altered = deepcopy(state)
+            altered['video_shots'][1]['adapter_routes']['fallback_1']['params'][key] = value
+            with self.assertRaises(ValueError):
+                pending_child(saved, altered, 'parent', repair=True)
+        self.assertEqual(pending_child(saved, state, 'parent', repair=True), 'child')
+        self.assertEqual(child['adapter_routes'], {'primary': route})
+        original['video_shots'][1]['adapter_routes'] = {'primary': route}
+        self.assertEqual(state, original)
+        flow.check_paid_workspace(state, ['child'])
+
+    def test_prior_claim_is_immutable_and_recovery_exclusive(self):
+        from argparse import Namespace
+        from run_real_v6_video_acceptance import claim_child
+        saved, _ = self.recovery_fixture()
+        saved['fixture'] = {'cid': 'owned'}
+        source = self.root / 'parent.json'
+        source.write_text(json.dumps(saved))
+        source.chmod(0o600)
+        prior = self.root / 'first.json'
+        args = Namespace(previous_child_journal=None, parent_journal=source, parent_shot='parent',
+                         output=prior, max_credits=300)
+        claim_child(args, saved)
+        claim = source.with_suffix('.continuation-claim')
+        before = claim.read_bytes()
+        args.previous_child_journal = prior
+        args.output = self.root / 'second.json'
+        report = dict(case=saved['case'], run_id=saved['run_id'], fixture=saved['fixture'], jobs=[],
+                      reused_parent=dict(saved['jobs'][0], verified=True), parent_journal_sha256=digest(source),
+                      error_type='ValueError', error='Original child route changed', passed=False, max_credits=300)
+        for changed in [dict(jobs=[{}]), dict(error='timeout'), dict(parent_journal_sha256='other'),
+                        dict(fixture={}), dict(planned_targets=['child']), dict(max_credits=301)]:
+            prior.write_text(json.dumps(dict(report, **changed)))
+            prior.chmod(0o600)
+            with self.assertRaises(ValueError):
+                claim_child(args, saved)
+        prior.write_text(json.dumps(report))
+        self.assertEqual(claim_child(args, saved), digest(prior))
+        with self.assertRaises(FileExistsError):
+            claim_child(args, saved)
+        self.assertEqual(claim.read_bytes(), before)
+
     def test_explicit_recovery_dispatches_only_child_and_preserves_failed_parent_journal(self):
         import run_real_v6_video_acceptance as entry
         saved, _ = self.recovery_fixture()
