@@ -66,7 +66,7 @@ def worker(mode,args):
                 request=urllib.request.Request(args[0]+'/submit',data=json.dumps({'key':key}).encode(),headers={'Content-Type':'application/json'})
             else:request=urllib.request.Request(args[0]+'/task/'+command[-1])
             with urllib.request.urlopen(request,timeout=10) as response:return json.load(response)
-        command=['updream','generate','video','--wait','--idempotency-key','placeholder']
+        command=['updream','generate','video','--wait','--idempotency-key','placeholder','--model','paiwo-v7']
         for line in sys.stdin:
             items=json.loads(line);assert isinstance(items,list) and len(items)<=32
             results=[provider.submit_and_wait(command,str(item),'primary',runner) for item in items]
@@ -94,14 +94,32 @@ try:
    request=urllib.request.Request(sys.argv[1]+'/submit',data=json.dumps({'key':command[command.index('--idempotency-key')+1]}).encode(),headers={'Content-Type':'application/json'})
   else:request=urllib.request.Request(sys.argv[1]+'/task/lab-original-task')
   with urllib.request.urlopen(request,timeout=10) as response:return json.load(response)
- command=['updream','generate','video','--project','lab','--wait','--idempotency-key','placeholder']
+ from shared.generation_inputs import restore
+ params=Path(os.environ['TMPDIR'])/'params.json'
+ params.write_text('{"duration":5}')
+ command=['updream','generate','video','--project','lab','--wait','--idempotency-key','placeholder',
+          '--model','paiwo-v7','--prompt','landlock','--params-json',str(params)]
  result=provider.submit_and_wait(command,'shot_01','primary',runner)
+ jid=os.environ['XIAOBAI_MEDIA_JOB_ID']
+ key=provider.request_key(jid,'video','shot_01','primary')
+ saved=restore(result['data']['generation_input_ref'],jid,key,'video','shot_01','primary')
+ assert saved['prompt']=='landlock' and saved['params']=={'duration':5}
+ assert not list(params.parent.glob('generation-input-*'))
  print(json.dumps({'test_event':'landlock_result','ok':result.get('ok'),'private_file_denied':denied}),flush=True)
 except Exception as error:
  print(json.dumps({'test_event':'landlock_result','ok':False,'error_type':type(error).__name__,'private_file_denied':denied}),flush=True)
 '''
             os.environ['PYTHONPATH']=os.pathsep.join((str(ROOT/'experiments/video-agent'),str(ROOT),str(ROOT/'edit-worker')))
-            os.execvpe(sys.executable,[sys.executable,'-m','core.owner_exec',sys.executable,'-c',code,endpoint],os.environ)
+            from shared import process
+            from shared.generation_channel import archive_channel
+            env = dict(os.environ)
+            with archive_channel(job, env, None) as options:
+                result = process.run([sys.executable,'-m','core.owner_exec',sys.executable,'-c',code,endpoint],
+                                     env=env, timeout=20, on_stderr=lambda line: print(line.decode(), flush=True),
+                                     output_limit=65536, **options)
+            assert result.returncode == 0
+            print(result.stdout.decode(),flush=True)
+            return
         if mode=='provider_recover':assert sys.stdin.readline().strip()=='poll'
         def runner(command):
             if 'generate' in command:
@@ -109,7 +127,7 @@ except Exception as error:
                 request=urllib.request.Request(endpoint+'/submit',data=json.dumps({'key':key}).encode(),headers={'Content-Type':'application/json'})
             else:request=urllib.request.Request(endpoint+'/task/lab-original-task')
             with urllib.request.urlopen(request,timeout=18) as response:return json.load(response)
-        command=['updream','generate','video','--project','lab','--wait','--idempotency-key','placeholder']
+        command=['updream','generate','video','--project','lab','--wait','--idempotency-key','placeholder','--model','paiwo-v7']
         try:
             result=provider.submit_and_wait(command,'shot_01','primary',runner)
             if mode=='provider_recover':
@@ -475,11 +493,69 @@ class DistributedFaults(unittest.TestCase):
         self.report(uncommitted_worker_sigkilled=True,task_status_rolled_back=True,counter_rolled_back=True,no_stale_row_lock=True)
 
     def test_provider_ledger_operates_through_real_landlock_boundary(self):
-        self.generation();a=self.node('node-a','provider_submit_landlock',self.http.url);a.receive('claimed')
-        result=a.receive('landlock_result')
-        self.assertTrue(result['private_file_denied'],'Host credential-like file became readable')
-        self.assertTrue(result['ok'],result)
-        self.assertEqual(self.http.posts,1);self.assertEqual(self.http.polls,1)
+        from scripts.real_machine_hooks import DirectToolEvidence
+        from shared import db, provider
+        jid = self.generation()
+        key = provider.request_key(jid, 'video', 'shot_01', 'primary')
+        events = []
+        with DirectToolEvidence(self._testMethodName, {'execution_id': db.ident(), 'job_id': jid}) as evidence:
+            def execute():
+                node = self.node('node-a', 'provider_submit_landlock', self.http.url)
+                self.assertEqual(node.receive('claimed')['job_id'], jid)
+                result = node.receive('landlock_result')
+                self.assertEqual(node.process.wait(timeout=5), 0)
+                node.thread.join(timeout=2)
+                self.assertFalse(node.thread.is_alive())
+                self.assertLess(len(node.lines), 200)
+                for line in node.lines:
+                    self.assertLess(len(line), 4000)
+                    if not line.strip():
+                        continue
+                    entry = json.loads(line)
+                    if entry.get('test_event') in ('claimed', 'landlock_result'):
+                        continue
+                    events.append(entry)
+                    print(line, end='', flush=True)
+                    evidence.collector.feed('process_output', line.encode())
+                self.assertTrue(result['private_file_denied'], 'Host credential-like file became readable')
+                self.assertTrue(result['ok'], result)
+                return result
+            evidence.call('owner_exec.provider_submit_and_wait', execute,
+                          lambda result: dict(result_category='provider_receipt', result_count=int(result['ok'])))
+
+            def routing():
+                steps = [r for r in events if r.get('event', '').startswith(('provider.submit.', 'provider.wait.'))]
+                self.assertEqual([s['event'] for s in steps], ['provider.submit.start','provider.submit.end',
+                                                               'provider.wait.start','provider.wait.end'])
+                self.assertTrue(all(s['job_id'] == jid and s['request_key'] == key for s in steps))
+                transfers = [r for r in events if r.get('event') == 'generation_input.storage_result']
+                self.assertEqual([r['action'] for r in transfers], ['put', 'get'])
+                self.assertFalse(any(r.get('error_code') for r in events))
+                return {'result_count':len(steps), 'resource_count':len(transfers)}
+
+            def duplicates():
+                self.assertEqual((self.http.posts, self.http.polls), (1, 1))
+                self.assertEqual(self.http.requests, [{'key':key}])
+                return {'submit_count':self.http.posts, 'result_count':self.http.polls}
+
+            def identity():
+                with db.tx() as cur:
+                    cur.execute('SELECT request_key,task_id,state,receipt FROM provider_attempts '
+                                'WHERE job_id=%s LIMIT 2', (jid,))
+                    rows = cur.fetchall()
+                self.assertEqual(len(rows), 1)
+                row = rows[0]
+                self.assertEqual((row['request_key'], row['task_id'], row['state']),
+                                 (key, 'lab-original-task', 'completed'))
+                saved = db.decode(row['receipt'])['generation_input_ref']
+                restored = [r['sha256'] for r in events if r.get('event') == 'generation_input.storage_result'
+                            and r.get('action') == 'get']
+                self.assertEqual(restored, [saved['sha256']])
+                return {'matched_count':len(rows), 'actual_bytes':saved['size']}
+
+            evidence.assertion('dedicated_tools_first', routing)
+            evidence.assertion('no_duplicate_side_effects', duplicates)
+            evidence.assertion('original_identity_preserved', identity)
         self.report(real_landlock=True,provider_receipt_persisted=True,private_host_file_denied=True)
 
     def test_partitioned_maintenance_cannot_resume_writes_after_losing_authority(self):

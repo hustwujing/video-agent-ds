@@ -28,7 +28,7 @@ execution/design_stage.py:334-456	run_design_stage	absent	分布式或内联入�
 execution/recovery.py:26-35	_next_take_version	same	同名适配	experiments/video-agent/core/executor.py:340-352 _next_take_version
 execution/recovery.py:38-49	_clear_active_task	diff	同名适配	experiments/video-agent/core/executor.py:388-390 _clear_active_task
 execution/recovery.py:52-102	_persist_active_task_locked	diff	同名适配	experiments/video-agent/core/executor.py:355-377 _persist_active_task_locked
-execution/recovery.py:105-122	archive_design_take	absent	分布式或内联入口	experiments/video-agent/core/executor.py:1871 _merge_design_result | shared/generation_inputs.py:103 freeze
+execution/recovery.py:105-122	archive_design_take	absent	分布式或内联入口	experiments/video-agent/core/executor.py:1871 _merge_design_result | shared/generation_inputs.py:119 freeze
 execution/recovery.py:125-144	archive_video_take	absent	分布式或内联入口	experiments/video-agent/core/executor.py:2276 _run_generation_locked | experiments/video-agent/core/executor.py:207 _generation_history | experiments/video-agent/core/video_read.py:294 generation_tech_fields
 execution/recovery.py:147-164	_run_l0_video_tech_audit	diff	分布式或内联入口	experiments/video-agent/core/video_read.py:71 run_tech_audit
 execution/recovery.py:167-184	_video_completion_fields	diff	分布式或内联入口	experiments/video-agent/core/executor.py:2276 _run_generation_locked | experiments/video-agent/core/executor.py:207 _generation_history | experiments/video-agent/core/video_read.py:294 generation_tech_fields

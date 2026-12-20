@@ -1,12 +1,14 @@
 """Immutable wire inputs, referenced only by the original provider request ledger."""
 from copy import deepcopy
 from contextlib import contextmanager
+import hashlib
 import json
+import os
 from pathlib import Path
 import tempfile
 from time import monotonic
 
-from . import run_state, storyboard_storage
+from . import generation_channel, run_state, storyboard_storage
 from .objects import ObjectStore
 from .runtime_config import OPTIONS, value
 from .settings import DATA
@@ -24,6 +26,14 @@ def _identity(job_id, key, kind, item_id, tier):
         raise ValueError('生成原输入的类别或路由无效')
     return {'job_id': checked_id(job_id), 'request_key': checked_id(key), 'media_kind': kind,
             'item_id': checked_id(item_id), 'tier': checked_id(tier)}
+
+
+def _directory(directory):
+    if generation_channel.FD_ENV in os.environ:
+        return Path(os.environ['TMPDIR'])
+    if os.getenv('XIAOBAI_SERVICE') == 'edit-cli' and os.getenv('XIAOBAI_MEDIA_JOB_ID'):
+        raise ValueError('生成原输入存储通道不可用')
+    return Path(directory) if directory is not None else DATA
 
 
 def _option(command, name, *, required=False):
@@ -79,15 +89,21 @@ def prepared(command, job_id, key, kind, item_id, tier, *, take_input=None, stor
     identity = _identity(job_id, key, kind, item_id, tier)
     command = list(command)
     raw = _body(command, identity, take_input)
-    parent = Path(directory) if directory is not None else DATA
+    isolated = generation_channel.FD_ENV in os.environ
+    parent = _directory(directory)
     parent.mkdir(parents=True, exist_ok=True)
     require_space(parent, 2 * len(raw) + 32768)
     deadline = monotonic() + value('GENERATION_INPUT_STORAGE_SECONDS')
     with tempfile.TemporaryDirectory(prefix='generation-input-', dir=parent) as directory_name:
         path = Path(directory_name) / 'input.json'
-        path.write_bytes(raw)
-        ref = storyboard_storage.run(store or ObjectStore(), 'put', path, deadline=deadline,
-                                     purpose='generation_input')
+        if isolated:
+            ref = json.loads(generation_channel.exchange(b'P' + raw, deadline))
+            if ref != {'sha256': hashlib.sha256(raw).hexdigest(), 'size': len(raw)}:
+                raise ValueError('生成原输入归档摘要不匹配')
+        else:
+            path.write_bytes(raw)
+            ref = storyboard_storage.run(store or ObjectStore(), 'put', path, deadline=deadline,
+                                         purpose='generation_input')
         frozen = list(command)
         body = json.loads(raw)
         if kind == 'video' and video_input is not None:
@@ -113,18 +129,28 @@ def restore(ref, job_id, key, kind, item_id, tier, *, store=None, directory=None
     maximum = OPTIONS['GENERATION_INPUT_MAX_BYTES'][2]
     if not isinstance(ref, dict) or type(ref.get('size')) is not int or not 0 < ref['size'] <= maximum:
         raise ValueError('生成原输入对象超过读取上限')
-    parent = Path(directory) if directory is not None else DATA
+    isolated = generation_channel.FD_ENV in os.environ
+    parent = _directory(directory)
     parent.mkdir(parents=True, exist_ok=True)
     require_space(parent, 2 * ref['size'] + 32768)
     deadline = monotonic() + value('GENERATION_INPUT_STORAGE_SECONDS')
-    with tempfile.TemporaryDirectory(prefix='generation-input-', dir=parent) as directory_name:
-        path = Path(directory_name) / 'input.json'
-        storyboard_storage.run(store or ObjectStore(), 'get', path, ref=ref, deadline=deadline,
-                               purpose='generation_input')
-        raw = path.read_bytes()
+    if isolated:
+        request = json.dumps({**identity, 'ref': ref}).encode()
+        raw = generation_channel.exchange(b'G' + request, deadline)
+        if len(raw) != ref['size'] or hashlib.sha256(raw).hexdigest() != ref.get('sha256'):
+            raise ValueError('生成原输入读取摘要不匹配')
+    else:
+        with tempfile.TemporaryDirectory(prefix='generation-input-', dir=parent) as directory_name:
+            path = Path(directory_name) / 'input.json'
+            storyboard_storage.run(store or ObjectStore(), 'get', path, ref=ref, deadline=deadline,
+                                   purpose='generation_input')
+            raw = path.read_bytes()
     if len(raw) > maximum:
         raise ValueError('生成原输入对象超过读取上限')
-    body = json.loads(raw)
+    return validate_body(json.loads(raw), identity)
+
+
+def validate_body(body, identity):
     if (not isinstance(body, dict) or set(body) != FIELDS or body['schema'] != SCHEMA
             or any(body.get(field) != expected for field, expected in identity.items())):
         raise ValueError('生成原输入对象与原请求身份不符')

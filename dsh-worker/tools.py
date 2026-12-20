@@ -71,7 +71,7 @@ SHOT_INPUT = {"type": "object", "properties": {
     **{key: {'type': ['boolean', 'null']} for key in ('native_bgm', 'native_subtitles', 'requires_source_video')},
 }, "additionalProperties": True}
 PLAN = {"blueprint": STRING, "variant": STRING,
-        "slots": {**OBJECT, "description": "纯文字原创用 {name,adhoc:true,appearance}；其余绑定已选造型、附件或 research_img 与 name。核实单人纯底高清无水印同风格非封面才可 direct_use_verified。"},
+        "slots": {**OBJECT, "description": "按槽位名传对象，勿用数组。原创示例 {主角:{name,adhoc:true,appearance}}；其余绑定已选造型、附件或 research_img 与 name。核实单人纯底高清无水印同风格非封面才可 direct_use_verified。"},
         "topic": STRING,
         "resolution": {"type": "string", "enum": ["480p", "720p", "1080p"],
                        "description": "视频分辨率仅支持 480p、720p、1080p；省略使用计划默认值，不转换其他写法。"},

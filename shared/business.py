@@ -238,7 +238,10 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
         try:_forward_child_line(line,operation,job,progress=progress)
         except Exception:forward_errors+=1  # Diagnostics cannot interrupt work.
     try:
-        completed=process.run(launch,cwd=BUSINESS,env=env,timeout=timeout,check=check,on_stderr=forward,output_limit=configured("CLI_MAX_OUTPUT_BYTES"))
+        from .generation_channel import archive_channel
+        with archive_channel(job, env, check) as options:
+            completed = process.run(launch, cwd=BUSINESS, env=env, timeout=timeout, check=check,
+                                    on_stderr=forward, output_limit=configured("CLI_MAX_OUTPUT_BYTES"), **options)
     except process.OutputLimitExceeded as error:
         raise OperationError(Failure('cli_output_too_large',f'{label}返回内容超过读取上限','result_validation',
                                      '使用原任务编号核对结果，避免重复提交生成',False,'unknown')) from error

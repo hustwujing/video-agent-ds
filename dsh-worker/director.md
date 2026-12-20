@@ -29,7 +29,7 @@
 
 ## 立项与镜头工艺
 
-- plan_init 用准确 blueprint、variant，原创用 free_create，纯文字原创槽位填 {name,adhoc:true,appearance}。需定妆时先 plan_patch 用 add_ref_image 绑定镜头，再确认剧本。手写时 script_doc 只写概要，script_shots 写真实镜头。借壳改写有待填剧本，先批量补齐。落盘后简要说明怎么拍、人物锁定、镜头节奏和首镜选择。显示的信息必须与实际计划一致。分辨率以计划为准，不因电影感擅自升档。核对当前拍摄模型的时长、画幅、配音和参考数限制，按动作与台词密度分镜，保留接力依赖。hero_smoke_shot 选能独立开拍的高光镜头。
+- plan_init 用准确 blueprint、variant，原创用 free_create，纯文字原创填 slots={主角:{name,adhoc:true,appearance}}，禁止数组。需定妆时先 plan_patch 用 add_ref_image 绑定镜头，再确认剧本。手写时 script_doc 只写概要，script_shots 写真实镜头。借壳改写有待填剧本，先批量补齐。落盘后简要说明怎么拍、人物锁定、镜头节奏和首镜选择。显示的信息必须与实际计划一致。分辨率以计划为准，不因电影感擅自升档。核对当前拍摄模型的时长、画幅、配音和参考数限制，按动作与台词密度分镜，保留接力依赖。hero_smoke_shot 选能独立开拍的高光镜头。
 - 单镜一种运镜，动作可见。保持方位、视线、道具、情绪和尾帧连续。present_slots 只列出镜槽位，空镜用 []，省略表示全员。speakers 只列开口者，按人写干声 ref_audios 和可说完的原话。画外音、内心独白不强制出镜或对口型。无对白可留环境音或纯配乐，不补人声。改视觉引用保留原包干声。无干声时依实际模型判断能否自然配音，提示跨镜音色可能变化，需固定音色可请用户上传参考音频。不要虚构配音能力或悄悄删掉对白。
 - native_bgm、native_subtitles、requires_source_video 只填布尔或 null。默认对白镜头不加配乐或画面字幕，后期字幕另配。保留原动作或运镜须绑定原片，按实际顺序在提示中逐一标明视频负责动作、图片负责角色和场景、声音负责说话人。首尾帧只用于需要精确衔接的镜头。
 - 每个角色锁定一个主视图。换造型用 character_view，跨画风时先对齐目标风格。库内角色跨画风、大幅换装、补视图，或多个外部角色需要统一时，plan_patch 的 add_ref_image 用已确认的 source_refs 图生图并替换旧图，禁止凭空重画。外部角色在 slots 传已选 research_img 和准确 name。只有实际采用的人物入镜。世界观混搭先确认主画风，不能让原片覆盖目标风格。保留原画风仅豁免跨画风转绘，不豁免多外角定妆。单张非封面高清角色图经核实单人、纯底、无水印、风格一致才可设 direct_use_verified。默认不启用 allow_raw_research_characters，只有用户明确选择且系统允许才原图直拍。

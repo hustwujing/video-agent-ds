@@ -16,17 +16,22 @@ def kill_group(process, sig=signal.SIGTERM):
 class OutputLimitExceeded(RuntimeError):pass
 
 
-def _stream(proc,argv,timeout,check,on_stderr,output_limit):
+def _stream(proc,argv,timeout,check,on_stderr,output_limit,channel=None):
     deadline=monotonic()+timeout;next_check=0;buffers={'stdout':bytearray(),'stderr':bytearray()};pending=bytearray()
     with selectors.DefaultSelector() as selector:
         selector.register(proc.stdout,selectors.EVENT_READ,'stdout');selector.register(proc.stderr,selectors.EVENT_READ,'stderr')
-        while selector.get_map():
+        if channel:
+            selector.register(channel[0], selectors.EVENT_READ, 'channel')
+        while len(selector.get_map()) > int(bool(channel)):
             now=monotonic()
             if check and now>=next_check:check();now=monotonic();next_check=now+.35
             remaining=deadline-now
             if remaining<=0:raise subprocess.TimeoutExpired(argv[0],timeout)
             wait=min(remaining,max(0,next_check-now)) if check else remaining
             for key,_ in selector.select(wait):
+                if key.data == 'channel':
+                    channel[1](deadline)
+                    continue
                 chunk=os.read(key.fileobj.fileno(),65536)
                 if not chunk:selector.unregister(key.fileobj);continue
                 buffers[key.data].extend(chunk)
@@ -58,13 +63,13 @@ def run_child(argv, *, timeout, output_limit):
             raise
 
 
-def run(argv, *, timeout, check=None,on_stderr=None,output_limit=None, **kwargs):
+def run(argv, *, timeout, check=None,on_stderr=None,output_limit=None,channel=None, **kwargs):
     kwargs.setdefault("stdout", subprocess.PIPE)
     kwargs.setdefault("stderr", subprocess.PIPE)
     with subprocess.Popen(argv, start_new_session=True, **kwargs) as proc:
         deadline = monotonic() + timeout
         try:
-            if on_stderr is not None:return _stream(proc,argv,timeout,check,on_stderr,output_limit)
+            if on_stderr is not None:return _stream(proc,argv,timeout,check,on_stderr,output_limit,channel)
             while True:
                 if check:
                     check()
