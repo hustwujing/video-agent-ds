@@ -12,7 +12,12 @@ class V4Capture(DirectorCapture):
         self.api_ids = set(requests)
         self.media_ids = set(turns) - self.api_ids
         self.script_edit = None
-        if self.selector=='live_v4_script':
+        if self.selector=='live_v4_reference_notice':
+            if (len(turns)!=2 or requests!=turns[:1] or len(jobs)!=1 or len(report['steps'])!=1
+                    or report['steps'][0]['observed'] is not True
+                    or [v['id'] for v in report['steps'][0]['verdicts']] != [jobs[0]['id']]):
+                raise ValueError('Reference notice requires original job, callback and visible notice')
+        elif self.selector=='live_v4_script':
             if len(requests)!=4 or turns!=requests or jobs:
                 raise ValueError('Unexpected script receipt identities')
             self.script_edit = requests[2]

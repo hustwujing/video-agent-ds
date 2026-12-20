@@ -378,10 +378,15 @@ def script(flow):
 
 def main(argv=None):
     parser = argparse.ArgumentParser()
-    parser.add_argument('--case', choices=['discovery', 'script'], required=True)
+    parser.add_argument('--case', choices=['discovery', 'script', 'reference_notice'], required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--process-log',action='append',default=[])
+    parser.add_argument('--verify-notice', action='store_true')
     args = parser.parse_args(argv)
+    if args.verify_notice and args.case != 'discovery':
+        parser.error('Only discovery can verify search notices')
+    if args.case == 'reference_notice' and not args.process_log:
+        parser.error('Reference notice requires original service logs')
     if os.getenv('XIAOBAI_RUN_REAL_V4') != '1':
         raise RuntimeError('Set XIAOBAI_RUN_REAL_V4=1 only for authorized post-deployment canaries')
     if args.output.exists():
@@ -397,8 +402,18 @@ def main(argv=None):
     try:
         with wall_deadline(min(1800, flow.client.remaining())):
             flow.start()
-            {'discovery': discovery, 'script': script}[args.case](flow)
+            if args.case == 'reference_notice':
+                flow.message('请用 reference_discover 指定 scope=bilibili 只检索一次“手势控舞”的公开视频，最多 3 个。'
+                             '告诉我结果和下一步。不要分析、生成或建方案。')
+            else:
+                {'discovery': discovery, 'script': script}[args.case](flow)
             flow.finish()
+            if args.verify_notice or args.case == 'reference_notice':
+                from discovery_notice import check_notice
+                view = check_notice(flow.client)
+                flow.step('visible_notice', **view)
+                if args.case == 'reference_notice' and not view['observed']:
+                    raise ValueError('No external limitation was observed')
     except BaseException as caught:
         error = caught
         raise

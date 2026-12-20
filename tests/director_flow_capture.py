@@ -12,6 +12,7 @@ ROUTES = {
     'user_duplicate_click': set(),
     'user_restart_and_resume': set(),
     'live_v4_script': CATALOG | {'ask_user','plan_init','read_file'},
+    'live_v4_reference_notice': {'reference_discover','ask_user','report_progress','catalog_search','catalog_get'},
     'live_v4_discovery': {'ask_user','image_search','read_file','report_progress','asset_list'},
     'user_wrong_type_attachment': {'read_file','report_progress','ask_user'},
     'user_cancel_and_resume': set(),
@@ -48,6 +49,9 @@ def reviewed_calls(rows, roles, selector, turns):
         raise ValueError('Missing catalog consent before unique plan creation')
     if selector == 'director_native_tool_first' and not {'catalog_get','catalog_search'}.intersection(names):
         raise ValueError('Missing real catalog lookup')
+    if selector == 'live_v4_reference_notice' and (names.count('reference_discover') != 1
+            or not any(c['name']=='reference_discover' and c['turn_id']==next(iter(turns)) for c in calls)):
+        raise ValueError('Missing unique reference discovery from user turn')
     if selector == 'director_extract_qc_continuation' and names.count('extract_qc') != 1:
         raise ValueError('Missing unique QC action')
     return calls
@@ -68,6 +72,8 @@ class DirectorCapture(HelpCapture):
             raise ValueError('Incomplete original director work')
         kinds = {'director_extract_qc_continuation':'extract_qc','exact_reference_video_audit':'video_read'}
         expected = [kinds[self.selector]] if self.selector in kinds else []
+        if self.selector=='live_v4_reference_notice':
+            expected=['reference_discover']
         if self.selector=='live_v4_discovery':
             expected=['image_search','image_search']
         if [r['kind'] for r in jobs] != expected or any(r['status'] != 'completed' for r in jobs):
@@ -119,6 +125,12 @@ class DirectorCapture(HelpCapture):
                 raise ValueError('Model request receipts incomplete')
         calls = reviewed_calls(rows, self.roles, self.selector, self.turns)
         checks = {}
+        if self.selector == 'live_v4_reference_notice':
+            for role, tid in zip(('api','media'), self.turns):
+                received = [r['identities'].get('turn_id') for r in rows if r['event']=='turn.enqueued'
+                            and self.roles.get(r['source_id'])==role]
+                if received != [tid]:
+                    raise ValueError('Search or callback admission mismatch')
         if calls:
             for name in REQUIRED_CHECKS:
                 ref = self._emit(cid, 'case.assertion', operation=name, phase='verification', outcome='passed',
