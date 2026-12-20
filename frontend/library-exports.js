@@ -80,13 +80,21 @@
   host.replaceChildren();const text=document.createElement('span');text.textContent=submitting?'正在提交导出任务…':'导出请求尚未确认。已保留原请求，确认结果时不会重复创建任务。';host.append(text);
   const button=document.createElement('button');button.className='secondary';button.textContent='确认提交结果';button.disabled=submitting;button.onclick=()=>sendPending();host.append(button);
  }
+ // Only a new response may extend a deadline. Focus and early timers re-arm it.
+ function remaining(due){
+  return Math.min(2147483647,Math.max(0,Math.ceil(due-Date.now())));
+ }
+ function armRetry(){
+  clearTimeout(retryTimer);
+  if(ready()&&pending)retryTimer=setTimeout(()=>sendPending(),remaining(retryDue));
+ }
  function retryPending(seconds){
-  retryDue=Date.now()+seconds*1000+Math.random()*1000;clearTimeout(retryTimer);
-  if(ready()&&pending)retryTimer=setTimeout(()=>sendPending(),Math.max(0,retryDue-Date.now()));
+  retryDue=Date.now()+seconds*1000+Math.random()*1000;
+  armRetry();
  }
  async function sendPending(){
   if(!pending||submitting||!ready())return;
-  if(Date.now()<retryDue){retryPending(Math.ceil((retryDue-Date.now())/1000));return}
+  if(Date.now()<retryDue){armRetry();return}
   submitting=true;renderPending();
   try{
    await request('',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(pending)});
@@ -152,14 +160,18 @@
   if(job.download_error){query('[data-error]').hidden=false;query('[data-error]').textContent=job.download_error}
   query('[data-cancel]').hidden=!['queued','running'].includes(job.status);query('[data-cancel]').disabled=job.cancel_requested;
  }
+ function armRefresh(){
+  clearTimeout(timer);
+  if(center.open&&ready()&&active)timer=setTimeout(()=>refresh(),remaining(refreshDue));
+ }
  function schedule(seconds=pollSeconds){
-  clearTimeout(timer);refreshDue=Date.now()+seconds*1000+Math.random()*Math.min(1000,seconds*100);
-  if(center.open&&ready()&&active)timer=setTimeout(()=>refresh(),Math.max(0,refreshDue-Date.now()));
+  refreshDue=Date.now()+seconds*1000+Math.random()*Math.min(1000,seconds*100);
+  armRefresh();
  }
  async function refresh(manual=false){
   if(!center.open||!ready())return;
   if(loading){if(manual)refreshQueued=true;return}
-  if(!manual&&Date.now()<refreshDue){schedule((refreshDue-Date.now())/1000);return}
+  if(!manual&&Date.now()<refreshDue){armRefresh();return}
   loading=true;clearTimeout(timer);byId('export-refresh').disabled=true;
   const requestedPage=page;
   try{

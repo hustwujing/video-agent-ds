@@ -64,3 +64,7 @@ SQL 每批大小由 `XIAOBAI_LIBRARY_EXPORT_BATCH_SIZE` 配置（默认 64，1�
 - 全库导出冻结 revision 与 **1,059 份素材**，经历 queued／packing／publishing／completed；原包总计 **5,840,829,508 字节**，下载 ZIP **5,841,299,601 字节**。全部 1,059 份清单标识、准确版本、原包大小和 SHA256 均独立校验通过。
 - 新前端位于不可变公开目录 `frontend-20261215-exports-0b84b33`，Nginx 检查、重载及实际 HTML／JS／CSS 字节、CSP、Cache-Control 验证通过。9 个服务健康，部署文件与 Git 一致。
 - 验收账号及其终态记录只做软归档，导出不可变对象引用保留；下载临时文件和 Worker scratch 已清理，活动导出为 0。原素材未修改。私有证据在 `.data/releases/material-exports-20261215/`，不提交凭证、用户数据或日志。
+
+### 导出等待修复发布
+
+核对活跃任务并备份运行配置、代码和 Nginx 入口。无数据迁移。使用 scripts/publish_frontend.py 发布新的不可变目录，更新 XIAOBAI_INGRESS_FRONTEND_ROOT，渲染后核对只有根目录发生变化。检查并重载 Nginx，逐项验证资源字节、CSP 和缓存策略。重复 focus、离线恢复和首次 429 的浏览器测试必须通过。失败时恢复旧目录配置、入口和代码，再检查并重载 Nginx，不重发导出。

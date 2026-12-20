@@ -42,13 +42,14 @@ const {begin}=require('./browser_contract_trace.cjs');
     }
    });
   }
+  const submittedAt=[];
   const material=(id,kind,title)=>({id,kind,title,description:'完整保留原始文件和版本',tags:['示例'],readiness:'ready',file_count:6,size_bytes:20480,preview_url:null});
   await page.route('**/api/**',async route=>{
    const request=route.request(),url=new URL(request.url()),pathname=url.pathname;
    if(pathname==='/api/limits')return route.fulfill({json:{pagination:{default_page_size:24,max_page_size:100}}});
    if(pathname==='/api/library/items')return route.fulfill({json:{items:url.searchParams.has('cursor')?[material(b,'shared','共享声音与平台资源')]:[material(a,'blueprint','雨夜的小故事')],counts:{blueprint:1,shared:1},revision:8,has_more:!url.searchParams.has('cursor'),next_cursor:url.searchParams.has('cursor')?null:'page2'}});
    if(pathname==='/api/library/exports'&&request.method()==='POST'){
-    const body=request.postDataJSON();posts.push(body);
+    const body=request.postDataJSON();posts.push(body);submittedAt.push(Date.now());
     if(rejectFirst){rejectFirst=false;return route.fulfill({status:429,headers:{'Retry-After':'5'},json:{detail:'导出任务较多，请稍后重试；你的选择会保留'}})}
     let job=jobs.find(job=>job.request===body.request_id);
     if(!job){job={id:String(jobs.length+1).padStart(32,'0'),request:body.request_id,scope:body.scope,total:body.scope==='all'?2:body.item_ids.length,processed:0,byte_count:0,status:'queued',phase:'queued',created_at:new Date().toISOString()};jobs.unshift(job)}
@@ -82,7 +83,17 @@ const {begin}=require('./browser_contract_trace.cjs');
   await page.locator('#export-confirm-submit').click();
   await page.locator('#export-center-notice').filter({hasText:'导出任务较多'}).waitFor();assert.equal(posts.length,1);
   await page.waitForTimeout(1800);assert.equal(posts.length,1,'retry ignored Retry-After');
-  await page.locator('[data-job-id]').waitFor({timeout:12000});assert.equal(posts.length,2);assert.deepEqual(posts[0],posts[1]);assert.deepEqual(posts[1].item_ids,[a,b]);
+  // Focus resumes and manual checks must reuse the original retry deadline.
+  await page.evaluate(()=>{window.oldRandom=Math.random;Math.random=()=>0.95});
+  for(let i=0;i<16&&posts.length===1;i++){
+   await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+   await page.waitForTimeout(350);
+  }
+  await page.evaluate(()=>{Math.random=window.oldRandom;delete window.oldRandom});
+  await page.locator('[data-job-id]').waitFor({timeout:2000});
+  assert(submittedAt[1]-submittedAt[0]>=4900,'export retried before Retry-After');
+  assert(submittedAt[1]-submittedAt[0]<8500,'focus postponed the original retry deadline');
+  assert.equal(posts.length,2);assert.deepEqual(posts[0],posts[1]);assert.deepEqual(posts[1].item_ids,[a,b]);
   assert.match(posts[0].request_id,/^[a-f0-9]{32}$/);
   verify(finish0,2,1,0,0);
   assert.equal(await page.locator('#export-center [data-download]:visible').count(),0);
