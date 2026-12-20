@@ -2670,6 +2670,9 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "suite_args": [
+        "NormalComplexCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -2706,6 +2709,9 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "NormalComplexCases"
       ],
       "acceptance_policy": {
         "schema_version": 1,
@@ -2744,6 +2750,9 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "suite_args": [
+        "NormalComplexCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -2780,6 +2789,9 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "NormalComplexCases"
       ],
       "acceptance_policy": {
         "schema_version": 1,
@@ -2818,6 +2830,9 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "suite_args": [
+        "NormalComplexCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -2854,6 +2869,9 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "NormalComplexCases"
       ],
       "acceptance_policy": {
         "schema_version": 1,
@@ -2892,6 +2910,9 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "suite_args": [
+        "NormalComplexCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -2928,6 +2949,9 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "NormalComplexCases"
       ],
       "acceptance_policy": {
         "schema_version": 1,
@@ -2967,6 +2991,9 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "suite_args": [
+        "MultiInstanceCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -3004,6 +3031,9 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "MultiInstanceCases"
       ],
       "acceptance_policy": {
         "schema_version": 1,
@@ -3043,6 +3073,9 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "suite_args": [
+        "MultiInstanceCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -3080,6 +3113,9 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "MultiInstanceCases"
       ],
       "acceptance_policy": {
         "schema_version": 1,
@@ -3119,6 +3155,9 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "suite_args": [
+        "MultiInstanceCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -3155,6 +3194,9 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "SSEExpansionCases"
       ],
       "acceptance_policy": {
         "schema_version": 1,
@@ -3193,6 +3235,9 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "suite_args": [
+        "SSEExpansionCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -3230,6 +3275,9 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "suite_args": [
+        "SSEExpansionCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -3266,6 +3314,9 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "SSEExpansionCases"
       ],
       "acceptance_policy": {
         "schema_version": 1,
@@ -3305,6 +3356,9 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "suite_args": [
+        "MaterialVersionCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -3342,6 +3396,9 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "MaterialVersionCases"
       ],
       "acceptance_policy": {
         "schema_version": 1,
@@ -3381,6 +3438,9 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "suite_args": [
+        "MaterialVersionCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -3418,6 +3478,9 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "MaterialVersionCases"
       ],
       "acceptance_policy": {
         "schema_version": 1,
@@ -3457,6 +3520,9 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "suite_args": [
+        "MaterialVersionCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -3494,6 +3560,9 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "MaterialVersionCases"
       ],
       "acceptance_policy": {
         "schema_version": 1,
@@ -3545,6 +3614,9 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "suite_args": [
+        "MaterialVersionCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -3581,6 +3653,9 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "BossMediaCases"
       ],
       "acceptance_policy": {
         "schema_version": 1,
@@ -3619,6 +3694,9 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "suite_args": [
+        "BossMediaCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -3655,6 +3733,9 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "BossMediaCases"
       ],
       "acceptance_policy": {
         "schema_version": 1,
@@ -3693,6 +3774,9 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "suite_args": [
+        "BossMediaCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -3729,6 +3813,9 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "BossMediaCases"
       ],
       "acceptance_policy": {
         "schema_version": 1,
@@ -3767,12 +3854,26 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "suite_args": [
+        "PressureExpansionCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "approval_active_limit",
+            "phase": "approval",
+            "injection_point": "two_active_approvals",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -3803,6 +3904,9 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "PressureExpansionCases"
       ],
       "acceptance_policy": {
         "schema_version": 1,
@@ -3841,6 +3945,9 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "suite_args": [
+        "PressureExpansionCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -3878,6 +3985,9 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "suite_args": [
+        "PressureExpansionCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -3914,6 +4024,9 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "PressureExpansionCases"
       ],
       "acceptance_policy": {
         "schema_version": 1,
@@ -3955,6 +4068,9 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "controlled invariant/failure proof; does not prove the mocked downstream is available",
+      "suite_args": [
+        "DependencyFailureCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -3993,6 +4109,9 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "DependencyFailureCases"
       ],
       "acceptance_policy": {
         "schema_version": 1,
@@ -4033,6 +4152,9 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "suite_args": [
+        "DependencyFailureCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -4071,6 +4193,9 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "DependencyFailureCases"
       ],
       "acceptance_policy": {
         "schema_version": 1,
@@ -4115,12 +4240,31 @@
         "RM-USER-FLIP-001",
         "RM-USER-CANCEL-RESUME-001"
       ],
+      "suite_args": [
+        "RetryPolicyCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "invalid_input",
+            "phase": "input_validation",
+            "injection_point": "invalid_repair_parameter",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "tool.correction.allowed": {
+                "failed_attempt": 1
+              },
+              "tool.end": {
+                "result_count": 0
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -4152,6 +4296,9 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "InvalidMaterialCases"
       ],
       "acceptance_policy": {
         "schema_version": 1,
@@ -4191,6 +4338,9 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "suite_args": [
+        "InvalidMaterialCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -4228,6 +4378,9 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "InvalidMaterialCases"
       ],
       "acceptance_policy": {
         "schema_version": 1,
@@ -4267,6 +4420,9 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "suite_args": [
+        "InvalidMaterialCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -4304,6 +4460,9 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "InvalidMaterialCases"
       ],
       "acceptance_policy": {
         "schema_version": 1,
@@ -4343,6 +4502,9 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "suite_args": [
+        "InvalidMaterialCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -4380,6 +4542,9 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "InvalidMaterialCases"
       ],
       "acceptance_policy": {
         "schema_version": 1,
@@ -4419,6 +4584,9 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "suite_args": [
+        "InvalidMaterialCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -4456,6 +4624,9 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "InvalidMaterialCases"
       ],
       "acceptance_policy": {
         "schema_version": 1,
@@ -4495,6 +4666,9 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "suite_args": [
+        "InvalidMaterialCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -4532,6 +4706,9 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "InvalidMaterialCases"
       ],
       "acceptance_policy": {
         "schema_version": 1,
@@ -4571,6 +4748,9 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "suite_args": [
+        "InvalidMaterialCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -4608,6 +4788,9 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "InvalidMaterialCases"
       ],
       "acceptance_policy": {
         "schema_version": 1,
@@ -4647,6 +4830,9 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "suite_args": [
+        "InvalidMaterialCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -4684,6 +4870,9 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "InvalidMaterialCases"
       ],
       "acceptance_policy": {
         "schema_version": 1,
@@ -4723,6 +4912,9 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "suite_args": [
+        "InvalidMaterialCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -4760,6 +4952,9 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "ReferenceWorkflowCases"
       ],
       "acceptance_policy": {
         "schema_version": 1,
@@ -4799,6 +4994,9 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "suite_args": [
+        "ReferenceWorkflowCases"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -4836,6 +5034,9 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "ReferenceWorkflowCases"
       ],
       "acceptance_policy": {
         "schema_version": 1,

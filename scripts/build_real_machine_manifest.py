@@ -146,6 +146,9 @@ SOURCE_TODOS_EXTENSIONS = {
 
 
 def isolated_extension(case):
+    if case['suite_command'] == 'tests/run_real_machine_expansion.py':
+        # Keep unrelated failure injections out of normal class captures.
+        return [case['source']]
     # The original suite includes unrelated, intentionally failing requests.
     # Keep selector identity, but collect its entire process independently.
     if (case['suite_command'], case['selector']) not in SOURCE_TODOS_EXTENSIONS:
@@ -1231,6 +1234,17 @@ def build():
                 'code':'model_outcome_unknown','phase':'model',
                 'injection_point':'sandbox_unknown_cancel','min_count':1,'max_count':1,
                 'expected_data':{'expected_count':1}}]
+        if (case['suite_command'] == 'tests/run_real_machine_expansion.py'
+                and case['selector'] == 'test_approval_active_limit_returns_actionable_error'):
+            case['acceptance_policy']['expected_errors'] = [
+                dict(code='approval_active_limit', phase='approval', injection_point='two_active_approvals',
+                     min_count=1, max_count=1, expected_data={'result_count': 0})]
+        if (case['suite_command'] == 'tests/run_real_machine_expansion.py'
+                and case['selector'] == 'test_side_effect_free_parameter_error_corrects_in_same_turn'):
+            case['acceptance_policy']['expected_errors'] = [
+                dict(code='invalid_input', phase='input_validation', injection_point='invalid_repair_parameter',
+                     min_count=2, max_count=2, expected_data_by_event={
+                         'tool.correction.allowed': {'failed_attempt': 1}, 'tool.end': {'result_count': 0}})]
         if case['selector']=='ultimate_100k_arrival_turnover':
             case['acceptance_policy'].update(CAPACITY_POLICY)
         if case['suite_command']=='tests/run_material_incremental_check.py':

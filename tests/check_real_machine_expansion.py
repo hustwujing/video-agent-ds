@@ -34,6 +34,7 @@ sys.path.insert(0,str(ROOT/'experiments'/'video-agent'))
 import aliyun
 from distributed_lab import HTTPServices
 from v6_milvus_hooks import owned_milvus_evidence
+from scripts.real_machine_hooks import DirectToolEvidence
 
 
 def execute_schema(cur):
@@ -403,17 +404,61 @@ class MaterialVersionCases(RealMySQL):
 
 class ReferenceWorkflowCases(RealMySQL):
     def test_candidate_requires_later_user_turn_and_cancel_releases_it(self):
-        uid,cid,_,lease=self.conversation(lease=True);discovery=db.ident()
+        from shared.objects import ObjectStore
+
+        from run_pagination_check import owned_redis
+        self.enterContext(owned_redis())
+        folder = Path(self.enterContext(tempfile.TemporaryDirectory(dir=ROOT / '.data')))
+        self.enterContext(patch.dict(os.environ, {'XIAOBAI_S3_BUCKET': ''}))
+        store = ObjectStore()
+        store.local = folder / 'objects'
+        record = folder / 'ref_bv_BVTEST.json'
+        record.write_text(json.dumps({'ref_id': record.stem, 'platform': 'bilibili', 'bvid': 'BVTEST'}))
+        path = 'runs/_research/' + record.name
+        ref = store.put(record)
+        uid, cid, discovery, lease = self.conversation(lease=True, workspace={path: ref})
+        self.raw_turn(uid, cid, discovery)
         with db.tx() as cur:
-            cur.execute("INSERT INTO turns(id,conversation_id,owner_id,dedupe_key,source,payload,status) VALUES(%s,%s,%s,%s,'user','{}','completed')",(discovery,cid,uid,discovery))
-            cur.execute("INSERT INTO reference_candidates(conversation_id,ref_id,discovery_job_id,discovery_turn_id,state,ctime) VALUES(%s,'ref_bv_BVTEST',%s,%s,'available',NOW(6)-INTERVAL 1 SECOND)",(cid,db.ident(),discovery))
-        current=db.ident();self.raw_turn(uid,cid,current,status='running')
-        result=media.submit(cid,lease,current,'reference_analyze',None,{'ref_id':'ref_bv_BVTEST','user_confirmed':True})
-        with db.tx() as cur:
-            cur.execute("SELECT state,analysis_job_id FROM reference_candidates WHERE conversation_id=%s AND ref_id='ref_bv_BVTEST'",(cid,));row=cur.fetchone();self.assertEqual((row['state'],row['analysis_job_id']),('analyzing',result['job_id']))
-            self.assertEqual(media.cancel(cur,cid,result['job_id']),'cancelled')
-        with db.tx() as cur:
-            cur.execute("SELECT state,analysis_job_id FROM reference_candidates WHERE conversation_id=%s AND ref_id='ref_bv_BVTEST'",(cid,));row=cur.fetchone();self.assertEqual((row['state'],row['analysis_job_id']),('available',None))
+            workspace_projection.replace(cur, cid, {path: ref})
+            cur.execute("INSERT INTO reference_candidates(conversation_id,ref_id,discovery_job_id,discovery_turn_id,state,ctime) "
+                        "VALUES(%s,%s,%s,%s,'available',NOW(6)-INTERVAL 1 SECOND)",
+                        (cid, record.stem, db.ident(), discovery))
+        current = db.ident()
+        self.raw_turn(uid, cid, current, status='running')
+        with DirectToolEvidence(self._testMethodName, {'conversation_id': cid, 'turn_id': current}) as evidence:
+            result = evidence.call('media.submit', lambda: media.submit(cid, lease, current, 'reference_analyze', None,
+                                   {'ref_id': record.stem, 'user_confirmed': True}),
+                                   lambda value: {'result_category': 'queued', 'submit_count': int(bool(value['job_id']))})
+            jid = result['job_id']
+
+            def original():
+                with db.tx() as cur:
+                    cur.execute("SELECT source FROM video_analysis_tasks WHERE conversation_id=%s AND current_job_id=%s LIMIT 2",
+                                (cid, jid))
+                    tasks = cur.fetchall()
+                    self.assertEqual(len(tasks), 1)
+                    self.assertEqual(db.decode(tasks[0]['source']),
+                                     {'ref_id': record.stem, 'record_path': path, 'record_ref': ref})
+                return {'matched_count': len(tasks)}
+
+            def candidate(state, job):
+                with db.tx() as cur:
+                    cur.execute("SELECT state,analysis_job_id FROM reference_candidates WHERE conversation_id=%s AND ref_id=%s",
+                                (cid, record.stem))
+                    row = cur.fetchone()
+                    self.assertEqual((row['state'], row['analysis_job_id']), (state, job))
+                    cur.execute("SELECT id,kind FROM media_jobs WHERE conversation_id=%s LIMIT 2", (cid,))
+                    jobs = list(cur.fetchall())
+                    self.assertEqual(jobs, [{'id': jid, 'kind': 'reference_analyze'}])
+                return {'result_count': len(jobs)}
+
+            evidence.assertion('original_identity_preserved', original)
+            evidence.assertion('dedicated_tools_first', lambda: candidate('analyzing', jid))
+            with db.tx() as cur:
+                cancelled = evidence.call('media.cancel', lambda: media.cancel(cur, cid, jid),
+                                          lambda value: {'result_category': value, 'result_count': int(value == 'cancelled')})
+                self.assertEqual(cancelled, 'cancelled')
+            evidence.assertion('no_duplicate_side_effects', lambda: candidate('available', None))
 
     def test_candidate_cannot_be_analyzed_in_same_unconfirmed_user_turn(self):
         uid,cid,tid,lease=self.conversation(lease=True);self.raw_turn(uid,cid,tid,status='running')
@@ -515,42 +560,124 @@ class PressureExpansionCases(RealMySQL):
         with db.tx() as cur:cur.execute('SELECT COUNT(*) n FROM material_task_refs WHERE task_id=%s',(tid,));self.assertEqual(cur.fetchone()['n'],0)
 
     def test_approval_active_limit_returns_actionable_error(self):
-        _,cid,tid,lease=self.conversation(lease=True);self.raw_turn(_,cid,tid,status='running')
-        with db.tx() as cur:
-            confirmed_script(cur,cid,'r')
+        from shared import generation_scope, generation_settings, library_paths
         from tools import Tools
+
+        uid, cid, tid, lease = self.conversation(lease=True)
+        self.raw_turn(uid, cid, tid, status='running')
         with tempfile.TemporaryDirectory(dir=ROOT/'.data') as folder:
             tool=Tools({'id':cid,'lease':lease},{'id':tid,'root_turn_id':tid},Path(folder))
             tool.manifest={}
             state={'run_id':'r','plan_version':1,'budget':{},'video_shots':[{'shot_id':'shot_01','shot_state':'generate','prompt':'owned'}],'summary':{},'resolution':'720p'}
-            from shared import generation_scope, library_paths
+            state['script_doc'] = {'title': 'Owned test script', 'shots_outline': [{'shot_id': 'shot_01'}]}
+            with db.tx() as cur:
+                state['generation_settings'] = generation_settings.resolve(cur, db.fence(cur, cid, lease))
+                confirmed_script(cur, cid, 'r', state)
             prepared=generation_scope.prepare(state,{})
             with db.tx() as cur:
                 generation_scope.sync(cur,cid,prepared)
-                for index in range(2):cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope) VALUES(%s,%s,'r','smoke',%s,'确认','{}')",(db.ident(),cid,f'{index:064x}'))
-            path=Path(folder)/'runs/r/run_state.json';path.parent.mkdir(parents=True);path.write_text(json.dumps(state))
-            view=Path(folder)/'materials';view.mkdir()
-            with library_paths.bound(view),patch.object(tool,'cli',return_value=state),patch.object(tool,'quote',return_value={'items':[{'id':'shot_01'}],'estimated_credits':1}),patch.dict(os.environ,{'XIAOBAI_APPROVAL_ACTIVE_LIMIT':'2'}):
-                with self.assertRaisesRegex(ValueError,'确认记录较多.*修改方案'):tool.approval('r',{'phase':'smoke','summary':'继续生成','shot_ids':['shot_01']})
+                originals = [db.ident(), db.ident()]
+                for index, approval_id in enumerate(originals):
+                    cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope) "
+                                "VALUES(%s,%s,'r','smoke',%s,'确认','{}')", (approval_id, cid, f'{index:064x}'))
+            path = Path(folder) / 'runs/r/run_state.json'
+            path.parent.mkdir(parents=True)
+            path.write_text(json.dumps(state))
+            view = Path(folder) / 'materials'
+            view.mkdir()
+            quote = {'items': [{'id': 'shot_01', 'enable_audio': False}], 'estimated_credits': 1}
+            request = {'phase': 'smoke', 'summary': '继续生成', 'shot_ids': ['shot_01']}
+
+            def verify_scope():
+                quoted.assert_called_once_with('r', request)
+                return {'result_count': quoted.call_count}
+
+            def verify_originals():
+                with db.tx() as cur:
+                    cur.execute("SELECT id, status FROM approvals WHERE conversation_id=%s ORDER BY id LIMIT 3", (cid,))
+                    rows = cur.fetchall()
+                self.assertEqual([(row['id'], row['status']) for row in rows],
+                                 [(key, 'pending') for key in sorted(originals)])
+                return {'matched_count': len(rows)}
+
+            def verify_no_submit():
+                with db.tx() as cur:
+                    cur.execute("SELECT id FROM media_jobs WHERE conversation_id=%s LIMIT 1", (cid,))
+                    self.assertIsNone(cur.fetchone())
+                    cur.execute("SELECT request_key FROM provider_attempts WHERE conversation_id=%s LIMIT 1", (cid,))
+                    self.assertIsNone(cur.fetchone())
+                return {'submit_count': 0}
+
+            with library_paths.bound(view), patch.object(tool, 'cli', return_value=state), \
+                    patch.object(tool, 'quote', return_value=quote) as quoted, \
+                    patch.dict(os.environ, {'XIAOBAI_APPROVAL_ACTIVE_LIMIT': '2'}), \
+                    DirectToolEvidence(self._testMethodName, {'conversation_id': cid, 'turn_id': tid}) as evidence:
+                with self.assertRaisesRegex(ValueError, '确认记录较多.*修改方案'):
+                    evidence.call('Tools.approval', lambda: tool.approval('r', request),
+                                  lambda value: {'result_category': value['status'], 'result_count': 1},
+                                  injection_point='two_active_approvals',
+                                  failure=lambda exc: {'error_code': 'approval_active_limit',
+                                      'error_phase': 'approval', 'data': {'result_count': 0}}
+                                      if isinstance(exc, ValueError) and '确认记录较多' in str(exc) else {})
+                evidence.assertion('dedicated_tools_first', verify_scope)
+                evidence.assertion('original_identity_preserved', verify_originals)
+                evidence.assertion('no_duplicate_side_effects', verify_no_submit)
 
 
 class RetryPolicyCases(RealMySQL):
     def test_side_effect_free_parameter_error_corrects_in_same_turn(self):
-        from shared.errors import Failure,OperationError
+        from shared import telemetry
+        from shared.errors import Failure, OperationError
         from tools import Tools
-        uid,cid,tid,lease=self.conversation(lease=True);self.raw_turn(uid,cid,tid,status='running')
-        with tempfile.TemporaryDirectory(dir=ROOT/'.data') as folder:
-            tool=Tools({'id':cid,'lease':lease},{'id':tid},Path(folder))
-            invalid=OperationError(Failure('invalid_input','单镜返修参数格式错误','input_validation'))
-            tool._call=Mock(side_effect=[invalid,{'status':'updated'}])
-            with self.assertRaises(OperationError):tool.call('plan_patch',{'payload':{'shot_ids':['shot_03']}})
-            result=tool.call('plan_patch',{'payload':{'shot_id':'shot_03'}})
-        self.assertEqual(result,{'status':'updated'});self.assertEqual(tool._call.call_count,2)
-        with db.tx() as cur:
-            cur.execute('SELECT COUNT(*) n FROM turns WHERE conversation_id=%s AND is_deleted=0',(cid,));turns_count=cur.fetchone()['n']
-            cur.execute('SELECT COUNT(*) n FROM media_jobs WHERE conversation_id=%s AND is_deleted=0',(cid,));jobs_count=cur.fetchone()['n']
-            cur.execute('SELECT COUNT(*) n FROM approvals WHERE conversation_id=%s AND is_deleted=0',(cid,));approvals_count=cur.fetchone()['n']
-        self.assertEqual((turns_count,jobs_count,approvals_count),(1,0,0))
+
+        uid, cid, tid, lease = self.conversation(lease=True)
+        self.raw_turn(uid, cid, tid, status='running')
+        wrong = {'payload': {'shot_ids': ['shot_03']}}
+        corrected = {'payload': {'shot_id': 'shot_03'}}
+        invalid = OperationError(Failure('invalid_input', '单镜返修参数格式错误', 'input_validation'))
+        with tempfile.TemporaryDirectory(dir=ROOT / '.data') as folder, \
+                DirectToolEvidence(self._testMethodName, {'conversation_id': cid, 'turn_id': tid}) as evidence:
+            tool = Tools({'id': cid, 'lease': lease}, {'id': tid}, Path(folder))
+            tool._call = Mock(side_effect=[invalid, {'status': 'updated'}])
+
+            def verify_route():
+                self.assertEqual([item.args for item in tool._call.call_args_list],
+                                 [('plan_patch', wrong), ('plan_patch', corrected)])
+                return {'result_count': tool._call.call_count}
+
+            def same_turn():
+                with db.tx() as cur:
+                    cur.execute('SELECT id,status FROM turns WHERE conversation_id=%s AND is_deleted=0 LIMIT 2', (cid,))
+                    rows = list(cur.fetchall())
+                    self.assertEqual(rows, [{'id': tid, 'status': 'running'}])
+                return {'matched_count': len(rows)}
+
+            def no_submit():
+                with db.tx() as cur:
+                    for table in ('media_jobs', 'approvals'):
+                        cur.execute(f'SELECT id FROM {table} WHERE conversation_id=%s AND is_deleted=0 LIMIT 1', (cid,))
+                        self.assertIsNone(cur.fetchone())
+                return {'submit_count': 0}
+
+            def invoke(args):
+                return tool.call('plan_patch', args)
+
+            def summary(value):
+                return {'result_category': value['status'], 'result_count': 1}
+
+            with telemetry.bind(error_phase=invalid.failure.phase, reason='invalid_repair_parameter'), \
+                    self.assertRaises(OperationError) as caught:
+                evidence.call('plan_patch', lambda: invoke(wrong), summary,
+                              injection_point='invalid_repair_parameter',
+                              failure=lambda exc: {'error_code': exc.failure.code, 'error_phase': exc.failure.phase}
+                              if exc is invalid else {})
+            self.assertIs(caught.exception, invalid)
+            self.assertEqual(tool.tool_correction_failures['plan_patch'], 1)
+            result = evidence.call('plan_patch', lambda: invoke(corrected), summary)
+            self.assertEqual(result, {'status': 'updated'})
+            evidence.assertion('dedicated_tools_first', verify_route)
+            evidence.assertion('original_identity_preserved', same_turn)
+            evidence.assertion('no_duplicate_side_effects', no_submit)
 
 
 class DependencyFailureCases(RealMySQL):
@@ -652,4 +779,13 @@ class InvalidMaterialCases(RealMySQL):
         with self.assertRaisesRegex(materials.MaterialError,'搜索标识重复'):materials.search_projection(descriptor)
 
 
-if __name__=='__main__':unittest.main(verbosity=2)
+class ExpansionResult(unittest.TextTestResult):
+    # Runtime telemetry can interrupt unittest's partial "... ok" line.
+    def addSuccess(self, test):
+        super().addSuccess(test)
+        print(json.dumps({'case': test._testMethodName, 'passed': True,
+                          'business_evidence': 'expansion_assertions_completed'}), flush=True)
+
+
+if __name__ == '__main__':
+    unittest.main(testRunner=unittest.TextTestRunner(verbosity=2, resultclass=ExpansionResult))
