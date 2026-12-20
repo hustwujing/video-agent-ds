@@ -56,6 +56,22 @@ class HookContract(unittest.TestCase):
         self.assertFalse(any(row['event']=='case.assertion' for row in collector.observations))
         self.assertEqual(audit.evaluate_collected(self.case,collector.claims['fixture'],collector.report())['status'],'failed')
 
+    def test_mcp_rejects_unbound_duplicate_or_unclassified_replies(self):
+        with self.hook() as hook:
+            hook.call('sandbox.mcp_exchange', lambda: 1,
+                      lambda value: dict(result_category='protocol', result_count=value))
+            call = hook.calls[0]
+            for args in [(dict(call), 1, 0), (call, True, 0), (call, 2, 0),
+                         (call, 1, False), (call, 1, 1), (call, 1, 0, 'unexpected'),
+                         (call, 1, 1, ''), (call, 1, 1, 'sensitive data')]:
+                with self.assertRaises(ValueError):
+                    hook.mcp_reply(*args)
+            hook.mcp_reply(call, 1, 0)
+            with self.assertRaises(ValueError):
+                hook.mcp_reply(call, 1, 0)
+            self.assertEqual(call['reply_count'], 1)
+            self.assertEqual(len(call['observation_refs']), 3)
+
     def test_missing_assertions_remain_reviewable(self):
         with self.hook() as hook:
             hook.call('read_fixture',lambda: 1,lambda value:{'result_category':'fixture_integer','result_count':value})

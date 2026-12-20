@@ -262,7 +262,26 @@ CASES = {
 }
 
 
+MCP_FAILURES = {
+    'test_missing_fields_are_actionable_without_running_the_script': ['script_arguments_invalid'] * 3,
+    'test_malformed_calls_do_not_kill_the_protocol_or_echo_values': ['script_arguments_invalid'] * 8,
+    'test_timeout_preserves_output_and_next_call_executes_once': ['script_timeout','script_python_error'],
+    'test_launch_failure_identifies_operation_and_errno': ['script_input_missing'],
+    'test_retired_tool_and_wrong_interpreter_do_not_guess_or_run':
+        ['script_arguments_invalid','script_syntax_error'],
+    'test_python_exception_identifies_script_line_instead_of_library_line': ['script_python_error'] * 3,
+}
+
+
+def mcp_rules(selector):
+    return [dict(code=code,phase='mcp',injection_point=selector,min_count=count,max_count=count,
+                 expected_data=dict(exit_code=124 if code=='script_timeout' else 1))
+            for code,count in Counter(MCP_FAILURES.get(selector,[])).items()]
+
+
 def rules(suite, selector):
+    if suite == "check_code_tool_diagnostics":
+        return mcp_rules(selector)
     specs = CASES.get(suite, {}).get(selector, [])
     counts = Counter((code, phase) for _,code,phase,_ in specs)
     result = []

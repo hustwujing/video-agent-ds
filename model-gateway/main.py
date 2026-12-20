@@ -162,8 +162,10 @@ async def complete(upstream,client,request_id,*,state,actual=None,code=None):
             except (httpx.HTTPError,OSError):pass
             try:
                 await run_in_threadpool(model_requests.finish,request_id,state=state,actual_tokens=actual,error_code=code)
+                return True
             except Exception as error:
                 obs.event('sandbox.model_settlement_failed',model_request_id=request_id,error_type=type(error).__name__,**exception_details(error),exception_site=exception_site(error))
+    return False
 
 
 class ModelStream(StreamingResponse):
@@ -171,6 +173,7 @@ class ModelStream(StreamingResponse):
         self.upstream,self.client,self.request_id,self.deadline=upstream,client,request_id,deadline
         self.usage=StreamUsage();self.total=0;self.received=bytearray();self.done=False
         self.probe=ResponseProbe();self.probe.phase='read';self.probe.status=upstream.status_code
+        self.settlement_started = False
         self.is_sse='text/event-stream' in upstream.headers.get('content-type','')
         super().__init__(self.fragments(),**kwargs)
 
@@ -180,9 +183,14 @@ class ModelStream(StreamingResponse):
             if self.total>configured('GATEWAY_MAX_RESPONSE_BYTES'):
                 self.probe.phase='response_budget'
                 raise ValueError('model_response_too_large')
-            if self.is_sse:self.usage.feed(fragment)
-            else:self.received.extend(fragment)
-            yield fragment
+            if self.is_sse:
+                self.usage.feed(fragment)
+                if not self.usage.terminal:
+                    yield fragment
+                    continue
+            # Hold only the SSE terminal suffix or the already bounded JSON body.
+            # A native client may start its next request before reading HTTP EOF.
+            self.received.extend(fragment)
         if not self.is_sse:
             try:
                 body=self.probe.require(self.probe.decode(self.received),dict,'root')
@@ -190,7 +198,18 @@ class ModelStream(StreamingResponse):
                 self.usage.usage=usage;self.usage.terminal=True
             except (ValueError,AttributeError,TypeError,RecursionError) as error:
                 self.usage.note_failure(self.probe,error)
-        self.done=self.usage.terminal
+        self.done = self.usage.terminal
+        if not await self.settle():
+            raise ValueError('model_settlement_unconfirmed')
+        for offset in range(0, len(self.received), 65536):
+            yield bytes(self.received[offset:offset+65536])
+
+    async def settle(self):
+        self.settlement_started = True
+        return await complete(self.upstream, self.client, self.request_id,
+                              state='completed' if self.done else 'unknown',
+                              actual=self.usage.charged() if self.done else None,
+                              code=None if self.done else 'model_outcome_unknown')
 
     async def __call__(self,scope,receive,send):
         code=None
@@ -210,10 +229,8 @@ class ModelStream(StreamingResponse):
                           diagnostic=diagnostic,parse_failures=self.usage.parse_failures,
                           terminal_received=self.done,response_bytes=self.total,
                           side_effect_state='completed' if self.done else 'unknown')
-            await complete(self.upstream,self.client,self.request_id,
-                           state='completed' if self.done else 'unknown',
-                           actual=self.usage.charged() if self.done else None,
-                           code=None if self.done else code or 'model_outcome_unknown')
+            if not self.settlement_started:
+                await self.settle()
 
 
 @app.post("/v1/models/{harness}/v1/{route:path}")

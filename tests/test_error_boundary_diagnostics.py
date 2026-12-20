@@ -193,6 +193,46 @@ class BoundaryDiagnostics(unittest.TestCase):
             self.assertEqual(logged.call_args.kwargs['exit_code'],code)
             self.assertNotIn('PRIVATE',str(logged.call_args))
 
+    def test_gateway_holds_terminal_until_original_settlement(self):
+        import asyncio
+        from unittest.mock import AsyncMock
+        spec = importlib.util.spec_from_file_location('gateway_completion', ROOT/'model-gateway/main.py')
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+
+        async def exercise(sse, committed):
+            prefix = b'data: {"type":"response.complet' if sse else b'{"usage":'
+            suffix = b'ed","response":{"usage":{"total_tokens":8}}}\r\n\r\n' if sse else b'{"total_tokens":8}}'
+            tail = b'data: [DONE]\n\n' if sse else b''
+
+            class Response:
+                status_code = 200
+                headers = {'content-type':'text/event-stream' if sse else 'application/json'}
+
+                async def aiter_bytes(self):
+                    for part in (prefix, suffix, tail):
+                        yield part
+
+            stream = module.ModelStream(Response(), None, 'original', asyncio.get_running_loop().time()+2)
+            finish = AsyncMock(return_value=committed)
+            output = bytearray()
+
+            async def send(message):
+                output.extend(message.get('body',b''))
+                if len(output) > (len(prefix) if sse else 0):
+                    self.assertTrue(committed)
+                    finish.assert_awaited_once()
+
+            with patch.object(module,'complete',new=finish):
+                await stream({'type':'http','asgi':{'spec_version':'2.4'}}, None, send)
+            finish.assert_awaited_once_with(stream.upstream,None,'original',state='completed',actual=8,code=None)
+            self.assertEqual(output, prefix+suffix+tail if committed else prefix if sse else b'')
+
+        for sse in (True,False):
+            for committed in (True,False):
+                with self.subTest(sse=sse,committed=committed):
+                    asyncio.run(exercise(sse,committed))
+
     def test_gateway_diagnostic_sink_failure_cannot_skip_settlement(self):
         import asyncio
         from types import SimpleNamespace

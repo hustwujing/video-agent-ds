@@ -1411,6 +1411,12 @@ def build():
         if case['suite_command'].startswith('tests/check_'):
             case['acceptance_policy']['expected_errors'].extend(
                 BACKGROUND_RULES(Path(case['suite_command']).stem, case['selector']))
+        if case['suite_command'] == 'tests/test_real_video_edit.py' and case['selector'] in {
+                'test_green_first_frame_is_rejected', 'test_green_frame_at_cut_is_rejected'}:
+            case['fidelity'] = 'real_dependency_with_fault_injection'
+            case['acceptance_policy']['expected_errors'].append(dict(code='video_color_mismatch',
+                phase='verification', injection_point=case['selector'], min_count=1, max_count=1,
+                expected_data=dict(result_count=0)))
         if case['selector'] in SQL_FAULTS:
             suite, code, phase, count, data = SQL_FAULTS[case['selector']]
             if case['suite_command'] == 'tests/' + suite + '.py':

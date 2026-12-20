@@ -42,6 +42,9 @@ class GatewayTransport(fixtures.GatewayLifecycle):
                         for _ in range(20):self.wfile.write(b': ping\n\n');self.wfile.flush();time.sleep(.1)
                     else:
                         self.wfile.write(b'data: {"type":"message_start","message":{"usage":{"input_tokens":10,"output_tokens":5}}}\n\ndata: {"type":"message_stop"}\n\n')
+                        if owner.mode == 'delayed_eof':
+                            self.wfile.flush()
+                            time.sleep(.2)
                 except (BrokenPipeError,ConnectionResetError):pass
         self.upstream=ThreadingHTTPServer(('127.0.0.1',0),Upstream)
         self.upstream.daemon_threads=True
@@ -85,10 +88,29 @@ class GatewayTransport(fixtures.GatewayLifecycle):
         self.fail('Settlement did not become durable')
 
     def test_http_complete_preserves_original_identity_and_settles(self):
-        self.assertEqual(self.request().status_code,200)
-        row=self.row();self.assertEqual(row['state'],'completed');self.assertEqual(row['actual_tokens'],15)
-        self.assertEqual(self.identities,[row['request_id']]);self.assertEqual(row['provider_request_id'],'original-provider-id')
-        self.assertEqual(self.request().status_code,409);self.assertEqual(self.submissions,1)
+        self.mode = 'delayed_eof'
+        payload = {'model':'fixture','max_tokens':100,'stream':True,
+                   'messages':[{'role':'user','content':'original'}]}
+        with httpx.stream('POST', self.url, headers={'x-api-key':self.token}, json=payload,
+                          timeout=4, trust_env=False) as first:
+            self.assertEqual(first.status_code,200)
+            self.assertTrue(any('message_stop' in line for line in first.iter_lines()))
+            # No sleep or polling after terminal, even if the client closes immediately.
+            with db.tx() as cur:
+                cur.execute('SELECT state,actual_tokens,request_id,provider_request_id '
+                            'FROM model_gateway_requests WHERE job_id=%s ORDER BY id DESC LIMIT 1',(self.job,))
+                row = cur.fetchone()
+            self.assertEqual(row['state'],'completed')
+            self.assertEqual(row['actual_tokens'],15)
+            self.assertEqual(self.identities,[row['request_id']])
+            self.assertEqual(row['provider_request_id'],'original-provider-id')
+            self.assertEqual(self.request().status_code,409)
+            self.assertEqual(self.submissions,1)
+            self.mode = 'complete'
+            self.assertEqual(self.request('next-step').status_code,200)
+        self.assertEqual(self.submissions,2)
+        self.assertNotEqual(self.identities[0], self.identities[1])
+        self.assertEqual(self.row()['state'],'completed')
 
     def test_http_slow_headers_total_deadline_blocks_changed_retry(self):
         self.mode='headers';start=time.monotonic()

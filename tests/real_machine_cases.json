@@ -9762,7 +9762,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "script_input_missing",
+            "phase": "mcp",
+            "injection_point": "test_launch_failure_identifies_operation_and_errno",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "exit_code": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -9800,7 +9811,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "script_arguments_invalid",
+            "phase": "mcp",
+            "injection_point": "test_malformed_calls_do_not_kill_the_protocol_or_echo_values",
+            "min_count": 8,
+            "max_count": 8,
+            "expected_data": {
+              "exit_code": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -9838,7 +9860,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "script_arguments_invalid",
+            "phase": "mcp",
+            "injection_point": "test_missing_fields_are_actionable_without_running_the_script",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data": {
+              "exit_code": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -9876,7 +9909,28 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "script_timeout",
+            "phase": "mcp",
+            "injection_point": "test_timeout_preserves_output_and_next_call_executes_once",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "exit_code": 124
+            }
+          },
+          {
+            "code": "script_python_error",
+            "phase": "mcp",
+            "injection_point": "test_timeout_preserves_output_and_next_call_executes_once",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "exit_code": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -23422,7 +23476,28 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "script_arguments_invalid",
+            "phase": "mcp",
+            "injection_point": "test_retired_tool_and_wrong_interpreter_do_not_guess_or_run",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "exit_code": 1
+            }
+          },
+          {
+            "code": "script_syntax_error",
+            "phase": "mcp",
+            "injection_point": "test_retired_tool_and_wrong_interpreter_do_not_guess_or_run",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "exit_code": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -23513,7 +23588,7 @@
       "origin": "new",
       "source": "real local FFmpeg encoding and decoding; synthetic acceptance artifacts",
       "selector": "test_green_first_frame_is_rejected",
-      "fidelity": "real_dependency",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/test_real_video_edit.py",
       "impacts": [
         "sandbox",
@@ -23534,7 +23609,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "video_color_mismatch",
+            "phase": "verification",
+            "injection_point": "test_green_first_frame_is_rejected",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -23549,7 +23635,7 @@
       "origin": "new",
       "source": "real local FFmpeg encoding and decoding; synthetic acceptance artifacts",
       "selector": "test_green_frame_at_cut_is_rejected",
-      "fidelity": "real_dependency",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/test_real_video_edit.py",
       "impacts": [
         "sandbox",
@@ -23570,7 +23656,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "video_color_mismatch",
+            "phase": "verification",
+            "injection_point": "test_green_frame_at_cut_is_rejected",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -23644,7 +23741,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "script_python_error",
+            "phase": "mcp",
+            "injection_point": "test_python_exception_identifies_script_line_instead_of_library_line",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data": {
+              "exit_code": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

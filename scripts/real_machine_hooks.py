@@ -111,6 +111,25 @@ class DirectToolEvidence:
                            if item['identities'].get('call_id')==call_id and item['event'].startswith('tool.')], **self.identities})
         return result
 
+    def mcp_reply(self, call, sequence, exit_code, error_code=None):
+        """Bind each measured protocol reply to its original process call."""
+        if (not self.calls or call is not self.calls[-1] or call['outcome'] != 'completed'
+                or call['name'] != 'sandbox.mcp_exchange' or call['id'] != call['call_id']
+                or type(sequence) is not int or sequence != call.get('reply_count',0)+1
+                or not 1 <= sequence <= 32 or type(exit_code) is not int or not -255 <= exit_code <= 255
+                or bool(exit_code) != (error_code is not None)):
+            raise ValueError('Invalid MCP exchange or reply order')
+        fields = dict(outcome='completed')
+        if error_code is not None:
+            if not isinstance(error_code,str) or not SAFE_ID.fullmatch(error_code):
+                raise ValueError('Invalid MCP failure identity')
+            fields = dict(outcome='failed',error_phase='mcp',error_code=error_code,
+                          reason=error_code,injection_point=self.selector)
+        ref = self._emit('mcp.reply',operation=call['name'],call_id=call['id'],phase='execution',
+                         sequence=sequence,exit_code=exit_code,**fields)
+        call['observation_refs'].append(ref)
+        call['reply_count'] = sequence
+
     def assertion(self, name, verify):
         if name not in REQUIRED_CHECKS or name in self.checks:
             raise ValueError('Unknown or duplicate assertion')

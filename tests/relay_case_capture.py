@@ -22,7 +22,8 @@ GATEWAY = {RACE, BURST, 'test_http_complete_preserves_original_identity_and_sett
            'test_http_heartbeat_cannot_extend_total_deadline',
            'test_http_lost_headers_keeps_budget_and_stops_retry',
            'test_http_known_rejection_can_retry_after_no_effect'}
-TWO = {'test_sse_success_allows_immediate_distinct_next_step',
+TWO = {'test_http_complete_preserves_original_identity_and_settles',
+       'test_sse_success_allows_immediate_distinct_next_step',
        'test_explicit_rejection_permits_bounded_original_retry',
        'test_http_known_rejection_can_retry_after_no_effect', CRASH}
 THREE = 'test_malformed_and_oversize_error_bodies_never_escape_to_client'
