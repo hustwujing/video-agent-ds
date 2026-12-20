@@ -145,7 +145,7 @@ def discovery_evidence(result):
         return {'partial_result': False, 'warnings': []}
     messages = {
         'discovery_source_unavailable': {'部分检索来源未能返回可用结果', '参考网站暂时限制了访问频率',
-            'B 站要求额外验证，本次未能获取该来源的搜索结果',
+            'B 站要求额外验证，部分搜索请求未能返回结果',
             '参考网站暂时拒绝了访问请求', '参考网站暂时无法提供服务', '暂时无法读取部分参考来源'},
         'discovery_image_unavailable': {'部分参考图片未能下载或通过校验'},
         'discovery_filter_unavailable': {'图片智能筛选未完成，保留原候选顺序'},

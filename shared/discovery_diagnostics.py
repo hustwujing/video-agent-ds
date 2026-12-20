@@ -46,7 +46,7 @@ class ReferenceSourceError(RuntimeError):
                     or proof.get('code_type') != 'integer' or proof.get('data_type') != 'object'
                     or proof.get('result_type') != 'missing' or not proof.get('response_sha256')):
                 raise ValueError('Invalid reference search challenge')
-            self.public_message = 'B 站要求额外验证，本次未能获取该来源的搜索结果'
+            self.public_message = 'B 站要求额外验证，部分搜索请求未能返回结果'
         elif status == 429:
             self.public_message = '参考网站暂时限制了访问频率'
         elif status in (401, 403, 412) or reason == 'api_rejected':
@@ -147,6 +147,21 @@ def _evidence(error, code, source):
     return result
 
 
+def _notice(result, records):
+    # A blocked search route can coexist with candidates from another lookup.
+    reason = next((d['message'] for _, _, d in records if d.get('reason') == 'verification_required'), '')
+    reason = reason or next((d['message'] for _, _, d in records if d.get('message')), '')
+    if result.get('video_candidates'):
+        prefix = (reason or '部分检索或素材处理未完成') + '。现有结果可能不完整，你可以从已返回的视频中选择参考。'
+    elif result.get('images') or result.get('preview_images'):
+        prefix = (reason or '部分检索或素材处理未完成') + '。现有结果可能不完整，仍可查看已返回的参考图。'
+    elif reason:
+        prefix = reason + '。部分参考来源暂时无法访问，不能据此判断没有匹配结果。'
+    else:
+        prefix = '部分检索或素材处理未完成，现有结果可能不完整。'
+    return prefix + '你可以提供参考链接、上传素材，或补充作品名和版本。'
+
+
 def observe(fn):
     @wraps(fn)
     def call(*args, **kwargs):
@@ -167,11 +182,7 @@ def observe(fn):
             if count:
                 if result.get('status') in {'no_image_found', 'no_reliable_result'}:
                     result['status'] = 'search_incomplete'
-                reason = next((detail['message'] for _, _, detail in records if detail.get('message')), '')
-                result['user_message'] = (
-                    reason + '。部分参考来源暂时无法访问，不能据此判断没有匹配结果。' if reason else
-                    '部分检索或素材处理未完成，现有结果可能不完整。') + (
-                    '你可以提供参考链接、上传素材，或补充作品名和版本。')
+                result['user_message'] = _notice(result, records)
                 result['next_action_rule'] = (
                     '先向用户说明 user_message 中未完成的部分和原因；不能断言不存在相关素材，也不要自动重复模型请求。'
                     '没有可用候选时使用文字澄清，允许补充信息或上传素材；不要伪造参考或自动推进创作。'

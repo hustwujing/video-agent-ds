@@ -31,6 +31,7 @@ def notices(client):
             if (not isinstance(message, str) or not 1 <= len(message) <= 1200
                     or not all(s in message for s in ('上传素材', '参考链接'))
                     or not any(s in message for s in ('不能据此判断', '可能不完整'))
+                    or result.get('video_candidates') and '从已返回的视频中选择参考' not in message
                     or not result.get('warnings')
                     or any(w.get('reason') == 'verification_required' for w in result['warnings'])
                     and 'B 站要求额外验证' not in message):

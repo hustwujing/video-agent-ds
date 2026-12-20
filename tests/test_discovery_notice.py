@@ -47,6 +47,11 @@ class NoticeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.check()
 
+    def test_video_candidates_need_a_visible_choice(self):
+        self.result['video_candidates'] = [{'title':'example'}]
+        with self.assertRaises(ValueError):
+            self.check()
+
     def test_no_failure_cannot_prove_notice(self):
         self.result = dict(partial_result=False, warning_count=0)
         self.assertEqual(self.check(), dict(observed=False))

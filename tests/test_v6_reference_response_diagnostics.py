@@ -61,13 +61,16 @@ class ReferenceResponseDiagnostics(unittest.TestCase):
             self.assertFalse(media_crawler.search_bilibili_articles('first',http_fetcher=self.http.fetch))
             self.assertFalse(media_crawler.search_bilibili_articles('second',http_fetcher=self.http.fetch))
             self.assertFalse(media_crawler.search_bilibili_videos('third',http_fetcher=self.http.fetch))
-            return dict(status='candidates_need_confirmation',candidates=['other'])
+            return dict(status='candidates_need_confirmation',video_candidates=[{'title':'other'}])
         self.http.replies['/type'] = 200, {'code':0,'data':{'v_voucher':'PRIVATE'}}
         with self.assertLogs('xiaobai.events',level='INFO') as logs:
             result = search()
         self.assertEqual(self.http.counts['/type'],1)
         self.assertEqual(result['warning_count'],1)
-        self.assertEqual(result['candidates'],['other'])
+        self.assertEqual(result['video_candidates'],[{'title':'other'}])
+        self.assertIn('B 站要求额外验证',result['user_message'])
+        self.assertIn('从已返回的视频中选择参考',result['user_message'])
+        self.assertNotIn('未能获取该来源',str(result))
         self.assertNotIn('PRIVATE',str(logs.output)+str(result))
         self.http.replies['/type'] = 200, {'code':0,'data':{'result':[]}}
         self.assertFalse(self.http.discover()['partial_result'])
