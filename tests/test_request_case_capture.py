@@ -13,6 +13,20 @@ class RequestChecks(unittest.TestCase):
         proof.methods = proof.assertions = proof.statements = 1
         return proof
 
+    def test_thread_exit_is_required_and_bounded(self):
+        import threading
+        from request_case_capture import wait_for_shutdown
+        stop = threading.Event()
+        worker = threading.Thread(target=stop.wait, args=(3,))
+        worker.start()
+        try:
+            self.assertFalse(wait_for_shutdown(timeout=0.01))
+            stop.set()
+            self.assertTrue(wait_for_shutdown())
+        finally:
+            stop.set()
+            worker.join(timeout=1)
+
     def test_requires_single_method_owned_sql_and_no_unreviewed_calls(self):
         self.assertTrue(self.profile().complete())
         for field, value in (('statements',0), ('statements',100001), ('methods',2), ('tools',1),

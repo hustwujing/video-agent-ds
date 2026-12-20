@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 import unittest
 import uuid
 
@@ -125,6 +126,21 @@ class RequestProfile(Profile):
         return 0 < self.statements <= 100000
 
 
+def wait_for_shutdown(timeout=2.0):
+    # TestClient closes its portal before every AnyIO worker has necessarily
+    # exited. Keep the profile installed during the bounded drain.
+    deadline = time.monotonic() + timeout
+    while threading.active_count() != 1:
+        pending = [t for t in threading.enumerate() if t is not threading.current_thread()]
+        if len(pending) > 64 or not pending or time.monotonic() >= deadline:
+            return False
+        for thread in pending:
+            if thread.ident is None:
+                return False
+            thread.join(timeout=max(0., deadline - time.monotonic()))
+    return True
+
+
 def install(cls):
     source = Path(sys.modules[cls.__module__].__file__).resolve()
     if (source.parent != Path(__file__).resolve().parent or REVIEWED.get(source.stem) != cls.__name__
@@ -166,7 +182,7 @@ def install(cls):
                 threading.setprofile(proof)
                 sys.setprofile(proof)
                 returned = original(self, result)
-                intact = sys.getprofile() is proof and threading.getprofile() is proof
+                intact = wait_for_shutdown() and sys.getprofile() is proof and threading.getprofile() is proof
             finally:
                 sys.setprofile(None)
                 threading.setprofile(None)
