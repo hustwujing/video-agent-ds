@@ -51,6 +51,8 @@ class SandboxSecurityTests(unittest.TestCase):
         self.assertEqual(len(prompts), 3)
         for prompt in prompts:
             self.assertTrue(prompt.startswith(runner.POLICY))
+            self.assertIn('f.read(64).hex()', prompt)
+            self.assertIn('capabilities.command_status', prompt)
             self.assertIn('当前用户任务：', prompt)
             self.assertIn('edit_kit.report_progress', prompt)
         for kind, value in calls:
@@ -87,6 +89,8 @@ class SandboxSecurityTests(unittest.TestCase):
                 self.assertEqual(env['PATH'], '/bin')
                 self.assertEqual(env['XIAOBAI_TASK_REPORT'],str(root/'control/reports.ndjson'))
                 self.assertIn('edit_kit.report_progress',runner.POLICY)
+                self.assertIn('shutil.which', runner.POLICY)
+                self.assertIn('xxd', runner.POLICY)
                 if name == 'claude':
                     self.assertEqual(command[command.index('--append-system-prompt') + 1], runner.POLICY)
                     self.assertEqual(env['ANTHROPIC_API_KEY'], runner.LOCAL_MODEL_KEY)

@@ -30,10 +30,10 @@
 | 22 | 确认、分镜和拍摄交接 · 旧确认卡不能覆盖新稿 | `RM-TODOS-WRITER-CONSENT-005` | `test_new_draft_rejects_stale_card_and_clears_old_confirmation` | todos-stage10 |
 | 23 | 确认、分镜和拍摄交接 · 提交时核对新台词与静默镜头 | `RM-TODOS-HANDOFF-005` | `test_revised_script_checks_actual_submission_and_silent_shot` | todos-stage10 |
 | 24 | 确认、分镜和拍摄交接 · 混编保留原稿与对白 | `RM-TODOS-HANDOFF-006` | `test_blend_keeps_script_origin_and_dialogue_without_inheriting_segment_consent` | todos-stage10 |
-| 25 | 确认、分镜和拍摄交接 · 角色确认与定妆图 | `RM-V6-LIVE-DESIGN-001` | `live_v6_design` | 云端待验 |
-| 26 | 确认、分镜和拍摄交接 · 用定妆图拍摄 V7 | `RM-V6-LIVE-DESIGN_VIDEO-001` | `live_v6_design_video` | 云端待验 |
-| 27 | 确认、分镜和拍摄交接 · 合片和交付 | `RM-V6-LIVE-DELIVERY-001` | `live_v6_delivery` | 云端待验 |
-| 28 | 确认、分镜和拍摄交接 · 执行中重启恢复原任务 | `RM-V6-LIVE-RECOVERY-001` | `live_v6_recovery` | 云端待验 |
+| 25 | 确认、分镜和拍摄交接 · 角色确认与定妆图 | `RM-V6-LIVE-DESIGN-001` | `live_v6_design` | paid-design4，4911043，业务通过，过程失败，见 R80 |
+| 26 | 确认、分镜和拍摄交接 · 用定妆图拍摄 V7 | `RM-V6-LIVE-DESIGN_VIDEO-001` | `live_v6_design_video` | paid-design_video1，4911043 |
+| 27 | 确认、分镜和拍摄交接 · 合片和交付 | `RM-V6-LIVE-DELIVERY-001` | `live_v6_delivery` | paid-delivery1 失败，修复后 paid-delivery2 通过，3c3196b |
+| 28 | 确认、分镜和拍摄交接 · 执行中重启恢复原任务 | `RM-V6-LIVE-RECOVERY-001` | `live_v6_recovery` | paid-recovery1，3c3196b |
 | 29 | 视频解析 · 原片分析 | `RM-V6-LIVE-ANALYSIS-001` | `live_v6_analysis` | online-analysis1 失败，修复后 online-analysis2 通过，469e335 |
 | 30 | 视频解析 · 基于原报告追问 | `RM-V6-LIVE-ANALYSIS_QUERY-001` | `live_v6_analysis_query` | online-query1，469e335 |
 | 31 | 视频解析 · 指定时窗精查 | `RM-V6-LIVE-ANALYSIS_REFINE-001` | `live_v6_analysis_refine` | online-refine1，469e335 |

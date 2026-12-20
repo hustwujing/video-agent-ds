@@ -34,7 +34,8 @@ assert {'pdf','office','ocr','data_science','web_markup','archives_files'} <= se
 for group in c['task_tools'].values():
  assert set(group['python']) <= set(c['package_status'])
  assert set(group['commands']) <= set(c['command_status'])
-assert c['command_status']['ffprobe']==('discovered' if shutil.which('ffprobe') else 'missing')
+for name in ('ffprobe','xxd','hexdump','od'):
+ assert c['command_status'][name]==('discovered' if shutil.which(name) else 'missing')
 packages={x['name'].lower():x['version'] for x in c['python_distributions']['items']}
 assert packages['pip']==importlib.metadata.version('pip')
 assert len(packages)<=r.PACKAGE_LIMIT and len(json.dumps(c).encode())<65536
@@ -48,15 +49,19 @@ print(json.dumps({'versions':len(packages),'categories':len(c['task_tools'])}))
 from pathlib import Path
 import remote_worker as r
 root=Path.cwd();os.environ['PATH']=str(root)
+reader=root/'xxd'
+reader.write_text('#!/bin/sh\\n: > unexpected\\n');reader.chmod(0o700)
 tool=root/'pdftotext';tool.write_text('#!/bin/sh\\nexit 99\\n');tool.chmod(0o700)
 (root/'pypdf.py').write_text('raise RuntimeError("inventory must not import workspace modules")')
 (root/'pip.py').write_text('raise RuntimeError("inventory must not execute workspace pip")')
 c=r.capabilities()
 assert c['command_status']['pdftotext']=='discovered' and c['package_status']['pypdf']=='installed'
 assert c['python_distributions']['status']=='complete'
+assert c['command_status']['xxd']=='discovered' and not (root/'unexpected').exists()
+reader.unlink()
 tool.unlink();importlib.invalidate_caches()
 d=r.capabilities()
-assert d['command_status']['pdftotext']=='missing'
+assert d['command_status']['pdftotext']=='missing' and d['command_status']['xxd']=='missing'
 assert d['probe_status']['ffmpeg']=='missing' and d['task_tools']['pdf']['python']
 print(json.dumps({'refreshed':True,'no_workspace_import':True}))
 ''')

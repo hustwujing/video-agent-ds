@@ -38,7 +38,7 @@ TASK_TOOLS = {
     "ocr": {"python": ["pytesseract"], "commands": ["tesseract"]},
     "web_markup": {"python": ["playwright", "bs4", "lxml", "yaml", "jinja2"],
                    "commands": ["node", "npm", "chromium", "chromium-browser", "google-chrome"]},
-    "archives_files": {"python": [], "commands": ["file", "zip", "unzip", "tar", "gzip", "7z", "jq"]},
+    "archives_files": {"python": [], "commands": ["file", "zip", "unzip", "tar", "gzip", "7z", "jq", "xxd", "hexdump", "od"]},
 }
 
 
