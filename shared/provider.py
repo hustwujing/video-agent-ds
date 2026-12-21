@@ -279,7 +279,7 @@ def pending_attempts(job):
         return {row["state"]: row["n"] for row in cur.fetchall()}
 
 
-def _request_intent(job, key, kind, item_id, cmd, project, continuation, existing_only, input_ref=None, *, video_input=None, unchanged=False):
+def _request_intent(job, key, kind, item_id, cmd, project, continuation, existing_only, input_ref=None, *, video_input=None, unchanged=False, duplicate=False):
     """Short original-lock transaction; object I/O happens between two checks."""
     capacity = None
     with db.tx() as cur:
@@ -291,6 +291,8 @@ def _request_intent(job, key, kind, item_id, cmd, project, continuation, existin
             return recorded, None
         if unchanged:
             return None, response(video_policy.UNCHANGED)
+        if duplicate and kind == 'video':
+            return None, {'ok':False, 'duplicate_video_route':True}
         if existing_only:
             obs.event('provider.original_missing', level=40, media_kind=kind, item_id=item_id,
                       error_code='provider_submission_unknown', error_phase='reconciliation',
@@ -330,14 +332,14 @@ def _request_intent(job, key, kind, item_id, cmd, project, continuation, existin
     return None, None
 
 
-def submit_and_wait(cmd, item_id, tier, runner, *, continuation=None, existing_only=False, take_input=None, unchanged=False):
+def submit_and_wait(cmd, item_id, tier, runner, *, continuation=None, existing_only=False, take_input=None, unchanged=False, duplicate=False):
     job = {"id": os.environ["XIAOBAI_MEDIA_JOB_ID"], "lease": os.environ["XIAOBAI_MEDIA_JOB_LEASE"]}
     kind = cmd[cmd.index("generate") + 1]
     project = cmd[cmd.index("--project") + 1] if "--project" in cmd else None
     key = request_key(job['id'],kind,item_id,tier)
     with obs.bind(trace_id=os.getenv("XIAOBAI_TRACE_ID"), job_id=job["id"],request_key=key,
                   tier=str(tier)[:100],provider_project_id=project), ExitStack() as resources:
-        recorded, refusal = _request_intent(job,key,kind,item_id,cmd,project,continuation,existing_only,unchanged=unchanged)
+        recorded, refusal = _request_intent(job,key,kind,item_id,cmd,project,continuation,existing_only,unchanged=unchanged,duplicate=duplicate)
         if refusal is not None:
             return refusal
         input_ref = None
@@ -355,7 +357,7 @@ def submit_and_wait(cmd, item_id, tier, runner, *, continuation=None, existing_o
                                                 input_ref,video_input=video_input)
             if refusal is not None:
                 return refusal
-        reply = _submit_or_collect(job,key,kind,item_id,cmd,project,runner,recorded,input_ref)
+        reply = _submit_or_collect(job,key,kind,item_id,cmd,project,runner,recorded,input_ref,video_input)
         if kind == 'video' and not reply.get('ok'):
             code = error_code(reply.get('error'))
             if code in ('CONTENT_POLICY',video_policy.TERMINAL):
@@ -365,10 +367,29 @@ def submit_and_wait(cmd, item_id, tier, runner, *, continuation=None, existing_o
                     if recorded['task_id']:
                         reply = response(video_policy.TERMINAL, recorded['task_id'])
                 reply = {**reply, 'video_input':video_input}
+            elif not existing_only and code not in QUERY_UNKNOWN | {'SUBMISSION_UNKNOWN', 'PROVIDER_PENDING', 'COLLECTION_FAILED'}:
+                if recorded:
+                    receipt = record(db.decode(recorded['receipt']))
+                    video_input = record(receipt.get('video_input'))
+                    digest = video_input.get('wire_digest')
+                    if not isinstance(digest, str) or not re.fullmatch('[0-9a-f]{64}', digest):
+                        video_input = {}
+                    if not video_input and receipt.get('generation_input_ref'):
+                        from .generation_inputs import restore
+                        body = restore(receipt['generation_input_ref'],job['id'],key,kind,item_id,tier)
+                        video_input = video_policy.identity(body)
+                reply = {**reply, 'failed_wire_digest':video_input.get('wire_digest')}
         return reply
 
 
-def _submit_or_collect(job, key, kind, item_id, cmd, project, runner, recorded, input_ref):
+def failed_video_code(task, error, video_input, code):
+    result = video_policy.terminal_failure(task, error, record(video_input).get('model'), code)
+    if not result or result in QUERY_UNKNOWN or result == video_policy.UNCHANGED:
+        return 'TASK_FAILED'
+    return result
+
+
+def _submit_or_collect(job, key, kind, item_id, cmd, project, runner, recorded, input_ref, video_input):
     if recorded:
         if recorded['state'] in {'closed_unknown','expired_unknown'}:
             return response('SUBMISSION_UNKNOWN')
@@ -449,8 +470,9 @@ def _submit_or_collect(job, key, kind, item_id, cmd, project, runner, recorded, 
     if status in TERMINAL_ERROR or outer_code in {"TASK_FAILED", "TASK_CANCELLED", "TASK_CANCELED"}:
         if status in {"cancelled", "canceled"} or outer_code in {"TASK_CANCELLED","TASK_CANCELED"}:
             code = "TASK_CANCELLED"
-        elif kind == 'video' and video_policy.terminal_policy(task, outer_error):
-            code = video_policy.TERMINAL
+        elif kind == 'video':
+            source = record(acceptance.get('video_input')) if recorded else video_input
+            code = failed_video_code(task, outer_error, source, code)
         elif not code or code in QUERY_UNKNOWN or code == video_policy.UNCHANGED:
             code = "TASK_FAILED"
         obs.event("provider.wait.end", provider_project_id=project,provider_job_id=task_id, status="failed",error_code=code,upstream_error_code=upstream_code,reason=response_reason(reply) or code,media_kind=kind,item_id=item_id,duration_ms=round((monotonic()-poll_started)*1000),attempt_age_ms=attempt_age_ms+round((monotonic()-poll_started)*1000))

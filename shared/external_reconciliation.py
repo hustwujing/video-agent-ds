@@ -152,9 +152,11 @@ def finish_provider(row, reply=None, *, lookup_error=None):
             state = 'completed' if status in SUCCESS else 'failed' if status in TERMINAL_ERROR else 'accepted'
             error = (error_code(task.get('error')) or 'TASK_FAILED') if state == 'failed' else None
             if current['media_kind']=='video' and status in ('failed','error'):
-                from .video_policy import TERMINAL, terminal_policy
-                if terminal_policy(task, error_details):
-                    error = TERMINAL
+                from .provider import failed_video_code
+                error = failed_video_code(task, error_details, receipt.get('video_input'),
+                                          diagnostics.get('upstream_error_code') or error)
+            elif current['media_kind']=='video' and status in ('cancelled','canceled'):
+                error = 'TASK_CANCELLED'
         elif current['expired']:
             state = 'expired_unknown'
             audit.update(local_occupancy_released=True, remote_outcome='unknown',

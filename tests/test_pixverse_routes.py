@@ -115,3 +115,90 @@ class PixVerseRoutes(unittest.TestCase):
                 'owned-project', False, executor.default_updream_runner, original_attempts=original)
         self.assertEqual(result['task_id'], 'old-happywan-task')
         self.assertEqual(recovery.call_args.args[3], original)
+
+    def test_identical_fallbacks_preserve_actual_error_and_fresh_authorization(self):
+        route = self.routes()['primary']
+        routes = {tier: copy.deepcopy(route) for tier in ('primary','fallback_1','fallback_2')}
+        with patch.object(self, 'routes', return_value=routes):
+            for _ in range(2):
+                result, calls = self.execute(error={'code':'INTERNAL_ERROR'})
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(result['error']['code'], 'INTERNAL_ERROR')
+                self.assertFalse(result.get('content_policy_blocked'))
+                self.assertEqual(len(result['attempts']), 1)
+            routes['fallback_2']['params']['sound'] = not route['params'].get('sound',False)
+            result, calls = self.execute(error={'code':'INTERNAL_ERROR'})
+            self.assertEqual(len(calls), 2)
+            self.assertEqual([a['route'] for a in result['attempts']], ['primary','fallback_2'])
+
+    def test_full_wire_identity(self):
+        digest = executor.video_policy.wire_digest
+        fields = dict(sound=True, resolution='720p', ref_images=['a','b'], seed=1)
+        key = digest('one','prompt',fields)
+        self.assertEqual(key,digest('one','prompt',dict(reversed(list(fields.items())))))
+        for change in [dict(sound=False),dict(resolution='1080p'),dict(ref_images=['b','a']),dict(seed=2)]:
+            self.assertNotEqual(key,digest('one','prompt',{**fields,**change}))
+        self.assertNotEqual(key,digest('two','prompt',fields))
+        self.assertNotEqual(key,digest('one','other',fields))
+
+    def test_pixverse_terminal_receipts(self):
+        from shared.provider import failed_video_code
+        from shared.errors import generation_error
+        cases = [
+            ({'ErrCode':500063, 'Error':{'Type':'TEXT_CONTENT_REJECTED'}}, 'TASK_CONTENT_POLICY'),
+            ({'provider_error_code':'500052'}, 'TASK_CONTENT_POLICY'),
+            ({'error':{'details':{'provider_error_type':'AUDIO_CONTENT_REJECTED'}}}, 'TASK_CONTENT_POLICY'),
+            ({'error':{'data':{'reason_code':'IMAGE_CONTENT_REJECTED'}}}, 'TASK_CONTENT_POLICY'),
+            ({'reason_code':'VIDEO_CONTENT_REJECTED'}, 'TASK_CONTENT_POLICY'),
+            ({'ErrCode':712008}, 'TASK_RATE_LIMIT'),
+            ({'provider_error_code':500044}, 'TASK_RATE_LIMIT'),
+            ({'provider_error_type':'MEDIA_TYPE_MISMATCH'}, 'TASK_INVALID_INPUT'),
+            ({'provider_error_code':500069}, 'TASK_PROVIDER_UNAVAILABLE'),
+            ({'Error':{'Type':'INSUFFICIENT_CREDITS'}}, 'TASK_PROVIDER_UNAVAILABLE'),
+            ({'message':'无法确定是否违规','error':{'code':'INTERNAL_ERROR'}}, 'INTERNAL_ERROR'),
+            ({'provider_error_code':[], 'Error':1, 'code':'500063'}, 'INTERNAL_ERROR'),
+            ({'unknown':{'ErrCode':500063}, 'ErrCode':999999}, 'INTERNAL_ERROR'),
+        ]
+        for task, expected in cases:
+            with self.subTest(expected=expected, task=task):
+                code = failed_video_code(task, {}, {'model':'paiwo-v7'}, 'INTERNAL_ERROR')
+                self.assertEqual(code, expected)
+                self.assertEqual(failed_video_code(task, {}, {'model':'other'}, 'INTERNAL_ERROR'), 'INTERNAL_ERROR')
+                failure = generation_error({'code':code,'data':{'task_id':'original'}})
+                self.assertEqual(failure.side_effect_state, 'accepted')
+                self.assertFalse(failure.retryable)
+        self.assertEqual(generation_error({'code':'INTERNAL_ERROR'}).side_effect_state,'unknown')
+
+    def test_pixverse_known_codes_are_disjoint_and_recognized(self):
+        policy = executor.video_policy
+        for table, key in [(policy._PIXVERSE_CODES,'ErrCode'), (policy._PIXVERSE_TYPES,'provider_error_type')]:
+            known = set()
+            for expected, values in table.items():
+                self.assertFalse(known.intersection(values))
+                known.update(values)
+                for value in values:
+                    actual = policy.terminal_failure({}, {'details':{key:value}}, 'paiwo-v7', 'INTERNAL_ERROR')
+                    self.assertEqual(actual, expected)
+
+    def test_only_matching_failed_task_can_be_classified(self):
+        from shared import provider
+        row = {'task_id':'original','project_id':None,'state':'accepted',
+               'receipt':{'video_input':{'model':'paiwo-v7'}}}
+        for tid, status, expected in [('other','failed','PROVIDER_PENDING'),
+                                      ('original','running','PROVIDER_PENDING'),
+                                      ('original','cancelled','TASK_CANCELLED'),
+                                      ('original','failed','TASK_CONTENT_POLICY')]:
+            calls = []
+            def upstream(cmd):
+                calls.append(cmd)
+                return {'ok':True,'data':{'task':{'task_id':tid,'status':status,'error':{
+                    'code':'INTERNAL_ERROR','provider_error_type':'TEXT_CONTENT_REJECTED'}}}}
+            with self.subTest(status=status, tid=tid), patch.object(provider, 'persist_receipt') as save, \
+                    patch.object(provider.media, 'progress'), patch.object(provider.obs, 'event'):
+                reply = provider._submit_or_collect({},'key','video','one',[],None,upstream,row,None,{})
+                self.assertEqual(calls,[['updream','task','get','original']])
+                self.assertEqual(reply['error']['code'],expected)
+                if expected == 'PROVIDER_PENDING':
+                    save.assert_not_called()
+                else:
+                    self.assertEqual(save.call_args.kwargs['error'],expected)

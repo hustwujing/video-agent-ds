@@ -139,16 +139,19 @@ class VideoModeration(unittest.TestCase):
             return {'ok':True,'data':{'task_id':'prior-task','status':'running'}}
         with patch.dict(os.environ,XIAOBAI_MEDIA_JOB_ID=job['id'],XIAOBAI_MEDIA_JOB_LEASE=job['lease']), \
                 DirectToolEvidence(self._testMethodName,{'job_id':job['id']}) as evidence:
-            def inspect(tier):
+            def inspect(tier, duplicate):
                 return provider.submit_and_wait(['updream','generate','video','--wait'],'mountain-take',
-                                                tier,upstream,unchanged=True)
-            results = [evidence.call('provider.submit_and_wait',lambda:inspect(tier),
-                       lambda reply:{'result_category':reply['error']['code'],'result_count':len(calls)})
-                       for tier in ('primary','fallback_1','fallback_2')]
+                                                tier,upstream,unchanged=not duplicate,duplicate=duplicate)
+            results = [evidence.call('provider.submit_and_wait',lambda:inspect(tier, duplicate),
+                       lambda reply:{'result_category':'skipped' if reply.get('duplicate_video_route') else reply['error']['code'],'result_count':len(calls)})
+                       for duplicate in (False,True) for tier in ('primary','fallback_1','fallback_2')]
             def route():
-                self.assertEqual([row['error']['code'] for row in results],
+                self.assertEqual([row['error']['code'] for row in results[:3]],
                     ['CONTENT_POLICY_UNCHANGED_INPUT','PROVIDER_PENDING','CONTENT_POLICY_UNCHANGED_INPUT'])
-                self.assertEqual([c['name'] for c in evidence.calls],['provider.submit_and_wait']*3)
+                self.assertEqual(results[3],{'ok':False,'duplicate_video_route':True})
+                self.assertEqual(results[4],results[1])
+                self.assertEqual(results[5],results[3])
+                self.assertEqual([c['name'] for c in evidence.calls],['provider.submit_and_wait']*6)
                 return {'matched_count':len(results)}
             def original():
                 self.assertEqual(results[1]['error']['data']['task_id'],'prior-task')
@@ -158,8 +161,8 @@ class VideoModeration(unittest.TestCase):
                     self.assertEqual(list(cur.fetchall()),[{'request_key':key,'task_id':'prior-task','state':'accepted'}])
                 return {'matched_count':len(calls)}
             def duplicates():
-                self.assertEqual(len(calls),1)
-                self.assertNotIn('generate',calls[0])
+                self.assertEqual(len(calls),2)
+                self.assertTrue(all('generate' not in call for call in calls))
                 self.assertFalse(any(r['event']=='provider.submit.start' for r in evidence.collector.observations))
                 return {'result_count':len(calls)}
             evidence.assertion('dedicated_tools_first',route)

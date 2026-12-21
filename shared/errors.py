@@ -74,6 +74,12 @@ PROVIDER = {
     "PROVIDER_CAPACITY": Failure("provider_capacity", "生成服务繁忙，此项尚未提交", "submission", "已有任务完成后重新提交", True),
     "PROVIDER_QUEUE_FULL": Failure("provider_queue_full", "上游生成队列已满，本次生成未受理", "submission", "等待上游已有任务完成后，再决定是否重新提交"),
     "TASK_TIMEOUT": Failure("provider_task_pending", "上游已受理，等待结果超时", "status", "继续查询原生成任务", True, "accepted"),
+    "TASK_RATE_LIMIT": Failure("provider_task_rate_limited", "视频任务已受理，生成服务随后限流",
+                               "execution", "稍后再确认生成，避免连续提交", False, "accepted"),
+    "TASK_INVALID_INPUT": Failure("provider_task_input_invalid", "视频任务已受理，生成服务随后拒绝了输入参数",
+                                  "execution", "检查提示词、参考素材、时长及分辨率后重新确认", False, "accepted"),
+    "TASK_PROVIDER_UNAVAILABLE": Failure("provider_task_unavailable", "视频任务已受理，供应商服务或资源不可用",
+                                         "execution", "请使用排查编号核对供应商状态后再试", False, "accepted"),
     "TASK_FAILED": Failure("provider_task_failed", "上游生成任务执行失败", "execution", "查看上游任务记录和排查编号", False, "accepted"),
     "TASK_CANCELLED": Failure("provider_task_cancelled", "上游生成任务已取消", "cancellation", "核对原任务和积分记录后重新提交", False, "accepted"),
     "GENERATION_NOT_SUBMITTED": Failure("generation_not_submitted", "此项生成请求未提交", "submission", "查看原任务状态后按需重新提交"),
@@ -150,6 +156,9 @@ def generation_error(error):
     error = record(error)
     code = error.get("code")
     task_id = record(error.get("data")).get("task_id")
+    if code == "INTERNAL_ERROR" and isinstance(task_id, str) and task_id.strip() and len(task_id) <= 128:
+        return Failure("provider_task_internal_error", "生成服务返回内部错误（INTERNAL_ERROR）",
+                       "execution", "上游未提供明确原因，请使用排查编号核对原任务和积分状态", False, "accepted")
     if (isinstance(code, str) and code in ACCEPTED_MODERATION and isinstance(task_id, str)
             and 0 < len(task_id) <= 128 and task_id.strip()):
         return ACCEPTED_MODERATION[code]

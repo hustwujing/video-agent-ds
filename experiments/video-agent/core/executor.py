@@ -193,14 +193,16 @@ def default_updream_runner(cmd: list[str]) -> dict[str, Any]:
         return {"ok": False, "error": {"code": "UPSTREAM_ERROR", "message": raw[:500]}}
 
 
-def _submit_media(cmd: list[str], item_id: str, tier: str, runner: CommandRunner, *, continuation=None, take_input=None, unchanged=False) -> dict[str, Any]:
+def _submit_media(cmd: list[str], item_id: str, tier: str, runner: CommandRunner, *, continuation=None, take_input=None, unchanged=False, duplicate=False) -> dict[str, Any]:
     """Route paid submissions through Xiaobai's durable provider ledger in workers."""
     if os.environ.get("XIAOBAI_MEDIA_JOB_ID") and runner is default_updream_runner:
         from shared.provider import submit_and_wait
         return submit_and_wait(cmd, item_id, tier, runner, continuation=continuation, take_input=take_input,
-                               unchanged=unchanged)
+                               unchanged=unchanged, duplicate=duplicate)
     if unchanged:
         return {'ok':False,'error':{'code':video_policy.UNCHANGED}}
+    if duplicate:
+        return {'ok':False, 'duplicate_video_route':True}
     return runner(cmd)
 
 
@@ -1496,6 +1498,7 @@ def _execute_single_video_shot(
     reuse_node_id = str(shot["node_id"]) if (is_repair and shot.get("node_id")) else None
 
     target_duration = round(float(shot.get("duration_sec") or 0))
+    failed_wires: set[str] = set()
     rejected = video_policy.rejected_inputs(shot.get('attempts') or [])
     attempts: list[dict[str, Any]] = []
     for tier in tier_order:
@@ -1613,6 +1616,8 @@ def _execute_single_video_shot(
             continue
         effective_prompt = _format_prompt_for_video_model(canonical_prompt, model, gen_type)
 
+        wire_digest = video_policy.wire_digest(model, effective_prompt, params)
+        duplicate = wire_digest in failed_wires
         digest = video_policy.fingerprint(effective_prompt, params)
         unchanged = (model,digest) in rejected or (model,digest[:16]) in rejected
         params_file = run_dir / "params" / f"{sid}_{tier}.json"
@@ -1621,7 +1626,7 @@ def _execute_single_video_shot(
 
         idem_key = f"vid-{sid}-{tier}-{uuid.uuid4().hex[:10]}"
         for retry_idx in range(max_attempts):
-            if not unchanged:
+            if not unchanged and not duplicate:
                 _emit_progress(
                     "video_submit",
                     f"{sid} 正在核对 {model} 的生成请求（{tier}，第 {retry_idx + 1} 次）",
@@ -1652,7 +1657,11 @@ def _execute_single_video_shot(
             ]
             take_input = {'prompt': canonical_prompt, 'ref_images': wire_images}
             resp = _submit_media(cmd, sid, tier, runner, continuation=shot.get('continuation_binding'),
-                                 take_input=take_input, unchanged=unchanged)
+                                 take_input=take_input, unchanged=unchanged, duplicate=duplicate)
+            if resp.get('duplicate_video_route'):
+                _emit_progress("video_fallback", f"{sid} 已跳过与失败请求完全相同的备用方案",
+                               shot_id=sid, model=model, route=tier)
+                break
             if resp.get("ok"):
                 data = resp.get("data", {})
                 history = _generation_history(data, 'video', sid, tier, runner,
@@ -1873,10 +1882,13 @@ def _execute_single_video_shot(
                     time.sleep(min(6.0, 2.0 * (retry_idx + 1)))
                 idem_key = err_data.get("idempotency_key") or idem_key
                 continue
+            failed_digest = resp.get('failed_wire_digest', wire_digest)
+            if failed_digest:
+                failed_wires.add(failed_digest)
             short_err = str(err.get("message") or err.get("code") or "未知错误")[:100]
             _emit_progress(
                 "video_fallback",
-                f"{sid} 在 {model}（{tier}）失败：{short_err}，准备切换备选路由重试…",
+                f"{sid} 在 {model}（{tier}）失败：{short_err}，正在检查其他可用方案…",
                 shot_id=sid,
                 model=model,
                 route=tier,

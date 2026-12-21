@@ -235,3 +235,8 @@ original_unavailable（当前版本不可用）与 original_size_changed（文�
 预发搜索发现失败记 discovery_unavailable，签名拒绝保留 API -3 并明确提示签名校验失败。
 有效空列表与来源故障分开。成功只上报 reference.pre_search 的阶段和有界命中数。
 禁止记录签名 URL、凭证、原始搜索词和响应正文。详情读取与搜索独立诊断。
+
+### 视频供应商终态
+
+- 仅在原任务身份检查通过且已判定失败后，按冻结模型解析 PixVerse 数字业务码和结构化错误类型。主动查询与后台对账共用分类。审核、限流、输入问题、供应商不可用分别用 TASK_CONTENT_POLICY、TASK_RATE_LIMIT、TASK_INVALID_INPUT、TASK_PROVIDER_UNAVAILABLE，均保留已受理状态，不声明扣费或退款。
+- 只有 INTERNAL_ERROR 和有效任务号时，展示内部错误、原因未明和核对原任务的指引。不得根据历史案例或自由文本猜测违规。无任务号、查询异常、取消和迟到回执遵循原状态机。不得通过读取供应商管理日志在线补充分类。
