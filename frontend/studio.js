@@ -1978,8 +1978,7 @@ function renderComposer() {
   const tab = activeTab();
   if (!host || !tab) return;
 
-  const focused = document.activeElement?.id === "text";
-  const caret = focused ? document.activeElement.selectionStart : null;
+  const blocked = tab.uploading || tab.uploadQueue?.length;
 
   const beltChips = [
     ...S.stagedUploads.map((u, idx) => {
@@ -1992,16 +1991,16 @@ function renderComposer() {
     }),
   ].join("");
 
-  const attachmentCount = S.stagedUploads.length + S.citedRefs.filter((ref) => ref.asset_id).length;
+  const attachmentCount = S.stagedUploads.length + (tab.uploadQueue?.length || 0) + S.citedRefs.filter((ref) => ref.asset_id).length;
   const refBarHtml = S.refMode
     ? `<div class="reference-bar">
-        <label class="local-ref">${I("photo")}本地文件<input class="sr" type="file" id="file-picker" multiple ${tab.uploading ? "disabled" : ""}></label>
+        <label class="local-ref">${I("photo")}本地文件<input class="sr" type="file" id="file-picker" multiple ${blocked ? "disabled" : ""}></label>
         <span class="micro" aria-label="附件数量">${attachmentCount}/${S.maxInputFiles}</span>
         ${B("openCatalog", I("layers") + "素材参考", "ref-bar-btn")}
         <span style="flex:1"></span>
         ${B("toggleRefBar", I("close"), "ref-close", "", "收起")}
       </div>`
-    : '<input class="sr" type="file" id="file-picker" multiple>';
+    : `<input class="sr" type="file" id="file-picker" multiple ${blocked ? "disabled" : ""}>`;
 
   const attachBtn = B(
     "toggleRefBar",
@@ -2022,20 +2021,19 @@ function renderComposer() {
   const trialLink = tab.latestTrialResult ? B("showLatestTrial", "查看最新试拍", "ref-bar-btn active-task-link") : "";
 
   const filesLink = S.mode === "live" ? B("openConversationFiles", I("folder") + "对话文件", "ref-bar-btn active-task-link") : "";
-  host.innerHTML = `${taskLink}${trialLink}${filesLink}${beltChips ? `<div class="refbelt">${beltChips}</div>` : ""}${refBarHtml}
+  const ready = S.stagedUploads.length && !blocked
+    ? '<div class="upload-ready" role="status">已上传，点击发送后小白才能收到</div>' : "";
+  patchMarkup(host, `${taskLink}${trialLink}${filesLink}${beltChips ? `<div class="refbelt">${beltChips}</div>` : ""}${uploadRows(tab)}${ready}${refBarHtml}
     <form id="message">
       ${attachBtn}
       <textarea id="text" rows="1" placeholder="${esc(placeholder)}" aria-label="对导演说">${esc(S.inputText)}</textarea>
       ${tab.runningTurn ? B("stopReply", I("stop"), "send", tab.runningTurn, "停止回复",
           tab.stoppingTurn === tab.runningTurn ? "disabled" : "") : ""}
-      <button type="submit" class="send" aria-label="发送" ${tab.uploading ? "disabled" : ""}>${I("send")}</button>
-    </form>`;
+      <button type="submit" class="send" aria-label="发送" ${blocked ? "disabled" : ""}>${I("send")}</button>
+    </form>`);
 
   const ta = $("#text", host);
-  if (ta && focused && !S.modal) {
-    ta.focus({ preventScroll: true });
-    if (caret != null) ta.setSelectionRange(caret, caret);
-  }
+  if (ta && ta.value !== S.inputText) ta.value = S.inputText;
 }
 
 /* ─── Render: Modal / Drawer Layer (#layer) ──────────────────────────────── */
@@ -2054,6 +2052,11 @@ function pageControls(info, action) {
     <span>第 ${Number(info.page)} 页</span>${B(action, "下一页", "chip", info.page+1, "", !info.has_more ? "disabled" : "")}</div>`;
 }
 
+function hasUploadDraft(tab) {
+  return tab.uploadQueue?.length || tab.stagedUploads.length ||
+    [...tab.interactionDrafts.values()].some(draft => draft.uploadQueue?.length);
+}
+
 function mergeConversationPage(result) {
   const old = new Map(S.tabs.map(tab => [tab.id,tab])), current = activeTab();
   S.conversationPaging = result;
@@ -2061,7 +2064,7 @@ function mergeConversationPage(result) {
   if(result.next_cursor)S.conversationCursors={...S.conversationCursors,[result.page+1]:result.next_cursor};
   S.conversationPageIds = result.items.map(row => row.id);
   S.tabs = result.items.map(row => old.get(row.id) || createTab({id:row.id,title:row.title,runId:row.active_run_id,historyPending:true}));
-  for(const tab of old.values())if((tab===current || tab.history.some(item=>['sending','waiting'].includes(item.delivery)))&&!S.tabs.some(value=>value.id===tab.id))S.tabs.push(tab);
+  for(const tab of old.values())if((tab===current || hasUploadDraft(tab) || tab.history.some(item=>['sending','waiting'].includes(item.delivery)))&&!S.tabs.some(value=>value.id===tab.id))S.tabs.push(tab);
   for (const row of result.items) {
     const tab = S.tabs.find(tab => tab.id===row.id);
     tab.title=row.title;tab.readyDot=tab.id!==S.activeTabId && Number(row.media_seq)>tab.cursor;
@@ -2584,7 +2587,7 @@ function releaseInactiveTabs() {
   const loaded=S.tabs.filter(tab=>tab.id!==S.activeTabId && (tab.history.length || tab.view)).sort((a,b)=>(b.lastOpenedAt || 0)-(a.lastOpenedAt || 0));
   const retain=Math.max(0,(S.browser.tab_cache_limit || 3)-1);
   for(const tab of loaded.slice(retain)) {
-    if(tab.liveHistorySync || tab.history.some(item=>['sending','waiting'].includes(item.delivery)) || [...tab.interactionDrafts.values()].some(draft=>draft.sending || draft.uploading))continue;
+    if(tab.liveHistorySync || tab.history.some(item=>['sending','waiting'].includes(item.delivery)) || [...tab.interactionDrafts.values()].some(draft=>draft.sending || draft.uploading || draft.uploadQueue?.length))continue;
     const fresh=createTab({id:tab.id});
     for(const field of ['history','pendingGates','interactions','interactionDrafts','pendingTurns','jobs','jobOrigins','turnOrigins','approvalOrigins','generationSubmissions','generationReceipts','followupWaits','completedReviews','reviewFollowups','runViews','runViewRequests'])tab[field]=fresh[field];
     tab.view=null;tab.historyView=null;tab.historyInitialized=false;tab.historyPending=true;tab.cursor=0;tab.busy=false;tab.runningTurn=null;tab.recentEventSeqs=[];
@@ -3337,7 +3340,7 @@ async function openNewConversation(payload) {
   if (!S.tabs.includes(tab)) S.tabs.unshift(tab);
   hydrateHomepageProjects();
   await BackendAdapter.switchConversation(tab.id);
-  S.tabs=S.tabs.filter((value,index)=>index<(S.conversationPaging?.page_size || 24)||value.id===S.activeTabId||value.history.some(item=>['sending','waiting'].includes(item.delivery)));
+  S.tabs=S.tabs.filter((value,index)=>index<(S.conversationPaging?.page_size || 24)||value.id===S.activeTabId||hasUploadDraft(value)||value.history.some(item=>['sending','waiting'].includes(item.delivery)));
   return tab;
 }
 
@@ -3613,8 +3616,8 @@ async function sendMessage(rawText, tab = activeTab()) {
   const text = String(rawText ?? S.inputText).trim();
   if (!text && !tab?.stagedUploads.length && !tab?.citedRefs.length) return;
   tab ||= await createLiveTab();
-  if (tab.uploading) {
-    showToast("附件上传中，请稍候");
+  if (tab.uploading || tab.uploadQueue?.length) {
+    showToast(tab.uploading ? "附件上传中，请稍候" : "请先重试或移除未上传的文件");
     return;
   }
   const cites = tab.citedRefs.map(ref => ref.promptText).join("；");
@@ -3748,12 +3751,123 @@ async function confirmGateWithSchemeA(gateId) {
   }
 }
 
-async function handleSelectedFiles(fileList) {
-  const files = [...(fileList || [])];
-  if (!files.length) return;
+// Local Files and signed URLs live only in this page, never in stored drafts.
+window.addEventListener("beforeunload", event => {
+  if (!S.tabs.some(hasUploadDraft)) return;
+  event.preventDefault();
+  event.returnValue = true;
+});
+
+function uploadRows(owner, cardId = "") {
+  if (!owner.uploadQueue?.length) return "";
+  return '<div class="upload-list">' + owner.uploadQueue.map(item => {
+    const action = cardId ? "interactionUpload" : "upload";
+    const value = cardId ? cardId + "|" + item.key : item.key;
+    return `<div class="upload-item" data-render-key="${item.key}">
+      <span class="upload-name" title="${esc(item.file.name)}">${esc(item.file.name)}</span>
+      <span id="upload-${item.key}" class="upload-phase">${esc(item.phase)}</span>
+      ${item.failed && item.retryable ? B(action+"Retry", "重试", "chip", value) : ""}
+      ${B(action+"Remove", item === owner.uploadQueue[0] && owner.uploading ? "取消" : "移除", "chip", value)}
+      ${item.failed ? `<span role="alert">${esc(item.failed)}</span>` : ""}
+    </div>`;
+  }).join("") + '</div>';
+}
+
+function renderUploads(tab, owner) {
+  if (activeTab() !== tab) return;
+  if (owner === tab) renderComposer();
+  else renderChatStream(true);
+}
+
+function uploadCurrent(tab, owner) {
+  if (!S.tabs.includes(tab)) return false;
+  if (owner === tab) return true;
+  const card = tab.interactions.get(owner.id);
+  return tab.interactionDrafts.get(owner.id) === owner && card?.status === "pending" &&
+    card.revision === owner.uploadRevision && card.allow_upload;
+}
+
+function queueUploads(tab, owner, files) {
+  if (!files.length || owner.uploadQueue?.length) return;
+  if (!hasUploadDraft(tab) && S.tabs.filter(hasUploadDraft).length >= (S.browser.tab_cache_limit || 3)) {
+    showToast("请先发送或移除其他对话中待发送的文件");
+    return;
+  }
+  owner.uploadQueue = Array.from(files, file => ({file, key:uid(), phase:"等待上传"}));
+  if (owner !== tab) owner.uploadRevision = owner.revision;
+  return runUploads(tab, owner);
+}
+
+async function runUploads(tab, owner) {
+  if (owner.uploading) return;
+  owner.uploading = true;
+  try {
+    while (owner.uploadQueue.length && uploadCurrent(tab, owner)) {
+      const item = owner.uploadQueue[0];
+      item.phase = "准备上传";
+      item.failed = "";
+      item.controller = new AbortController();
+      renderUploads(tab, owner);
+      const progress = (phase, percent) => {
+        const label = percent == null ? phase : phase + " " + percent + "%";
+        if (item.phase === label) return;
+        item.phase = label;
+        if (activeTab() !== tab) return;
+        const status = document.getElementById("upload-" + item.key);
+        if (status) status.textContent = label;
+      };
+      try {
+        const asset = await BackendAdapter.uploadFile(item.file, tab.id, item, progress);
+        if (item.controller.signal.aborted || !uploadCurrent(tab, owner)) continue;
+        if (owner === tab) tab.stagedUploads.push(asset);
+        else {
+          owner.assets.push(asset);
+          try { saveInteractionDraft(tab, owner); }
+          catch { owner.error = "文件已上传，草稿未保存，请保留此页面"; }
+        }
+        owner.uploadQueue.shift();
+      } catch (error) {
+        if (item.controller.signal.aborted) continue;
+        item.phase = item.transferred ? "确认未完成" : "上传未完成";
+        item.retryable = !item.raw && ![400,401,403,404,409,413,422].includes(error.status);
+        const reason = error.name === "TimeoutError" ? "请求超时" :
+          error instanceof SyntaxError ? "未收到有效回执" :
+          error instanceof DOMException || error instanceof TypeError ? "浏览器无法完成文件上传" : error.message;
+        const guidance = item.raw ? "请先到对话文件核对，再移除本项" :
+          item.retryable ? "请重试或移除文件" : "请移除后重新选择文件";
+        item.failed = reason + "。" + guidance;
+        if ([429,503].includes(error.status)) item.retryAt = Date.now() + (error.retryAfter || 30) * 1000 * (1 + Math.random());
+        break;
+      }
+    }
+  } finally {
+    owner.uploading = false;
+    if (!uploadCurrent(tab, owner)) owner.uploadQueue = [];
+    renderUploads(tab, owner);
+  }
+}
+
+function uploadAction(tab, owner, key, retry) {
+  const item = owner.uploadQueue?.find(row => row.key === key);
+  if (!item) return;
+  if (retry) {
+    if (!item.failed || !item.retryable || owner.uploading) return;
+    const seconds = Math.ceil((item.retryAt - Date.now()) / 1000);
+    if (seconds > 0) return showToast(`请在 ${seconds} 秒后重试`);
+    return runUploads(tab, owner);
+  }
+  const first = item === owner.uploadQueue[0];
+  owner.uploadQueue.splice(owner.uploadQueue.indexOf(item), 1);
+  item.controller?.abort();
+  if (first && !owner.uploading && owner.uploadQueue.length) return runUploads(tab, owner);
+  renderUploads(tab, owner);
+}
+
+async function handleSelectedFiles(files) {
+  if (!files?.length) return;
   const tab = activeTab() || await createLiveTab();
-  if (tab.uploading) {
-    showToast("附件上传中，请稍候");
+  if (tab.uploading || tab.uploadQueue?.length) {
+    showToast("请先完成或移除当前上传");
     return;
   }
   const selected = new Set([...tab.stagedUploads, ...tab.citedRefs]
@@ -3762,17 +3876,8 @@ async function handleSelectedFiles(fileList) {
     showToast(`每条消息最多附带 ${S.maxInputFiles} 个文件`);
     return;
   }
-  tab.uploading = true;
-  try {
-    for (const file of files) tab.stagedUploads.push(await BackendAdapter.uploadFile(file, tab.id));
-    if (activeTab() === tab) S.refMode = null;
-    showToast("素材上传完成");
-  } catch (error) {
-    showToast("上传失败：" + error.message);
-  } finally {
-    tab.uploading = false;
-    if (activeTab() === tab) renderComposer();
-  }
+  S.refMode = null;
+  return queueUploads(tab, tab, files);
 }
 
 async function loadCatalogPage(page=1) {
@@ -4471,6 +4576,10 @@ case "newChat": {
       $("#file-picker")?.click();
       return;
 
+    case "uploadRetry":
+    case "uploadRemove":
+      return uploadAction(tab, tab, v, a === "uploadRetry");
+
     case "removeUpload":
       S.stagedUploads.splice(Number(v), 1);
       renderComposer();
@@ -4804,8 +4913,8 @@ function bindEvents() {
 
   studioDialog?.addEventListener("paste", (e) => {
     if (e.target.id !== "text") return;
-    const files = [...(e.clipboardData?.files || [])];
-    if (files.length) {
+    const files = e.clipboardData?.files;
+    if (files?.length) {
       e.preventDefault();
       handleSelectedFiles(files);
     }

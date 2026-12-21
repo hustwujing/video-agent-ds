@@ -57,7 +57,7 @@ function frontend(filename, required, writes) {
     page(page) {
       page.on('request', request=>{
         const url = new URL(request.url());
-        if (!url.pathname.startsWith('/api/')) return;
+        if (!url.pathname.startsWith('/api/') && !url.pathname.startsWith('/updream-video-agent-ds/api/')) return;
         if (calls.length >= 500 || url.pathname.length > 2048) {overflow=true;return}
         calls.push({method:request.method(), path:url.pathname, origin:url.origin});
       });

@@ -70,6 +70,10 @@ const BackendAdapter = {
 
   async deleteConversation(id) {
     await this.json(this.conversation(id), {method: "DELETE"});
+    const removed = S.tabs.find(item => item.id === id);
+    if (removed) {
+      for (const owner of [removed, ...removed.interactionDrafts.values()]) owner.uploadQueue?.[0]?.controller?.abort();
+    }
     S.tabs = S.tabs.filter(item => item.id !== id);
     if (id === S.activeTabId || !activeTab()) {
       if (!S.tabs.length) await createLiveTab();
@@ -224,30 +228,80 @@ const BackendAdapter = {
     return Array.isArray(result) ? {items: result, page, has_more: false} : result;
   },
 
-  async uploadFile(file, cid) {
-    if (S.directUpload) {
-      const base = this.conversation(cid) + "/assets/uploads";
-      const ticket = await this.json(base, {
-        method: "POST", body: JSON.stringify({name: file.name, size: file.size}),
-      });
-      const upload = await request(ticket.url, {
-        method: "PUT", body: file, headers: ticket.headers, credentials: "omit",
-        referrerPolicy: "no-referrer",
-      });
-      if (!upload.ok) throw new Error("BOSS 直传失败（HTTP " + upload.status + "）");
-      const asset = await this.json(base + "/" + encodeURIComponent(ticket.id) + "/complete", {
-        method: "POST", body: "{}",
-      });
-      return attachmentView(asset, cid, file.name, asset.media_type);
-    }
-    const asset = await this.json(this.conversation(cid) + "/assets?name=" + encodeURIComponent(file.name), {
-      method: "POST",
-      headers: {"Content-Type": file.type || "application/octet-stream"},
-      body: file,
+  async uploadFile(file, cid, attempt = {}, progress = () => {}) {
+    const base = this.conversation(cid) + "/assets/uploads";
+    const signal = (attempt.controller ||= new AbortController()).signal;
+    const post = (path, body) => this.json(path, {
+      method: "POST", body: JSON.stringify(body),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(S.browser.request_timeout_ms)]),
     });
-    return attachmentView(asset, cid, file.name, file.type);
+    if (!S.directUpload) {
+      // A raw POST has no idempotency key. Never replay a lost response.
+      attempt.raw = true;
+      const url = "./api/" + this.conversation(cid) + "/assets?name=" + encodeURIComponent(file.name);
+      const res = await transferAttachment(url, file, {"Content-Type": file.type || "application/octet-stream"}, false, progress, signal);
+      if (!res.ok) throw await responseError(res);
+      const asset = await res.json();
+      if (!asset?.id) throw new Error("未收到文件编号");
+      return attachmentView(asset, cid, file.name, file.type);
+    }
+
+    if (!attempt.ticket) {
+      const ticket = await post(base, {name: file.name, size: file.size});
+      if (!ticket?.id || !ticket.url || ticket.headers?.["If-None-Match"] !== "*") {
+        throw new Error("未能获取有效的上传链接");
+      }
+      attempt.ticket = ticket;
+    }
+    const ticket = attempt.ticket;
+    if (!attempt.transferred) {
+      // Retrying a lost PUT uses the same signed create-only object. A 412 still
+      // needs the server's size, type and ETag check before it can be staged.
+      const res = await transferAttachment(ticket.url, file, ticket.headers, true, progress, signal);
+      if (!res.ok && res.status !== 412) {
+        const reason = res.status >= 500 ? "文件上传服务暂不可用" :
+          res.status === 403 ? "上传链接已过期或无效" : "文件传输被拒绝";
+        throw Object.assign(new Error(reason + "（HTTP " + res.status + "）"), {status:res.status});
+      }
+      attempt.transferred = true;
+    }
+    progress("正在确认");
+    const asset = await post(base + "/" + encodeURIComponent(ticket.id) + "/complete", {});
+    if (asset?.id !== ticket.id) throw new Error("未收到匹配的文件回执");
+    return attachmentView(asset, cid, file.name, asset.media_type);
   },
 };
+
+function transferAttachment(url, file, headers, direct, progress, signal) {
+  return new Promise((resolve, reject) => {
+    signal.throwIfAborted();
+    const xhr = new XMLHttpRequest();
+    xhr.open(direct ? "PUT" : "POST", url);
+    xhr.withCredentials = false;
+    xhr.timeout = 15 * 60 * 1000;
+    for (const [key, value] of Object.entries(headers)) xhr.setRequestHeader(key, value);
+    xhr.upload.onprogress = event => {
+      if (event.lengthComputable && event.total) {
+        progress("上传中", Math.floor(100 * event.loaded / event.total));
+      }
+    };
+    xhr.upload.onload = () => progress("等待上传回执");
+    xhr.onload = () => {
+      if (direct) return resolve({ok:xhr.status >= 200 && xhr.status < 300, status:xhr.status});
+      const headers = {"Retry-After":xhr.getResponseHeader("Retry-After") || "",
+        "X-Trace-Id":xhr.getResponseHeader("X-Trace-Id") || ""};
+      resolve(new Response([204,205,304].includes(xhr.status) ? null : xhr.responseText, {status:xhr.status, headers}));
+    };
+    xhr.ontimeout = () => reject(new DOMException("文件传输超时", "TimeoutError"));
+    xhr.onabort = xhr.onerror = () => reject(new Error(navigator.onLine === false
+      ? "设备已离线，请检查网络" : "文件传输中断，请检查网络"));
+    progress("上传中", 0);
+    const abort = () => xhr.abort();
+    signal.addEventListener("abort", abort, {once:true});
+    xhr.onloadend = () => signal.removeEventListener("abort", abort);
+    xhr.send(file);
+  });
+}
 
 async function request(url, options) {
   try {

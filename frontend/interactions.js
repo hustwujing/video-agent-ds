@@ -16,7 +16,12 @@ function interactionDraft(tab, card) {
     draft.scriptEdits = draft.scriptEdits && typeof draft.scriptEdits === 'object' ? draft.scriptEdits : {};
     tab.interactionDrafts.set(card.id, draft);
   }
-  if (draft.revision !== card.revision && !draft.pending) {
+  const current = tab.interactions?.get(card.id);
+  if (draft.uploadQueue?.length && current && (current.revision !== draft.uploadRevision || current.status !== 'pending')) {
+    draft.uploadQueue[0].controller?.abort();
+    draft.uploadQueue = [];
+  }
+  if (draft.revision !== card.revision && !draft.pending && !draft.uploadQueue?.length) {
     draft.revision = card.revision;
     draft.selected = [];
   }
@@ -248,7 +253,7 @@ function renderInteractionCard(tab, card, readOnly = false) {
   if (!card) return '';
   const draft = interactionDraft(tab, card);
   const pending = card.status === 'pending' && !readOnly;
-  const disabled = !pending || draft.sending || draft.uploading || !!draft.pending;
+  const disabled = !pending || draft.sending || draft.uploading || draft.uploadQueue?.length || !!draft.pending;
   const writerView = writerCardView(tab, card);
   const statuses = {pending: '等你选择', refreshing: '正在寻找新候选', answered: '已收到你的选择', declined: '已跳过',
     superseded: '已有新的选择卡片', invalidated: '方案已更新，请查看新的卡片', expired: '这张卡片已过期',
@@ -282,6 +287,8 @@ function renderInteractionCard(tab, card, readOnly = false) {
     <textarea id="interaction-text-${esc(card.id)}" data-interaction-text="${esc(card.id)}" maxlength="4000" ${disabled ? 'disabled' : ''}>${esc(draft.text)}</textarea>
     <div class="line">${draft.assets.map((asset, index) => B('interactionRemoveAsset', esc(asset.filename) + ' ×', 'chip', card.id + '|' + index, '', disabled ? 'disabled' : '')).join('')}
     ${card.allow_upload ? `<label class="chip">添加文件<input type="file" class="sr" multiple data-interaction-upload="${esc(card.id)}" ${disabled ? 'disabled' : ''}></label>` : ''}</div>
+    ${uploadRows(draft, card.id)}
+    ${draft.assets.length && !draft.uploadQueue?.length ? '<div class="upload-ready" role="status">已上传，提交修改要求后生效</div>' : ''}
     ${B('interactionCustom', draft.uploading ? '正在上传…' : '提交修改要求', 'chip', card.id, '', disabled ? 'disabled' : '')}</div>` : '';
   return `<article class="gate-card interaction-card" data-interaction-id="${esc(card.id)}"><div class="card-head"><span class="eyebrow">${esc(statuses[card.status] || '选择记录')}</span><h2>${esc(card.title)}</h2></div>
     ${card.description ? '<p>' + esc(card.description) + '</p>' : ''}${card.script_pages ? renderWriterPages(tab,card) : renderInteractionScript(card.script_doc)+renderWriterScript(card)}
@@ -304,7 +311,7 @@ function renderInteractionCard(tab, card, readOnly = false) {
 
 async function sendInteraction(tab, card, action, selected = []) {
   const draft = interactionDraft(tab, card);
-  if (draft.sending || draft.uploading) return;
+  if (draft.sending || draft.uploading || draft.uploadQueue?.length) return;
   if (!draft.pending) {
     if (card.status !== 'pending') return;
     const bytes = crypto.getRandomValues(new Uint8Array(16));
@@ -344,6 +351,9 @@ async function interactionAction(action, value, tab) {
   if (action === 'interactionScriptPage' && card.script_pages) return loadWriterPage(tab,card,Number(indexText));
   card = writerCardView(tab,card);
   const draft = interactionDraft(tab, card), index = Number(indexText);
+  if (action === 'interactionUploadRetry' || action === 'interactionUploadRemove') {
+    return uploadAction(tab, draft, indexText, action === 'interactionUploadRetry');
+  }
   if (action === 'interactionRetryMedia') {
     if (!card.options[index]?.media?.[Number(mediaText)]) return;
     delete (draft.failedMedia ||= {})[value]; (draft.mediaRetries ||= {})[value] = Date.now();
@@ -353,7 +363,7 @@ async function interactionAction(action, value, tab) {
     try { saveInteractionDraft(tab, draft); } catch { draft.error = '暂时无法保存草稿，请保留此页面'; }
   }
   else {
-    if (card.status !== 'pending' || draft.pending || draft.sending || draft.uploading) return;
+    if (card.status !== 'pending' || draft.pending || draft.sending || draft.uploading || draft.uploadQueue?.length) return;
     if (action === 'interactionEditRequirements') {
       document.getElementById('interaction-text-' + card.id)?.focus();
       return;
@@ -466,17 +476,13 @@ document.addEventListener('input', event => {
 document.addEventListener('change', async event => {
   const id = event.target.dataset?.interactionUpload, tab = activeTab();
   const card = tab?.interactions?.get(id); if (!card) return;
-  const draft = interactionDraft(tab, card), files = Array.from(event.target.files || []);
-  if (draft.pending || draft.uploading || card.status !== 'pending') return;
+  const draft = interactionDraft(tab, card), files = event.target.files;
+  if (!files?.length || !card.allow_upload || draft.pending || draft.sending || draft.uploading ||
+      draft.uploadQueue?.length || card.status !== 'pending') return;
   if (draft.assets.length + files.length > 8) { showToast('一条回复最多添加 8 个文件'); event.target.value = ''; return; }
-  draft.uploading = true; draft.error = ''; renderStudioEvents(tab);
-  try {
-    for (const file of files) {
-      const asset = await BackendAdapter.uploadFile(file, tab.id);
-      draft.assets.push(asset); saveInteractionDraft(tab, draft);
-    }
-  } catch (error) { draft.error = error.message; }
-  finally { draft.uploading = false; event.target.value = ''; renderStudioEvents(tab); }
+  draft.error = '';
+  await queueUploads(tab, draft, files);
+  event.target.value = '';
 });
 
 document.addEventListener('error', event => {

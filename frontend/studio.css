@@ -5641,3 +5641,13 @@ body {background: #171717}
 [data-agent-editor] [role="alert"] { color: #ffbb9d; overflow-wrap: anywhere; }
 [data-agent-editor] button { margin: 4px 4px 4px 0; }
 [data-agent-editor] fieldset:disabled { opacity: .65; }
+
+/* Local attachment drafts. Transfer completion still needs a server receipt. */
+.upload-list {max-height:min(26vh,180px);overflow:auto;margin:5px 0;}
+.upload-item {display:flex;align-items:center;flex-wrap:wrap;gap:6px;padding:6px 9px;background:#252527;border-radius:12px;font-size:12px;}
+.upload-item + .upload-item {margin-top:4px;}
+.upload-name {flex:1;min-width:45px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.upload-phase {color:#c9d7e2;font-variant-numeric:tabular-nums;}
+.upload-item [role=alert] {flex-basis:100%;color:#ffbaac;overflow-wrap:anywhere;}
+.upload-ready {font-size:12px;color:#9ee4c4;padding:2px 6px 6px;}
+#message .send:disabled {opacity:.45;cursor:not-allowed;}

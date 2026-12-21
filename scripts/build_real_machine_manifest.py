@@ -311,6 +311,8 @@ def build():
               'check_live_client.cjs','check_auth_notice_client.cjs','check_activity_wait_client.cjs','check_sse_focus.cjs','check_bootstrap_wait.cjs','check_overload_client.cjs','check_frontend_unavailable.cjs']
     add(cases,'RM-BROWSER',browsers,'scripts/run_real_browser_suites.sh','isolated Chromium frontend contracts with stubbed API',
         ['browser','api','pagination','sse','user_visible'],'existing')
+    add(cases,'RM-BROWSER',['check_attachment_upload.cjs'],'scripts/run_real_browser_suites.sh',
+        'isolated Chromium composer upload and lost response recovery',['browser','api','upload','retry_policy','user_visible'],'new')
     add(cases,'RM-PAGE',['all_cursor_sql_collections'],'tests/run_pagination_check.py','real MySQL cursor API traversal',
         ['mysql','api','pagination','browser'],'existing')
     add(cases,'RM-100K',['five_authority_and_projection_sets'],'tests/benchmark_db_standardization.py','100k disposable MySQL capacity',

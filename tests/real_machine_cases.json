@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1352,
-  "total_cases": 1413,
+  "new_cases": 1353,
+  "total_cases": 1414,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -68959,6 +68959,49 @@
         "no_duplicate_side_effects"
       ],
       "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-BROWSER-012",
+      "title": "check attachment upload.cjs",
+      "origin": "new",
+      "source": "isolated Chromium composer upload and lost response recovery",
+      "selector": "check_attachment_upload.cjs",
+      "fidelity": "browser_contract",
+      "suite_command": "scripts/run_real_browser_suites.sh",
+      "impacts": [
+        "browser",
+        "api",
+        "upload",
+        "retry_policy",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "real Chromium DOM contract with stubbed API; backend availability is out of scope",
+      "replacement_case_ids": [
+        "RM-USER-LIVE-BROWSER-001"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
