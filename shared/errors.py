@@ -86,6 +86,29 @@ def record(value):
     return value if isinstance(value, dict) else {}
 
 
+# Presentation only. The upstream codes still drive routing and reconciliation.
+ACCEPTED_MODERATION = {
+    "CONTENT_POLICY": Failure("provider_task_content_rejected", "生成任务已受理，后续内容审核未通过",
+                              "execution", "查看原任务记录，修改提示词或更换有授权的参考素材后重新确认",
+                              False, "accepted"),
+    "FACE_AUDIT_REJECTED": Failure("provider_task_content_rejected", "生成任务已受理，后续人脸素材审核未通过",
+                                   "execution", "查看原任务记录，更换有授权的人脸参考素材后重新确认",
+                                   False, "accepted"),
+}
+
+
+def generation_error(error):
+    # provider.response attaches the original task ID after a matching terminal
+    # receipt or replay. Never borrow an ID from a different route or sibling.
+    error = record(error)
+    code = error.get("code")
+    task_id = record(error.get("data")).get("task_id")
+    if (isinstance(code, str) and code in ACCEPTED_MODERATION and isinstance(task_id, str)
+            and 0 < len(task_id) <= 128 and task_id.strip()):
+        return ACCEPTED_MODERATION[code]
+    return provider_failure(code)
+
+
 def provider_failure(code):
     if not isinstance(code, str):
         return None
@@ -217,10 +240,12 @@ def media_failure(value, operation):
         if failure:
             return failure
     if operation == "run_generation":
-        for code in (value.get("reason"), record(value.get("error")).get("code")):
-            failure = provider_failure(code)
-            if failure:
-                return failure
+        error = record(value.get("error"))
+        reason = value.get("reason")
+        failure = provider_failure(reason) if reason != error.get("code") else None
+        failure = failure or generation_error(error)
+        if failure:
+            return failure
         for result_key, item_key, title in (
             ("design_results", "design_id", "参考图"), ("video_results", "shot_id", "镜头")
         ):
@@ -229,10 +254,9 @@ def media_failure(value, operation):
                 if record(item).get("status") not in ("failed", "halted"):
                     continue
                 attempts = item.get("attempts")
-                final_error = next((record(record(attempt).get("error")).get("code")
-                                    for attempt in reversed(attempts)
+                final_error = next((record(attempt).get("error") for attempt in reversed(attempts)
                                     if record(record(attempt).get("error")).get("code")), None) if isinstance(attempts, list) else None
-                failure = provider_failure(record(item.get("error")).get("code")) or provider_failure(final_error)
+                failure = generation_error(item.get("error")) or generation_error(final_error)
                 item_id = item.get(item_key)
                 if failure and isinstance(item_id, str) and re.fullmatch(r"[\w.-]{1,48}", item_id):
                     return replace(failure, message=f"{title} {item_id}：{failure.message}")

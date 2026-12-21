@@ -16,7 +16,7 @@ import check_provider_deletion as fixtures
 from provider_outcome_evidence import provider_evidence
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'experiments/video-agent'))
 from shared import db, media, provider, generation_progress, external_reconciliation as recovery
-from shared.errors import provider_failure
+from shared.errors import media_failure, provider_failure
 from shared.settings import DATA
 from provider_cli_evidence import save_cli_result
 
@@ -82,7 +82,7 @@ class ProviderOutcomes(unittest.TestCase):
         with self.assertRaises(db.LeaseLost):media.progress(job,'provider_rejected',item_id='harbor-take')
         self.assertEqual(len(self.progress_rows(job)),before)
 
-    @provider_evidence(calls=3, operation='counts', rows=7)
+    @provider_evidence(calls=4, operation='counts', rows=7)
     def test_generation_counts_follow_target_outcomes_and_rollback(self):
         job,_=self.fixture(state=None,running=True)
         rows=[('a','rejected','INSUFFICIENT_CREDIT'),('a','accepted',None),
@@ -101,6 +101,30 @@ class ProviderOutcomes(unittest.TestCase):
             self.assertEqual(generation_progress.counts(cur,job['id'])['image']['failed'],0)
             raise Rollback()
         with db.tx() as cur:self.assertEqual(generation_progress.counts(cur,job['id'])['image'],summary)
+
+        # A refusal before dispatch and rejection of an accepted task can
+        # carry the same upstream code. Keep the receipt attached to its item.
+        for code in ('CONTENT_POLICY', 'FACE_AUDIT_REJECTED'):
+            refused = provider.response(code)
+            accepted = provider.response(code, 'original-image-task')
+            failure = media_failure(refused, 'run_generation')
+            self.assertEqual((failure.phase, failure.side_effect_state), ('validation', 'none'))
+            for value in (accepted, {'ok':False, 'design_results':[
+                    {'design_id':'card', 'status':'failed', 'attempts':[accepted]}]}):
+                failure = media_failure(value, 'run_generation')
+                self.assertEqual((failure.code, failure.phase, failure.side_effect_state, failure.retryable),
+                                 ('provider_task_content_rejected','execution','accepted',False))
+                self.assertNotIn('original-image-task', json.dumps(failure.public()))
+            mixed = {'ok':False,'design_results':[{'status':'failed','attempts':[accepted,refused]}]}
+            self.assertEqual(media_failure(mixed,'run_generation').side_effect_state,'none')
+        with db.tx() as cur:
+            cur.execute("UPDATE provider_attempts SET state='failed',task_id=%s WHERE job_id=%s AND request_key=%s",
+                        ('original-image-task',job['id'],'5'))
+            progress=generation_progress.counts(cur,job['id'])['image']
+            self.assertEqual(progress['failed'],2)
+            message=media_failure(provider.response('CONTENT_POLICY','original-image-task'),'run_generation').message
+            self.assertIn(message,progress['reasons'])
+            self.assertNotIn('上游内容审核未通过',progress['reasons'])
 
     @provider_evidence(calls=22, operation='counts', rows=301)
     def test_progress_receipts_have_indexed_hard_bound(self):

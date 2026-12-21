@@ -41,7 +41,7 @@ def main():
                         "status,phase,lease,lease_until) VALUES (%s,%s,%s,%s,'run','run_generation',%s,'{}',"
                         "'running','executing',%s,NOW(6)+INTERVAL 1 MINUTE)", (jid,cid,uid,tid,db.fingerprint(jid),lease))
             from generation_fixtures import authorize
-            authorize(cur, jid, ['shot_01', 'failed-shot', 'shot_02'], run_id='run')
+            scope = authorize(cur, jid, ['shot_01', 'failed-shot', 'shot_02'], run_id='run')
             cur.execute('SELECT id,owner_id,kind,generation_domain,status,phase,next_at,queue_deadline,execution_bucket,sandbox_bucket FROM media_jobs WHERE id=%s',(jid,))
             media_queue.enqueue(cur,cur.fetchone())
         assert client.post("/api/login",json=account).status_code == 200
@@ -51,7 +51,7 @@ def main():
         with db.tx() as cur:
             cur.execute("SELECT checkpoint FROM conversations WHERE id=%s",(cid,))
             assert cur.fetchone()["checkpoint"] is None
-        command = ["updream","--project","100","generate","video","--idempotency-key","first","--wait"]
+        command = ["updream","--project","100","generate","video","--model",scope["generation_settings"]["model"],"--idempotency-key","first","--wait"]
         with patch.dict(environ,{"XIAOBAI_MEDIA_JOB_ID":jid,"XIAOBAI_MEDIA_JOB_LEASE":lease}):
             result = provider.submit_and_wait(command,"shot_01","primary",runner)
             assert result["error"]["code"] == "PROVIDER_PENDING"
@@ -71,7 +71,8 @@ def main():
                                      "design_results": [{"status": "completed", "attempts": [{"error": {"code": "AUTH_INVALID"}}]}],
                                      "video_results": [{"status": "failed", "shot_id": "failed-shot", "error": failed["error"]}]},
                                     "run_generation")
-            assert failure.code == "provider_content_rejected" and "failed-shot" in failure.message
+            assert failure.code == "provider_task_content_rejected" and "failed-shot" in failure.message
+            assert failure.phase == "execution" and failure.side_effect_state == "accepted"
             url = f"/api/conversations/{cid}/jobs/{jid}/cancel"
             assert client.post(url).json()["status"] == "cancelling"
             blocked = provider.submit_and_wait(command,"shot_02","primary",runner)
