@@ -260,3 +260,5 @@ original_unavailable（当前版本不可用）与 original_size_changed（文�
 工作区遗留 active_task_id 的原任务回收沿用同一终态分类，保留取消、服务不可用和内部错误。仅接受不可重试且已受理的映射，提交前错误不能赋予再次提交的权限。
 
 浏览器写请求仅在 429/503、retryable=true、side_effect_state=none 且明确准入等待（waiting=true 与 admission）或导出队满（material_export 与 export_queue_full）时进入自动等待。响应头 X-Trace-Id 补齐缺失的排查编号。消息、交互、导出必须收到 202 和对应业务标识才能确认受理。损坏回执不展示解析器原文，保留原请求并提示核对，刷新或聚焦不得自动重发已失败的提交。
+
+审批修改查询只在 429/503 明示可重试且剩余时间允许时退避，其他错误保留原因、建议与排查编号。直传收到裸 403 仅说明存储拒绝，不能推断链接过期。上传接口明确返回的 retryable 优先于 HTTP 状态推断，无幂等身份的原始上传仍禁止重发。

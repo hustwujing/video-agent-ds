@@ -19,6 +19,7 @@ from .runtime_config import value
 SCHEMA_VERSION=2
 _node=None;_service=None;_pid=None
 _initialization_lock=Lock()
+_ready_path=None
 
 
 def configure_node(node,service,pid):
@@ -68,7 +69,7 @@ def _initialize():
     return path()
 
 
-def initialize():
+def _initialize_with_recovery():
     try:return _initialize()
     except sqlite3.DatabaseError as error:
         diagnostic_event('material.cache_database_recovery', **exception_details(error))
@@ -79,10 +80,27 @@ def initialize():
         return _initialize()
 
 
-def ensure_initialized():
-    if path().is_file():return path()
+def _publish_inventory():
+    global _ready_path
+    _ready_path = None
+    _ready_path = _initialize_with_recovery()
+    return _ready_path
+
+
+def initialize():
     with _initialization_lock:
-        return path() if path().is_file() else initialize()
+        return _publish_inventory()
+
+
+def ensure_initialized():
+    # SQLite creates its file before DDL and quick_check have completed.
+    current = path()
+    if _ready_path == current and current.is_file():
+        return current
+    with _initialization_lock:
+        if _ready_path == current and current.is_file():
+            return current
+        return _publish_inventory()
 
 
 def connect():

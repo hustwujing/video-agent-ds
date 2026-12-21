@@ -29,7 +29,7 @@ const AgentSettingsUI = (() => {
       policyRevision:null,selectionRevision:null};
     let epoch=0, drafts=retained;
     const alive=()=>root.isConnected && root===host.querySelector('[data-agent-editor]');
-    const api=(path,options={})=>BackendAdapter.json(path,{...options,signal:AbortSignal.timeout(S.browser?.request_timeout_ms || 30000)});
+    const api=(path,options={},receipt)=>BackendAdapter.json(path,{...options,signal:AbortSignal.timeout(S.browser?.request_timeout_ms || 30000)},receipt);
     function remember() {
       if (!state.data || !alive()) return false;
       const saved={mode:state.mode,
@@ -141,20 +141,34 @@ const AgentSettingsUI = (() => {
     }
     async function settle(check=true) {
       const pending=state.pending;if(!pending)return;
+      const {path,body}=pending;
+      const receipt={
+        message:'保存结果尚未确认，请核对上次保存',
+        valid:row=>{
+          if(!row)return false;
+          if(path.endsWith('/archive'))return row.archived===true && row.version===body.expected_version &&
+            row.profile_id===path.split('/').at(-2);
+          if(path.endsWith('/profiles'))return typeof row.profile_id==='string' && !!row.profile_id.trim() &&
+            (!body.profile_id || row.profile_id===body.profile_id) && row.role===body.role &&
+            row.version===body.expected_version+1;
+          const revision=path.startsWith('conversations/')?row.selection_revision:row.revision;
+          return row.role===path.split('/').at(-1) && revision===body.expected_revision+1;
+        },
+      };
       let result;
       if(check){
-        try{result=await api('agent-settings/receipts/'+encodeURIComponent(pending.body.request_id));}
+        try{result=await api('agent-settings/receipts/'+encodeURIComponent(pending.body.request_id),{},receipt);}
         catch(error){if(error.status!==404)throw error;}
       }
       try{
-        if(!result)result=await api(pending.path,{method:pending.method,body:JSON.stringify(pending.body)});
+        if(!result)result=await api(pending.path,{method:pending.method,body:JSON.stringify(pending.body)},receipt);
       }catch(error){
         if([400,403,404,409,422].includes(error.status)){state.pending=null;remember();}
         throw error;
       }
       state.pending=null;state.notice='已保存。新设置用于后续新任务。';remember();
       if(pending.path.includes('/policies/'))state.policyRevision=result.revision;
-      if(pending.path.startsWith('conversations/'))state.selectionRevision=result.revision;
+      if(pending.path.startsWith('conversations/'))state.selectionRevision=result.selection_revision;
       remember();
       // Refresh revisions only after a known receipt; leave authored draft visible.
       if(pending.path.includes('/profiles')&&!pending.path.endsWith('/archive')){

@@ -61,6 +61,26 @@ const {chromium} = require('playwright');
       assert.equal(row.code,row.status===202?'invalid_receipt':'test_failure');
       if(row.status!==202)assert.match(row.message,/请核对原任务/);
     }
+    const actions=await page.evaluate(async()=>{
+      Object.assign(S.browser,{action_timeout_ms:1000,action_poll_ms:1});
+      const results=[];
+      for(const fault of ['missing','malformed','denied']){
+        let calls=0;
+        window.fetch=async()=>{
+          calls++;
+          const headers={'X-Trace-Id':'action-ref'};
+          if(calls===1)return Response.json(fault==='missing'?{}:{turn_id:'turn'},{status:202,headers});
+          if(fault==='malformed')return Response.json({},{headers});
+          return Response.json({error:{message:'查询被拒绝',retryable:false}},{status:503,headers});
+        };
+        try{await BackendAdapter.action('cid','revise_approval',{},'original');}
+        catch(error){results.push([calls,error.message]);}
+      }
+      return results;
+    });
+    assert.deepEqual(actions.map(row=>row[0]),[1,2,2]);
+    for(const [,message] of actions)assert.match(message,/action-ref/);
+    assert.match(actions[2][1],/查询被拒绝/);
     console.log('PASS: failed submissions, malformed acknowledgements, trace fallback and export identity');
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

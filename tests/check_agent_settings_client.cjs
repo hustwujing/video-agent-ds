@@ -32,9 +32,9 @@ const assert=require('assert/strict');
         const body=route.request().postDataJSON();writes.push(body);
         if(unknown)return route.abort('failed');
         if(path.endsWith('/profiles'))json={profile_id:profile,version:1,name:body.name,role:body.role};
-        else if(path.endsWith('/archive'))json={archived:true};
-        else if(path.includes('/policies/')){policy.revision++;json={...policy};}
-        else{revision++;selected=body.model;selections.set(path.split('/').at(-1),body.profile);json={revision,model:selected,profile:body.profile};}
+        else if(path.endsWith('/archive'))json={archived:true,profile_id:profile,version:body.expected_version};
+        else if(path.includes('/policies/')){if(body.expected_revision!==policy.revision)return route.fulfill({status:409,json:{detail:'设置已更新'}});policy.revision++;json={...policy,role:path.split("/").at(-1)};}
+        else{revision++;selected=body.model;selections.set(path.split('/').at(-1),body.profile);json={selection_revision:revision,role:path.split("/").at(-1),model:selected,profile:body.profile};}
         receipts.set(body.request_id,json);return route.fulfill({json});
       }
       if(path.includes('/conversations/')&&path.includes('/agent-settings/')){
@@ -82,6 +82,11 @@ const assert=require('assert/strict');
     await page.reload();await open();
     await page.locator('[data-agent="settle"]').waitFor();
     assert(await page.locator('[data-agent-field="model"]').isDisabled());
+    receipts.set(writes[0].request_id,{revision:1});
+    await page.locator('[data-agent="settle"]').click();
+    await page.getByText(/保存结果尚未确认，请核对上次保存/).first().waitFor();
+    assert.equal(writes.length,1);
+    receipts.clear();
     unknown=false;
     await page.locator('[data-agent="settle"]').click();
     await page.waitForFunction(()=>!document.querySelector('[data-agent="settle"]'));

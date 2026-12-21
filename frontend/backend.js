@@ -5,17 +5,19 @@ function loginPage(failure) {
 const BackendAdapter = {
   supportsConversations: true,
 
-  async json(path, options = {}) {
+  async json(path, options = {}, receipt = {}) {
     const res = await request("./api/" + path, {
       ...options,
       headers: {"Content-Type": "application/json", ...options.headers},
       cache: "no-store",
     });
     if (!res.ok) throw await responseError(res);
-    const message = options.method === "POST" && path.endsWith("/messages");
+    const action = options.method === "POST" && path.endsWith("/studio-actions");
+    const message = action || (options.method === "POST" && path.endsWith("/messages"));
     const result = await readReceipt(res, message ? body =>
-      res.status === 202 && typeof body?.turn_id === "string" && !!body.turn_id.trim() : null,
-      message ? "消息受理结果尚未确认，请先核对原对话" : undefined);
+      res.status === 202 && typeof body?.turn_id === "string" && !!body.turn_id.trim() : receipt.valid,
+      action ? "规格修改受理结果尚未确认，请先核对原对话" :
+      message ? "消息受理结果尚未确认，请先核对原对话" : receipt.message);
     if (options.method === "POST" && path.startsWith("conversations/") && typeof connectLiveSse === "function") {
       setTimeout(connectLiveSse, 0);
     }
@@ -186,19 +188,31 @@ const BackendAdapter = {
 
   async action(cid, action, args, requestId = uid()) {
     const base = this.conversation(cid);
+    const timeout = () => AbortSignal.timeout(S.browser.request_timeout_ms || 30000);
+    const timedOut = message => error => {
+      if (error.name === "TimeoutError") throw new Error(message);
+      throw error;
+    };
     const result = await this.json(base + "/studio-actions", {
+      signal: timeout(),
       method: "POST",
       body: JSON.stringify({action, args, request_id: requestId}),
       headers:{"X-Client-Message-Id":requestId},
-    });
+    }).catch(timedOut("规格修改提交超时，受理结果尚未确认，请先核对原对话"));
     const deadline = Date.now() + S.browser.action_timeout_ms;
     while (Date.now() < deadline) {
       await new Promise(resolve => setTimeout(resolve, S.browser.action_poll_ms));
       let state;
-      try { state = await this.json(base + "/turns/" + result.turn_id); }
-      catch (error) {
-        if (![429,503].includes(error.status)) throw error;
-        await new Promise(resolve => setTimeout(resolve,(error.retryAfter || 30)*1000*(1+Math.random())));
+      try {
+        state = await this.json(base + "/turns/" + encodeURIComponent(result.turn_id), {signal: timeout()}, {
+          valid: row => ["queued","running","completed","failed","interrupted","cancelled"].includes(row?.status),
+          message: "规格修改已受理，但未能确认处理状态，请查看原对话",
+        }).catch(timedOut("规格修改已受理，查询状态超时，请查看原对话"));
+      } catch (error) {
+        const delay = (error.retryAfter || 30)*1000*(1+Math.random());
+        if (![429,503].includes(error.status) || error.retryable !== true ||
+            Date.now()+delay+S.browser.action_poll_ms >= deadline) throw error;
+        await new Promise(resolve => setTimeout(resolve,delay));
         continue;
       }
       if (state.status === "completed") return state;
@@ -277,10 +291,10 @@ const BackendAdapter = {
   async uploadFile(file, cid, attempt = {}, progress = () => {}) {
     const base = this.conversation(cid) + "/assets/uploads";
     const signal = (attempt.controller ||= new AbortController()).signal;
-    const post = (path, body) => this.json(path, {
+    const post = (path, body, receipt) => this.json(path, {
       method: "POST", body: JSON.stringify(body),
       signal: AbortSignal.any([signal, AbortSignal.timeout(S.browser.request_timeout_ms)]),
-    });
+    }, receipt);
     if (!S.directUpload) {
       // A raw POST has no idempotency key. Never replay a lost response.
       attempt.raw = true;
@@ -292,11 +306,11 @@ const BackendAdapter = {
     }
 
     if (!attempt.ticket) {
-      const ticket = await post(base, {name: file.name, size: file.size});
-      if (!ticket?.id || !ticket.url || ticket.headers?.["If-None-Match"] !== "*") {
-        throw new Error("未能获取有效的上传链接");
-      }
-      attempt.ticket = ticket;
+      attempt.ticket = await post(base, {name: file.name, size: file.size}, {
+        valid: ticket => typeof ticket?.id === "string" && ticket.id.trim() &&
+          typeof ticket.url === "string" && ticket.url.trim() && ticket.headers?.["If-None-Match"] === "*",
+        message: "未能获取有效的上传链接",
+      });
     }
     const ticket = attempt.ticket;
     if (!attempt.transferred) {
@@ -305,14 +319,15 @@ const BackendAdapter = {
       const res = await transferAttachment(ticket.url, file, ticket.headers, true, progress, signal);
       if (!res.ok && res.status !== 412) {
         const reason = res.status >= 500 ? "文件上传服务暂不可用" :
-          res.status === 403 ? "上传链接已过期或无效" : "文件传输被拒绝";
+          res.status === 403 ? "存储服务拒绝了上传请求，具体原因尚未确认" : "文件传输被拒绝";
         throw Object.assign(new Error(reason + "（HTTP " + res.status + "）"), {status:res.status});
       }
       attempt.transferred = true;
     }
     progress("正在确认");
-    const asset = await post(base + "/" + encodeURIComponent(ticket.id) + "/complete", {});
-    if (asset?.id !== ticket.id) throw new Error("未收到匹配的文件回执");
+    const asset = await post(base + "/" + encodeURIComponent(ticket.id) + "/complete", {}, {
+      valid: asset => asset?.id === ticket.id, message: "未收到匹配的文件回执，请先核对原文件",
+    });
     return attachmentView(asset, cid, file.name, asset.media_type);
   },
 };

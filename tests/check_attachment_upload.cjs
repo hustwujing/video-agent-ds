@@ -107,6 +107,24 @@ const assert = require('node:assert/strict');
     assert.match(await page.locator('.upload-item').innerText(),/请先到对话文件核对/);
     await page.locator('[data-a=uploadRemove]').click();
     assert(await send.isEnabled());
+    await page.evaluate(()=>{S.directUpload=true;});
+    for(const [status,retryable] of [[503,false],[403,true]]){
+      await page.route('**/assets/uploads',route=>route.fulfill({status,json:{error:{
+        message:'上传校验失败',reference:'upload-ref',retryable,
+      }}}),{times:1});
+      await page.locator('#file-picker').setInputFiles(file('policy.mp4'));
+      await page.locator('.upload-item').filter({hasText:'upload-ref'}).waitFor();
+      assert.equal(await page.locator('[data-a=uploadRetry]').count(),Number(retryable));
+      await page.locator('[data-a=uploadRemove]').click();
+    }
+    await page.route('**/assets/uploads',route=>route.fulfill({json:{
+      id:'direct',url:new URL('/denied',process.env.TEST_BASE).href,headers:{'If-None-Match':'*'},
+    }}),{times:1});
+    await page.route('**/denied',route=>route.fulfill({status:403,body:'PRIVATE'}));
+    await page.locator('#file-picker').setInputFiles(file('denied.mp4'));
+    await page.locator('.upload-item').filter({hasText:'HTTP 403'}).waitFor();
+    assert.doesNotMatch(await page.locator('.upload-item').innerText(),/PRIVATE|过期/);
+    await page.locator('[data-a=uploadRemove]').click();
     finish({
       route(){
         assert.deepEqual(errors,[]);

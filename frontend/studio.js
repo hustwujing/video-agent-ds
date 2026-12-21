@@ -3945,7 +3945,8 @@ async function runUploads(tab, owner) {
       } catch (error) {
         if (item.controller.signal.aborted) continue;
         item.phase = item.transferred ? "确认未完成" : "上传未完成";
-        item.retryable = !item.raw && ![400,401,403,404,409,413,422].includes(error.status);
+        item.retryable = !item.raw && (typeof error.retryable === "boolean" ? error.retryable :
+          ![400,401,403,404,409,413,422].includes(error.status));
         const reason = error.name === "TimeoutError" ? "请求超时" :
           error instanceof SyntaxError ? "未收到有效回执" :
           error instanceof DOMException || error instanceof TypeError ? "浏览器无法完成文件上传" : error.message;

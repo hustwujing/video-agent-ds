@@ -30,3 +30,6 @@
 ## 浏览器提交回执
 
 消息、交互、素材馆与导出共用 backend.js 的错误解析，素材馆必须先加载该脚本。用 check_submission_errors.cjs、check_waiting_client.cjs、check_material_exports_client.cjs、check_live_client.cjs 验证真实等待保留原编号、故障不自动提交、无效回执保留草稿、刷新不重发及追踪编号回退。使用隔离 Chromium 和本地静态服务。无需改表或重启业务服务。备份 runtime.env 和入口配置，用 publish_frontend.py 创建新目录，更新 XIAOBAI_INGRESS_FRONTEND_ROOT，render_ingress.py 渲染后检查并重载 Nginx。核对 HTML、脚本哈希及响应头。回滚切回旧目录与原入口配置，检查重载，保留本地草稿及服务器任务。
+
+### 审批、设置及文件上传
+发布前运行 check_submission_errors、check_agent_settings_client 和 check_attachment_upload，检查无效回执、查询拒绝、版本冲突及直传错误。用 test_material_cache_startup 验证并发首次打开，十万到达验收检查 API 素材访问和完整过程日志。共享缓存仅改变进程内就绪判定，API、导演及媒体进程在空闲时重载，无 SQL、Redis、业务租约或配置变更。前端发布新目录，核对 Nginx，回退时恢复上一入口、代码和配置并在空闲时重启涉及进程。
