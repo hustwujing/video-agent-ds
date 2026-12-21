@@ -40,6 +40,19 @@ _INTERNAL_PUBLIC_TOKEN=re.compile(
 )
 
 
+# These annotations can also come from older checkpoints. Keep creative
+# discussion of databases or cognition separate from internal control state.
+_CONTROL_FIELD = re.compile(
+    r'(?<![a-z0-9_])(?:working_memory|authorization_observation|pending_gates|lease_token'
+    r'|(?:approval|job|consumed_job|turn|root_turn|conversation|gate|lease|input|request)_id)(?![a-z0-9_])'
+    r'|(?:approval|original_job)=[0-9a-f]{32}'
+    r'|(?:工作记忆|内部摘要|系统摘要|working memory).{0,80}(?:授权|审批|确认|校验|SQL|记录|提示|显示)'
+    r'|(?:SQL|数据库)[ \t]*(?:检查|校验|确认|checks?|authorization).{0,64}(?:授权|审批|确认|consent|checks?)',
+    re.IGNORECASE | re.ASCII,
+)
+_INLINE_NOTE = re.compile(r'[（(][^()（）\n]*[）)]')
+
+
 def public_assistant_text(text,tools=None):
     """Publish by tool lifecycle state, never by matching one case's wording."""
     value=str(text or '').strip()
@@ -49,9 +62,11 @@ def public_assistant_text(text,tools=None):
     # sandbox/host paths. Drop only affected sentences/lines so an otherwise
     # useful reply remains readable; raw model output stays in private traces.
     value, links = protect_asset_links(value, getattr(tools, 'cid', None))
+    # Remove a private aside as a unit before splitting on its punctuation.
+    value = _INLINE_NOTE.sub(lambda m: '' if _CONTROL_FIELD.search(m[0]) else m[0], value)
     # A query delimiter is part of a URL, not an English sentence boundary.
     parts=re.split(r'(?<=[。！？!\n])|(?<=\?)\s+',value)
-    public=''.join(part for part in parts if not _INTERNAL_PUBLIC_TOKEN.search(part)).strip()
+    public=''.join(part for part in parts if not (_INTERNAL_PUBLIC_TOKEN.search(part) or _CONTROL_FIELD.search(part))).strip()
     for key, link in links.items():
         public=public.replace(key,link)
     return public or None

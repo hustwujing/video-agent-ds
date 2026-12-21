@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1360,
-  "total_cases": 1421,
+  "new_cases": 1361,
+  "total_cases": 1422,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -69393,6 +69393,49 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-PERMISSIONS-004",
+      "title": "authorization observation stays private through chat event",
+      "origin": "new",
+      "source": "DirectorPermissions",
+      "selector": "test_authorization_observation_stays_private_through_chat_event",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_permissions.py",
+      "impacts": [
+        "source_todos",
+        "approval",
+        "context",
+        "mysql"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "DirectorPermissions",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [

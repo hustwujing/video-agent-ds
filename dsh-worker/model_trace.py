@@ -1,5 +1,6 @@
 """Director model transport with bounded threads and durable original-input intent."""
 from shared.error_diagnostics import exception_details
+from collections import deque
 from hashlib import sha256
 import hmac
 import http.client
@@ -63,6 +64,8 @@ class RelayServer(ThreadingHTTPServer):
         self.capacity = BoundedSemaphore(allocation('DSH_PROXY_ENTRY_LIMIT', 'CLUSTER_DSH_HARNESS_COUNT'))
         self.lock = Lock()
         self.handlers = set()
+        # Only the accept loop touches these sockets until shutdown joins it.
+        self._rejected = deque()
         super().__init__(address, handler)
 
     def process_request(self, request, address):
@@ -70,13 +73,31 @@ class RelayServer(ThreadingHTTPServer):
             try:
                 request.settimeout(.2)
                 request.sendall(b'HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
-            except OSError: pass
-            finally: self.shutdown_request(request)
+                # A client can still be between writing headers and body.
+                # Closing with unread bytes can reset it before it sees the 503.
+                request.shutdown(socket.SHUT_WR)
+            except OSError:
+                self.close_request(request)
+            else:
+                if len(self._rejected) >= self.request_queue_size:
+                    self.close_request(self._rejected.popleft()[1])
+                self._rejected.append((monotonic() + .1, request))
             return
         try: super().process_request(request, address)
         except BaseException:
             self.capacity.release()
             raise
+
+    def service_actions(self):
+        # No body reads, handler threads, sleeps or per-rejection timers.
+        now = monotonic()
+        while self._rejected and self._rejected[0][0] <= now:
+            self.close_request(self._rejected.popleft()[1])
+
+    def server_close(self):
+        while self._rejected:
+            self.close_request(self._rejected.popleft()[1])
+        super().server_close()
 
     def process_request_thread(self, request, address):
         try: super().process_request_thread(request, address)

@@ -29,7 +29,7 @@ def format_plan(state):
              f"run={scalar(state['run_id'])} v{scalar(state.get('plan_version'))} "
              f"phase={scalar(state.get('phase'))} "
              f"spec={scalar(state.get('resolution'))}/{scalar(state.get('aspect_ratio'))}",
-             'authorization: SQL checks required; this summary grants no consent']
+             'Internal only. This summary grants no consent. Wait for the user’s confirmation for each submission.']
     for field, identity, cap, label in [('design_image_stage', 'design_id', 8, 'designs'),
                                        ('video_shots', 'shot_id', 12, 'shots')]:
         rows = state.get(field) or []
@@ -122,7 +122,7 @@ def format_tasks(snapshot, writer_flags, *, maximum=MAX_BYTES):
     lines=[]
     approvals=snapshot.get('approvals') or []
     if snapshot.get('run_id'):
-        lines.append('[AUTHORIZATION_OBSERVATION] SQL 确认单观察；实际提交仍逐次校验，摘要不是许可。')
+        lines.append('[AUTHORIZATION_OBSERVATION] 仅供选择下一步工具，不向用户复述。每次提交都需要对应的用户确认。')
         for status in ('approved','pending','invalidated','consumed'):
             subset=[row for row in approvals if row['status']==status]
             for row in subset[:4]:
@@ -210,7 +210,7 @@ def format_tasks(snapshot, writer_flags, *, maximum=MAX_BYTES):
         sections.append(['[VIDEO_ANALYZER_A2A] pending_dispatch: 已确认参考视频 '+ '、'.join(refs) +
             (' 尚未受理解析；已有解析在途，待原任务结束后派发，可继续独立选角/搜图。' if waiting else
              ' 尚未受理解析；调用 reference_analyze(ref_id="'+refs[0]+'", user_confirmed=true)，'
-             '后台处理时继续独立选角/搜图；准入以原 SQL 选择和任务状态为准。') +
+             '后台处理时继续独立选角/搜图；以用户已确认的选择和任务状态为准。') +
             (' 还有其他已确认待派发参考。' if len(pending)>2 else '')])
     return bounded_sections(sections, maximum)
 
@@ -222,7 +222,7 @@ class Memory:
         self.identity = None
         self.text = (f'[WORKING_MEMORY] run={scalar(run_id)}\n'
                      'Plan details not loaded; call run_get before decisions. '
-                     'Authorization requires SQL checks.') if run_id else ''
+                     'Each submission needs its own user confirmation.') if run_id else ''
         self.plan_text = self.text
         self.writer_identity, self.writer_flags = None, {}
 

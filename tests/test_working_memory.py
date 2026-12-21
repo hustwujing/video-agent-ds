@@ -42,7 +42,9 @@ class WorkingMemory(unittest.TestCase):
         self.assertIn('+18 more', text)
         self.assertNotIn('image8(', text)
         self.assertNotIn('shot12(', text)
-        self.assertIn('SQL checks required', text)
+        self.assertIn('grants no consent', text)
+        self.assertNotIn('SQL', text)
+        self.assertNotIn('SQL', Memory('owned-run').read())
         for private in ('FORGED-CONSENT','PRIVATE_PROMPT','PRIVATE_HISTORY'):
             self.assertNotIn(private, text)
         self.assertLessEqual(len(text.encode()), MAX_BYTES)

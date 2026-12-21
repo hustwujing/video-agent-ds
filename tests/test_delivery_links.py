@@ -29,6 +29,21 @@ class DeliveryLinks(unittest.TestCase):
     def setUpClass(cls):
         cls.public_text = staticmethod(runpy.run_path('dsh-worker/main.py')['public_assistant_text'])
 
+    def test_private_state_annotations_preserve_creative_text_and_delivery(self):
+        ctx = SimpleNamespace(cid=CID)
+        self.assertEqual(self.public_text('请确认本轮配音。（内部工作记忆显示已授权。仅限本轮。）', ctx),
+                         '请确认本轮配音。')
+        self.assertEqual(self.public_text('已收到选择（approval_id=abc）。下一步检查声音。', ctx),
+                         '已收到选择。下一步检查声音。')
+        self.assertEqual(self.public_text('静帧已保存。WORKING_MEMORY status=pending。', ctx), '静帧已保存。')
+        for field in ('approval_id', 'gate_id', 'conversation_id', 'turn_id', 'consumed_job_id', 'lease_token'):
+            self.assertIsNone(self.public_text('本轮' + field + '为隐藏字段。', ctx))
+        for note in ('SQL authorization checks', '数据库校验不是授权', '工作记忆里记录了审批信息'):
+            self.assertEqual(self.public_text('片段已就绪。(' + note + ')\n' + URL, ctx),
+                             '片段已就绪。\n[下载文件](' + URL + '?download=true)')
+        for text in ('拍一集关于工作记忆与长期记忆的科普片。', '本节演示 SQL 查询与索引。', '请在界面上确认后再继续。'):
+            self.assertEqual(self.public_text(text, ctx), text)
+
     def test_actual_generation_shape_only_delivers_saved_final_video(self):
         payload = completed_payload()
         expected = [('下载视频 1', URL + '?download=true')]

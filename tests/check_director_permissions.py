@@ -25,6 +25,30 @@ class DirectorPermissions(lab.RealMySQL):
 
     def snapshot(self):return director_context.snapshot(self.cid,self.lease,deadline=monotonic()+10)
 
+    @context_calls(1, direct=True)
+    def test_authorization_observation_stays_private_through_chat_event(self):
+        import runpy
+        from types import SimpleNamespace
+        aid=self.approval()
+        reminder=format_tasks(self.snapshot(),{})
+        self.assertIn(aid,reminder)
+        self.assertNotIn('SQL',reminder)
+        publish=runpy.run_path('dsh-worker/main.py')['adapt_events'](
+            {'id':self.cid,'lease':self.lease},{'id':self.tid},lambda:None)
+        for text in ('请确认片尾配乐。（工作记忆中有审批状态。仅供内部核对。）',
+                     f'审批字段 approval_id={aid}。', '确认后再合成。'):
+            publish(SimpleNamespace(method='session.event',payload={'event':{'type':'assistant/message',
+                'data':{'content':[{'type':'text','text':text}]}}}))
+        with db.tx() as cur:
+            cur.execute("SELECT payload FROM conversation_events FORCE INDEX(ix_event_kind) "
+                        "WHERE conversation_id=%s AND kind='assistant.message' AND is_deleted=0 ORDER BY seq LIMIT 4",
+                        (self.cid,))
+            self.assertEqual([db.decode(r['payload'])['text'] for r in cur.fetchall()],
+                             ['请确认片尾配乐。','确认后再合成。'])
+            cur.execute('SELECT status FROM approvals WHERE id=%s AND conversation_id=%s AND is_deleted=0 LIMIT 1',
+                        (aid,self.cid))
+            self.assertEqual(cur.fetchone()['status'],'pending')
+
     @context_calls(3, direct=True)
     def test_snapshot_observes_pending_approved_consumed_and_never_regrants(self):
         aid=self.approval()

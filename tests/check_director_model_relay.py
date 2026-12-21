@@ -404,7 +404,26 @@ class DirectorModelRelay(unittest.TestCase):
                     if relay.server.handlers:break
                 time.sleep(.01)
             self.assertEqual(self.call(relay,scope)[0],503);self.assertEqual(len(server.calls),0)
+            # A local client writes headers and body separately. Hold back
+            # the second write until the server has sent the rejection.
+            for _ in range(relay.server.request_queue_size + 2):
+                conn=http.client.HTTPConnection('127.0.0.1',relay.server.server_port,timeout=2)
+                try:
+                    conn.putrequest('POST','/v1/messages')
+                    conn.putheader('Content-Length','4')
+                    conn.endheaders()
+                    self.assertTrue(conn.sock.recv(16,socket.MSG_PEEK).startswith(b'HTTP/1.1 503'))
+                    conn.send(b'test')
+                    response=conn.getresponse()
+                    self.assertEqual(response.status,503)
+                    self.assertEqual(response.read(),b'')
+                    self.assertLessEqual(len(relay.server._rejected),relay.server.request_queue_size)
+                finally:
+                    conn.close()
+            self.assertEqual(len(server.calls),0)
+            self.assertEqual(len(self.rows()),0)
             self.assertEqual(stalled.recv(100),b'');stalled.close()
+            self.assertFalse(relay.server._rejected)
             deadline=time.monotonic()+1
             while time.monotonic()<deadline:
                 if relay.server.capacity.acquire(blocking=False):
