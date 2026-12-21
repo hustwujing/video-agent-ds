@@ -1,0 +1,84 @@
+# Video Agent DS 代码交接指南
+
+本文供接手项目的开发者和 Code Agent 使用。所有路径均相对源仓库根目录。交接范围是现有代码及其运行契约。目标环境、迁移范围和依赖选型由接手团队确定。下文出现的组件名仅描述源项目现状。
+
+## 01 可直接复制给 Code Agent 的任务
+
+```text
+读取 CODE_HANDOFF.md，核对第 02 节业务基线和后续变更。先确认本次要移植的能力与目标仓库。
+分别阅读两端 AGENTS.md 及相关目录约束，再读源 docs/CODING_STANDARDS.md 和对应分章。
+逐项追踪入口、持久状态、执行主体、外部副作用、失败恢复、用户可见结果和测试。
+根据实际代码列出已有实现、缺失项和冲突。每项给出文件路径、函数或表名、提交 SHA 和依据。
+没有证据的事项标为待确认。保留第 03、04 节的职责边界和行为，按第 05 节验证并交付。
+```
+
+单独传递本文时，请一并提供源仓库读取权限。源仓库针对原机器的部署授权、路径和推送脚本仅适用于原环境。
+
+## 02 固定来源与选择提交
+
+2026-12-21 核对的 [业务基线](https://github.com/hustwujing/video-agent-ds/tree/0741635ec07eb694f11162602465d898a6816da8) 来自分支 `feat/source-todos-20261219`，与当时部署标记一致。当时 GitHub main 在 `da121b8`，到基线有 113 个非合并提交。这个数字只适用于这两个端点。本文后续的文档提交不改变业务基线。
+
+在目标仓库执行。以下只取源代码并生成候选清单，不切分支。
+
+```bash
+git fetch --no-tags https://github.com/hustwujing/video-agent-ds.git refs/heads/feat/source-todos-20261219
+source_sha=0741635ec07eb694f11162602465d898a6816da8
+git merge-base --is-ancestor "$source_sha" FETCH_HEAD || exit 1
+git status --short
+git log --oneline "$source_sha"..FETCH_HEAD
+git merge-base HEAD "$source_sha"
+```
+
+- **有共同历史**。从目标已吸收的最后一个源提交开始。用下列命令核对共同祖先、等价补丁和依赖。已有 squash 或手工移植时还要对照文件、表结构与测试。不要把整段历史盲选进目标。
+- **空项目或无共同历史**。优先从固定 SHA 建导入分支，或将该 SHA 的 Git 快照导入目标独立子目录并记录来源。随后才逐条挑增量。单挑分支头只会拿到最后一个补丁。
+- **仅迁移部分能力**。从 API 到 Worker、共享协议、DDL、配置、前端、模板、提示词和测试追完整依赖。对照 `git show --stat <sha>` 检查删除和重命名，避免复活旧 Worker。分支新增提交单列审查，未提交文件和 .data/ 均不属于基线。
+
+```bash
+# 仅用于共享历史、工作区干净且已确认起点的情况
+base_sha=$(git merge-base HEAD "$source_sha") || exit 1
+git cherry -v HEAD "$source_sha" "$base_sha"
+git log --reverse --topo-order --format='%H %s' "$base_sha".."$source_sha"
+git diff --stat "$base_sha" "$source_sha"
+# 在目标集成分支按清单逐条执行 git cherry-pick -x <sha>
+# 冲突时核对两端协议，再 git cherry-pick --continue 或 --abort
+```
+
+## 03 先读懂一条请求
+
+| 执行主体 | 从仓库根目录开始追踪 | 必须保留的行为 |
+|---|---|---|
+| 静态入口与 API | frontend/、api/main.py、shared/api_gate.py、shared/admission.py | 静态资源独立服务。鉴权前先有界准入，鉴权后校验账号、会话、资源范围。保留 SSE 重连、查询、取消和交付通道 |
+| 导演 | dsh-worker/main.py、shared/director_queue.py、shared/director_inbox.py | SQL 领取轮次，恢复会话。已有可用 DS 会话时用户消息走追加路径，不等待当前轮结束，不另开并发导演 |
+| 统一 Media Worker | edit-worker/main.py、shared/media_queue.py、shared/media.py | 目录名沿用 edit-worker。图片、视频、编辑、检索分开调度和限额，新任务与续办隔离，清理可独立推进。保留图片依赖与并行规则 |
+| 沙箱与模型网关 | sandbox-runtime/、model-gateway/main.py、shared/sandbox_authority.py | 沙箱 Agent 获取环境及工具说明并自行写脚本。网关校验短期权限并结算预算。禁止恢复导演直接提交脚本执行的入口 |
+| 素材索引 | material-indexer/main.py、shared/material_indexer.py | 按权威版本构建派生索引，持租约发布，支持多实例接管和重建 |
+
+沿一次提交追踪到 MySQL 任务和事件，再追到领取租约、外部请求身份、结果落库、对象引用、SSE 和用户可见结果。任何实例退出后，另一实例都应能从持久状态续办。禁止依赖粘性路由、本地文件或消息投递次数推断任务完成。experiments/ 中被线上引用的领域代码应保留，不能把 Demo 的单机调度搬回线上。
+
+## 04 按问题定位代码
+
+| 要回答的问题 | 优先阅读 | 改动时要保持的约束 |
+|---|---|---|
+| 哪份数据可以裁决任务状态 | shared/schema.sql、shared/material_schema.sql、shared/db.py、shared/lease.py | MySQL 保存会话、任务、事件、租约和请求账本。写回校验当前租约与状态，过期执行者不能覆盖接管者。远程调用放在事务外 |
+| 消息丢失或重复会怎样 | shared/event_wakeup.py、shared/live_state.py、shared/turn_ready.py、shared/media_ready.py | Redis 唤醒与活动缓存可重建。丢失通知后仍能从持久队列恢复，SSE 按事件游标补读。缓存故障时限制回源并发与次数 |
+| 能否重试付费操作 | shared/external_reconciliation.py、shared/provider_capacity.py、shared/sandbox_control.py | 先持久化请求身份。明确拒绝按真实原因展示并释放占用。结果不明时按原身份对账。超期释放名额不代表原请求失败，也不授权重提 |
+| 更换实例后文件在哪里 | shared/objects.py、shared/workspace.py、shared/workspace_projection.py | BOSS/S3 存放不可变对象，数据库保存引用。按会话、版本和摘要恢复。保留任意类型上传文件的原始字节，预览失败不能删除原件 |
+| 素材是否可见、可用 | shared/materials.py、shared/material_search.py、shared/material_cache.py | MySQL 保存版本和权限依据。Milvus 是派生检索索引，本地 SQLite 只记录缓存。命中结果仍须核对权限与版本，任务绑定的历史版本不能被最新版替换 |
+| 容量由谁控制 | shared/runtime_config.py、shared/settings.py、deploy/CONFIGURATION.md、deploy/SERVICE_CONFIGURATION.md | 区分集群配额与本地执行池。同类实例配置一致，按部署数均分的预算向下取整，余量保留。校验总连接数、并发、字节和超时上限 |
+| 从哪里查失败原因 | shared/errors.py、shared/error_diagnostics.py、shared/business.py、shared/telemetry.py | 关联任务与原请求，区分提交、查询、解析和交付。保留安全错误码、阶段、状态和可定位原因，禁止输出密钥、签名地址或原始响应正文 |
+
+举例，用户反馈“视频已生成但聊天里看不到”。先核对会话和媒体任务，再按原请求查看供应商终态。随后检查对象是否已保存、引用是否进入当前会话、交付事件是否落库、前端是否按游标消费。记录最先缺失的证据。排查期间不要重新生成视频。
+
+## 05 移植后的验收与交付
+
+1. **核对差异**。按 [架构](docs/standards/01-architecture.md)、[租约](docs/standards/02-distributed-protocol.md) 和 [代码审查清单](docs/checklists/code-review.md) 核对服务边界。SQL 优先单表索引查询，只取必要字段和行，列表设服务端上限。保留关键查询执行计划。
+2. **保全数据**。允许停机、改表和用受控 SQL 转换旧数据。按 [数据库清单](docs/checklists/database-change.md) 备份并在隔离库演练恢复。核对历史模板、账号、会话、任务、素材版本、对象引用和未决请求身份。不得伪造确认、付费授权或完成状态。
+3. **验证故障恢复**。在隔离环境模拟两个实例同时领取、租约过期后旧实例迟到写回、进程退出、重复提交、取消与完成竞争、超时后迟到回执。逐项检查只有合法执行者写回、未重复收费、占用只释放一次、取消或删除后无错误发布。使用自有测试数据与可控回执。
+4. **验证容量**。目标是十万用户同时到达后分批准入。记录混合流量、资源上限、等待时间和完成率。观察已准入任务能交付和清理、下一批能进入，过载用户保留草稿与查询取消通道。静态数据量不能证明并发能力。
+5. **核对测试证据**。从 tests/real_machine_cases.json 查受影响用例，查看 scripts/run_real_machine_cases.py 的参数和环境要求。按 [测试发布规范](docs/standards/12-testing-release.md) 优先跑新增针对性用例，再全量回归。核对实际工具路径、过程日志和产物，证据缺失标为待核查。发布与回退参考 [部署清单](docs/checklists/deployment.md)，回退前核对新写入数据与原外部请求，防止旧进程重复执行。
+
+每项移植能力保留一行记录。未运行的检查写明原因，便于下一位 Agent 从缺口继续。
+
+| 能力 | 源 SHA 与入口 | 目标提交与入口 | 保留的状态与执行主体 | 冲突及处理依据 | 用例、日志与产物 | 未决问题与回退方式 |
+|---|---|---|---|---|---|---|
+| 待填写 | | | | | | |
