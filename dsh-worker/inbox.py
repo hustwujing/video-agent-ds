@@ -1,10 +1,12 @@
 """Forward admitted user messages to the one lease-owned native session."""
-from shared.error_diagnostics import exception_details
+from shared.error_diagnostics import exception_details, report
 from types import SimpleNamespace
 from deepseek_harness.api import _is_inbox_receipt
 
 from shared import director_diagnostics, director_inbox, telemetry as obs, turns
-from shared.errors import Failure, OperationError
+from notification_spool import SpoolOverflow
+from shared import db
+from shared.errors import Cancelled, Failure, OperationError
 from shared.runtime_config import value
 from shared.task_contract import director_input
 
@@ -25,6 +27,11 @@ class Inbox:
     def transport(self, call, *args, **kwargs):
         try:
             return call(*args, **kwargs)
+        except (OperationError, Cancelled, db.LeaseLost):
+            raise
+        except SpoolOverflow as error:
+            raise OperationError(Failure('director_notification_buffer_failed', '导演会话事件缓冲失败，本轮结果尚未确认',
+                'reconciliation', '请先核对原任务状态，不要重复提交付费任务', False, 'unknown')) from error
         except Exception as error:
             raise OperationError(Failure('director_session_interrupted', '导演会话连接中断，处理结果尚未确认',
                 'reconciliation', '请先查看已提交任务的状态，不要重复提交付费任务', False, 'unknown')) from error
@@ -39,13 +46,13 @@ class Inbox:
             self.error = error
             self.runtime.interrupt()
 
-    def append_unknown(self, child, error=None):
+    def append_unknown(self, child, reason, error=None):
         failure = Failure('director_append_unknown', '追加消息的投递结果尚未确认',
                           'reconciliation', '请先核对当前任务结果，不要重复提交付费任务', False, 'unknown')
         details = {} if error is None else dict(error_type=type(error).__name__, **exception_details(error))
-        obs.event('director.append.unknown', conversation_id=self.conversation['id'], turn_id=child['id'],
+        report('director.append.unknown', conversation_id=self.conversation['id'], turn_id=child['id'],
                   origin_turn_id=self.turn['id'], error_code=failure.code, error_phase=failure.phase,
-                  reason='append_transport_failed' if error is not None else 'invalid_append_receipt',
+                  reason=reason,
                   side_effect_state=failure.side_effect_state, retryable=False, retry_limit=0, **details)
         raise OperationError(failure) from error
 
@@ -64,15 +71,21 @@ class Inbox:
                 request = director_input(turns.input_text(child))
                 try:
                     reply = self.runtime.append(child['id'], request)
+                except (Cancelled, db.LeaseLost):
+                    raise
                 except Exception as error:
-                    self.append_unknown(child, error)
+                    self.append_unknown(child, 'append_transport_failed', error)
                 if not isinstance(reply, dict):
-                    self.append_unknown(child)
+                    self.append_unknown(child, 'invalid_append_receipt')
+                if 'messageId' in reply and reply['messageId'] != child['id']:
+                    self.append_unknown(child, 'append_identity_mismatch')
                 if reply.get('status') == 'closed':
                     director_inbox.reject_closed(self.conversation, self.turn, child)
                     return
-                if reply.get('status') != 'accepted' or reply.get('messageId') != child['id']:
-                    self.append_unknown(child)
+                if reply.get('status') != 'accepted':
+                    self.append_unknown(child, 'append_status_invalid')
+                if 'messageId' not in reply:
+                    self.append_unknown(child, 'append_identity_missing')
                 director_inbox.acknowledge(self.conversation, self.turn, child)
                 obs.event('director.append.accepted', conversation_id=self.conversation['id'],
                           turn_id=child['id'], origin_turn_id=self.turn['id'], queue_wait_ms=child['queue_wait_ms'])
@@ -100,6 +113,8 @@ class Inbox:
                         data = item.get('data', {})
                         native_reason = data.get('reason', {})
                         current = native_reason.get('kind') if isinstance(native_reason, dict) else None
+                        if not isinstance(current, str) or not current:
+                            current = 'invalid_terminal_reason'
                         if current not in {'success', 'end_turn', 'completed', 'cancelled', 'canceled'}:
                             director_diagnostics.record(native_reason, input_id=data.get('inputTurnId', self.turn['id']))
                         if reason is None or reason in {'success', 'end_turn', 'completed'}:

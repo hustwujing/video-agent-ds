@@ -58,3 +58,9 @@
 ### Media Worker 发布错误
 
 本批仅更新统一 Media Worker。排空媒体与清理后备份、同步并恢复全部同类型实例，核对配置一致、服务健康及在途记录。回退同步恢复 main.py 和 result_payload.py。无数据库或前端迁移。使用 test_generation_worker_resume、test_sandbox_failure_semantics 注入连续失败、失租和旧修订，使用隔离 MySQL 的 check_media_workspace 核验冲突、取消和回滚。按 job_id 查看 job.publication_failed 和最终任务的 error、publication_error。
+
+## 导演会话、追加与上下文恢复
+
+按[导演错误清单](../docs/ERROR_CONTRACTS.md#导演-worker)核对原生投递身份、丢回执、进程退出、取消、上下文与模型未决。仅改导演 Worker 错误分支，无表、配置、前端或配额调整，无新增远程调用、查询、轮询或重放。运行清单所列隔离测试和 run_ultimate_100k.py。原生测试使用本地模型替身。
+
+发布前查活动租约相关任务、供应商和清理，备份配置和旧文件，检查 Nginx。空闲后停三台导演实例，再次核查，发布同一提交并启动。核对实际 PID、同角色配置、健康、在途与部署目录隔离回归。失败时停导演、还原备份、启动并重查。不得重新提交原用户消息验证。

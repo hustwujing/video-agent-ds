@@ -1,4 +1,4 @@
-from shared.error_diagnostics import exception_details
+from shared.error_diagnostics import exception_details, report
 import random
 import logging
 import os
@@ -189,6 +189,38 @@ def execute(runtime, bridge, conversation, turn):
         finally:obs.event('turn.processing.end',processing_elapsed_ms=round((time.monotonic()-started)*1000),timing_scope='worker_execution')
 
 
+def require_terminal_success(reason):
+    if reason in ('success', 'end_turn', 'completed'):
+        return
+    if reason in (None, 'invalid_terminal_reason'):
+        raise OperationError(Failure('director_terminal_invalid', '导演会话缺少有效的结束回执', 'execution',
+                                     '请先核对原任务结果，不要重复提交付费任务', False, 'unknown'))
+    raise OperationError(Failure('dsh_execution_failed', '导演未正常完成本轮', 'execution',
+                                 '先核对已提交任务的状态，再决定后续处理', False, 'unknown'))
+
+
+def context_failure(error):
+    if isinstance(error, TimeoutError):
+        return Failure('director_context_timeout', '导演恢复工作上下文超时', 'context_restore',
+                       '请提供排查编号核对上下文读取耗时')
+    if isinstance(error, FileNotFoundError):
+        return Failure('director_context_missing', '导演恢复工作上下文时找不到已保存的文件', 'context_restore',
+                       '请提供排查编号核对原会话文件')
+    if isinstance(error, ValueError):
+        return Failure('director_context_invalid', '已保存的导演上下文未通过格式、身份或大小校验', 'context_restore',
+                       '请提供排查编号核对原会话记录')
+    return from_exception(error, 'context_restore')
+
+
+def stop_after_error(runtime):
+    # close() still owns quarantine and final release of the native session.
+    try:
+        runtime.stop()
+    except Exception as error:
+        report('director.session.stop_failed', level=logging.WARNING, error_type=type(error).__name__,
+               **exception_details(error))
+
+
 def execution_error(error, inbox, cid, lease):
     # An append failure can interrupt an in-flight model call. Preserve the
     # causal receipt error even if the native stream ends before inbox.check().
@@ -260,6 +292,8 @@ def execute_turn(runtime, bridge, conversation, turn):
                     obs.event("dsh.run.start", session_id=sid)
                     result = inbox.run(session, request, on_notification=adapt_events(conversation, turn, check,tools))
                     obs.event("dsh.run.end", finish_reason=result.finish_reason)
+                    check()
+                    require_terminal_success(result.finish_reason)
                     # Release only this native session; disposal drains its log.
                     runtime.stop()
                     check()
@@ -267,27 +301,26 @@ def execute_turn(runtime, bridge, conversation, turn):
                     unresolved = director_model_requests.execution_failure(cid, conversation['lease'])
                     if unresolved:
                         raise OperationError(unresolved)
-                    if result.finish_reason not in {"success", "end_turn", "completed"}:
-                        raise OperationError(Failure("dsh_execution_failed", "导演未正常完成本轮", "execution",
-                                                     "先核对已提交任务的状态，再决定后续处理", False, "unknown"))
                     phase = "checkpoint"
                     report_progress(conversation, turn, phase)
                     checkpoint = runtime.checkpoint(sid, store)
                     status = turns.finish(conversation, turn, checkpoint=checkpoint)
                     obs.event("turn.end", status=status, checkpoint_objects=len(checkpoint) if status == "completed" else 0)
         except Cancelled:
-            runtime.stop()
+            stop_after_error(runtime)
             obs.event("turn.end", status=turns.finish(conversation, turn))
         except db.LeaseLost:
             pass
         except Exception as error:
-            runtime.stop()
+            stop_after_error(runtime)
             if phase in ('session_restore', 'checkpoint') and isinstance(error, OperationError):
                 failure = error.failure
             elif phase == "session_restore":
                 failure = Failure("native_session_unavailable", "会话检查点恢复失败", phase, "使用排查编号查看恢复日志")
             elif phase == "checkpoint":
                 failure = Failure("checkpoint_failed", "会话检查点保存失败", phase, "使用排查编号查看存储日志")
+            elif phase == 'context_restore':
+                failure = context_failure(error)
             elif phase == 'execution':
                 failure = execution_error(error, inbox, cid, conversation['lease'])
             else:

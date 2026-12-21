@@ -61,3 +61,16 @@ runner.read_events 分流读取 activity（工具活动）、issue（脚本诊�
 | 提交终态 | media.finish 事务中校验租约和沙箱修订 | 失租停止写入，旧修订转 revision_pending，继续原任务 |
 
 验证见 test_generation_worker_resume、test_sandbox_failure_semantics、test_workspace_snapshot_bounds 和 check_media_workspace。发布错误使用固定文案，不回显文件路径。
+
+## 导演 Worker
+
+| 边界 | 证据与用户错误 | 恢复 |
+|---|---|---|
+| 追加消息 | accepted 必须同 ID，closed 允许缺省 ID。显式冲突、缺失确认身份、非法状态、空回执和传输异常分别记录 reason | 仅确认未接收可退队，其余 director_append_unknown 禁止重放 |
+| 会话通知 | 缓冲异常 director_notification_buffer_failed，其他传输中断 director_session_interrupted，结构化错误原样传递 | 取消和失租走控制路径，未知结果先核对原请求 |
+| 上下文恢复 | director_context_invalid、director_context_missing、director_context_timeout，已有业务错误优先 | 不加载旧缓存，不要求用户重新上传 |
+| 原生结束 | 缺失或无效结束原因 director_terminal_invalid，明确失败保留 director.native_failure | 后续成功不能覆盖前序异常 |
+| 模型账本 | 原 lease 有未决请求时 director_model_outcome_unknown，追加也未确认时保留两项提示 | 不重复发起模型调用 |
+| 异常收尾 | director.session.stop_failed 单独记录关闭异常 | 原失败或取消按租约落库，最终 close 负责隔离未确认会话 |
+
+回归见 test_director_session_errors、check_director_inbox_flow、check_director_inbox_native、check_director_model_lifecycle、check_working_memory_restore 和 check_director_failure_evidence。
