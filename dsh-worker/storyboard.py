@@ -11,8 +11,9 @@ from shared import db, storyboards, director_model_requests as ledger, telemetry
 from shared import storyboard_transport as transport
 from shared import storyboard_storage
 from shared.child_progress import Progress
-from child_failure import task_guidance
+from child_failure import result_boundary, result_error, task_guidance
 from shared.documents import parse
+from shared.error_diagnostics import exception_details
 from shared.errors import Cancelled, OperationError, from_exception, safe_reason
 from shared.objects import ObjectStore
 from shared.runtime_config import value
@@ -113,9 +114,17 @@ class Runtime:
     def view(self, session):
         return self.protocol('view', {'session': session})
 
+    def original_result(self, operation):
+        session = self.get(operation['result_ref'])
+        if (not isinstance(session, dict) or session.get('task_id') != operation['task_id']
+                or session.get('revision') != operation['revision']):
+            raise storyboards.failed('storyboard_context_mismatch', '分镜结果对象与原任务修订不一致')
+        return session
+
     def prior(self, operation):
         if operation['state'] == 'completed' and operation['result_ref']:
-            return self.view(self.get(operation['result_ref']))
+            with result_boundary(operation, 'storyboard', 'completed'):
+                return self.view(self.original_result(operation))
         raise storyboards.original_failure(operation)
 
     def recover_response(self, task, original):
@@ -125,12 +134,17 @@ class Runtime:
             raise
         except Exception as error:
             failure = error.failure if isinstance(error, OperationError) else from_exception(error, 'recovery')
+            try:
+                ref = db.decode(original.get('response_ref'))
+            except ValueError:
+                ref = None
+            size = ref.get('size') if isinstance(ref, dict) else None
             obs.event('storyboard.recovery_failed', level=logging.ERROR,
                       task_id=task['task_id'], revision=task['revision'],
                       model_request_id=original['model_request_id'], error_code=failure.code,
                       error_phase='recovery', model_completed=True,
                       reason=safe_reason(failure.message), side_effect_state='completed',
-                      response_bytes=db.decode(original['response_ref'])['size'])
+                      response_bytes=size if type(size) is int else None, **exception_details(error))
             raise storyboards.failed(failure.code, failure.message, side_effect='completed', phase='recovery') from error
 
     def _recover_response(self, task, original):
@@ -138,7 +152,7 @@ class Runtime:
         content = self.get(original['response_ref'])
         identity = {'task_id': task['task_id'], 'revision': task['revision'],
                     'model_request_id': original['model_request_id']}
-        if (any(content.get(key) != val for key, val in identity.items())
+        if (not isinstance(content, dict) or any(content.get(key) != val for key, val in identity.items())
                 or not isinstance(content.get('response'), str)):
             raise storyboards.failed('storyboard_response_identity_mismatch',
                 '原响应检查点与分镜任务、修订或模型请求不一致', side_effect='completed', phase='recovery')
@@ -165,10 +179,11 @@ class Runtime:
         if args['action'] == 'get':
             original = prepared.get('original_operation')
             if original and original['state'] == 'completed' and original['result_ref']:
-                ref = db.decode(original['result_ref'])
-                session = self.get(ref)
-                storyboards.recover_result(tools.cid, tools.turn, tools.lease, task, session, ref)
-                return self.view(session)
+                with result_boundary(task, 'storyboard', 'completed'):
+                    ref = db.decode(original['result_ref'])
+                    session = self.original_result({**task, 'result_ref': ref})
+                    storyboards.recover_result(tools.cid, tools.turn, tools.lease, task, session, ref)
+                    return self.view(session)
             failure = db.decode(original.get('failure')) if original else None
             if (original and original.get('response_ref') and original['state'] in {'failed', 'unknown'}
                     and (not failure or failure.get('phase') in {'result_storage', 'publication', 'recovery'})):
@@ -254,14 +269,14 @@ class Runtime:
             result_ref = self.put(result)
             phase = 'publication'
             storyboards.publish(operation, result, result_ref)
+            phase = 'presentation'
             return self.view(result)
         except Exception as error:
             if request_id and not started:
                 ledger.finish(request_id, 'rejected', 'storyboard_not_sent')
             if result_ref:
-                # A late result is evidence for the original step only.
-                storyboards.receipt(operation, result_ref=result_ref)
-                raise
+                result_error(operation, 'storyboard', 'completed', phase, error,
+                             lambda: storyboards.receipt(operation, result_ref=result_ref))
             failure = error.failure if isinstance(error, OperationError) else None
             model_completed = model_completed or observation.get('side_effect_state') == 'completed' or bool(
                 failure and failure.side_effect_state == 'completed')

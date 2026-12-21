@@ -1,7 +1,7 @@
 """One host model request under the existing global director admission ledger."""
 from contextlib import closing, contextmanager
 from http.client import HTTPSConnection
-from .error_diagnostics import ResponseProbe
+from .error_diagnostics import ResponseProbe, exception_details, report
 import json
 import logging
 import os
@@ -12,7 +12,7 @@ from threading import Event, Thread
 from time import monotonic
 from urllib.parse import urlsplit
 
-from . import director_model_requests as ledger, telemetry as obs
+from . import director_model_requests as ledger
 from .agent_stream import ChatStream
 from .errors import OperationError
 from .runtime_config import value
@@ -141,7 +141,14 @@ def complete(messages, *, request_id, configuration, check=None, observation=Non
                 observed[0] = response
                 http_status = response.status
                 probe.status = response.status
-                ledger.record_identity(request_id, response.getheader('X-Request-Id'))
+                try:
+                    ledger.record_identity(request_id, response.getheader('X-Request-Id'))
+                except Exception as identity_error:
+                    report(role + '.identity_record_failed', level=logging.ERROR, model_request_id=request_id,
+                           http_status=http_status, error_type=type(identity_error).__name__,
+                           **exception_details(identity_error))
+                    if response.status == 200:
+                        raise
                 if response.status != 200:
                     if response.status in {400, 401, 403, 404, 422, 429}:
                         outcome = 'rejected'
@@ -217,8 +224,15 @@ def complete(messages, *, request_id, configuration, check=None, observation=Non
         diagnostic = probe.snapshot(error)
         from .errors import Cancelled
         from .db import LeaseLost
+        if outcome == 'completed' and isinstance(error, ValueError) and probe.phase in {
+                'message', 'content', 'sse_frame', 'sse_terminal'}:
+            code = code_prefix + '_output_incomplete'
+            reason = {'message': '缺少有效的 message 对象', 'content': 'content 为空或不是文本',
+                      'sse_frame': '流式结束帧内容无效', 'sse_terminal': '流式响应没有可见正文'}[probe.phase]
+            raise failure(code, f'{label}模型已结束，但{reason}；原请求 {request_id}',
+                          side_effect='completed') from error
         code = code_prefix + '_outcome_unknown' if sent and outcome != 'completed' else code_prefix + '_request_failed'
-        obs.event(role + '.request_failed', level=logging.ERROR, model_request_id=request_id, error_code=code,
+        report(role + '.request_failed', level=logging.ERROR, model_request_id=request_id, error_code=code,
                   diagnostic=diagnostic, error_phase='model_request', reason='model_transport_'+type(error).__name__,
                   side_effect_state='none' if outcome == 'rejected' else outcome,
                   model_completed=outcome == 'completed',
@@ -234,8 +248,17 @@ def complete(messages, *, request_id, configuration, check=None, observation=Non
             observation.update(side_effect_state='none' if outcome == 'rejected' else outcome,
                                request_sent=sent, http_status=http_status, response_bytes=response_bytes,
                                request_bytes=len(payload))
-        ledger.finish(request_id, outcome, code)
-        obs.event(role + '.request_result', level=logging.ERROR if code else logging.INFO,
+        try:
+            ledger.finish(request_id, outcome, code)
+        except Exception as settlement_error:
+            report(role + '.settlement_failed', level=logging.ERROR, model_request_id=request_id,
+                   status=outcome, error_code=code, error_type=type(settlement_error).__name__,
+                   **exception_details(settlement_error))
+            if not code:
+                raise failure(code_prefix + '_settlement_failed',
+                              f'{label}模型已结束，但请求账本更新失败；请核对原请求 {request_id}',
+                              side_effect='completed') from settlement_error
+        report(role + '.request_result', level=logging.ERROR if code else logging.INFO,
                   model_request_id=request_id, model=model, status=outcome,
                   error_phase='model_request' if code else None,
                   reason='model_request_'+outcome if code else None,

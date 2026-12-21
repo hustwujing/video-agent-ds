@@ -74,3 +74,18 @@ runner.read_events 分流读取 activity（工具活动）、issue（脚本诊�
 | 异常收尾 | director.session.stop_failed 单独记录关闭异常 | 原失败或取消按租约落库，最终 close 负责隔离未确认会话 |
 
 回归见 test_director_session_errors、check_director_inbox_flow、check_director_inbox_native、check_director_model_lifecycle、check_working_memory_restore 和 check_director_failure_evidence。
+
+## 编剧和分镜子 Agent
+
+两个角色在导演父租约下复用原子操作、模型请求账本及对象存储。每次模型步骤最多一次 POST，本地编剧编辑没有模型副作用。
+
+| 边界 | 证据与错误 | 恢复 |
+|---|---|---|
+| 远端非 200 | 明确拒绝如 429 保留 HTTP 状态和 none，503 等无法确认受理的结果为 unknown | 身份记录或结算异常单记 identity_record_failed、settlement_failed，保留原错误，原账本未结算仍需对账 |
+| JSON 和 SSE | 结束后 message 缺失、正文为空、结束帧内容非法均报角色对应的 output_incomplete 和具体缺口 | completed，禁止重发。无有效结束证据仍为 unknown |
+| 完整回执后账本更新失败 | settlement_failed，原请求号和已完成事实保留 | 不宣称已保存正文或发布成功，不发起第二次调用 |
+| 原响应恢复 | 校验 task_id、revision 和 model_request_id，缺失或冲突报 response_identity_mismatch | 停在 apply 前，不重新请求 |
+| 结果发布与展示 | publication 保存原失败，迟到回执写入故障另记 result_receipt_failed。presentation 表示发布后展示失败 | 展示错误不再写一遍结果。取消及失租保持控制分支 |
+| 幂等读取与已有结果回收 | 核对任务及修订，编剧另核对存在的稿件版本。结果错误附原任务编号和修订 | 只查询原任务，保留模型 completed 或本地 none，不回显对象正文 |
+
+验证见 test_child_error_contract、test_child_stream_socket、test_v6_storyboard_transport、test_v6_storyboard_storage、check_scriptwriter_lifecycle、check_v6_storyboard_lifecycle、check_scriptwriter_tools 和 check_v6_storyboard_tools。

@@ -8,7 +8,7 @@ from time import monotonic
 from shared import db, scriptwriters as writer, director_model_requests as ledger, telemetry as obs
 from shared import storyboard_storage, storyboard_transport as transport
 from shared.child_progress import Progress
-from child_failure import task_guidance
+from child_failure import result_boundary, result_error, task_guidance
 from shared.errors import Cancelled, OperationError, from_exception, safe_reason
 from shared.objects import ObjectStore
 from shared.runtime_config import value
@@ -64,7 +64,7 @@ class Runtime:
 
     def original_result(self, operation):
         session = self.get(operation['result_ref'])
-        if session.get('task_id') != operation['task_id'] or session.get('revision') != operation['revision']:
+        if not isinstance(session, dict) or session.get('task_id') != operation['task_id'] or session.get('revision') != operation['revision']:
             raise writer.failed('scriptwriter_context_mismatch', '原编剧结果与操作身份不一致')
         if operation.get('artifact_version') is not None and session.get('artifact_version') != operation['artifact_version']:
             raise writer.failed('scriptwriter_artifact_conflict', '原稿版本与操作回执不一致')
@@ -72,7 +72,8 @@ class Runtime:
 
     def prior(self, operation):
         if operation['state'] == 'completed' and operation['result_ref']:
-            return self.view(self.original_result(operation))
+            with result_boundary(operation, 'scriptwriter', operation['side_effect_state']):
+                return self.view(self.original_result(operation))
         raise writer.original_failure(operation)
 
     def material_context(self):
@@ -97,7 +98,7 @@ class Runtime:
             frozen = self.get(original['input_ref'])
             if (frozen['operation']['action'] != original['action']
                     or frozen['session']['settings_hash'] != task['effective_settings']['settings_hash']):
-                raise ValueError('原编剧输入身份不一致')
+                raise writer.failed('scriptwriter_input_identity_mismatch', '原编剧输入身份不一致')
             session = frozen['session']
             session.update(task_id=task['task_id'], revision=task['revision'])
             if local:
@@ -106,8 +107,9 @@ class Runtime:
                 content = self.get(original['response_ref'])
                 identity = {'task_id': task['task_id'], 'revision': task['revision'],
                             'model_request_id': original['model_request_id']}
-                if any(content.get(key) != val for key, val in identity.items()) or not isinstance(content.get('response'), str):
-                    raise ValueError('原编剧响应身份不一致')
+                if (not isinstance(content, dict) or any(content.get(key) != val for key, val in identity.items())
+                        or not isinstance(content.get('response'), str)):
+                    raise writer.failed('scriptwriter_response_identity_mismatch', '原编剧响应身份不一致')
                 result = self.protocol('apply', {'session': session, 'operation': frozen['operation'],
                     'messages': frozen['messages'], 'response': content['response']})
             ref = self.put(result)
@@ -129,11 +131,12 @@ class Runtime:
     def get_task(self, args, prepared):
         task, original = prepared['task'], prepared.get('original_operation')
         if original and original['state'] == 'completed' and original['result_ref']:
-            session = self.original_result(original)
-            if args.get('artifact_version') is None:
-                writer.recover_result(self.tools.cid, self.tools.turn, self.tools.lease, task, session,
-                                      db.decode(original['result_ref']))
-            return self.view(session)
+            with result_boundary(original, 'scriptwriter', original['side_effect_state']):
+                session = self.original_result(original)
+                if args.get('artifact_version') is None:
+                    writer.recover_result(self.tools.cid, self.tools.turn, self.tools.lease, task, session,
+                                          db.decode(original['result_ref']))
+                return self.view(session)
         failure = db.decode(original.get('failure')) if original else None
         if (original and original['state'] in {'failed', 'unknown'}
                 and (not failure or failure.get('phase') in {'result_storage', 'publication', 'recovery'})
@@ -233,6 +236,7 @@ class Runtime:
             result_ref = self.put(result)
             phase = 'publication'
             writer.publish(operation, result, result_ref)
+            phase = 'presentation'
             obs.event('script_writer.published', task_id=operation['task_id'], revision=operation['revision'],
                       operation=args['action'], result_revision=result.get('artifact_version', 0),
                       result_category=result['context_bundle']['production_mode'], status=result['status'],
@@ -242,9 +246,9 @@ class Runtime:
             if request_id and not started:
                 ledger.finish(request_id, 'rejected', 'scriptwriter_not_sent')
             if result_ref:
-                writer.receipt(operation, result_ref=result_ref,
-                    artifact_version=result['artifact_version'] if result['status'] == 'completed' else None)
-                raise
+                result_error(operation, 'scriptwriter', 'completed' if model_step else 'none', phase, error,
+                    lambda: writer.receipt(operation, result_ref=result_ref,
+                        artifact_version=result['artifact_version'] if result['status'] == 'completed' else None))
             failure = error.failure if isinstance(error, OperationError) else None
             effect = (observation.get('side_effect_state') or (failure.side_effect_state if failure
                       else 'unknown' if started else 'none')) if model_step else 'none'
