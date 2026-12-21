@@ -80,3 +80,9 @@
 ### 第八批素材搜索
 
 API 与导演读取路径增加有界回执校验。没有新增查询、重试、表、配置、索引发布或前端资源变更。验证 test_material_search_receipts、test_catalog_api、test_api_receipts、check_api_receipts.cjs 和素材架构检查。备份后排空导演，按兼容发布流程轮换 API 子进程，核对同角色配置、入口健康与当前索引的只读搜索及浏览。失败恢复原文件并重新轮换 API、恢复导演。无需重建索引。
+
+### 第九批调度与租约
+
+影响导演和统一媒体 Worker。SQL、配置、租约间隔、分桶、执行池及 API 不变。发布前验证 test_lease_diagnostics、隔离 MySQL 队列、统一媒体隔离和十万到达准入。检查在途并备份，排空两类 Worker 后同步，同角色配置须一致。恢复后核对进程、入口、在途与租约日志。回退时停两类 Worker 并恢复原文件，移除本次新增且旧版本不存在的模块后启动。
+
+lease.renew_failed 可按资源与数据库原码定位。lease.renew_recovered 表示续租事务已恢复。lease.renew_stopped 的 not_renewed 只表示更新未命中，需结合终态与当前持有者判断。projection_mismatch 需检查投影，allocation_deadline 需检查沙箱分配期限。scheduler.execution_failed 不证明远端调用失败，按原请求身份对账。

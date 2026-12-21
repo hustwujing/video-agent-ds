@@ -569,8 +569,8 @@ def main():
         next_reconcile=0.0
         try:
             while not stopping.is_set():
-                reap(cleaning)
-                reap(reconciling)
+                reap(cleaning,'sandbox_cleanup')
+                reap(reconciling,'external_reconcile')
                 for role, future in categories.items():
                     if future.done():
                         future.result()

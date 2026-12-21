@@ -28,7 +28,7 @@ from shared.settings import DATA, setting
 from shared import library_paths
 from shared.material_sync import Synchronizer
 
-log = logging.getLogger("xiaobai.dsh")
+from shared.scheduler_diagnostics import reap
 
 _INTERNAL_PUBLIC_TOKEN=re.compile(
     r'\b(?:pack_id|blueprint_id|run_id|upload_id|asset_id|item_id|task_id)\b'
@@ -377,6 +377,7 @@ def main():
             try:
                 while not stopping.is_set():
                     try:
+                        phase = 'interaction_expiry'
                         if time.monotonic() >= next_interaction_expiry:
                             # Independent of Harness availability; two indexed
                             # records per second at most per identical worker.
@@ -384,16 +385,16 @@ def main():
                             from shared.interactions import expire_one
                             expire_one('pending')
                             expire_one('refreshing')
-                        for future in tuple(active):
-                            if future.done():
-                                active.remove(future)
-                                future.result()
+                        reap(active,'director_execution')
+                        phase = 'claim'
                         claim = claim_available(runtime, len(active), capacity)
                         if claim:
+                            phase = 'dispatch'
                             active.add(executor.submit(execute, runtime.turn(claim[0]), bridge, *claim))
                             continue
                     except Exception as error:
-                        log.warning("DSH queue unavailable: %s", type(error).__name__)
+                        report('director.scheduler_failed',level=logging.WARNING,error_phase=phase,
+                               error_type=type(error).__name__,**exception_details(error))
                     wakeups.wait()
             finally:
                 wakeups.close()

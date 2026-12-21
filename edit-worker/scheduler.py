@@ -4,23 +4,10 @@ from contextlib import ExitStack
 import logging
 
 from shared import media, telemetry as obs
-from shared.errors import safe_reason
+from shared.error_diagnostics import exception_details, report
+from shared.scheduler_diagnostics import reap
 from shared.media_ready import Waiter
 from shared.runtime_config import media_slots
-
-
-log = logging.getLogger('xiaobai.media.scheduler')
-
-
-def reap(futures):
-    for future in tuple(futures):
-        if not future.done():
-            continue
-        futures.remove(future)
-        try:
-            future.result()
-        except Exception:
-            log.exception('Media execution ended outside its task error handler')
 
 
 def run_category(category, stopping, execute):
@@ -44,22 +31,25 @@ def run_category(category, stopping, execute):
                   admission_slots=admission_slots, poll_slots=poll_slots)
         failures = 0
         while not stopping.is_set():
+            phase = 'reap'
             claimed = False
             try:
                 for pool, active, limit, admission in pools:
-                    reap(active)
+                    reap(active,'media_execution',category=category)
                     while len(active) < limit and not stopping.is_set():
+                        phase = 'claim'
                         job = media.claim(category, admission=admission)
                         if not job:
                             break
+                        phase = 'dispatch'
                         active.add(pool.submit(execute, job))
                         claimed = True
                 failures = 0
             except Exception as error:
                 failures = min(failures + 1, 5)
-                obs.event('media.category.queue_failed', level=logging.ERROR,
+                report('media.category.queue_failed', level=logging.ERROR,
                           category=category, error_type=type(error).__name__,
-                          reason=safe_reason(str(error)))
+                          error_phase=phase, **exception_details(error))
                 stopping.wait(min(30, 2 ** failures))
             if not claimed and not stopping.is_set():
                 wakeups.wait()

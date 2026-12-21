@@ -1,7 +1,9 @@
+import logging
 from contextlib import contextmanager
 from threading import Event, Thread
 
 from .db import tx, LeaseLost
+from .error_diagnostics import exception_details, report
 from .runtime_config import lease_settings
 
 
@@ -13,7 +15,10 @@ def heartbeat(table, resource_id, lease):
     lost = Event()
 
     def renew():
+        failures = 0
+        fields = dict(resource_table=table, resource_id=resource_id)
         while not stop.wait(interval):
+            expired = False
             try:
                 with tx() as cur:
                     if table == 'conversations':
@@ -74,14 +79,27 @@ def heartbeat(table, resource_id, lease):
                             if table == 'conversations':
                                 from .director_inbox import renew_activity
                                 renew_activity(cur, cid, activity['director_turn_id'], activity['owner_id'], activity['next_seq']-1)
-                if not renewed:
-                    break
             except LeaseLost:
-                break
-            except Exception:
+                reason = 'projection_mismatch'
+            except Exception as error:
+                failures += 1
+                if failures & (failures - 1) == 0:
+                    report('lease.renew_failed',level=logging.WARNING,**fields,
+                           consecutive_failures=failures,error_code='lease_renew_failed',
+                           error_type=type(error).__name__,**exception_details(error))
                 continue
-        if not stop.is_set():
-            lost.set()
+            else:
+                if renewed:
+                    if failures:
+                        report('lease.renew_recovered',**fields,consecutive_failures=failures)
+                        failures = 0
+                    continue
+                reason = 'allocation_deadline' if expired else 'not_renewed'
+            if not stop.is_set():
+                lost.set()
+                report('lease.renew_stopped',**fields,reason=reason,consecutive_failures=failures,
+                       level=logging.WARNING if reason=='projection_mismatch' else logging.INFO)
+            return
 
     def check():
         if lost.is_set():

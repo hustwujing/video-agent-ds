@@ -122,3 +122,11 @@ runner.read_events 分流读取 activity（工具活动）、issue（脚本诊�
 | 详情回填 → 排序及展示 | 精确核对键集合、数量、正文类型、字节和摘要。失败中止整页，禁止拿错版本或改搜全库。test_catalog_api |
 | 上传、预览、下载和对象读取 | 沿用 API 回执清单与 storage_read 校验，拒绝、找不到、损坏及导出失败分别保留。test_api_receipts、test_material_exports、check_api_receipts.cjs |
 | 同步与建索引 | 检索依赖异常保留原因链，后台清理错误独立报告，不推进失败构建。test_material_sync_diagnostics、test_material_indexer_housekeeping |
+
+## 第九批 · 分布式调度
+
+| 边界 | 原因与隔离 | 验证 |
+|---|---|---|
+| 导演和媒体续租 | 事务异常保留错误链、数据库码与连续次数，提交成功才记录恢复。未续上、分配到期、队列投影不匹配分开。不得凭日志判定取消 | test_lease_diagnostics、check_director_claim、check_media_claim |
+| 导演交互过期扫描、领取与派发 | director.scheduler_failed 按阶段区分。已结束执行的异常独立收集，不能误称队列不可用 | test_lease_diagnostics、check_shared_runtime |
+| 媒体分池调度、沙箱清理与外部对账 | scheduler.execution_failed 区分执行类别与后台任务。领取或派发异常仍沿用类别退避。丢失执行结果不重发付费请求 | check_unified_media_worker、test_sandbox_recovery |
