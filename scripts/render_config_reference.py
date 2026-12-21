@@ -343,8 +343,9 @@ SANDBOX_MAX_UPDATES|单个沙箱任务允许追加的用户修改轮次数，默
 SANDBOX_MAX_INPUT_BYTES|一个沙箱任务选中的输入素材总字节数上限。
 SANDBOX_CODE_TIMEOUT_SECONDS|沙箱内一次脚本或命令执行的超时秒数。
 SANDBOX_DSH_TIMEOUT_SECONDS|沙箱内一次 DeepSeek 请求的超时秒数；与宿主机导演超时不同。
-SANDBOX_REQUEST_BUDGET|单个沙箱任务的模型调用次数预算。
-SANDBOX_TOKEN_BUDGET|单个沙箱任务的模型 token 总预算，包含请求预留与用量结算。
+TEMPLATE_ORIGINAL_ENABLED|是否允许交付固定模板包中的原片，1 开启，0 关闭并隐藏对应选项。
+SANDBOX_REQUEST_BUDGET|新沙箱任务创建时写入的模型调用次数上限，跨修订共享，含计数请求。
+SANDBOX_TOKEN_BUDGET|新沙箱任务的加权 token 总预算，预检包含输入估算与最低输出预留，按回执结算。配置变更不重置在途任务。
 SANDBOX_EVENT_BYTES|单个沙箱任务执行日志允许回收的最大字节数。
 GATEWAY_MAX_REQUEST_BYTES|模型网关接收单次模型请求的最大字节数。
 GATEWAY_CONNECT_SECONDS|模型网关连接上游的超时秒数。

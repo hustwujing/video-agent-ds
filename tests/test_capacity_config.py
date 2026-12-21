@@ -6,6 +6,26 @@ from scripts.render_ingress import render
 
 
 class CapacityConfigTests(unittest.TestCase):
+    def test_sandbox_task_budgets_default_and_override_independently(self):
+        import os
+        from shared.runtime_config import value
+
+        def budgets():
+            return value('SANDBOX_REQUEST_BUDGET'), value('SANDBOX_TOKEN_BUDGET')
+
+        with patch.dict(os.environ):
+            os.environ.pop('XIAOBAI_SANDBOX_REQUEST_BUDGET', None)
+            os.environ.pop('XIAOBAI_SANDBOX_TOKEN_BUDGET', None)
+            self.assertEqual(budgets(), (200, 3000000))
+            os.environ['XIAOBAI_SANDBOX_REQUEST_BUDGET'] = '18'
+            self.assertEqual(budgets(), (18, 3000000))
+            os.environ['XIAOBAI_SANDBOX_TOKEN_BUDGET'] = '95000'
+            self.assertEqual(budgets(), (18, 95000))
+            for key in ('SANDBOX_REQUEST_BUDGET', 'SANDBOX_TOKEN_BUDGET'):
+                with patch.dict(os.environ, {'XIAOBAI_' + key: '0'}):
+                    with self.assertRaises(ValueError):
+                        budgets()
+
     def test_sandbox_pool_expiry_is_bounded_before_sdk_import(self):
         import os
         import subprocess

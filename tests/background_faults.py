@@ -146,6 +146,13 @@ def gateway_transport(kind='TimeoutError'):
 
 
 GATEWAY_FAULTS = {
+    'test_http_budget_rejections_keep_original_balance': [
+        ('sandbox.model_budget_rejected', 'model_context_over_budget', 'model_request',
+         dict(status=429, harness='deepseek', side_effect_state='none', count_only=False,
+              requests_left=1, budget_left=200, input_estimate=101, output_floor=100)),
+        ('sandbox.model_budget_rejected', 'model_budget_exhausted', 'model_request',
+         dict(status=429, harness='deepseek', side_effect_state='none', count_only=False,
+              requests_left=0, budget_left=185, input_estimate=0, output_floor=0))],
     'test_http_heartbeat_cannot_extend_total_deadline': [
         ('sandbox.model_stream_failed','model_outcome_unknown','model_request',dict(error_type='TimeoutError')),
         gateway_result()],

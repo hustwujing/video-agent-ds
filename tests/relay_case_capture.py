@@ -17,7 +17,8 @@ BURST = 'test_thousand_gateway_arrivals_respect_equal_share_before_sql'
 SPLITS = {'test_native_split_lf_terminal_frame_completes_and_checkpoints',
           'test_native_split_crlf_terminal_frame_completes_and_checkpoints'}
 NATIVE = SPLITS | {'test_native_sdk_receives_provider_rejection_detail_without_repost'}
-GATEWAY = {RACE, BURST, 'test_http_complete_preserves_original_identity_and_settles',
+GATEWAY = {RACE, BURST, 'test_http_budget_rejections_keep_original_balance',
+           'test_http_complete_preserves_original_identity_and_settles',
            'test_http_slow_headers_total_deadline_blocks_changed_retry',
            'test_http_heartbeat_cannot_extend_total_deadline',
            'test_http_lost_headers_keeps_budget_and_stops_retry',

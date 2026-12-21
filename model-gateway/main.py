@@ -267,6 +267,13 @@ async def forward(harness: str, route: str, request: Request):
                     min(maximum,configured('GATEWAY_MAX_OUTPUT_TOKENS')),harness=harness,
                     request_hash=request_hash,count_only=count_only)
     except model_requests.Rejected as error:
+        if isinstance(error, model_requests.BudgetRejected):
+            # reserve has already released the job lock. No upstream intent exists.
+            obs.event('sandbox.model_budget_rejected', job_id=job_id, execution_id=execution_id,
+                      harness=harness, count_only=count_only, status=error.status,
+                      error_code=error.code, error_phase='model_request', side_effect_state='none',
+                      requests_left=error.requests_left, budget_left=error.budget_left,
+                      input_estimate=error.input_estimate, output_floor=error.output_floor)
         raise HTTPException(error.status,error.code,headers={'x-xiaobai-model-error':error.code}) from None
     request_id=reservation['request_id'];allowed_output=reservation['allowed_output']
     if not count_only and allowed_output != payload.get(key_name):

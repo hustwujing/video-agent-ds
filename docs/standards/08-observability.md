@@ -170,6 +170,8 @@ SSE 名额拒绝在已有 `http.server.end` 中记录固定词表 `sse_rejection
 素材导出权威记录保留 queued/running/终态、packing/publishing 阶段、冻结素材总数、已校验数量和原包字节数。前端以「已受理／打包中／正在保存／已完成／导出失败／取消中／已取消」表达；上传前完成全部原包打包不代表已可下载。SQL 进度写至多每 5 秒一次（阶段结束另写一次），不得按块或素材逐条查库。任务中心恢复持久状态，后台错误类型日志与公开失败原因分离。
 沙箱分配/准备/清理异常在 INFO 保留原 job/allocation 身份、异常类型、安全原因最多 280 字符和最多 8 个栈位置；控制子进程仅传回这些字段，不输出凭证、命令参数或 SDK 原始正文。未知释放必须保留 remote_outcome=unknown、local_occupancy_released 和原期限，并进入 SQL review 队列；清理事件区分远端已删除与仅本地释放，不能把本地 cleanup 完成当成远端取消证明。
 
+沙箱网关遇到任务调用次数或上下文预算不足时，在事务退出后记录一次 `sandbox.model_budget_rejected`。只带任务与执行身份、通道、计数模式、状态和错误分类，以及原行锁下的剩余次数、剩余预算、本次输入估算和最低输出预留。次数先耗尽时后两项为零，表示未执行上下文检查。禁止为诊断再次查库或记录请求正文、能力、请求摘要、密钥。拒绝发生在本次上游意图创建前，不得将预留估算当作已结算用量。见[模型生命周期](../../deploy/MODEL_REQUEST_LIFECYCLE.md)。
+
 模型网关日志保留原 model_request_id、job/execution、HTTP 状态、未知错误码、响应字节数和最多 8 个异常位置；不记录提示词、响应正文、密钥或 capability。期限释放和迟到记录与原账本关联，不冒充远端取消。
 
 导演模型代理 `model.http.stream_error` 与失败的 `model.http.end` 必须保留 `error_code/error_phase=model_request`、固定原因、原请求身份、真实 `request_sent/response_bytes` 和副作用状态。原因区分发送前连接失败、发送后断连/超时、缺少终止结果、HTTP 明确拒绝/结果未确认，以及结果已完成后的交付失败；后者不能把原 completed 改为 unknown。`request_sent` 只表示已开始尝试发送，不证明供应商受理。成功 end 不生成错误分类，未知请求不因此重试；诊断不记录异常正文、提示词或凭证，不新增 SQL、网络或日志事件。见[导演传输诊断](../../deploy/V6_DIRECTOR_TRANSPORT_DIAGNOSTICS.md)。

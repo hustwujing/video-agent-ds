@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1362,
-  "total_cases": 1423,
+  "new_cases": 1363,
+  "total_cases": 1424,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -69489,6 +69489,71 @@
           "execution"
         ],
         "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-MODEL-TRANSPORT-008",
+      "title": "http budget rejections keep original balance",
+      "origin": "new",
+      "source": "isolated SQL, real loopback sockets and native runtime fault injection",
+      "selector": "test_http_budget_rejections_keep_original_balance",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_gateway_transport.py",
+      "impacts": [
+        "model_gateway",
+        "sandbox",
+        "reconciliation",
+        "admission",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "no_unknown_replay",
+        "bounded_transport",
+        "durable_occupancy",
+        "once_only_budget",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "isolated SQL deadlines and loopback upstream; no paid model calls or cloud availability conclusion",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "model_context_over_budget",
+            "phase": "model_request",
+            "injection_point": "test_http_budget_rejections_keep_original_balance",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1,
+              "status": 429
+            }
+          },
+          {
+            "code": "model_budget_exhausted",
+            "phase": "model_request",
+            "injection_point": "test_http_budget_rejections_keep_original_balance",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1,
+              "status": 429
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

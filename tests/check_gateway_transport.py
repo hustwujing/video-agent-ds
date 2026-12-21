@@ -182,6 +182,37 @@ class GatewayTransport(fixtures.GatewayLifecycle):
                     self.assertTrue(event['event'].startswith('sandbox.model'))
                     telemetry.log.info(line.decode('utf-8'))
 
+    def test_http_budget_rejections_keep_original_balance(self):
+        # Two UTF-8 payloads differ by exactly one input unit at the boundary.
+        with db.tx() as cur:
+            cur.execute('UPDATE sandbox_agent_jobs SET requests_left=1,tokens_left=200 WHERE job_id=%s',
+                        (self.job,))
+
+        def balance():
+            with db.tx() as cur:
+                cur.execute('SELECT requests_left,tokens_left FROM sandbox_agent_jobs WHERE job_id=%s',
+                            (self.job,))
+                return cur.fetchone()
+
+        def denied(text, code):
+            response = self.request(text)
+            self.assertEqual(response.status_code, 429)
+            self.assertEqual(response.headers['x-xiaobai-model-error'], code)
+            self.assertEqual(response.json(), {'detail': code})
+
+        text = '星图' * 18
+        denied(text + 'ab', 'model_context_over_budget')
+        self.assertEqual(balance(), {'requests_left': 1, 'tokens_left': 200})
+        self.assertEqual(self.submissions, 0)
+        with db.tx() as cur:
+            cur.execute('SELECT id FROM model_gateway_requests WHERE job_id=%s LIMIT 1', (self.job,))
+            self.assertIsNone(cur.fetchone())
+        self.assertEqual(self.request(text).status_code, 200)
+        self.assertEqual(self.row()['state'], 'completed')
+        denied('harbor', 'model_budget_exhausted')
+        self.assertEqual(balance(), {'requests_left': 0, 'tokens_left': 185})
+        self.assertEqual(self.submissions, 1)
+
     def test_thousand_gateway_arrivals_respect_equal_share_before_sql(self):
         from fastapi import HTTPException
         release=Event();lock=Lock();admitted=[]

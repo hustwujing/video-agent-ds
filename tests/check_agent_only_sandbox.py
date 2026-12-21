@@ -156,7 +156,12 @@ class AgentOnlySandbox(lab.RealMySQL):
             results = self.invoke('media.concurrent_submit',lambda:list(pool.map(submit, range(4),timeout=20)))
         self.assertEqual(len({row['job_id'] for row in results}), 1)
         jid = results[0]['job_id']
+        from shared.runtime_config import value
         with db.tx() as cur:
+            cur.execute('SELECT requests_left,tokens_left FROM sandbox_agent_jobs WHERE job_id=%s LIMIT 1',
+                        (jid,))
+            self.assertEqual(cur.fetchone(), {'requests_left': value('SANDBOX_REQUEST_BUDGET'),
+                                              'tokens_left': value('SANDBOX_TOKEN_BUDGET')})
             self.assertEqual(media.cancel(cur, self.cid, jid), 'cancelled')
             cur.execute('SELECT job_id FROM media_job_queue WHERE job_id=%s AND is_deleted=0', (jid,))
             self.assertIsNone(cur.fetchone())

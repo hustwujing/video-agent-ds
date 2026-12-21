@@ -11,6 +11,17 @@ class Rejected(RuntimeError):
         self.status,self.code=status,code
 
 
+class BudgetRejected(Rejected):
+    """Carry only the locked counters out of the transaction for diagnostics."""
+
+    def __init__(self, code, budget, *, input_estimate=0, output_floor=0):
+        super().__init__(429, code)
+        self.requests_left = budget['requests_left']
+        self.budget_left = budget['tokens_left']
+        self.input_estimate = input_estimate
+        self.output_floor = output_floor
+
+
 def reserve(job_id, execution_id, digest, input_tokens, maximum, *, harness, request_hash, count_only=False):
     if harness not in {'deepseek','claude','codex'}:raise ValueError('Invalid model harness')
     if not re.fullmatch(r'[0-9a-f]{64}',request_hash):raise ValueError('Invalid request hash')
@@ -30,11 +41,15 @@ def reserve(job_id, execution_id, digest, input_tokens, maximum, *, harness, req
                         'ORDER BY id DESC LIMIT 1',(execution_id,request_hash))
             prior=cur.fetchone()
             if prior and prior['state']!='rejected':raise Rejected(409,'model_request_duplicate')
-        if budget['requests_left']<=0:raise Rejected(429,'model_budget_exhausted')
+        if budget['requests_left'] <= 0:
+            raise BudgetRejected('model_budget_exhausted', budget)
         amount=0
         if not count_only:
             remaining=budget['tokens_left']-input_tokens
-            if remaining<min(maximum,1024):raise Rejected(429,'model_context_over_budget')
+            output_floor = min(maximum, 1024)
+            if remaining < output_floor:
+                raise BudgetRejected('model_context_over_budget', budget,
+                                     input_estimate=input_tokens, output_floor=output_floor)
             maximum=min(maximum,remaining);amount=input_tokens+maximum
         request_id=None
         if not count_only:
