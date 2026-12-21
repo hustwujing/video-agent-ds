@@ -100,3 +100,7 @@ lease.renew_failed 可按资源与数据库原码定位。lease.renew_recovered 
 ### 场景 S12、S13、S15
 
 执行 test_scenario_error_contracts、test_api_receipts 和 check_cross_layer_failures.cjs。检查取消附带异常、双错去重、审批后的导演失败和已处理审批回放。仅静态展示，无表、服务配置、请求或重试变更。核对在途任务，备份配置后发布新不可变目录，检查并重载 Nginx，比较入口与脚本并复跑拦截 API 的浏览器测试。回退恢复旧 root 和配置片段，检查重载，再核对原任务。
+
+### S01 至 S05
+
+发布前运行场景清单中的隔离用例及 API 契约检查。仅更新浏览器错误展示和重试入口，不涉及数据库迁移或后端重启。备份配置并发布不可变目录，检查和重载 Nginx，核对三页共用的 backend.js 版本和 studio.js。回环拦截 API 复验上传、消息、登录和轮次错误。异常时切回旧目录与 Nginx 片段并复核服务及在途任务。

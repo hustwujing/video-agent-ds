@@ -3807,7 +3807,8 @@ async function deliverMessage(tab, item) {
   } catch (error) {
     if (!item.acknowledged) {
       item.delivery = "failed";
-      item.sendError = error.name === "TimeoutError" ? "发送超时，请先核对原对话" : "发送未确认：" + error.message;
+      item.sendError = error.name === "TimeoutError" ? "发送超时，请先核对原对话" :
+        (error.sideEffectState === "none" ? "消息未受理：" : "发送未确认：") + error.message;
       try {
         const key = "xiaobai:pending:" + tab.id;
         if (JSON.parse(localStorage.getItem(key) || "null")?.requestId === item.requestId) {
@@ -3964,12 +3965,13 @@ async function runUploads(tab, owner) {
       } catch (error) {
         if (item.controller.signal.aborted) continue;
         item.phase = item.transferred ? "确认未完成" : "上传未完成";
-        item.retryable = !item.raw && (typeof error.retryable === "boolean" ? error.retryable :
+        const uncertain = error.sideEffectState === "unknown";
+        item.retryable = !item.raw && !uncertain && (typeof error.retryable === "boolean" ? error.retryable :
           ![400,401,403,404,409,413,422].includes(error.status));
         const reason = error.name === "TimeoutError" ? "请求超时" :
           error instanceof SyntaxError ? "未收到有效回执" :
           error instanceof DOMException || error instanceof TypeError ? "浏览器无法完成文件上传" : error.message;
-        const guidance = item.raw ? "请先到对话文件核对，再移除本项" :
+        const guidance = item.raw || uncertain ? "请先到对话文件核对，再移除本项" :
           item.retryable ? "请重试或移除文件" : "请移除后重新选择文件";
         item.failed = reason + "。" + guidance;
         if ([429,503].includes(error.status)) item.retryAt = Date.now() + (error.retryAfter || 30) * 1000 * (1 + Math.random());

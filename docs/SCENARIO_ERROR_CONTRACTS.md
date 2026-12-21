@@ -4,11 +4,11 @@
 
 | 编号 | 操作 | 故障注入 → 预期用户结果 | 测试入口 | 状态 |
 |---|---|---|---|---|
-| S01 | 登录与恢复 | 过期、撤销、越权 → 区分重新登录与无权限，不泄露他人资源 | check_auth_notice_client.cjs | 待审 |
-| S02 | 发送与追加 | 限流、追加超时 → 保留草稿与原请求身份，已受理不重复投递 | check_submission_errors.cjs | 待审 |
-| S03 | 导演执行 | 模型断流、工具拒绝、进程退出 → 指明阶段及原请求是否待核对 | check_director_failure_evidence.py | 待审 |
-| S04 | 编剧与分镜 | 缺 artifact、身份错配、内容拒绝 → 显示模型回执原因，不归因用户输入 | test_child_error_contract.py | 待审 |
-| S05 | 上传 | 任意类型、空文件、容量或存储拒绝 → 标明失败文件与阶段，未知不重传 | check_attachment_upload.cjs | 待审 |
+| S01 | 登录与恢复 | 过期、撤销、越权 → 区分重新登录与无权限，不泄露他人资源 | check_auth_notice_client.cjs | 部分 |
+| S02 | 发送与追加 | 限流、追加超时 → 保留草稿与原请求身份，已受理不重复投递 | check_submission_errors.cjs | 部分 |
+| S03 | 导演执行 | 模型断流、工具拒绝、进程退出 → 指明阶段及原请求是否待核对 | check_director_failure_evidence.py | 部分 |
+| S04 | 编剧与分镜 | 缺 artifact、身份错配、内容拒绝 → 显示模型回执原因，不归因用户输入 | test_child_error_contract.py | 部分 |
+| S05 | 上传 | 任意类型、空文件、容量或存储拒绝 → 标明失败文件与阶段，未知不重传 | check_attachment_upload.cjs | 部分 |
 | S06 | 素材馆 | 上传失联、索引异常、搜索坏页、引用失效、删除竞争 → 保留编号，区分无结果 | check_cross_layer_failures.cjs | 部分 |
 | S07 | 外部搜索 | B 站或图片来源部分失败 → 区分部分、全失败、零命中 | check_source_research.py | 待审 |
 | S08 | 视频解析 | 原片不可用、分析失败、归档缺失 → 区分需补素材与模型异常 | check_video_analysis_worker.py | 待审 |
@@ -26,3 +26,10 @@
 - S12、S15 在事件入口注入执行失败并伴随发布失败、取消带双错、相同错误去重。S13 注入确认后导演失败，回放带 consumed 状态的确认记录。核对卡片原因、建议、各自编号、取消状态、私有字段不显示、无新增写请求。尚未覆盖真实 SSE 断连、跨页或重新登录。
 - 每条分支记录正常对照、故障点、原请求身份、受理与重试事实、持久化结果、事件、实时 DOM、刷新及重新登录后的 DOM。检查无重复付费、无敏感回显、迟到事件不覆盖新状态。隔离注入标明替代层。真机还需过程日志和实际工具路径。
 - 新增业务同步更新三份清单。全部分支具备上述证据后才能标为通过。运行 python -m unittest test_scenario_error_contracts 检查登记，浏览器用回环静态站运行 node tests/check_cross_layer_failures.cjs。
+
+## S01 至 S05 的隔离证据
+
+- S01 使用 check_auth_reasons.py 的独立数据库和 Redis、check_auth_notice_client.cjs 的五种会话故障，以及 check_attachment_upload.cjs 普通上传无正文 401。登录页保留过期原因与编号。仍需跨账号重新登录对照。
+- S02 使用 check_live_client.cjs 对比 422 明确未受理与 202 回执损坏，后者保留原草稿和编号，刷新不重发。check_waiting_client.cjs 覆盖等待取消。追加到原生会话的断线竞争另验。
+- S03、S04 使用 check_cross_layer_failures.cjs。真实导演结束原因校验和编剧、分镜模型空正文分类后，将错误注入 turns.finish，隔离数据库和模型，核对事件消费与历史中的系统消息。未验证子任务到导演决策的中间环节、真实进程退出或缺 artifact 的全流程。
+- S05 使用 check_attachment_upload.cjs 验证未知扩展名的坏票据、签名 PUT 拒绝、原票据条件重试和普通上传失联。真实容量边界及存储故障另验。

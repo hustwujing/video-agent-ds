@@ -65,10 +65,58 @@ def generate(case):
         return dict(kind=event.call_args.args[2],payload=event.call_args.args[3],turn_id='turn')
 
 
+def failed_turns():
+    import runpy
+    import sys
+    from pathlib import Path
+    from urllib.parse import urlsplit
+    from shared import turns, storyboard_transport as transport
+    from shared.errors import OperationError
+    worker = Path(__file__).resolve().parents[1] / 'dsh-worker'
+    sys.path.insert(0, str(worker))
+    director = runpy.run_path(str(worker / 'main.py'))
+    for role in ('director', 'script_writer', 'storyboard'):
+        try:
+            if role == 'director':
+                director['require_terminal_success'](None)
+            else:
+                client = MagicMock()
+                response = client.getresponse.return_value.__enter__.return_value
+                response.status = 200
+                response.getheader.return_value = 'application/json'
+                response.read1.side_effect = [b'{"choices":[{"finish_reason":"stop","message":{"content":""}}]}', b'']
+                with patch.object(transport, 'HTTPSConnection', return_value=client), \
+                        patch.object(transport, 'interruptible', return_value=nullcontext([None])), \
+                        patch.object(transport, '_remaining'), patch.object(transport, 'ledger'):
+                    transport.complete([], request_id='1'*32, role=role,
+                                       configuration=('test', urlsplit('https://model.invalid'), 'dummy'))
+        except OperationError as exc:
+            failure = exc.failure
+        else:
+            raise AssertionError('invalid response accepted')
+        if role == 'director':
+            assert failure.code == 'director_terminal_invalid'
+        else:
+            client.request.assert_called_once()
+            assert failure.code.endswith('_output_incomplete') and failure.side_effect_state == 'completed'
+        # Inject the classified failure at settlement. No live director, SQL or model.
+        cursor = MagicMock()
+        cursor.fetchone.return_value = {'cancel_requested': False}
+        with patch.object(turns,'tx',return_value=nullcontext(cursor)), patch.object(turns,'fence'), \
+                patch.object(turns,'event') as event, patch.object(turns,'wake_next'), \
+                patch('shared.director_queue.advance'), patch('shared.director_inbox.finish_attached'), \
+                patch('shared.materials.release'), patch.object(interactions,'finish_refresh_turn'):
+            turns.finish(dict(id='owned',lease='fixture',owner_id='fixture'), dict(id=role),
+                         failure={'text':failure.message,'error':failure.public(role)})
+            assert event.call_args.args[2] == 'turn.failed'
+            yield dict(kind='turn.failed',payload=event.call_args.args[3],turn_id=role)
+
+
 if __name__=='__main__':
     with patch.object(telemetry,'event') as log,telemetry.bind(trace_id='b'*32):
         result=http_fixtures()
         result['events']=[generate(case) for case in ('full','unknown','accepted')]
+        result['turns']=list(failed_turns())
         names=[c.args[0] for c in log.call_args_list]
         assert names.count('provider.submit.start')==2 and names.count('job.result.prepared')==3
         assert 'catalog.search_failed' in names and 'library.upload.failed' in names

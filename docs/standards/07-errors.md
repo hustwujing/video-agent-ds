@@ -302,3 +302,5 @@ original_unavailable（当前版本不可用）与 original_size_changed（文�
 ### 用户场景审计
 
 新增业务同步维护 API、内部契约和[场景清单](../SCENARIO_ERROR_CONTRACTS.md)。终态与原因分别核验，取消仍保留已公开的附加故障。主因优先展示，发布异常独立展示，相同公开信息只显示一次。
+
+消息明确返回 side_effect_state=none 时展示未受理和公开原因。受理回执损坏或网络失联时保留未确认语义，不能据此推断未执行。

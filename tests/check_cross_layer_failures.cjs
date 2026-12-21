@@ -49,6 +49,7 @@ const {chromium}=require('playwright');
    ['turn.queued',{id:'gate',source:'approval',status:'approved'}],
    ['turn.failed',{error:primary}],
   ].map(([kind,payload],i)=>({kind,payload,seq:events.length+i+1,turn_id:i>=5?'approved':'original'}));
+  scenario.push(...fixtures.turns.map((row,i)=>({...row,seq:events.length+scenario.length+i+1})));
   await page.evaluate(rows=>{
    for(const row of rows)applyStudioEvent(activeTab(),row);
    renderChatStream();
@@ -68,6 +69,10 @@ const {chromium}=require('playwright');
     }
     if(id==='stop')assert(text.includes('已取消')&&!text.includes('任务失败'),text);
     assert(!text.includes('PRIVATE'));
+   }
+   for(const {payload:{error}} of fixtures.turns){
+    const text=await page.locator('.system-pill').filter({hasText:error.message}).innerText();
+    for(const field of [error.message,error.guidance,error.reference])assert(text.includes(field),text);
    }
    const receipt=await page.locator('[data-generation-submission="gate"]').innerText();
    for(const field of [primary.message,primary.guidance,primary.reference])assert(receipt.includes(field),receipt);

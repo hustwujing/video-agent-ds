@@ -125,6 +125,19 @@ const assert = require('node:assert/strict');
     await page.locator('.upload-item').filter({hasText:'HTTP 403'}).waitFor();
     assert.doesNotMatch(await page.locator('.upload-item').innerText(),/PRIVATE|过期/);
     await page.locator('[data-a=uploadRemove]').click();
+    await page.route('**/assets/uploads',route=>route.fulfill({status:201,json:{},headers:{'X-Trace-Id':'bad-ticket'}}),{times:1});
+    await page.locator('#file-picker').setInputFiles({name:'opaque.dat',mimeType:'application/octet-stream',buffer:Buffer.from('fixture')});
+    await page.locator('.upload-item').filter({hasText:'bad-ticket'}).waitFor();
+    assert.equal(await page.locator('[data-a=uploadRetry]').count(),0);
+    assert.doesNotMatch(await page.locator('.upload-item').innerText(),/请重试/);
+    await page.locator('[data-a=uploadRemove]').click();
+    await page.evaluate(()=>{S.directUpload=false;});
+    const ref='a'.repeat(32);
+    await page.route(/\/assets\?name=/,route=>route.fulfill({status:401,headers:{'X-Auth-Reason':'session_expired','X-Trace-Id':ref}}),{times:1});
+    await page.locator('#file-picker').setInputFiles(file('expired.mp4'));
+    await page.waitForURL('**/login.html?**');
+    await page.locator('#login .error').filter({hasText:'登录已过期'}).waitFor();
+    assert((await page.locator('#login .error').innerText()).includes(ref));
     finish({
       route(){
         assert.deepEqual(errors,[]);

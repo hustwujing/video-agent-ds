@@ -438,7 +438,8 @@ function transferAttachment(url, file, headers, direct, progress, signal) {
     xhr.upload.onload = () => progress("等待上传回执");
     xhr.onload = () => {
       if (direct) return resolve({ok:xhr.status >= 200 && xhr.status < 300, status:xhr.status});
-      const headers = {"Retry-After":xhr.getResponseHeader("Retry-After") || "",
+      const headers = {"X-Auth-Reason":xhr.getResponseHeader("X-Auth-Reason") || "",
+        "Retry-After":xhr.getResponseHeader("Retry-After") || "",
         "X-Trace-Id":xhr.getResponseHeader("X-Trace-Id") || ""};
       resolve(new Response([204,205,304].includes(xhr.status) ? null : xhr.responseText, {status:xhr.status, headers}));
     };

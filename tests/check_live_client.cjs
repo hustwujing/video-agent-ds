@@ -340,6 +340,14 @@ const {chromium} = require('playwright');
     assert.deepEqual(accepted,{delivery:'queued',acknowledged:true,id:'storage-accepted'},'local cleanup changed an accepted message into failure');
     assert.equal(submissions,1,'cache failure resubmitted a user message');
     assert.deepEqual(errors,[]);
+    const rejected=await page.evaluate(async()=>{
+      const tab=activeTab(),item={kind:'user',id:'refused',requestId:'refused',text:'fixture',uploads:[],sentAt:Date.now()};
+      const original=window.fetch;
+      window.fetch=async()=>Response.json({error:{side_effect_state:'none',message:'附件已失效',guidance:'请重新选择',reference:'refused-id'}},{status:422});
+      try {tab.history.push(item);await deliverMessage(tab,item);return item.sendError;}
+      finally {window.fetch=original;}
+    });
+    assert.match(rejected,/未受理.*附件已失效.*请重新选择.*refused-id/);
     const saved=await page.evaluate(async()=>{
       const tab=activeTab(),key='xiaobai:pending:'+tab.id;
       const item={kind:'user',id:'unconfirmed',requestId:'unconfirmed',text:'unconfirmed fixture',uploads:[],sentAt:Date.now(),delivery:'sending'};
@@ -349,7 +357,7 @@ const {chromium} = require('playwright');
       finally {window.fetch=old;}
     });
     assert.equal(saved.delivery,'failed');
-    assert.match(saved.sendError,/receipt-test/);
+    assert.match(saved.sendError,/发送未确认.*receipt-test/);
     await page.reload();
     await page.waitForFunction(()=>S.tabs.some(t=>t.history.some(i=>i.requestId==='unconfirmed'&&i.delivery==='failed')));
     assert.equal(submissions,1,'unconfirmed draft automatically resent on reload');
