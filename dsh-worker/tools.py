@@ -73,7 +73,7 @@ SHOT_INPUT = {"type": "object", "properties": {
     **{key: {'type': ['boolean', 'null']} for key in ('native_bgm', 'native_subtitles', 'requires_source_video')},
 }, "additionalProperties": True}
 PLAN = {"blueprint": STRING, "variant": STRING,
-        "slots": {**OBJECT, "description": "按槽位名传对象，勿用数组。原创示例 {主角:{name,adhoc:true,appearance}}；其余绑定已选造型、附件或 research_img 与 name。核实单人纯底高清无水印同风格非封面才可 direct_use_verified。"},
+        "slots": {**OBJECT, "description": "槽位对象，勿用数组。原创 {主角:{name,adhoc:true,appearance}}。库内填已选完整 ref_token 字符串 char:角色ID#造型，禁展示名或选项 id。外图 {research_img:已选 research_img:图片ID,name:角色名}。上传 {asset_id:附件ID,name:角色名} 并列入 asset_ids。核实单人纯底高清无水印同风格非封面才可 direct_use_verified。"},
         "topic": STRING,
         "resolution": {"type": "string", "enum": ["480p", "720p", "1080p"],
                        "description": "视频分辨率仅支持 480p、720p、1080p；省略使用计划默认值，不转换其他写法。"},
@@ -144,13 +144,13 @@ SCHEMAS = [
             'expected_revision':INTEGER,'ref_id':STRING,'asset_id':STRING,'user_confirmed':BOOLEAN,
             'creative_goal':STRING,'max_shots':INTEGER,'start_sec':NUMBER,'end_sec':NUMBER,
             'question':STRING,'focus':STRING},['action']),
-    schema("director_storyboard_a2a", "多人／长段／自由分镜每次一步。仅 create 可传 reference_images，每项只填 asset_id 或 path，禁止附加字段。create 传文本 brief，条件放 context，编剧稿省略 context。反问先查上下文再 ask_user。完成后按回执绑定，传 storyboard_task_id、storyboard_revision。plan_init 必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组；plan_patch 修订必须使用 stage=\"script\"、payload={}，其他修改单独提交。结果未知禁重建重发。",
+    schema("director_storyboard_a2a", "多人／长段／自由分镜每次一步。create 可传 reference_images（每项仅 asset_id 或 path），传文本 brief，条件放 context，编剧稿省略 context。反问先查上下文再 ask_user。完成后按回执绑定，传 storyboard_task_id、storyboard_revision。plan_init 必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组；plan_patch 修订必须使用 stage=\"script\"、payload={}，其他修改单独提交。结果未知禁重建重发。",
            {"action": {"enum": ["create", "reply", "revise", "get"]}, "task_id": STRING,
             "expected_revision": INTEGER, "brief": STRING, "message": STRING, "answers": OBJECT,
             "feedback": STRING, "context": OBJECT, "script_task_id": STRING, "script_version": INTEGER,
             "reference_images": {
                 "type": "array", "maxItems": 4,
-                "description": "仅 create，最多 4 张非空图片，每张不超过 8 MiB。每项仅含一个字段。不要复制整个素材记录。",
+                "description": "仅 create，至多 4 张非空图，各 ≤8 MiB，勿传整条记录。",
                 "items": {"type": "object", "minProperties": 1, "maxProperties": 1,
                           "additionalProperties": False,
                           "properties": {
@@ -170,7 +170,7 @@ SCHEMAS = [
             'script_edits': OBJECT, 'video_specs': WRITER_VIDEO_SPECS}, ['action']),
     schema("plan_init", "topic 立项，asset_ids 选附件。独立分镜照 present_slots 绑定。编剧稿仅绑 required_asset_slots，列表为空时省略 slots。手写 script_doc 概要、script_shots 分镜，禁止自确认。定稿传 storyboard_task_id、storyboard_revision，必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组。其他修改单独提交。混编分段引用，顶层仅补无任务自由段，全片重确认。",
            PLAN),
-    schema("plan_patch", "新增定妆图 stage=add_ref_image，payload={design_id,title,role_tag:角色名,prompt,bind_to_shots:[镜头ID]}。库内 char: 变体须已选，视频比例按模型能力（如 paiwo-v7 支持 21:9），勿套用到图片。保留原画风仅免跨画风转绘，不免多外角定妆。勿自行启用 allow_raw_research_characters。引用分镜任务修订时，同时传 storyboard_task_id 与 storyboard_revision，必须使用 stage=\"script\"、payload={}；必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组，其他修改单独提交。图片设置用 stage=image_settings，payload 可选 design_ids 并填写 aspect_ratio（1:1/3:4/4:3/9:16/16:9）、image_resolution（1K/2K/4K）、image_quality（medium/high）中的至少一项；同样参数可用于 add_ref_image/update_ref_image。已完成或原任务待核对的图片不能用 image_settings 修改，变化需重新确认。手写修改时，stage=script_doc 可改标题、创作概要及 shots_outline:[{shot_id,dialogue}]，script_version 可传 run_get.script_confirmation_version 防止覆盖旧版；修改后需重新确认。绑定附件使用 stage=bind_uploads，payload.asset_ids 指定附件，payload.shot_ids 可选。用户明确确认成片声音要求后，用 stage=post_audio、payload={expect_audio:布尔值} 保存；false 允许无声成片，true 必须有声音。只改变验收要求，不修改音轨。每镜声音/字幕/原片依赖可用 script.items、shot_refs、qc_repair 设置 native_bgm/native_subtitles/requires_source_video；null 清除显式选择并恢复默认判断。",
+    schema("plan_patch", "定妆 stage=add_ref_image，payload={design_id,title,role_tag:角色名,prompt,bind_to_shots:[镜头ID]}。char: 造型须已选。视频比例按模型（paiwo-v7 支持 21:9），勿套用图片。保留画风仅免转绘，不免多外角定妆。勿自行启用 allow_raw_research_characters。分镜修订传 storyboard_task_id、storyboard_revision，必须使用 stage=\"script\"、payload={}，必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组。其他修改单独提交。stage=image_settings 的 payload 可选 design_ids，至少填 aspect_ratio(1:1/3:4/4:3/9:16/16:9)、image_resolution(1K/2K/4K)、image_quality(medium/high) 之一，add_ref_image/update_ref_image 同。已完成或待核对图禁改设置，变更重确认。手写 stage=script_doc 可改标题、概要、shots_outline:[{shot_id,dialogue}]，传 script_version=run_get.script_confirmation_version 防覆盖，改后重确认。stage=bind_uploads 传 payload.asset_ids，可选 payload.shot_ids。用户确认声音要求后 stage=post_audio 传 payload={expect_audio:布尔值}，false 可无声，true 须有声，仅改验收不改音轨。逐镜 script.items、shot_refs、qc_repair 可设 native_bgm/native_subtitles/requires_source_video，null 恢复默认。",
            {**RUN, "stage": STRING, "payload": OBJECT, "script_version": STRING,
             "storyboard_task_id": STRING, "storyboard_revision": INTEGER}, ["run_id", "stage", "payload"]),
     schema("run_list", "列出本对话计划。", {}),

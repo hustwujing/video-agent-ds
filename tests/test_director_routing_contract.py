@@ -17,6 +17,17 @@ import tools
 
 
 class DirectorRouting(unittest.TestCase):
+    def test_plan_slots_distinguish_selected_tokens_from_display_labels(self):
+        plan = next(tool for tool in tools.SCHEMAS if tool['name'] == 'plan_init')
+        slots = plan['inputSchema']['properties']['slots']
+        self.assertEqual(slots['type'], 'object')
+        for text in (slots['description'], runtime.director_policy(),
+                     (ROOT / 'dsh-worker/director.md').read_text()):
+            for field in ('ref_token', 'char:角色ID#造型', 'research_img:图片ID', '展示名'):
+                self.assertIn(field, text)
+        for field in ('asset_id', 'asset_ids', 'adhoc', 'direct_use_verified'):
+            self.assertIn(field, slots['description'])
+
     def test_unknown_parameter_identifies_position_without_echoing_untrusted_content(self):
         with self.assertRaises(ValueError) as caught:
             tools.validate('director_storyboard_a2a', {'action': 'create', 'unsafe-user-input': 'private-value'})
