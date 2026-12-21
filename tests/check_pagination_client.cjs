@@ -14,7 +14,12 @@ const assert=require('node:assert/strict');
    else if(path.endsWith('/conversations'))json=result([{id:'page-'+p,title:'会话第'+p+'页'}],p,p<2);
    else if(path.endsWith('/conversations/old-link'))json={id:'old-link',title:'深处的旧会话'};
    else if(path.endsWith('/history')) {
-    if(url.searchParams.has('before'))json={events:[event(400,'assistant.message','old','较早回答'),event(401,'turn.completed','old','')],context:[event(350,'turn.queued','old','较早问题')],first_seq:400,last_seq:401,cursor:505,more_before:true};
+    if(url.searchParams.has('before'))json={events:[
+      {seq:395,kind:'approval.required',turn_id:'initial',payload:{id:'old-gate',_approval_status:'consumed',summary:'历史试拍'}},
+      {seq:396,kind:'approval.decided',payload:{id:'old-gate',status:'approved'}},
+      {seq:397,kind:'turn.queued',turn_id:'follow',payload:{id:'old-gate',source:'approval',status:'approved',_turn_status:'failed'}},
+      {seq:398,kind:'turn.failed',turn_id:'follow',payload:{error:{message:'历史审批后处理失败',reference:'earlier-ref'}}},
+      event(400,'assistant.message','old','较早回答'),event(401,'turn.completed','old','')],context:[event(350,'turn.queued','old','较早问题')],first_seq:395,last_seq:401,cursor:505,more_before:true};
     else json={events:[event(501,'turn.queued','recent','最新问题'),event(502,'assistant.message','recent','最新回答'),event(505,'turn.completed','recent','')],first_seq:501,last_seq:505,cursor:505,more_before:true,more:false,state:{turns:[],jobs:[],approvals:[]}};
    }else if(path.endsWith('/activity'))json={running:false,queued:false,cursor:505};
    else if(path.endsWith('/files'))json={assets:[{id:'a'+p,name:'附件'+p,size_bytes:5,media_type:'text/plain'}],workspace:[{path:'文件'+p+'.txt',size_bytes:7}],page_size:1,has_more:p<2,next_asset_cursor:p<2?'page-2':null,next_workspace_cursor:p<2?'page-2':null,assets_done:p>=2,workspace_done:p>=2};
@@ -33,10 +38,27 @@ const assert=require('node:assert/strict');
   assert.equal(await page.evaluate(()=>activeTab().busy),false);
   await page.evaluate(()=>browseHistory('older'));
   assert.match(await page.locator('#chat').innerText(),/较早回答/);
+  const oldCard=page.locator('[data-generation-submission="old-gate"]');
+  assert.match(await oldCard.innerText({timeout:1500}),/历史审批后处理失败.*earlier-ref/);
   assert.equal(await page.evaluate(()=>activeTab().cursor),505,'reading old page rewound live cursor');
   await page.evaluate(()=>browseHistory('newer'));
   assert.match(await page.locator('#chat').innerText(),/最新回答/);
-  assert.doesNotMatch(await page.locator('#chat').innerText(),/较早回答/);
+  assert.doesNotMatch(await page.locator('#chat').innerText(),/较早回答|earlier-ref/);
+  const recovered=await page.evaluate(async()=>{
+    const tab=activeTab(),original=BackendAdapter.json;
+    let release;
+    BackendAdapter.json=()=>new Promise(resolve=>{release=resolve;});
+    try {
+      const pending=recentHistoryPage(tab,{runs:new Set()});
+      applyStudioEvent(tab,{seq:506,kind:'turn.failed',turn_id:'late',payload:{error:{message:'进程中断',reference:'restart-ref'}}});
+      tab.cursor=506;
+      release({events:[],cursor:505});
+      await pending;
+      return {cursor:tab.cursor,text:tab.history.at(-1).text};
+    } finally {BackendAdapter.json=original;}
+  });
+  assert.equal(recovered.cursor,506);
+  assert.match(recovered.text,/进程中断.*restart-ref/);
   await page.evaluate(()=>performAction('openProjects'));
   await page.evaluate(()=>performAction('conversationListPage','2'));
   assert.deepEqual(await page.evaluate(()=>S.conversationPageIds),['page-2']);

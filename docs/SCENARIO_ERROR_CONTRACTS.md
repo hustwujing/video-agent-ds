@@ -48,3 +48,10 @@
 - S13 使用 check_v4_interactions_client.cjs 验证选择卡超时保留请求、用户手动恢复使用相同身份、旧事件不能覆盖新修订。未模拟跨设备恢复。
 - S14 使用 run_v6_browser_contracts.py 的 chat_file_previews、library_preview_scope、delivery_links 检查真实本地文件、下载字节和预览归属。check_cross_layer_failures.cjs 验证生成视频网络错误、重绘和元数据恢复。浏览器媒体事件不能证明具体 HTTP 拒绝原因。尚未覆盖真实对象存储中途断流。
 - S15 使用 check_cancel_result_contract.py、check_generation_cancellation.py 验证并发取消、已完成、过期租约和接管。check_cross_layer_failures.cjs 在适配器注入切换对话后的迟到错误，区分停止回复与取消任务。仍需覆盖真实断连重启和跨页恢复。
+
+## 第二轮 · S02、S03、S13、S15 的恢复与回放
+
+- check_live_client.cjs 通过 Chromium EventSource 接收 503、正常轮换、空 payload 的错误事件和紧随其后的终态。坏流关闭，旧流后续消息不推进游标。测试推进等待期限后按原位置重连，恢复后正常结束。check_activity_wait_client.cjs 核对刷新竞争及依赖错误。
+- check_pagination_client.cjs 在同一旧页重建已消费审批、接续与失败，读取旧页的审批卡和编号，不改变实时游标。回最新页不显示旧卡。模拟落后于实时事件的尾页迟到，已显示的中断及编号必须保留。审批和终态分属不同页且缺上下文时仍需单独验证。
+- test_history_crash_replay.py 在隔离 MySQL、Redis 下让两个独立写入进程分别在提交前后直接退出。对比事务状态、游标、事件唯一性、原轮次与排查编号。使用真实 db.event 和 history.window，直接注入中断事实，不证明生产 Worker 崩溃后的租约接管。
+- test_generation_recovery、test_sandbox_recovery、test_media_restart_proof 分别检查原产物、沙箱准备和重启证据。进程身份模拟与上述真实写入进程测试分别记账，不触发付费重发。

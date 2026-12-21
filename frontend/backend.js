@@ -17,6 +17,22 @@ function receiptKey(value) {
   return typeof value === "string" && value.trim().length > 0;
 }
 
+function validStudioEvent(event) {
+  return Number.isSafeInteger(event?.seq) && event.seq > 0 && receiptKey(event.kind) &&
+    !!event.payload && typeof event.payload === "object" && !Array.isArray(event.payload);
+}
+
+function validHistoryState(state) {
+  const identified = rows => Array.isArray(rows) && rows.every(row => receiptKey(row?.id));
+  return identified(state?.turns) && identified(state.jobs) && Array.isArray(state.approvals) &&
+    state.approvals.every(receiptKey) && (state.interactions === undefined || identified(state.interactions));
+}
+
+function validActivity(row) {
+  return typeof row?.running === "boolean" && typeof row.queued === "boolean" &&
+    Number.isSafeInteger(row.cursor) && row.cursor >= 0;
+}
+
 function validRead(path, status, row) {
   const key = path.split("?")[0];
   const page = Array.isArray(row) ? row : row?.items;
@@ -33,9 +49,12 @@ function validRead(path, status, row) {
   if (Array.isArray(row)) return false;
   const parts = key.split("/");
   if (parts[0] === "conversations" && parts.length === 2) return row.id === decodeURIComponent(parts[1]);
-  if (key.endsWith("/activity")) return typeof row.running === "boolean" && typeof row.queued === "boolean" &&
-    Number.isSafeInteger(row.cursor) && row.cursor >= 0;
-  if (key.endsWith("/history")) return Array.isArray(row.events);
+  if (key.endsWith("/activity")) return validActivity(row);
+  if (key.endsWith("/history")) return Array.isArray(row.events) &&
+    row.events.every((event,i) => validStudioEvent(event) && (!i || event.seq > row.events[i-1].seq)) &&
+    (row.state === undefined || validHistoryState(row.state)) &&
+    (row.context === undefined || (Array.isArray(row.context) && row.context.every(validStudioEvent))) &&
+    (row.cursor === undefined || (Number.isSafeInteger(row.cursor) && row.cursor >= (row.events.at(-1)?.seq || 0)));
   if (key.endsWith("/files")) return Array.isArray(row.assets) && Array.isArray(row.workspace) &&
     row.assets.every(file => receiptKey(file?.id) && Number.isSafeInteger(file.size_bytes) && file.size_bytes >= 0) &&
     row.workspace.every(file => receiptKey(file?.path) && Number.isSafeInteger(file.size_bytes) && file.size_bytes >= 0);
@@ -73,7 +92,8 @@ const BackendAdapter = {
     const result = receipt.status ? await readMutationReceipt(res, receipt) : await readReceipt(res, message ? body =>
       res.status === 202 && typeof body?.turn_id === "string" && !!body.turn_id.trim() && !body.error : check,
       action ? "规格修改受理结果尚未确认，请先核对原对话" :
-      message ? "消息受理结果尚未确认，请先核对原对话" : receipt.message || "服务回执不完整，请刷新核对");
+      message ? "消息受理结果尚未确认，请先核对原对话" :
+      receipt.message || (path.split("?")[0].endsWith("/history") ? "对话历史回执不完整或事件顺序异常，请刷新核对" : "服务回执不完整，请刷新核对"));
     if (options.method === "POST" && path.startsWith("conversations/") && typeof connectLiveSse === "function") {
       setTimeout(connectLiveSse, 0);
     }

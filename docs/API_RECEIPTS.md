@@ -87,3 +87,7 @@ S01、S02、S05 的浏览器回归覆盖空正文 401 的认证响应头、消�
 S06 至 S10 的读取与回放检查见[场景清单](SCENARIO_ERROR_CONTRACTS.md)。素材详情分别消费 error、package_error，任务回放独立判断终态、检索完整性和已交付产物。
 
 选择提交超时与停止、取消迟到回执的消费规则见[场景 S13 和 S15](SCENARIO_ERROR_CONTRACTS.md)。播放器独立于任务回执，不因播放异常再次生成。
+
+### 历史窗口与实时事件
+
+历史 events 逐项检查正整数 seq、非空 kind 和对象 payload，检查可选 context、state 和 cursor。活动快照与 SSE activity 共用状态校验。check_api_receipts.cjs 包含 80 次异常注入。断流、跨页与进程退出的证据和边界见[场景清单](SCENARIO_ERROR_CONTRACTS.md)。

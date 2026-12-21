@@ -53,6 +53,11 @@ const assert=require('node:assert/strict');
         [()=>client.json('conversations/cid'),200,{id:'other'}],
         [()=>client.json('conversations/cid/activity'),200,{running:false}],
         [()=>client.json('conversations/cid/history'),200,{events:null}],
+        [()=>client.json('conversations/cid/history'),200,{events:[{seq:1,kind:'turn.failed',payload:null}]}],
+        [()=>client.json('conversations/cid/history'),200,{events:[2,1].map(seq=>({seq,kind:'turn.started',payload:{}}))}],
+        [()=>client.json('conversations/cid/history'),200,{events:[],context:[null]}],
+        [()=>client.json('conversations/cid/history'),200,{events:[],state:{turns:[],jobs:[null],approvals:[]}}],
+        [()=>client.json('conversations/cid/history'),200,{events:[{seq:2,kind:'turn.started',payload:{}}],cursor:1}],
         [()=>client.getRunView('run','cid'),200,{run_id:'other'}],
         [()=>client.listFiles('cid'),200,{assets:[],workspace:[{path:'p'}]}],
         [()=>client.respondInteraction('cid','gate',{revision:3,action:'refresh'},()=>true),202,
@@ -90,7 +95,7 @@ const assert=require('node:assert/strict');
       try{await client.action('cid','revise_approval',{},'original');}catch(e){terminal=e.message;}
       return {rejected,calls,terminal};
     });
-    assert.equal(result.calls,55);
+    assert.equal(result.calls,80);
     assert.equal(result.rejected,result.calls);
     assert.match(result.terminal,/原任务具体原因.*original-trace/);
     await page.goto(new URL('login.html',base).href);
@@ -103,6 +108,6 @@ const assert=require('node:assert/strict');
       assert(page.url().endsWith('/login.html'));
     }
     assert.deepEqual(errors,[]);
-    console.log('PASS: 55 receipt faults, no replays, zero bytes, failed turn cause, account and export identity');
+    console.log('PASS: 80 receipt faults, no replays, zero bytes, failed turn cause, account and export identity');
   }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

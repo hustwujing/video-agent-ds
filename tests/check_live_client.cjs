@@ -35,6 +35,8 @@ const {chromium} = require('playwright');
         if (streams===1) return route.fulfill({status:503,json:{detail:'SSE busy'}});
         if (streams===2) return route.fulfill({contentType:'text/event-stream',body:
           'event: reconnect\ndata: {"retry_after_ms":1000}\n\n'});
+        if(streams===3)return route.fulfill({contentType:'text/event-stream',body:
+          'id: 3\ndata: {"seq":3,"kind":"turn.failed","payload":null}\n\nid: 4\ndata: '+JSON.stringify(finished)+'\n\n'});
         phase='done';
         return route.fulfill({contentType:'text/event-stream',body:
           `id: 3\ndata: ${JSON.stringify(answer)}\n\nid: 4\ndata: ${JSON.stringify(finished)}\n\nevent: activity\ndata: {"running":false,"queued":false,"cursor":4}\n\n`});
@@ -74,13 +76,18 @@ const {chromium} = require('playwright');
     await page.waitForFunction(()=>activeTab()?.sseRetryAt>Date.now() && !S.eventSource && activeTab().sseFailures===0);
     assert.equal(streams,2,'normal rotation did not close the stream');
     await page.evaluate(()=>{activeTab().sseRetryAt=0;connectLiveSse();});
+    await page.waitForFunction(()=>activeTab()?.liveSyncError && !S.eventSource,null,{timeout:2500});
+    assert.equal(await page.evaluate(()=>activeTab().cursor),2);
+    assert.match(await page.evaluate(()=>activeTab().liveSyncDetail),/实时事件/);
+    assert.equal(streams,3);
+    await page.evaluate(()=>{activeTab().sseRetryAt=0;activeTab().refreshRetryAt=0;connectLiveSse();});
     await page.waitForFunction(()=>activeTab()?.cursor===4 && !S.eventSource);
-    assert.equal(streams,3,'running task did not reconnect after backoff');
+    assert.equal(streams,4,'running task did not reconnect after backoff');
     assert(await page.evaluate(()=>activeTab().history.some(item=>item.text==='final delivery')));
     await page.clock.setFixedTime(Date.now());
     await page.reload();
     await page.waitForFunction(()=>activeTab()?.cursor===4 && !activeTab().historyPending);
-    assert.equal(streams,3,'refresh of completed task opened SSE');
+    assert.equal(streams,4,'refresh of completed task opened SSE');
     // Server rotation and completion must not consume the client handover.
     assert.equal(await page.evaluate(()=>sessionStorage.getItem(streamCloseKey)), null);
     const closedAt = await page.evaluate(()=>{
@@ -111,7 +118,7 @@ const {chromium} = require('playwright');
     await page.waitForFunction(()=>!S.foregroundRefresh && !activeTab().historyPending);
     await page.waitForTimeout(150);
     assert(activityReads > beforeOnline, 'returning online did not resume the activity watcher');
-    assert.equal(streams, 3, 'resuming an idle page opened a stream');
+    assert.equal(streams, 4, 'resuming an idle page opened a stream');
     const beforeList=listReads,beforeHistory=historyReads;
     await page.evaluate(()=>{
       Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});

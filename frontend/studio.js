@@ -1880,7 +1880,7 @@ function renderChatStream(preserveScroll = false) {
       parts.push(`<div class="entry" id="entry-${esc(it.id || idx)}">${renderQcCardHtml(it)}</div>`);
     } else if (it.kind === "receipt") {
       parts.push(`<div class="entry" id="entry-${esc(it.id || idx)}">${renderReceiptHtml(it)}</div>`);
-      const submission = tab.generationSubmissions.get(it.approvalId);
+      const submission = (tab.historyView?.generationSubmissions || tab.generationSubmissions).get(it.approvalId);
       if (submission?.finished) parts.push(renderGenerationSubmission(submission));
     }
   });
@@ -2718,6 +2718,7 @@ function reduceHistoryPage(tab,page,batch) {
 
 async function recentHistoryPage(tab,batch) {
   const page=await BackendAdapter.json(BackendAdapter.conversation(tab.id)+'/history?tail=1');
+  if (page.cursor !== undefined && page.cursor < tab.cursor) return;
   const pending=tab.history.filter(item=>['sending','waiting','failed'].includes(item.delivery)&&!item.acknowledged);
   const fresh=createTab({id:tab.id});
   for(const field of ['history','pendingGates','interactions','pendingTurns','jobs','jobOrigins','turnOrigins','approvalOrigins','generationSubmissions','generationReceipts','followupWaits','completedReviews','reviewFollowups'])tab[field]=fresh[field];
@@ -2749,7 +2750,7 @@ async function syncLiveHistory(tab) {
         const page=await BackendAdapter.json(BackendAdapter.conversation(tab.id)+'/history?after='+tab.cursor);
         for(const event of page.events) {
           if(event.seq<=tab.cursor)continue;
-          tab.cursor=event.seq;applyStudioEvent(tab,event,batch);
+          applyStudioEvent(tab,event,batch);tab.cursor=event.seq;
         }
         if(!page.more)break;
         if(index===(S.browser.history_catchup_pages || 3)-1)await recentHistoryPage(tab,batch);
@@ -2781,7 +2782,7 @@ async function browseHistory(direction) {
       {kind:'receipt',id:item.id,title:'当时的开拍确认',summary:'请回到最新消息查看当前确认状态'}:
       item.kind==='user'?{...item,queued:false,delivery:'done'}:
       item.kind==='tool'&&item.status==='running'?{...item,status:'done'}:item);
-    tab.historyView={history,interactions:historical.interactions,first:page.first_seq,last:page.last_seq,more:page.more_before};
+    tab.historyView={history,interactions:historical.interactions,generationSubmissions:historical.generationSubmissions,first:page.first_seq,last:page.last_seq,more:page.more_before};
   } catch(error){showToast(error.message);}
   finally{tab.historyPageLoading=false;renderChatStream();}
 }
@@ -2938,58 +2939,72 @@ function openLiveSse() {
     closeLiveSse();
     connectLiveSse();
   };
-  source.addEventListener('refresh_pending',({data}) => {
-    if (source !== S.eventSource) return;
-    try { deferLiveRefresh(tab,JSON.parse(data)); }
-    catch { source.onerror(); return; }
+  function unavailable(message, seconds) {
+    tab.refreshPending=false;
+    tab.liveStatusOk=false;
+    tab.liveSyncError=true;
+    tab.liveSyncDetail=message.slice(0,1200);
+    const delay=Math.max(5,Math.min(300,seconds))*1000;
+    tab.refreshRetryAt=Math.max(tab.refreshRetryAt || 0,Date.now()+delay*(1+Math.random()));
+    closeLiveSse();
+    renderHeaderBar();
+    renderChatStream(true);
+    connectLiveSse();
+  }
+  function receive(type, label, handle) {
+    source.addEventListener(type, ({data}) => {
+      if (source !== S.eventSource) return;
+      try {
+        const row=JSON.parse(data);
+        if (!row || typeof row !== "object" || Array.isArray(row)) throw new Error();
+        handle(row);
+      } catch {
+        if (source === S.eventSource) unavailable(label+"回执无效，已保留上次进度，稍后重新同步", (S.browser.sse_retry_ms || 30000)/1000);
+      }
+    });
+  }
+  receive("refresh_pending","进度刷新", policy => {
+    deferLiveRefresh(tab,policy);
     tab.sseRefreshPending=true;
     closeLiveSse();
     connectLiveSse();
   });
-  source.addEventListener('retry_later',({data}) => {
-    if (source !== S.eventSource) return;
-    const delay=Math.max(S.browser.sse_retry_ms || 30000,JSON.parse(data).retry_after*1000);
+  receive("retry_later","实时连接退避", policy => {
+    const seconds=policy.retry_after;
+    if (!Number.isInteger(seconds) || seconds<5 || seconds>300) throw new Error();
+    tab.sseRetryAt=Date.now()+Math.max(S.browser.sse_retry_ms || 30000,seconds*1000);
+    closeLiveSse();
+    connectLiveSse();
+  });
+  receive("state_unavailable","进度服务异常", failure => {
+    if (typeof failure.error?.message !== "string") throw new Error();
+    unavailable(describeFailure(failure.error,"无法读取任务进度，请稍后重试"), Number(failure.retry_after) || 30);
+  });
+  receive("reconnect","实时连接轮换", policy => {
+    const delay=policy.retry_after_ms;
+    if (!Number.isInteger(delay) || delay<500 || delay>10000) throw new Error();
     tab.sseRetryAt=Date.now()+delay;
     closeLiveSse();
     connectLiveSse();
   });
-  source.addEventListener('state_unavailable',({data}) => {
-    if (source !== S.eventSource) return;
-    try {
-      const failure=JSON.parse(data);
-      const delay=Math.max(5,Math.min(300,Number(failure.retry_after) || 30))*1000;
-      tab.refreshPending=false;tab.liveStatusOk=false;tab.liveSyncError=true;
-      tab.liveSyncDetail=describeFailure(failure.error,'无法读取任务进度，请稍后重试').slice(0,1200);
-      tab.refreshRetryAt=Math.max(tab.refreshRetryAt || 0,Date.now()+delay*(1+Math.random()));
-      closeLiveSse();renderHeaderBar();renderChatStream(true);connectLiveSse();
-    } catch { source.onerror(); }
-  });
-  source.addEventListener('reconnect',({data}) => {
-    if (source !== S.eventSource) return;
-    tab.sseRetryAt=Date.now()+JSON.parse(data).retry_after_ms;
-    closeLiveSse();
-    connectLiveSse();
-  });
-  source.addEventListener("activity", ({data}) => {
-    if (source !== S.eventSource) return;
+  receive("activity","实时活动状态", state => {
+    if (!validActivity(state)) throw new Error();
     confirmLiveRefresh(tab);
-    const state = JSON.parse(data);
     if (!state.running && tab.cursor >= state.cursor) {
       if (frame !== null) { cancelAnimationFrame(frame); flush(); }
       closeLiveSse();
       connectLiveSse();
     }
   });
-  source.onmessage = ({data}) => {
-    if (source !== S.eventSource) return;
-    confirmLiveRefresh(tab);
-    const event = JSON.parse(data);
+  receive("message","实时事件", event => {
+    if (!validStudioEvent(event)) throw new Error();
     if (event.seq <= tab.cursor) return;
+    applyStudioEvent(tab, event, batch);
     tab.cursor = event.seq;
     tab.lastSyncedAt = Date.now();
-    applyStudioEvent(tab, event, batch);
+    confirmLiveRefresh(tab);
     scheduleFlush();
-  };
+  });
 }
 
 function applyStudioEvent(tab, event, batch = null) {
