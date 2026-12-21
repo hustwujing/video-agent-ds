@@ -191,6 +191,8 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
         env["XIAOBAI_SERVICE"] = "edit-cli"
         env.update({key: value for key, value in os.environ.items() if key.startswith("XIAOBAI_DB_")})
         if job['kind']=='run_generation':
+            if job.get('collection_retries', 0) >= configured('MEDIA_COLLECTION_RETRIES'):
+                env['XIAOBAI_MEDIA_COLLECTION_EXHAUSTED'] = '1'
             for role in ('IMAGE', 'VIDEO'):
                 for suffix in ('MODEL', 'ALLOWED_MODELS'):
                     key = 'XIAOBAI_' + role + '_' + suffix

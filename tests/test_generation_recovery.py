@@ -96,6 +96,60 @@ class ArtifactDownload(unittest.TestCase):
         self.dest = self.root / 'one.mp4'
         self.dest.write_bytes(b'old')
 
+    @patch.dict('os.environ', XIAOBAI_MEDIA_JOB_ID='collection-test')
+    def test_timeout_and_recollection_use_only_original_task(self):
+        import os
+        import subprocess
+        from generation_download_fixture import artifact
+        from shared import provider, transfers
+        from shared.errors import media_failure
+        movie = self.root / 'sample.mp4'
+        subprocess.run(['ffmpeg','-v','error','-f','lavfi','-i','color=red:s=48x48:d=1',
+                        '-c:v','mpeg4',str(movie)],check=True,timeout=8)
+        for kind, key, group in [('image','design_id','design_results'),('video','shot_id','video_results')]:
+            task = 'receipt-' + kind
+            row = dict(state='completed', task_id=task, receipt={},
+                       request_key=provider.request_key('collection-test',kind,'garden','primary'))
+            item = {key:'garden'}
+            def recover(url):
+                reply = dict(ok=True,data=dict(task_id=task,result_url=url,status='completed'))
+                def runner(command):
+                    self.fail('unexpected upstream command')
+                with patch.object(provider,'submit_and_wait',return_value=reply) as existing:
+                    result = executor._recover_original_generation(self.root,item,kind,[row],runner)
+                    existing.assert_called_once()
+                    self.assertTrue(existing.call_args.kwargs['existing_only'])
+                self.assertEqual(result['task_id'],task)
+                return result
+            with self.subTest(kind=kind), artifact(b'x'*100,mode='slow') as url, \
+                    patch.object(transfers,'TRANSFER_SECONDS',.15):
+                failed = recover(url)
+                self.assertEqual(failed['status'],'download_failed')
+                self.assertNotIn('fixture-private',str(failed))
+                value = {'ok':False,group:[failed]}
+                if kind == 'image':
+                    value['error'] = failed['error']
+                failure = media_failure(value, 'run_generation')
+                self.assertEqual((failure.code,failure.phase,failure.side_effect_state),
+                                 ('artifact_collection_failed','collection','completed'))
+                self.assertIn('下载超时',failure.message)
+                item['attempts'] = failed['attempts']
+            content = movie.read_bytes() if kind == 'video' else b'complete-image'
+            with artifact(content) as url:
+                with patch.dict(os.environ,XIAOBAI_MEDIA_COLLECTION_EXHAUSTED='1'):
+                    with artifact(b'short',mode='short') as broken:
+                        last = recover(broken)
+                    self.assertTrue(last['error']['data']['last_download_failed'])
+                    item['attempts'].extend(last['attempts'])
+                    capped = recover(url)
+                    self.assertEqual(capped['status'],'download_failed')
+                    self.assertEqual(capped['attempts'],[])
+                    item['attempts'].pop()
+                    complete = recover(url)
+                self.assertEqual(complete['status'],'completed')
+                self.assertEqual(Path(complete['local_path']).read_bytes(),content)
+                self.assertEqual(complete['version'],1)
+
     def test_untrusted_scheme_denied(self):
         with self.assertRaises(RuntimeError):
             executor._download_url(self.dest.as_uri(), self.dest)

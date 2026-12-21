@@ -1,5 +1,6 @@
 from shared.error_diagnostics import exception_details
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 import logging
 import signal
 from threading import Event
@@ -222,6 +223,9 @@ def generation_recovery_only(job, value, pending):
                 return True
             if row.get('status') == 'completed':
                 continue
+            if row.get('status') == 'download_failed':
+                # Recollect existing receipts only. A transfer failure cannot authorize a new route.
+                return True
             error = row.get('error')
             if not isinstance(error, dict):
                 return True
@@ -239,6 +243,19 @@ def generation_recovery_only(job, value, pending):
     if capacity:
         return False
     return stopped or (not waiting and value.get('ok') is not True)
+
+
+def legacy_download_is_untracked(job, value):
+    """A workspace ID alone cannot be recovered by the SQL-only drain."""
+    for group, kind, key in (('design_results', 'image', 'design_id'), ('video_results', 'video', 'shot_id')):
+        items = value.get(group)
+        legacy = [(row.get(key), row.get('task_id')) for row in items
+                  if isinstance(row, dict) and row.get('legacy_task_download')] if isinstance(items, list) else []
+        if legacy:
+            known = {(row['item_id'], row['task_id']) for row in provider.attempts(job)
+                     if row['media_kind'] == kind and row['state'] == 'completed'}
+            return any(pair not in known for pair in legacy)
+    return False
 
 
 def legacy_generation_wait(job, value, round_started):
@@ -342,13 +359,21 @@ def execute_pinned_job(job):
                 if failure and failure.code == "provider_capacity" and not drain_only:
                     raise media.AwaitRemote("await_provider", configured("QUEUE_RETRY_SECONDS"), workspace=manifest)
                 collect_retry = bool(failure and failure.code == "artifact_collection_failed")
+                if collect_retry and legacy_download_is_untracked(job, value):
+                    failure = replace(failure, retryable=False,
+                        guidance="原任务没有匹配的生成记录，请保留排查编号核对产物，避免重复生成")
+                    collect_retry = False
+                retry_allowed = collect_retry and job["collection_retries"] < configured("MEDIA_COLLECTION_RETRIES")
                 legacy_wait = not drain_only and legacy_generation_wait(job, value, round_started)
-                if legacy_wait or pending.get("accepted") or (collect_retry and job["collection_retries"] < configured("MEDIA_COLLECTION_RETRIES")):
+                if legacy_wait or pending.get("accepted") or retry_allowed:
                     raise media.AwaitRemote("recover_provider" if drain_only else "await_provider",
-                                            configured("MEDIA_COLLECTION_RETRY_SECONDS" if collect_retry else "GENERATION_POLL_SECONDS"),
-                                            workspace=manifest, collection_retry=collect_retry)
+                                            configured("MEDIA_COLLECTION_RETRY_SECONDS" if retry_allowed else "GENERATION_POLL_SECONDS"),
+                                            workspace=manifest, collection_retry=retry_allowed)
                 if pending.get("unknown") or pending.get("submitting"):
                     failure = PROVIDER["SUBMISSION_UNKNOWN"]
+                elif collect_retry:
+                    failure = replace(failure, retryable=False,
+                        guidance="自动回收次数已用完。请保留排查编号核对原任务，避免重复生成")
             outputs = []
             deliveries = ObjectStore.attachments()
             publication_base = visible
@@ -411,7 +436,6 @@ def execute_pinned_job(job):
         except Exception as error:
             failure = from_exception(error)
             if (job.get('_analysis_result') or {}).get('artifact_ref') is not None and failure.side_effect_state=='none':
-                from dataclasses import replace
                 failure = replace(failure,side_effect_state='completed',retryable=False)
             if job['kind'] == 'reference_analyze':
                 from shared import video_analysis

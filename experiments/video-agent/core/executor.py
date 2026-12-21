@@ -319,6 +319,22 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
+class ArtifactDownloadError(RuntimeError):
+    """Preserve the bounded transfer code without retaining a signed URL in receipts."""
+    def __init__(self, code):
+        self.code = code
+        super().__init__(f'生成产物未完整下载（{code}）')
+
+
+def _download_failure(error, task_id):
+    from shared.errors import artifact_download_error
+    cause = error.code if isinstance(error, ArtifactDownloadError) else None
+    failure = artifact_download_error(task_id, cause)
+    if os.getenv('XIAOBAI_MEDIA_COLLECTION_EXHAUSTED'):
+        failure['data']['last_download_failed'] = True
+    return failure
+
+
 def _download_url(url: str, dst: Path) -> Path:
     """Collect once over bounded HTTPS. Only a complete artifact replaces the old file."""
     from shared import transfers
@@ -331,8 +347,10 @@ def _download_url(url: str, dst: Path) -> Path:
         os.replace(tmp, dst)
         return dst
     except Exception as error:
-        code = error.failure.code if isinstance(error, OperationError) else type(error).__name__
-        raise RuntimeError(f'生成产物未完整下载（{code}）') from None
+        code = error.failure.code if isinstance(error, OperationError) else 'artifact_unavailable'
+        if isinstance(error, TimeoutError):
+            code = 'transfer_timeout'
+        raise ArtifactDownloadError(code) from None
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -454,9 +472,9 @@ def _try_recover_inflight_task(run_id, run_dir, media_kind, item, project_id, ru
         path = _download_url(url, directory / f'{identifier}_v{version}.{extension}')
         if video:
             base['duration_actual_sec'] = probe_media(path)['duration_sec']
-    except Exception:
-        return {**base, 'status': 'download_failed',
-                'error': {'code': 'DOWNLOAD_FAILED', 'message': '原任务已完成，待重新收集产物'},
+    except Exception as download_error:
+        return {**base, 'status': 'download_failed', 'legacy_task_download': True,
+                'error': _download_failure(download_error, tid),
                 'attempts': [{**attempt, 'status': 'download_failed'}]}
     return {**base, 'status': 'completed', 'node_id': data.get('node_id') or item.get('node_id'),
             'result_url': url, 'local_path': str(path), 'version': version, 'recovered': True,
@@ -929,7 +947,7 @@ def _execute_single_design_image(
                     try:
                         downloaded_path = _download_url(res_url, local_out)
                     except Exception as dl_exc:
-                        attempts.append({"route": tier, "model": model, "task_id": task_id, "status": "download_failed", "error": {"code": "DOWNLOAD_FAILED", "message": str(dl_exc)}})
+                        attempts.append({"route": tier, "model": model, "task_id": task_id, "status": "download_failed", "error": _download_failure(dl_exc, task_id)})
                         return {
                             "design_id": did,
                             "status": "download_failed",
@@ -937,7 +955,7 @@ def _execute_single_design_image(
                             "result_url": res_url,
                             "task_id": task_id,
                             "node_id": node_id or reuse_node_id,
-                            "error": {"code": "DOWNLOAD_FAILED", "message": f"云端生图成功但下载失败：{dl_exc}"},
+                            "error": _download_failure(dl_exc, task_id),
                             "attempts": attempts,
                         }
                 attempts.append({"route": tier, "model": model, "task_id": task_id, "node_id": node_id, "status": "completed"})
@@ -990,8 +1008,8 @@ def _execute_single_design_image(
                         try:
                             downloaded_path = _download_url(res_url, local_out)
                         except Exception as dl_exc:
-                            attempts.append({"route": tier, "model": model, "task_id": final_tid, "status": "download_failed", "error": {"code": "DOWNLOAD_FAILED", "message": str(dl_exc)}})
-                            return {"design_id": did, "status": "download_failed", "result_url": res_url, "task_id": final_tid, "error": {"code": "DOWNLOAD_FAILED", "message": f"云端生成成功但下载失败：{dl_exc}"}, "attempts": attempts}
+                            attempts.append({"route": tier, "model": model, "task_id": final_tid, "status": "download_failed", "error": _download_failure(dl_exc, final_tid)})
+                            return {"design_id": did, "status": "download_failed", "result_url": res_url, "task_id": final_tid, "error": _download_failure(dl_exc, final_tid), "attempts": attempts}
                     attempts.append({"route": tier, "model": model, "task_id": final_tid, "status": "completed_after_wait"})
                     return {
                         "design_id": did,
@@ -1342,7 +1360,6 @@ def _recover_continuation(run_dir, shot, state, runner):
 def _recover_original_generation(run_dir, item, kind, originals, runner):
     """Recover a frozen original identity before validating inputs for new work."""
     from shared.provider import request_key, submit_and_wait
-    from shared.errors import safe_reason
     job_id = os.environ['XIAOBAI_MEDIA_JOB_ID']
     id_key = 'design_id' if kind == 'image' else 'shot_id'
     identifier = item[id_key]
@@ -1365,6 +1382,16 @@ def _recover_original_generation(run_dir, item, kind, originals, runner):
                           attempts=[{**prior, 'route':tier, 'status':'failed', 'error':error,
                                      'error_category':'content_policy','task_id':original['task_id']}])
         return {**result, 'status': 'halted', 'error': error}
+    # Accepted siblings may still require polling after the job's collection budget is spent.
+    previous = (item.get('attempts') or [None])[-1]
+    if (os.getenv('XIAOBAI_MEDIA_COLLECTION_EXHAUSTED') and isinstance(previous, dict)
+            and previous.get('status') == 'download_failed' and previous.get('task_id') == original['task_id']):
+        from shared.errors import artifact_download_error, record
+        data = record(record(previous.get('error')).get('data'))
+        # The counter advances on pause. The final granted lease still gets its download.
+        if data.get('last_download_failed') is True:
+            return {**result, 'status': 'download_failed',
+                    'error': artifact_download_error(original['task_id'], data.get('cause'))}
     result.update(_generation_history(reply.get('data') or {}, kind, identifier, tier, runner))
     url, task_id, node = _resolve_task_result_url(reply.get('data') or {}, kind, None, runner)
     if not url:
@@ -1376,17 +1403,17 @@ def _recover_original_generation(run_dir, item, kind, originals, runner):
     target = run_dir / 'generated' / f'{identifier}_v{version}{extension}'
     try:
         path = _download_url(url, target)
+        if kind == 'video':
+            result['duration_actual_sec'] = probe_media(path)['duration_sec']
     except Exception as error:
         from shared import telemetry
+        failure = _download_failure(error, original['task_id'])
         telemetry.event('generation.original_download_failed', level=40, media_kind=kind, item_id=identifier,
-                        task_id=original['task_id'], reason=safe_reason(error), expected_files=1, actual_files=0)
-        return {**result, 'status': 'download_failed', 'error': {'code': 'DOWNLOAD_FAILED',
-                'message': '原生成任务产物下载失败，已保留原请求供回收', 'phase': 'collection',
-                'retryable': True, 'side_effect_state': 'completed', 'data': {'task_id': original['task_id']}}}
+                        task_id=original['task_id'], reason=failure['message'], expected_files=1, actual_files=0)
+        attempt = {'route': tier, 'task_id': original['task_id'], 'status': 'download_failed', 'error': failure}
+        return {**result, 'status': 'download_failed', 'error': failure, 'attempts': [attempt]}
     result.update(status='completed', task_id=task_id, node_id=node, result_url=url,
                   local_path=str(path), version=version)
-    if kind == 'video':
-        result['duration_actual_sec'] = probe_media(path)['duration_sec']
     return result
 
 
@@ -1660,7 +1687,7 @@ def _execute_single_video_shot(
                                 "node_id": node_id or reuse_node_id,
                                 "idempotency_key": idem_key,
                                 "status": "download_failed",
-                                "error": {"code": "DOWNLOAD_FAILED", "message": str(dl_exc)},
+                                "error": _download_failure(dl_exc, task_id),
                             }
                         )
                         return {
@@ -1672,7 +1699,7 @@ def _execute_single_video_shot(
                             "node_id": node_id or reuse_node_id,
                             "result_url": res_url,
                             "local_path": None,
-                            "error": {"code": "DOWNLOAD_FAILED", "message": f"云端生成已完成但下载本地失败（可零费用补下）：{dl_exc}"},
+                            "error": _download_failure(dl_exc, task_id),
                             "attempts": attempts,
                         }
                 _emit_progress(
@@ -1783,7 +1810,7 @@ def _execute_single_video_shot(
                             downloaded_path = _download_url(res_url, local_out)
                             dur_actual = probe_media(downloaded_path)["duration_sec"]
                         except Exception as dl_exc:
-                            attempts.append({"route": tier, "model": model, "task_id": final_tid, "status": "download_failed", "error": {"code": "DOWNLOAD_FAILED", "message": str(dl_exc)}})
+                            attempts.append({"route": tier, "model": model, "task_id": final_tid, "status": "download_failed", "error": _download_failure(dl_exc, final_tid)})
                             return {
                                 "shot_id": sid,
                                 "status": "download_failed",
@@ -1793,7 +1820,7 @@ def _execute_single_video_shot(
                                 "node_id": node_id or reuse_node_id,
                                 "result_url": res_url,
                                 "local_path": None,
-                                "error": {"code": "DOWNLOAD_FAILED", "message": f"云端续等完成但下载本地失败：{dl_exc}"},
+                                "error": _download_failure(dl_exc, final_tid),
                                 "attempts": attempts,
                             }
                     _emit_progress(

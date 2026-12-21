@@ -97,6 +97,53 @@ ACCEPTED_MODERATION = {
 }
 
 
+_DOWNLOAD_REASONS = {
+    "transfer_timeout": "下载超时",
+    "transfer_incomplete": "下载中断，文件不完整",
+    "transfer_connection_failed": "下载连接失败",
+    "transfer_source_rejected": "下载请求被拒绝",
+    "transfer_too_large": "文件超过下载大小限制",
+    "invalid_transfer_url": "下载链接无效",
+    "transfer_address_denied": "下载地址不在允许范围",
+    "transfer_redirect_limit": "下载重定向次数过多",
+}
+
+
+def artifact_download_error(task_id, cause):
+    reason = cause if isinstance(cause, str) and cause in _DOWNLOAD_REASONS else "artifact_unavailable"
+    detail = _DOWNLOAD_REASONS.get(reason, "文件下载或校验失败")
+    return {"code": "DOWNLOAD_FAILED", "message": f"上游已生成，{detail}",
+            "phase": "collection", "retryable": True, "side_effect_state": "completed",
+            "data": {"task_id": task_id, "cause": reason}}
+
+
+def _download_result(item):
+    task_id = item.get("task_id")
+    data = record(record(item.get("error")).get("data"))
+    if (not isinstance(task_id, str) or not task_id.strip() or len(task_id) > 128
+            or data.get("task_id", task_id) != task_id):
+        return Failure("artifact_identity_unconfirmed", "产物下载失败，原任务编号缺失或不一致",
+                       "collection", "请保留排查编号核对原任务，避免重复生成", False, "unknown")
+    detail = artifact_download_error(task_id, data.get("cause"))
+    return replace(PROVIDER["COLLECTION_FAILED"], message=detail["message"],
+                   guidance="请保留排查编号核对原任务的产物，避免重复生成")
+
+
+def generation_download_failure(value):
+    """Find a failed download even when a pending or skipped sibling finished first."""
+    for key, identity, title in (("design_results", "design_id", "参考图"), ("video_results", "shot_id", "镜头")):
+        items = record(value).get(key)
+        for item in items if isinstance(items, list) else ():
+            if record(item).get("status") != "download_failed":
+                continue
+            failure = _download_result(item)
+            item_id = item.get(identity)
+            if isinstance(item_id, str) and re.fullmatch(r"[\w.-]{1,48}", item_id):
+                return replace(failure, message=f"{title} {item_id}：{failure.message}")
+            return failure
+    return None
+
+
 def generation_error(error):
     # provider.response attaches the original task ID after a matching terminal
     # receipt or replay. Never borrow an ID from a different route or sibling.
@@ -244,6 +291,10 @@ def media_failure(value, operation):
         reason = value.get("reason")
         failure = provider_failure(reason) if reason != error.get("code") else None
         failure = failure or generation_error(error)
+        if not failure or error.get("code") in ("DOWNLOAD_FAILED", "GENERATION_NOT_SUBMITTED", "PROVIDER_PENDING", "PROVIDER_CAPACITY"):
+            download = generation_download_failure(value)
+            if download:
+                return download
         if failure:
             return failure
         for result_key, item_key, title in (

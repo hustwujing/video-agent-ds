@@ -52,7 +52,7 @@ class Resume(unittest.TestCase):
                 finish.assert_called_once()
                 self.assertTrue(finish.call_args.kwargs['failed'])
                 self.assertEqual(finish.call_args.kwargs['result']['code'],terminal)
-                return
+                return finish.call_args.kwargs['result']
             if fault is None:
                 store.snapshot.assert_called_once()
                 self.assertEqual(paused.call_args.args[3],{})
@@ -76,6 +76,65 @@ class Resume(unittest.TestCase):
                          timing=timing,terminal='provider_task_pending')
             result = self.execute([original],domain=domain,timing=timing,cancel=True)
             self.assertEqual(result.args[2],'recover_provider')
+
+    def test_completed_download_retries_only_original_image_and_video(self):
+        from shared.errors import artifact_download_error
+        for domain in ('image', 'video'):
+            identity = 'design_id' if domain == 'image' else 'shot_id'
+            row = {identity:'new-output', 'status':'download_failed', 'task_id':'existing',
+                   'error':artifact_download_error('existing','transfer_timeout')}
+            for phase in ('await_provider', 'recover_provider'):
+                paused = self.execute([row], domain=domain, phase=phase, pending={})
+                self.assertEqual(paused.args[2], 'recover_provider')
+                self.assertTrue(paused.kwargs['collection_retry'])
+            done = {identity:'saved', 'status':'completed', 'local_path':'finished.png'}
+            terminal = self.execute([done, row], domain=domain, pending={},
+                                    timing={'collection_retries':worker.configured('MEDIA_COLLECTION_RETRIES')},
+                                    terminal='artifact_collection_failed')
+            self.assertEqual(terminal['error']['phase'], 'collection')
+            self.assertEqual(terminal['error']['side_effect_state'], 'completed')
+            self.assertFalse(terminal['error']['retryable'])
+            self.assertIn('下载超时', terminal['message'])
+            self.assertEqual(terminal['design_results' if domain=='image' else 'video_results'][0][identity], 'saved')
+
+    def test_mixed_download_and_pending_never_extend_collection_budget(self):
+        from shared.errors import artifact_download_error
+        failed = dict(status='download_failed', task_id='harbor',
+                      error=artifact_download_error('harbor', 'transfer_incomplete'))
+        for sibling in (receipt('PROVIDER_PENDING','hill'),receipt('GENERATION_NOT_SUBMITTED')):
+            for rows in ([sibling,failed],[failed,sibling]):
+                self.assertTrue(self.execute(rows, pending={}).kwargs['collection_retry'])
+                wait = self.execute(rows, timing={'collection_retries':worker.configured('MEDIA_COLLECTION_RETRIES')})
+                self.assertEqual(wait.args[1:3], (worker.configured('GENERATION_POLL_SECONDS'),'recover_provider'))
+                self.assertFalse(wait.kwargs['collection_retry'])
+
+    def test_preledger_download_cannot_requeue_on_workspace_identity_alone(self):
+        from shared.errors import artifact_download_error
+        row = dict(design_id='glass',status='download_failed',task_id='original',legacy_task_download=True,
+                   error=artifact_download_error('original','transfer_timeout'))
+        result = self.execute([row],pending={},terminal='artifact_collection_failed')
+        self.assertFalse(result['error']['retryable'])
+        self.assertIn('没有匹配',result['error']['guidance'])
+        with patch.object(worker.provider,'attempts',return_value=[
+                dict(item_id='glass', task_id='original',media_kind='image',state='completed')]):
+            self.assertFalse(worker.legacy_download_is_untracked({},dict(design_results=[row])))
+
+    def test_download_without_matching_identity_fails_closed(self):
+        for task in ('other', '', None, 'x'*129):
+            row = dict(status='download_failed',task_id=task,
+                       error={'code':'DOWNLOAD_FAILED','data':{'task_id':'existing'}})
+            terminal = self.execute([row], pending={}, terminal='artifact_identity_unconfirmed')
+            self.assertEqual(terminal['error']['side_effect_state'], 'unknown')
+            self.assertFalse(terminal['error']['retryable'])
+
+    def test_legacy_download_failure_preserves_reason_without_repeating_raw_message(self):
+        for domain in ('image','video'):
+            row = dict(status='download_failed',task_id='original',
+                       error=dict(code='DOWNLOAD_FAILED',message='https://private.invalid/secret'))
+            self.assertEqual(self.execute([row],domain=domain,pending={}).args[2],'recover_provider')
+            exhausted = self.execute([row],domain=domain,pending={},terminal='artifact_collection_failed',
+                                     timing={'collection_retries':worker.configured('MEDIA_COLLECTION_RETRIES')})
+            self.assertNotIn('secret',str(exhausted))
 
     def test_wait_and_collection_keep_normal_progress(self):
         for domain in ('image','video'):
