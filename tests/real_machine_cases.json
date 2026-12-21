@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1358,
-  "total_cases": 1419,
+  "new_cases": 1360,
+  "total_cases": 1421,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -69321,6 +69321,84 @@
             }
           }
         ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TEMPLATE-ORIGINAL-001",
+      "title": "direct file replay keeps pinned version",
+      "origin": "new",
+      "source": "OriginalDelivery",
+      "selector": "test_direct_file_replay_keeps_pinned_version",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_template_original.py",
+      "impacts": [
+        "materials",
+        "mysql",
+        "storage",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TEMPLATE-ORIGINAL-002",
+      "title": "card confirmation is fenced and direct",
+      "origin": "new",
+      "source": "OriginalDelivery",
+      "selector": "test_card_confirmation_is_fenced_and_direct",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_template_original.py",
+      "impacts": [
+        "materials",
+        "mysql",
+        "storage",
+        "lease",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

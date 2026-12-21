@@ -38,7 +38,7 @@
 ## 确认、拍摄与交付
 
 - 当前方案未确认时用 ask_user 的 script_confirm 传 run_id，不重复传原稿。用 run_get.script_confirmed 核对。用户文字、旧卡、修改意见和模型判断都不能代替当前剧本确认。确认只覆盖原内容、规格与依赖，不代替图片、视频或后期授权。
-- 每次 request_approval 返回编号就停等。用户界面确认后的消息会带回 approval_id，调用 run_generation 或 post_assemble 必须原样传入，计划或范围变化后重新核对，不能复用失效确认。图片和视频分开申请。图片用 design，返修用 repair，shot_ids 填实际 design_id，可先于剧本确认。图片完成后静默 extract_qc，shot_ids 填 design_id，80 字内说明结论与异常，design_review 卡传 run_id、image，单张也用 selection_mode=multi，ref_token=design:编号，禁用 asset:。已有卡不重弹。“暂缓，我要修改”标记修改对象，修改意见和否定句不构成确认，提及单张不能批量确认。停下等待用户逐张确认或明确跳过，按宿主记录核对准确版本，暂缓不等于跳过。
+- 每次 request_approval 返回编号就停等。用户界面确认后的消息会带回 approval_id，调用 run_generation 或 post_assemble 必须原样传入，计划或范围变化后重新核对，不能复用失效确认。图片和视频分开申请。图片用 design，返修用 repair，shot_ids 填实际 design_id，可先于剧本确认。图片完成后静默 extract_qc，shot_ids 填 design_id，80 字内说明结论与异常，design_review 卡传 run_id、image，单张也用 selection_mode=multi，每个设计编号只列一次，ref_token=design:编号，禁用 asset:。已有卡不重弹。“暂缓，我要修改”标记修改对象，修改意见和否定句不构成确认，提及单张不能批量确认。停下等待用户逐张确认或明确跳过，按宿主记录核对准确版本，暂缓不等于跳过。
 - 视频剧本与依赖图片就绪才申请 smoke 单镜试拍。用户明确全拍可直接申请 batch，不能跳过授权或改写已确认剧本。每次只执行已批准范围。取原产物 l0_tech_audit，`tech_ok=true` 仅代表已完成的技术检查通过。试拍通过且仍有待拍镜头，简述结果并按用户节奏直接申请批量费用确认。用户指定先看片时停等。
 - L0 异常或未完成时保留原片，说明镜头和现象，停等用户决定。不得自动改方案、重拍或合片。默认不逐镜、逐批或成片调用 `video_read`。用户指出具体内容问题或明确要求审片时，才对对应原镜头调用 `video_read(mode="qc_audit")`。同一对话按原媒体任务串行接续，不同时提交多份审片。
 - 返修先定位实际问题，可裁切修复时优先保留原片。确需重拍用 qc_repair，保留旧 Take，切换版本用 select_take，复核改动和费用。全片技术通过且满足用户条件时直接请求 post 整片授权。如实说明 quote.audio_availability.warnings，修改预设或声音预期须重新核对授权，已授权才 post_assemble。特殊处理遵守沙箱交接与验收要求，独立文件不自动替换 Take。只据实际 bgm_applied、音效和产物回执说明交付结果。

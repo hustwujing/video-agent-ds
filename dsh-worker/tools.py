@@ -7,6 +7,7 @@ from time import monotonic,time
 from threading import Lock
 from pathlib import Path
 
+import template_original
 from shared import db, edit_runtime, sandbox_agents, turns, telemetry as obs
 from shared.runtime_config import value as configured
 from shared.business import MEDIA, checked_id, options, run_cli, run_id
@@ -46,6 +47,7 @@ REPORT_STAGES = {
     "checking_results": "正在核对生成结果",
 }
 TOOL_STAGES = {
+    "deliver_original": "正在保存参考视频原文件",
     "asset_list": "正在读取对话素材清单",
     "read_file": "正在打开文件",
     "workspace_list": "正在读取工作区文件清单",
@@ -96,7 +98,7 @@ def schema(name, description, properties, required=()):
 
 
 SCHEMAS = [
-    schema('ask_user', '展示选择卡并等用户。图/视频须用真实 ref_token，禁止传 cover_ref_token；目录素材须先 catalog_get 绑定；库内角色须 catalog_assets 确认准确造型，默认 image/multi。design_review 传 run_id、image，单张也用 selection_mode=multi，ref_token=design:编号，禁用 asset:，最多12项；用户点击确认或明确跳过后才能申请视频。方案剧本确认传 run_id，编剧原稿确认传 script_task_id 和 script_version，二者不能混用，都不是付费授权。换批仅更新原卡。refresh_of、expected_revision 按当前回执核对。',
+    schema('ask_user', '发卡等待。图/视频用 ref_token，禁止传 cover_ref_token。库内先 catalog_get，角色用 catalog_assets，默认 image/multi。design_review 传 run_id、image，单张也用 selection_mode=multi，ref_token=design:编号，每个设计编号只出现一次，禁用 asset:，最多12项；用户点击确认或明确跳过后才能申请视频。方案剧本确认传 run_id，编剧原稿确认传 script_task_id 和 script_version，二者不能混用，都不是付费授权。换批仅更新原卡。refresh_of、expected_revision 按当前回执核对。',
            {'gate_type': {'enum': ['catalog_assets','reference_select','style_select','script_confirm','clarify_choice','design_review']},
             'title': {'type':'string','minLength':1,'maxLength':160},
             'description': {'type':'string','maxLength':2000},
@@ -110,7 +112,7 @@ SCHEMAS = [
             'run_id': STRING, 'script_task_id': STRING, 'script_version': INTEGER,
             'refresh_of': STRING, 'expected_revision': INTEGER,
             'research_group_id': {'type':'string','description':'搜索结果research_groups中的准确group_id；不同搜索组分别展示。'}}, ['gate_type','title']),
-    schema("report_progress", "主动告诉用户你当前正在做什么。长任务开始和阶段切换时调用。",
+    schema("report_progress", "长任务开始和切换阶段时报告进度。",
            {"stage": {"enum": list(REPORT_STAGES)}}, ["stage"]),
     schema("catalog_search", "检索视频模板、角色、小队和剪辑预设，返回系统 ID。",
            {"query": STRING, "types": IDS, "top_k": INTEGER}, ["query"]),
@@ -164,8 +166,8 @@ SCHEMAS = [
             "storyboard_task_id": STRING, "storyboard_revision": INTEGER}, ["run_id", "stage", "payload"]),
     schema("run_list", "列出本对话计划。", {}),
     schema("run_get", "读取计划、镜头状态、费用概览和产物。", RUN),
-    schema("asset_list", "分页列出本对话素材及下载地址，将返回的 next_cursor 填入 after 继续读取。", {"after": STRING,"limit": INTEGER}),
-    schema("read_file", "读取当前对话的 UTF-8、PDF、Word 正文，或识别图片。不能读取 ZIP 等压缩包、音频或其他二进制文件；视频使用 video_read，解包或没有专用工具覆盖的文件处理使用 run_sandbox_task，由沙箱 Agent 自行处理。asset_id 和 path 二选一。用 next_offset 续读正文。PDF 可指定 page，识别图片可填写 question。已知完整图片清单时，首次 image_batch 列出引用以显示真实进度，后续仍逐张调用。",
+    schema("asset_list", "列素材与下载地址，after 续 next_cursor。", {"after": STRING,"limit": INTEGER}),
+    schema("read_file", "限对话 UTF-8、PDF、Word 正文或识图。视频用 video_read，解包等无专用工具时用 run_sandbox_task。asset_id 和 path 二选一。用 next_offset 续读正文。PDF 可指定 page，识别图片可填写 question。已知完整图片清单时，首次 image_batch 列出引用以显示真实进度，后续仍逐张调用。",
            {"asset_id": STRING, "path": STRING, "offset": INTEGER, "question": STRING, "page": INTEGER,
             "image_batch": {"type":"array","items":{"type":"object","properties":{"asset_id":STRING,"path":STRING},"additionalProperties":False}}}),
     schema("workspace_list", "读取当前对话的文件清单和字节大小。用返回的 path 指定需要读取的素材。",
@@ -187,12 +189,18 @@ SCHEMAS = [
     schema("video_read", "按 asset_id、workspace_list 返回的 path 或镜头 source 异步读取一个视频。",
            {**RUN, "asset_id": STRING, "path": STRING, "source": STRING,
             "mode": {"enum": ["qc_audit", "understand", "compare"]},"expected_character_count":INTEGER}),
-    schema("run_sandbox_task", "每次新提交必须显式传 expected_artifacts：result_mode=text 时传 []，files 时传非空最终文件名清单。现成专用工具都无法完成时，才用于自定义代码、格式转换或专用文件处理。不得用沙箱替代已有的方案修改、生成、验收、抽帧、合片、文件读取或状态查询工具。任务默认在完成后回到当前导演会话总结结果；只有结果卡本身已完整回答且不需后续验收时才显式 continue_after=false。", TASK, ["title", "instruction", "input_mode", "result_mode", "expected_artifacts"]),
-    schema("update_sandbox_task", "用户明确要求修改当前任务时，提交新要求和相关附件。", {"job_id": STRING, "instruction": STRING, "upload_ids": IDS, "workspace_paths": IDS, "input_refs": INPUT_REFS, "result_mode": {"enum": ["text", "files"]}, "expected_artifacts": IDS}, ["job_id", "instruction"]),
-    schema("cancel_sandbox_task", "用户明确要求停止当前任务时，请求取消。cancelling 只表示请求已登记，须等待终态；不保证上游停止或费用退回。", {"job_id": STRING}, ["job_id"]),
+    schema("run_sandbox_task", "必传 expected_artifacts，text 传 []，files 传最终文件名。仅专用工具不能覆盖的自定义处理。默认回导演，仅结果卡已完整回答且不需验收才 continue_after=false。", TASK, ["title", "instruction", "input_mode", "result_mode", "expected_artifacts"]),
+    schema("update_sandbox_task", "按用户要求修改任务。", {"job_id": STRING, "instruction": STRING, "upload_ids": IDS, "workspace_paths": IDS, "input_refs": INPUT_REFS, "result_mode": {"enum": ["text", "files"]}, "expected_artifacts": IDS}, ["job_id", "instruction"]),
+    schema("cancel_sandbox_task", "按用户要求取消。cancelling 只表示请求已登记，须等待终态；不保证上游停止或费用退回。", {"job_id": STRING}, ["job_id"]),
     schema("job_status", "查询本对话异步任务的状态。", {"job_id": STRING}, ["job_id"]),
     schema("cancel_job", "请求取消当前对话的后台生成、分析、合片或剪辑任务。cancelling 只表示请求已登记，须等待终态；不保证上游停止或费用退回。", {"job_id":STRING},["job_id"]),
 ]
+if template_original.enabled():
+    SCHEMAS.append(schema('deliver_original', '本轮 catalog_get 后按需直发原片。',
+                          {'blueprint_id': STRING}, ['blueprint_id']))
+    ask_schema = next(tool for tool in SCHEMAS if tool['name'] == 'ask_user')
+    ask_schema['inputSchema']['properties']['original_blueprint_id'] = {
+        'type':'string', 'description':'单选文字 clarify_choice 追加可用原片。'}
 BY_NAME = {tool["name"]: tool["inputSchema"] for tool in SCHEMAS}
 
 
@@ -311,6 +319,8 @@ class Tools:
         self.background_jobs = {}
         self.waiting_interaction = None
         self.request = {}
+        self.originals = {}
+        self.original_sent = False
         self.documents = {}
         self.image_read_count = 0
         self.image_batch = None
@@ -459,6 +469,8 @@ class Tools:
             raise
 
     def _call(self, name, args, *, user_script_edit=False):
+        if name == 'deliver_original' and not template_original.enabled():
+            raise template_original.disabled_error()
         validate(name, args)
         if name == "ask_user":
             return self.ask_user(args)
@@ -537,6 +549,11 @@ class Tools:
         if runtime_materials and configured('LIBRARY_SYNC_ENABLED'):
             from shared.library_paths import attach_task_refs,current as current_material_view
             attach_task_refs(self.library_root or current_material_view(),'turn',self.turn)
+        if name == 'deliver_original':
+            receipt = template_original.deliver(self, checked_id(args['blueprint_id']))
+            self.original_sent = True
+            self.suppress_assistant = True
+            return receipt
         if name == "workspace_list":
             return self.workspace_list(db.decode(current["workspace"]) or {}, args)
         if name == "read_file":
@@ -605,6 +622,17 @@ class Tools:
                     result=get_version(args['type'],args['id'],item_id,item['bound_version'])
                 from shared.library_paths import attach_task_refs,current
                 attach_task_refs(current(),'turn',self.turn)
+            if args['type'] == 'blueprint':
+                key = args['id']
+                self.originals.pop(key, None)
+                demo = template_original.inspect_demo(item, key, self.check)
+                if demo:
+                    self.originals[key] = demo
+                    result['original_delivery'] = dict(available=True, duration_sec=round(demo.duration, 3),
+                        description='完整示范视频原文件，非剪辑版。用户明确要原片时使用 deliver_original')
+                else:
+                    reason = '未开启原片直发' if not template_original.enabled() else '当前版本无可直发的示范视频'
+                    result['original_delivery'] = dict(available=False, reason=reason, guidance='不得提供原样交付选项')
             return result
         if name=='editing_presets':
             from shared.catalog_service import presets
@@ -1466,7 +1494,7 @@ class Tools:
                 from shared.errors import Failure, OperationError
                 raise OperationError(Failure('interaction_media_timeout', '选项预览准备已达到本次时限',
                     'interaction_preview', '保留当前选择，核查原预览准备结果', False, 'none'))
-        spec = _refresh_spec(self.source, self.request, args)
+        spec = template_original.prepare_card(_refresh_spec(self.source, self.request, args), self.originals)
         if spec['gate_type'] == 'catalog_assets':
             spec.setdefault('media_modality', 'image')
             spec.setdefault('selection_mode', 'multi')
@@ -1555,7 +1583,7 @@ class Tools:
 
     def should_yield(self, input_id=None):
         context = self.for_input(input_id)
-        return context.background_job is not None or context.waiting_interaction is not None
+        return context.background_job is not None or context.waiting_interaction is not None or context.original_sent
 
 
 def validate_plan_data(value):

@@ -47,7 +47,9 @@ class DirectorRouting(unittest.TestCase):
                 with client.makefile('rb') as reader:
                     registered = json.loads(reader.readline(mcp.LIMIT))['result']['tools']
         guide = (ROOT / 'dsh-worker/director.md').read_text()
-        self.assertEqual(loaded, runtime.POLICY + '\n' + guide)
+        self.assertEqual(loaded, runtime.POLICY + '\n' + tools.template_original.policy() + '\n' + guide)
+        self.assertEqual('deliver_original' in tools.BY_NAME, tools.template_original.enabled())
+        self.assertEqual('original_blueprint_id' in tools.BY_NAME['ask_user']['properties'], tools.template_original.enabled())
         self.assertIn('沿用 refresh_spec 的 gate_type、media_modality、selection_mode、run_id', loaded)
         self.assertLess(len(guide.encode()), 12 * 1024)
         blob = json.dumps(registered, ensure_ascii=False, separators=(',', ':'))

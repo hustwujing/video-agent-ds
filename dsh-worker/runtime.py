@@ -11,6 +11,7 @@ from model_trace import Relay
 from runtime_streams import install as install_runtime_streams
 
 from shared import telemetry as obs
+import template_original
 from shared.process import kill_group
 from shared.settings import DATA, ROOT, setting
 
@@ -93,7 +94,7 @@ class Runtime:
             env={
                 "DSH_HOME": str(self.home),
                 "DSH_CONTEXT_WINDOW": os.getenv("DSH_CONTEXT_WINDOW", "1000000"),
-                "DSH_SYSTEM_PROMPT": POLICY + "\n" + (ROOT / "dsh-worker/director.md").read_text(),
+                "DSH_SYSTEM_PROMPT": POLICY + "\n" + template_original.policy() + "\n" + (ROOT / "dsh-worker/director.md").read_text(),
                 "TMPDIR": str(temp), "TEMP": str(temp), "TMP": str(temp),
                 "XIAOBAI_DB_PASSWORD": "", "AWS_ACCESS_KEY_ID": "", "AWS_SECRET_ACCESS_KEY": "",
                 "AWS_SESSION_TOKEN": "", "UPDREAM_API_KEY": "",

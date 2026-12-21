@@ -10,6 +10,7 @@ from urllib.parse import quote
 from . import db, turns
 from .errors import WorkspaceChanged
 from .materials import inherit, release
+from .runtime_config import value
 
 
 MAX_OPTIONS = 12
@@ -141,10 +142,17 @@ def normalize(spec, resolved=None):
     return content
 
 
+def _closed_original(option):
+    return (str(option.get('ref_token', '')).startswith('original:')
+            and not (value('TEMPLATE_ORIGINAL_ENABLED') and value('LIBRARY_SYNC_ENABLED')))
+
+
 def _public(row):
     content = db.decode(row['content'])
     options = []
     for option in content['options']:
+        if row['state'] in ACTIVE and _closed_original(option):
+            continue
         media = []
         for index, source in enumerate(option.get('media', [])):
             entry = {key: source[key] for key in ('kind', 'url') if key in source}
@@ -349,6 +357,8 @@ def respond(cur, cid, owner, gate_id, request):
         state = 'refreshing'
     else:
         state = 'declined' if action == 'decline' else 'answered'
+    if any(_closed_original(options[key]) for key in selected):
+        raise ValueError('原片直发已关闭，请刷新卡片选择其他改编方式')
     public_options = {item['id']: item for item in _public(row)['options']}
     payload = {'id': gate_id, 'revision': revision, 'action': action, 'gate_type': content['gate_type'],
                'origin_turn_id': row['turn_id'], 'selected': [public_options[key] for key in selected],

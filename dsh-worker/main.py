@@ -14,6 +14,7 @@ from threading import Event, Thread
 from mcp import Bridge, Handler
 from shared_runtime import Group
 from tools import Tools
+import template_original
 from inbox import Inbox
 from delivery import delivery_assets, download_links, protect_asset_links
 
@@ -211,6 +212,11 @@ def execute_turn(runtime, bridge, conversation, turn):
                         obs.event("turn.end", status=turns.finish(conversation, turn))
                         return
                     tools.request = db.decode(turn["payload"]) or {}
+                    if turn['source'] == 'interaction' and (key := template_original.selected_original(tools.request)):
+                        phase = 'material_access'
+                        template_original.fulfill_selection(tools, key)
+                        obs.event('turn.end', status=turns.finish(conversation, turn))
+                        return
                     if turn['source'] == 'interaction' and tools.request.get('action') == 'edit':
                         phase = 'script_edit'
                         tools.interaction_edit(tools.request)

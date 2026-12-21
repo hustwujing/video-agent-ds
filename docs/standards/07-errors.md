@@ -220,3 +220,8 @@ Media Worker 的检索 CLI 按原结果区分已有视频、仅有参考图与�
 有候选仍可选择视频或查看已返回的图片，没有候选也不能推断不存在匹配。保留链接、上传、作品名和版本等操作。
 同时存在详情拒绝和验证时优先说明验证，各项原始错误保留。DSH 接续、API 历史与前端沿用同一 user_message，
 不重搜，不改确认、队列或付费协议。历史消息保留原文。回滚使用上一版本检索 CLI 即可。
+
+模板参考视频交付的 material_access 阶段区分 original_delivery_disabled（配置关闭）、
+original_unavailable（当前版本不可用）与 original_size_changed（文件大小变化）。
+说明可以改编或核对原方案。对象写入失败保留 storage_write_failed 和原副作用状态，
+不自动重发，不提示重新生成。见[模板交付](../../deploy/TEMPLATE_ORIGINAL.md)。

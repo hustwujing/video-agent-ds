@@ -172,3 +172,6 @@ GENERATION_LEGACY_POLL_TIMEOUT_SECONDS 仅约束旧工作区请求的继续排�
 ### 沙箱 SDK 连接池
 
 SANDBOX_SDK_KEEPALIVE_SECONDS 范围 0～300，默认 3 秒，所有 Media Worker 使用同一值。启动器在 SDK 首次导入前导出，0 表示不保留空闲连接。该值按连接池生效，不按实例数切分。变更时核对 TLS 握手负载、观察池和超时，禁止同时放宽并发、请求预算或副作用重试。
+
+XIAOBAI_TEMPLATE_ORIGINAL_ENABLED 默认 0。只在集中素材库中开启。按既有导演与 MCP 并发、
+工具时限及单卡片对象字节上限执行，下载走现有会话附件限额。见[模板交付](../../deploy/TEMPLATE_ORIGINAL.md)。

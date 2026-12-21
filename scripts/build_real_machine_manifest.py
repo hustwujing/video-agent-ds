@@ -832,6 +832,8 @@ def build():
             if prefix == 'PREVIEW' and case['selector'] == 'test_inventory_keeps_frozen_previews_after_card_archival':
                 case['suite_args'] = [klass + '.' + case['selector'], '-v']
                 case['impacts'] = [*case['impacts'], 'source_todos']
+    add(cases,'RM-TEMPLATE-ORIGINAL',methods('tests/check_template_original.py','OriginalDelivery'),
+        'tests/check_template_original.py','OriginalDelivery',['materials','mysql','storage','lease','user_visible'],'new')
     add(cases,'RM-V4-BROWSER',['login_preview_refresh_upload_script_confirmation_owner_isolation'],
         'tests/run_v4_browser_e2e.py','real nginx/API/login/SQL/Redis/Chromium and compiler with controlled director and owned HTTP object store',
         ['v4','browser','api','mysql','sse','plan','storage','permissions'],'new')

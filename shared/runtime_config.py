@@ -24,6 +24,7 @@ GROUPS = {
         ("CHILD_MODEL_STREAM_EVENT_LIMIT", 8192, 16, 65536, "Maximum child SSE data events in one response"),
         ("CHILD_PROGRESS_INTERVAL_MS", 2000, 1000, 10000, "Minimum interval between persisted child output progress events"),
         ("CHILD_PROGRESS_EVENT_LIMIT", 32, 1, 64, "Maximum output progress events per child model step"),
+        ("TEMPLATE_ORIGINAL_ENABLED", 0, 0, 1, "Allow original demonstration video delivery from pinned blueprint packages"),
         ("SCRIPT_WRITER_ENABLED", 1, 0, 1, "Admit new script-writing operations; original receipts and recovery remain available when disabled"),
         ("CONVERSATION_MODEL_OVERRIDES_ENABLED", 1, 0, 1, "Allow owner-scoped conversation model choices within administrator policy"),
         ("USER_PROMPT_PROFILES_ENABLED", 1, 0, 1, "Allow new private prompt versions and selections; preserve frozen task inputs"),
