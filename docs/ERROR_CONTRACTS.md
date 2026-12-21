@@ -113,3 +113,12 @@ runner.read_events 分流读取 activity（工具活动）、issue（脚本诊�
 | 清理与结算 | 关闭上游、客户端分别受限，失败记录 sandbox.model_close_failed。账本未确认与结算后下游交付失败分别报告 | 保持总清理期限及单次结算，不因校准或诊断异常丢失已结算回执 |
 
 验证见 test_gateway_error_contract、test_model_calibration、test_error_boundary_diagnostics、check_gateway_transport、check_gateway_lifecycle 和 test_sandbox_security。
+
+## 第八批 · 素材检索与交付
+
+| 边界 | 错误处理与验证 |
+|---|---|
+| Milvus 单查询 → 素材馆、Studio、导演 catalog_search | 合法空列表允许零命中。缺失、错形、多组、超窗及物理键与版本不符在 SQL 前报 material_search_receipt_invalid。合法旧版本继续由 SQL 过滤。test_material_search_receipts |
+| 详情回填 → 排序及展示 | 精确核对键集合、数量、正文类型、字节和摘要。失败中止整页，禁止拿错版本或改搜全库。test_catalog_api |
+| 上传、预览、下载和对象读取 | 沿用 API 回执清单与 storage_read 校验，拒绝、找不到、损坏及导出失败分别保留。test_api_receipts、test_material_exports、check_api_receipts.cjs |
+| 同步与建索引 | 检索依赖异常保留原因链，后台清理错误独立报告，不推进失败构建。test_material_sync_diagnostics、test_material_indexer_housekeeping |

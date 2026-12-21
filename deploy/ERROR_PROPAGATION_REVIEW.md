@@ -76,3 +76,7 @@
 [桥接矩阵](../docs/ERROR_CONTRACTS.md#mcp-工具桥接)覆盖 Python 宿主、原生 DS 扩展和 stdio。无新增 SQL、远程调用、配置或重试，单包 2 MiB。运行 node tests/check_mcp_wire.mjs、Python 套接字、原生会话及隔离十万到达测试。正常模型流量由本地替身代替。
 
 按导演发布流程核查任务、备份、检查 Nginx，空闲后停三个导演实例，二次核查并同步整个提交，重新启动以加载扩展。验证实际配置、健康、在途、部署目录套接字测试。回退须同时恢复 Python 和扩展并重启导演。客户端丢失回执时按原任务查证，禁止重放付费操作。
+
+### 第八批素材搜索
+
+API 与导演读取路径增加有界回执校验。没有新增查询、重试、表、配置、索引发布或前端资源变更。验证 test_material_search_receipts、test_catalog_api、test_api_receipts、check_api_receipts.cjs 和素材架构检查。备份后排空导演，按兼容发布流程轮换 API 子进程，核对同角色配置、入口健康与当前索引的只读搜索及浏览。失败恢复原文件并重新轮换 API、恢复导演。无需重建索引。

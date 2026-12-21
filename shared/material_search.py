@@ -12,7 +12,7 @@ from threading import local,Lock
 import time
 
 from . import catalog_embeddings,db,materials,process,telemetry as obs
-from .errors import record
+from .errors import Failure, OperationError, record
 from .runtime_config import value
 from .settings import DATA
 
@@ -332,8 +332,11 @@ def hybrid_candidates(collection, query, where, output, wanted, deadline, group_
         result = client().hybrid_search(collection_name=collection,reqs=requests,ranker=RRFRanker(),
             limit=window,output_fields=fields,consistency_level='Strong',timeout=remaining)
         entities = []
-        for hit in _rows(result):
+        for hit in _rows(result, window):
             row = dict(hit.get('entity',hit))
+            key = hit.get('row_key',hit.get('id'))
+            if key is not None and row.setdefault('row_key',key) != key:
+                raise SearchReceiptError('素材检索命中与文档标识不一致')
             row['_milvus_score'] = float(hit.get('distance') or hit.get('score') or 0)
             if group_by_item:
                 entities.append(row)
@@ -376,7 +379,7 @@ def fetch_payloads(collection, entities, deadline):
         return
     sizes = [entity.get('payload_bytes') for entity in entities]
     if any(type(size) is not int or not 0 < size <= value('LIBRARY_SEARCH_DOCUMENT_BYTES') for size in sizes):
-        raise RuntimeError('Material index payload size is invalid')
+        raise SearchReceiptError('素材索引声明的文档大小无效')
     if sum(sizes) > value('LIBRARY_SEARCH_PAYLOAD_BYTES'):
         raise RuntimeError('Material candidates exceed query payload byte budget')
     remaining = deadline-time.monotonic()
@@ -385,14 +388,18 @@ def fetch_payloads(collection, entities, deadline):
     keys = [entity['row_key'] for entity in entities]
     rows = client().query(collection_name=collection,filter='row_key in '+json.dumps(keys),
         limit=len(keys),output_fields=['row_key','payload'],consistency_level='Strong',timeout=remaining)
+    if not isinstance(rows,list) or len(rows) != len(keys) or any(
+            not isinstance(row,dict) or not isinstance(row.get('row_key'),str) or
+            not isinstance(row.get('payload'),dict) for row in rows):
+        raise SearchReceiptError('素材详情回执缺失或格式异常')
     by_key = {row['row_key']:row['payload'] for row in rows}
-    if len(by_key) != len(keys):
-        raise RuntimeError('Material candidates changed during payload retrieval')
+    if len(by_key) != len(keys) or by_key.keys() != set(keys):
+        raise SearchReceiptError('素材详情与检索结果标识不一致')
     for entity in entities:
         payload = by_key[entity['row_key']]
         if (len(db.encode(payload).encode()) != entity['payload_bytes'] or
                 materials.document_hash(payload) != entity['doc_hash']):
-            raise RuntimeError('Material candidate payload checksum mismatch')
+            raise SearchReceiptError('素材详情长度或内容校验失败')
         entity['payload'] = payload
 
 
@@ -429,13 +436,35 @@ def _filter(entity_types,filters,filter_entity_types=None):
     return ' and '.join(clauses)
 
 
-def _rows(result):
-    if result and isinstance(result[0],list):return result[0]
-    return result or []
+class SearchReceiptError(OperationError):
+    def __init__(self, message):
+        super().__init__(Failure('material_search_receipt_invalid',message,'material_search',
+                                 '请稍后重新检索，无需修改关键词',True))
+
+
+def _rows(result, limit=None):
+    if not isinstance(result,list):
+        raise SearchReceiptError('素材检索回执缺失或格式异常')
+    if result and isinstance(result[0],list):
+        if len(result) != 1:
+            raise SearchReceiptError('单次素材检索返回了多组结果')
+        result=result[0]
+    if (limit is not None and len(result)>limit) or any(
+            not isinstance(hit,dict) or not isinstance(hit.get('entity',hit),dict) for hit in result):
+        raise SearchReceiptError('素材检索命中数量或格式异常')
+    return result
 
 
 def current_entities(entities):
+    if not isinstance(entities,list):
+        raise SearchReceiptError('素材索引回执格式异常')
     if not entities:return []
+    for row in entities:
+        if (not isinstance(row,dict) or not isinstance(row.get('doc_key'),str) or not row['doc_key']
+                or type(row.get('item_id')) is not int or type(row.get('item_version')) is not int
+                or not isinstance(row.get('doc_hash'),str) or not re.fullmatch('[0-9a-f]{64}',row['doc_hash'])
+                or row.get('row_key') != versioned([row])[0]['row_key']):
+            raise SearchReceiptError('素材索引标识、版本或摘要异常')
     keys=list(dict.fromkeys(entity['doc_key'] for entity in entities))
     with db.tx() as cur:
         cur.execute('SELECT doc_key,item_id,item_version,doc_hash FROM material_search_documents WHERE doc_key IN ('+
@@ -468,6 +497,8 @@ def candidates(query,entity_types=None,filters=None,limit=20,offset=0,group_by_i
         size=min(max(limit,100),maximum-scan)
         entities=client().query(collection_name=collection,filter=where or '',limit=size,offset=scan,
             output_fields=output,consistency_level='Strong',timeout=remaining)
+        if not isinstance(entities,list) or len(entities)>size:
+            raise SearchReceiptError('素材浏览回执格式或数量异常')
         scan+=len(entities)
         for entity in current_entities(entities):
             identity=entity['item_id'] if group_by_item else entity['doc_key']

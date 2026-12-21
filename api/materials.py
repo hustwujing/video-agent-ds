@@ -114,9 +114,13 @@ def listing(q:str='',kind:str='',readiness:str='',cursor:str|None=None,page_size
             cursor_values=decode_time_cursor(cursor)
     if q and offset>value('LIBRARY_SEARCH_CANDIDATES'):raise HTTPException(422,'素材检索分页游标无效，请重新搜索')
     if q:
+        from shared.material_search import SearchReceiptError
         from shared.catalog_gate import gate,Busy
         try:
             with gate.acquire():item_ids=material_search.item_candidates(q,kind,readiness,page_size+1,offset)
+        except SearchReceiptError as error:
+            diagnostic_event('catalog.search_failed',error_code=error.failure.code,**exception_details(error))
+            raise HTTPException(503,error.failure,headers={'Retry-After':'5'}) from error
         except Busy as error:raise HTTPException(503,Failure('material_search_busy',str(error),
             'admission','请稍后重试当前检索',True),headers={'Retry-After':'1'}) from None
         except Exception as error:

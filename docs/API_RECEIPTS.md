@@ -75,3 +75,5 @@
 | api | DELETE | `/api/conversations/{cid}` | 200 | backend.deleteConversation | 同一对话 ID 及 deleting 才清草稿 |
 | gateway | GET | `/healthz` | 200 | - | 网关健康状态 |
 | gateway | POST | `/v1/models/{harness}/v1/{route:path}` | 200 | - | 内部模型调用，按实际上游状态、流结束和用量对账 |
+
+素材馆 /api/library/items 与 /api/studio/catalog 对异常检索回执返回 HTTP 503、Retry-After 5 和 material_search_receipt_invalid。展示具体原因，禁止将失败页转为空列表。正常零命中仍返回 200。

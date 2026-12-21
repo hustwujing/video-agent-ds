@@ -67,15 +67,19 @@ def catalog(q:str="",kind:str="all",cursor:str|None=None,page_size:int=0,uid: st
     size=bounds(page_size);offset=decode_int_cursor(cursor)[0] if cursor else 0
     if offset<0 or offset>value('LIBRARY_SEARCH_CANDIDATES'):raise HTTPException(422,'目录分页游标无效')
     if len(q)>200 or kind not in {"all","character","blueprint","with_audio"}:raise HTTPException(422,"目录筛选无效")
+    from shared.material_search import SearchReceiptError
+    from shared.error_diagnostics import exception_details, report as diagnostic_event
     from shared.catalog_gate import gate,Busy
     from shared.catalog_service import search
     try:
         with gate.acquire():result=asset_paths(search(q,[kind] if kind in {'character','blueprint'} else ['character'] if kind=='with_audio' else ['blueprint','character'],
                                                       {'has_audio':True} if kind=='with_audio' else {},size+1,offset,include_previews=True))
+    except SearchReceiptError as error:
+        diagnostic_event('catalog.search_failed',error_code=error.failure.code,**exception_details(error))
+        raise HTTPException(503,error.failure,headers={'Retry-After':'5'}) from error
     except Busy as error:raise HTTPException(503,Failure('material_search_busy',str(error),
         'admission','请稍后重试当前检索',True),headers={'Retry-After':'1'}) from None
     except Exception as error:
-        from shared.error_diagnostics import exception_details, report as diagnostic_event
         diagnostic_event('catalog.search_failed', **exception_details(error))
         raise HTTPException(503,Failure('material_search_unavailable','素材检索暂不可用，请稍后重试',
             'material_search','请稍后重试当前检索，无需修改关键词',True),headers={'Retry-After':'5'}) from error
