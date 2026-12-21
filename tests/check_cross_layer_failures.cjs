@@ -37,6 +37,22 @@ const {chromium}=require('playwright');
     assert(!text.includes('PRIVATE'));
    }
   }
+  const late=await page.evaluate(async()=>{
+   const tab=activeTab(),other=createTab(),messages=[];
+   S.tabs.push(other);
+   for(const method of ['stopReply','cancelJob']){
+    const original=BackendAdapter[method];
+    tab.runningTurn='turn';tab.jobs.set('job',{job_id:'job'});
+    BackendAdapter[method]=async()=>{S.activeTabId=other.id;throw new Error('未确认 · 排查编号 late-ref')};
+    try {
+     await performAction(method,method==='stopReply'?'turn':'job');
+     messages.push(document.querySelector('#toast').textContent);
+    } finally {BackendAdapter[method]=original;S.activeTabId=tab.id;}
+   }
+   return messages;
+  });
+  assert.match(late[0],/此前对话的停止回复.*late-ref/);
+  assert.match(late[1],/此前对话的取消任务.*late-ref/);
   assert.deepEqual(writes,[]);
   const primary={message:'处理环境创建失败',guidance:'请核对原任务',reference:'primary-ref',raw:'PRIVATE'};
   const secondary={message:'产物归档冲突',guidance:'请核对工作区',reference:'publish-ref'};
@@ -81,6 +97,19 @@ const {chromium}=require('playwright');
     if(id==='stop')assert(text.includes('已取消')&&!text.includes('任务失败'),text);
     assert(!text.includes('PRIVATE'));
    }
+   const clip=page.locator('[data-job-card="video_results"]');
+   await clip.locator('video').evaluate(node=>{
+    Object.defineProperty(node,'error',{value:{code:2,message:'PRIVATE'},configurable:true});
+    node.dispatchEvent(new Event('error'));
+    renderChatStream();
+   });
+   assert.match(await clip.innerText(),/视频.*网络/);
+   assert.doesNotMatch(await clip.innerText(),/PRIVATE/);
+   await clip.locator('video').evaluate(node=>{
+    Object.defineProperty(node,'error',{value:null,configurable:true});
+    node.dispatchEvent(new Event('loadedmetadata'));
+   });
+   assert.doesNotMatch(await clip.innerText(),/视频.*网络/);
    assert.doesNotMatch(await page.locator('[data-job-card="unmatched"]').innerText(),/部分产物已保留/);
    for(const group of ['design_results','video_results']){
     const card=page.locator('[data-job-card="'+group+'"]');
@@ -130,6 +159,6 @@ const {chromium}=require('playwright');
   assert.deepEqual({late:race.late,invalid:race.invalid.includes('missing-counts'),record:text.includes('a'.repeat(32)),
    trace:text.includes('b'.repeat(32)),safe:!text.includes('PRIVATE')},
    {late:'',invalid:true,record:true,trace:true,safe:true});
-  console.log('PASS: dual errors, cancellation, approval failure, three provider faults across reload, search failure, stale response, invalid page, one upload, no replay');
+  console.log('PASS: dual errors, cancellation, approval failure, five video/audio/music provider faults across reload, search failure, stale response, invalid page, one upload, no replay');
  } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

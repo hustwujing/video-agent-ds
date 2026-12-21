@@ -1474,7 +1474,9 @@ function renderMediaCardHtml(it) {
       }
       const key = `${it.id}|${idx}`;
       if (m.type === "video") {
-        return `<div class="video-box">${renderVideoPlayer(bust, {poster:m.poster})}</div>
+        return `<div class="generated-preview" data-attachment-id="${esc(m.asset_id || '')}">
+          <div class="video-box">${renderVideoPlayer(bust, {poster:m.poster})}</div>
+          <p class="attachment-error" role="status" ${m.previewError ? '' : 'hidden'}>${esc(m.previewError || '')}</p></div>
           <div class="line"><b>${esc(m.label || "生成视频")}</b><span class="media-file-actions">${B("previewChatMedia", "全屏" + I("right"), "detail-link", key)}${B("citeChatMedia", "引用", "chip", key)}${download}</span></div>`;
       }
       if (m.type !== "image") {
@@ -4727,7 +4729,9 @@ case "newChat": {
         try {
           const result = await BackendAdapter.stopReply(tab.id, v);
           if (activeTab() === tab) showToast(cancellationMessages[result.status]);
-        } catch (error) { showToast(error.message); }
+        } catch (error) {
+          showToast(activeTab() === tab ? error.message : "此前对话的停止回复请求 · " + error.message, 6500);
+        }
       }
       return;
 
@@ -4736,7 +4740,9 @@ case "newChat": {
         try {
           const result = await BackendAdapter.cancelJob(tab.id, v);
           if (activeTab() === tab) showToast(cancellationMessages[result.status]);
-        } catch (error) { showToast(error.message); }
+        } catch (error) {
+          showToast(activeTab() === tab ? error.message : "此前对话的取消任务请求 · " + error.message, 6500);
+        }
       }
       return;
 
@@ -4806,20 +4812,37 @@ case "newChat": {
 }
 
 /* ─── Global Event Bindings ──────────────────────────────────────────────── */
+function mediaPreviewFailure(media) {
+  if (media instanceof HTMLImageElement) return "图片未能加载，请重新打开预览。";
+  const type = media instanceof HTMLAudioElement ? "音频" : "视频";
+  return type + ({
+    1: "加载中止，请重新打开预览。",
+    2: "读取时发生网络错误，请检查网络后重新打开。",
+    3: "解码失败，请尝试使用其他播放器。",
+    4: "来源不可用或格式不受支持，请核对文件和播放格式。",
+  }[media.error?.code] || "播放失败，请重新打开预览。");
+}
+
+function updatePreviewError(media, message) {
+  const holder = media.closest('.attachment-card,.fullpreview,.generated-preview');
+  const note = holder?.querySelector('.attachment-error');
+  if (!note || !media.isConnected || (!message && note.hidden)) return;
+  note.textContent = message;
+  note.hidden = !message;
+  const asset = findChatAttachment(activeTab(), holder.dataset.attachmentId);
+  if (asset) asset.previewError = message;
+  if (holder.classList.contains('fullpreview') && S.modal?.type === 'preview') S.modal.mediaError = message;
+}
+
 function bindEvents() {
+  document.addEventListener('loadedmetadata', event => {
+    const media = event.target;
+    if (media instanceof HTMLMediaElement && !media.error) updatePreviewError(media, "");
+  }, true);
   document.addEventListener('error',event=>{
     const media=event.target;
-    const holder=media?.closest?.('.attachment-card,.fullpreview');
-    if(holder && media.isConnected && (media instanceof HTMLMediaElement || media instanceof HTMLImageElement)){
-      const note=holder.querySelector('.attachment-error');
-      if(note){
-        note.textContent=media instanceof HTMLImageElement ? '图片未能加载，请重新打开预览或下载查看。'
-          : ({2:'媒体读取失败，请检查网络后重新打开。',3:'当前浏览器无法解码此文件，可下载后播放。',4:'当前浏览器无法播放此格式，可下载后播放。'}[media.error?.code] || '媒体播放失败，请重新打开或下载查看。');
-        const asset=findChatAttachment(activeTab(),holder.dataset.attachmentId);
-        if(asset)asset.previewError=note.textContent;
-        if(holder.classList.contains('fullpreview') && S.modal?.type==='preview')S.modal.mediaError=note.textContent;
-        note.hidden=false;
-      }
+    if (media instanceof HTMLMediaElement || media instanceof HTMLImageElement) {
+      updatePreviewError(media, mediaPreviewFailure(media));
     }
     const image=event.target;
     if (!(image instanceof HTMLImageElement) || !image.dataset.imageEntry || !image.isConnected) return;

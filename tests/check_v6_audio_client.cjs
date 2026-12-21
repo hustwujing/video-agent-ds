@@ -44,6 +44,17 @@ for(let i=44;i<wav.length;i+=2)wav.writeInt16LE(Math.round(1000*Math.sin((i-44)*
   await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide')));
   assert(await page.evaluate(()=>thirdVoice.paused),'page exit left voice playing');
   for(const width of [320,390]){await page.setViewportSize({width,height:700});assert(await page.locator('.avatar-grid').evaluate(n=>n.scrollWidth<=n.clientWidth),'audio overflows mobile grid')}
+  await audio.nth(1).evaluate(node=>{
+   Object.defineProperty(node,'error',{value:{code:3,message:'PRIVATE'}});
+   node.dispatchEvent(new Event('error'));
+  });
+  const reason=await page.locator('.image-load-error').innerText({timeout:2000});
+  assert.match(reason,/音频.*解码/);
+  assert.doesNotMatch(reason,/PRIVATE/);
+  const before=requests;
+  await page.click('[data-a="interactionRetryMedia"]');
+  assert.equal(await audio.count(),2);
+  assert.equal(requests,before,'manual reset autoplayed audio');
   assert.deepEqual(errors,[]);
   console.log('PASS: no audio preload; real WAV play, single active voice, stable refresh, revision stops/no replay, page exit, mobile');
  }finally{await browser.close()}

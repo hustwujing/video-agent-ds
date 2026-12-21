@@ -36,7 +36,7 @@ def http_fixtures():
                 for name,r in [('upload',upload),('search',search)]}
 
 
-def generate(case):
+def generate(case, kind='video'):
     accepted=case=='accepted'
     reply={'ok':False,'error':{'code':'UPSTREAM_ERROR','http_status':429,'message':'PRIVATE',
                                'details':{'backend_code':'VIDEO_QUEUE_FULL'} if case=='full' else {}}}
@@ -45,9 +45,9 @@ def generate(case):
         previous=dict(state='accepted',task_id='owned-task',project_id=None,receipt='{}')
         reply=dict(ok=True,data=dict(task_id='owned-task',status='failed',error_code='CONTENT_POLICY'))
     runner=MagicMock(return_value=reply)
-    job=dict(id=case,conversation_id='owned',turn_id='turn',kind='run_generation',run_id=None)
+    job=dict(id=case if kind=='video' else kind+'-'+case,conversation_id='owned',turn_id='turn',kind='run_generation',run_id=None)
     def invoke(row):
-        return provider._submit_or_collect(job,'key','video','one',
+        return provider._submit_or_collect(job,'key',kind,'one',
             ['updream','generate','--wait','--idempotency-key','key'],None,runner,row,None,{})
     with patch.object(provider,'persist_receipt') as saved, patch.object(media,'progress'):
         failure=media_failure(invoke(previous),'run_generation')
@@ -116,8 +116,9 @@ if __name__=='__main__':
     with patch.object(telemetry,'event') as log,telemetry.bind(trace_id='b'*32):
         result=http_fixtures()
         result['events']=[generate(case) for case in ('full','unknown','accepted')]
+        result['events'].extend(generate('accepted', kind) for kind in ('audio','music'))
         result['turns']=list(failed_turns())
         names=[c.args[0] for c in log.call_args_list]
-        assert names.count('provider.submit.start')==2 and names.count('job.result.prepared')==3
+        assert names.count('provider.submit.start')==2 and names.count('job.result.prepared')==5
         assert 'catalog.search_failed' in names and 'library.upload.failed' in names
         print(json.dumps(result,ensure_ascii=False))

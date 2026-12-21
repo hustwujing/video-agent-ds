@@ -46,6 +46,17 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
     assert.equal(requests.length,1);
     assert.match(requests[0].request_id,/^[a-f0-9]{32}$/);
     assert(await page.evaluate(cid => !!JSON.parse(localStorage.getItem('xiaobai:interaction:'+cid)).pending,cid));
+    const timedOut=await page.evaluate(async()=>{
+      const original=window.fetch;
+      window.fetch=async()=>{throw new DOMException('PRIVATE','TimeoutError')};
+      try {
+        const tab=activeTab();
+        await sendInteraction(tab,tab.interactions.values().next().value);
+        return JSON.parse(localStorage.getItem('xiaobai:interaction:'+tab.id)).pending;
+      } finally {window.fetch=original;}
+    });
+    assert.deepEqual(timedOut,requests[0]);
+    assert.match(await page.locator('.interaction-error').innerText(),/超时.*未确认.*保留/);
     // Reload while delivery is unknown: preserve draft and exact request ID.
     await page.reload(); await page.waitForFunction(() => activeTab()?.lastSyncedAt);
     await page.evaluate(card => applyStudioEvent(activeTab(),{seq:1,kind:'interaction.required',payload:card}),card);

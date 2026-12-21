@@ -14,10 +14,10 @@
 | S08 | 视频解析 | 原片不可用、分析失败、归档缺失 → 区分需补素材与模型异常 | check_video_analysis_worker.py | 部分 |
 | S09 | 图片生成 | 并发部分失败、依赖阻断 → 保留成功图，指出阻断项 | check_image_dependencies.py | 部分 |
 | S10 | 视频生成 | 队满、额度不足、未知、受理后拒绝 → 展示具体原因与核对建议 | check_cross_layer_failures.cjs | 部分 |
-| S11 | 音频生成 | 配音、音乐、音效拒绝或超时 → 区分资源和受理状态 | check_provider_outcomes.py | 待审 |
+| S11 | 音频生成 | 配音、音乐、音效拒绝或超时 → 区分资源和受理状态 | test_provider_error_contracts.py | 部分 |
 | S12 | 沙箱剪辑 | 创建、执行、产物发布、清理失败 → 同时展示主因与不同的附加异常 | check_cross_layer_failures.cjs | 部分 |
 | S13 | 确认与交互 | 确认后导演失败、拒绝、重复确认、规格错误 → 原卡对应原轮次 | check_cross_layer_failures.cjs | 部分 |
-| S14 | 预览与下载 | 失效、损坏、下载中断 → 区分资源与生成失败，保留产物 | check_chat_file_previews.cjs | 待审 |
+| S14 | 预览与下载 | 失效、损坏、下载中断 → 区分资源与生成失败，保留产物 | check_chat_file_previews.cjs | 部分 |
 | S15 | 取消与恢复 | 取消竞争、租约过期、重启、迟到事件 → 终态准确，附带异常仍可见 | check_cross_layer_failures.cjs | 部分 |
 
 ## 证据与剩余边界
@@ -40,3 +40,11 @@
 - S07 在 check_v6_reference_message_client.cjs 验证检索不完整、真实空结果、缺失公开提示、编号、取消和失败的区别，检查历史和手机宽度。未请求真实搜索服务。
 - S08 使用 check_video_analysis_worker.py 核对无原片、取消、迟到准备结果、原件变化和归档恢复，浏览器核对需补素材与失败的区别。模型和媒体来源隔离，未验证真实供应商链路。
 - S09、S10 使用 check_image_dependencies.py、check_provider_outcomes.py 检查兄弟节点、依赖失败、原请求和拒绝。check_cross_layer_failures.cjs 注入部分图像或视频已完成的失败事件，检查原错误、匹配的下载入口、无匹配时不声称有产物、刷新不重提。下载字节由 run_v6_browser_contracts.py delivery_links 使用独立文件验证。真实付费、重新登录和端到端事件关联仍待验证。
+
+## S11 至 S15 的隔离证据
+
+- S11 使用 test_provider_error_contracts.py、check_cross_layer_failures.cjs。音频、音乐受理后查询失败和原回执重放经过供应商分类与事件发布，刷新后保留公开原因、建议、编号。check_v6_audio_client.cjs 使用本地 WAV 试听和解码错误注入，手动恢复不自动播放。未实际合成付费音频。
+- S12 使用 test_sandbox_failure_semantics.py 验证执行失败、发布竞争、旧修订和重复提交保护。浏览器双重错误从事件入口注入，尚未串联真实云沙箱清理到 UI。
+- S13 使用 check_v4_interactions_client.cjs 验证选择卡超时保留请求、用户手动恢复使用相同身份、旧事件不能覆盖新修订。未模拟跨设备恢复。
+- S14 使用 run_v6_browser_contracts.py 的 chat_file_previews、library_preview_scope、delivery_links 检查真实本地文件、下载字节和预览归属。check_cross_layer_failures.cjs 验证生成视频网络错误、重绘和元数据恢复。浏览器媒体事件不能证明具体 HTTP 拒绝原因。尚未覆盖真实对象存储中途断流。
+- S15 使用 check_cancel_result_contract.py、check_generation_cancellation.py 验证并发取消、已完成、过期租约和接管。check_cross_layer_failures.cjs 在适配器注入切换对话后的迟到错误，区分停止回复与取消任务。仍需覆盖真实断连重启和跨页恢复。

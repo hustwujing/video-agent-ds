@@ -274,7 +274,7 @@ function renderInteractionCard(tab, card, readOnly = false) {
       if (!src) return '';
       const key = card.id + '|' + index + '|' + mediaIndex;
       if (item.kind === 'source') return `<a href="${esc(src)}" target="_blank" rel="noopener noreferrer">查看原视频 ↗</a>`;
-      if (draft.failedMedia?.[key] === src) return `<div class="image-load-error" role="status">预览暂时未能加载 ${B('interactionRetryMedia', '重新加载', 'chip', key)}</div>`;
+      if (draft.failedMedia?.[key]?.src === src) return `<div class="image-load-error" role="status">${esc(draft.failedMedia[key].message)} ${B('interactionRetryMedia', '重新加载', 'chip', key)}</div>`;
       const retry = draft.mediaRetries?.[key];
       const url = new URL(src); if (retry && url.origin === location.origin) url.searchParams.set('preview_retry', retry);
       const data = `data-interaction-media="${esc(key)}" data-media-source="${esc(src)}"`;
@@ -347,7 +347,8 @@ async function sendInteraction(tab, card, action, selected = []) {
     void syncLiveHistory(tab).catch(() => {});
     // BackendAdapter.json schedules the one shared observer wake after POST.
   } catch (error) {
-    draft.error = error.message;
+    draft.error = error.name === 'TimeoutError'
+      ? '提交选择超时，受理结果尚未确认。已保留原选择，请先核对当前对话。' : error.message;
     draft.rejected = [400, 404, 409, 422].includes(error.status);
     if (draft.rejected) void syncLiveHistory(tab).catch(() => {});
     // Unknown delivery retains the exact request. Even explicit rejections
@@ -502,11 +503,11 @@ document.addEventListener('change', async event => {
 
 document.addEventListener('error', event => {
   const key = event.target.dataset?.interactionMedia;
-  if (!key || typeof activeTab !== 'function') return;
+  if (!key || !event.target.isConnected || typeof activeTab !== 'function') return;
   const tab = activeTab();
   const card = (tab?.historyView?.interactions || tab?.interactions)?.get(key.split('|')[0]); if (!card) return;
   const draft = interactionDraft(tab, card);
-  (draft.failedMedia ||= {})[key] = event.target.dataset.mediaSource;
+  (draft.failedMedia ||= {})[key] = {src:event.target.dataset.mediaSource, message:mediaPreviewFailure(event.target)};
   renderStudioEvents(tab);
 }, true);
 
