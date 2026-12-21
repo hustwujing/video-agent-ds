@@ -254,7 +254,7 @@ class MediaClaim(QueueProcessMixin, unittest.TestCase):
             with patch.object(cur,'execute',record),patch.dict(os.environ,{'XIAOBAI_QUEUE_OWNER_LIMIT':'1'}):
                 with self.assertRaises(admission.Overloaded) as caught:admission.check(cur,'editing',owner)
                 self.assertEqual(caught.exception.status,429)
-            self.assertEqual(len(queries),2);self.assertTrue(all('JOIN' not in sql and 'queue_admission_usage' in sql for sql in queries))
+            self.assertEqual(len(queries),1);self.assertTrue(all('JOIN' not in sql and 'queue_admission_usage' in sql for sql in queries))
 
     def test_independent_connections_preserve_owner_and_sandbox_limits(self):
         owners=[self.owner() for _ in range(5)]

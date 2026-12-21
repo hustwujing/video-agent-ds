@@ -44,7 +44,7 @@ class AdmissionAudit(unittest.TestCase):
         jid=self.job('image_search');self.focus()
         with db.tx() as cur:
             cur.execute('SELECT owner_id FROM media_jobs WHERE id=%s',(jid,));owner=cur.fetchone()['owner_id']
-            cur.execute("UPDATE queue_admission_usage SET active_count=active_count+2 WHERE category='discovery' AND owner_id=''")
+            cur.execute("UPDATE queue_admission_usage SET active_count=active_count+2 WHERE category='discovery' AND owner_id='#00'")
             cur.execute("INSERT INTO media_admission(resource) VALUES('queue_corrupt:discovery')")
         with patch.object(audit.obs,'event') as event:
             self.assertTrue(audit.tick())
@@ -55,7 +55,7 @@ class AdmissionAudit(unittest.TestCase):
         self.assertFalse(event.call_args.kwargs['admission_blocked'])
         with db.tx() as cur:
             admission.check(cur,'discovery',owner)
-            cur.execute("SELECT active_count FROM queue_admission_usage WHERE category='discovery' AND owner_id=''")
+            cur.execute("SELECT SUM(active_count) AS active_count FROM queue_admission_usage WHERE category='discovery' AND owner_id LIKE '#%'")
             self.assertEqual(cur.fetchone()['active_count'],3)
             cur.execute("SELECT resource FROM media_admission WHERE resource='queue_corrupt:discovery'")
             self.assertIsNotNone(cur.fetchone())

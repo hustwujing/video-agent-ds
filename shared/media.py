@@ -274,15 +274,15 @@ def submit(cid, lease, turn, kind, selected, args, *, analysis_operation=None):
             from .materials import release
             release(cur,'approval',approval['id'])
         from .admission import check
-        check(cur, media_queue.category(kind,generation_domain), row["owner_id"])
+        bucket = check(cur, media_queue.category(kind,generation_domain), row["owner_id"])
         context=workflow.link(cur,cid,turn)
         if kind == 'agent_edit':
             from .task_sources import capture
             args['user_request'] = capture(cur, cid, context['root_turn_id'])
         wait_seconds=configured('QUEUE_' + media_queue.category(kind,generation_domain).upper() + '_MAX_WAIT_SECONDS')
-        cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,generation_domain,dedupe_key,payload,draft_workspace,trace_id,root_turn_id,root_queued_at,queue_deadline,created_at) "
-                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(6)+INTERVAL %s SECOND,NOW(6))",
-                    (jid, cid, row["owner_id"], turn, selected or "", kind, generation_domain, key, db.encode(args), row["workspace"],
+        cur.execute("INSERT INTO media_jobs(admission_bucket,id,conversation_id,owner_id,turn_id,run_id,kind,generation_domain,dedupe_key,payload,draft_workspace,trace_id,root_turn_id,root_queued_at,queue_deadline,created_at) "
+                    "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(6)+INTERVAL %s SECOND,NOW(6))",
+                    (bucket, jid, cid, row["owner_id"], turn, selected or "", kind, generation_domain, key, db.encode(args), row["workspace"],
                      obs.trace_id() or db.ident(),context['root_turn_id'],context['root_queued_at'],wait_seconds))
         cur.execute('SELECT id,owner_id,kind,generation_domain,status,next_at,queue_deadline FROM media_jobs WHERE id=%s AND is_deleted=0',(jid,));media_queue.enqueue(cur,cur.fetchone())
         if candidate:

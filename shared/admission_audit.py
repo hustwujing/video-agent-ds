@@ -4,6 +4,7 @@ import time
 from collections import Counter
 
 from . import db, telemetry as obs
+from .quota_buckets import ADMISSION, WIDTH
 from .errors import safe_reason
 from .runtime_config import value
 
@@ -24,38 +25,40 @@ def read_category(cur, category, result):
     limit = AUDIT_MAX_ACTIVE
     expected = Counter()
     hint = '/*+ MAX_EXECUTION_TIME(' + str(value('ADMISSION_AUDIT_QUERY_MS')) + ') */ '
-    result.update(phase='tasks', active_limit=limit, counter_limit=limit+1)
+    result.update(phase='tasks', active_limit=limit, counter_limit=limit+WIDTH)
     if category != 'invalid':
         if category == 'dialogue':
             # Exact leading-key ranges avoid an optimizer choice to scan the
             # entire covering index for the two IN predicates. UNION ALL streams
             # disjoint ranges into one globally bounded derived table.
-            branches = ["SELECT owner_id FROM turns FORCE INDEX(ix_turn_queue) "
+            branches = ["SELECT owner_id,admission_bucket FROM turns FORCE INDEX(ix_turn_queue) "
                         "WHERE is_deleted=0 AND status='"+status+"' AND source='"+source+"'"
                         for status in ('queued', 'running')
                         for source in ('user', 'studio', 'copy', 'approval', 'interaction')]
             active = ' UNION ALL '.join(branches)+' LIMIT %s'
             params = (limit+1,)
         else:
-            active = "SELECT owner_id FROM media_jobs FORCE INDEX(ix_media_admission_age) " \
+            active = "SELECT owner_id,admission_bucket FROM media_jobs FORCE INDEX(ix_media_admission_age) " \
                      "WHERE is_deleted=0 AND status IN ('queued','running') AND admission_category=%s LIMIT %s"
             params = (category, limit+1)
-        cur.execute('SELECT '+hint+'owner_id,COUNT(*) AS n FROM ('+active+
-                    ') AS bounded_active GROUP BY owner_id', params)
+        cur.execute('SELECT '+hint+'owner_id,admission_bucket,COUNT(*) AS n FROM ('+active+
+                    ') AS bounded_active GROUP BY owner_id,admission_bucket', params)
         for row in cur.fetchall():
-            expected[row['owner_id']] = row['n']
-            expected[''] += row['n']
-    result.update(task_count=int(expected['']), phase='counters')
+            if row['admission_bucket'] not in ADMISSION:
+                raise RuntimeError('Invalid task admission bucket')
+            expected[row['owner_id']] += row['n']
+            expected[row['admission_bucket']] += row['n']
+    result.update(task_count=sum(int(expected[b]) for b in ADMISSION), phase='counters')
     cur.execute('SELECT '+hint+'category,owner_id,active_count FROM queue_admission_usage '
                 'FORCE INDEX(idx_queue_admission_audit) '
-                'WHERE audit_category=%s AND active_count<>0 LIMIT %s', (category, limit+2))
+                'WHERE audit_category=%s AND active_count<>0 LIMIT %s', (category, limit+WIDTH+1))
     rows = cur.fetchall()
     result['checked_counter_rows'] = len(rows)
-    recorded = next((int(row['active_count']) for row in rows if row['owner_id'] == ''), 0)
+    recorded = sum(int(row['active_count']) for row in rows if row['owner_id'] in ADMISSION)
     if category != 'invalid':
         result.update(recorded_total=recorded, total_delta=recorded-result['task_count'])
     # A bounded prefix cannot establish totals or missing-owner facts.
-    if result['task_count'] > limit or len(rows) > limit+1:
+    if result['task_count'] > limit or len(rows) > limit+WIDTH or sum(row['owner_id'] not in ADMISSION for row in rows) > limit:
         result.update(reason_code='scan_limit', reason='活动任务或非零计数超过核查上限，数字为已读取下界，未完成核查',
                       totals_complete=False, recorded_total=None, total_delta=None)
         return result
@@ -65,7 +68,7 @@ def read_category(cur, category, result):
         result['mismatch_count'] += 1
         if len(result['differences']) < SAMPLE_LIMIT:
             result['differences'].append(dict(category=original_category, owner_id=owner,
-                scope='global' if owner == '' else 'account', actual=actual, recorded=recorded,
+                scope='global' if owner in ADMISSION else 'account', actual=actual, recorded=recorded,
                 delta=recorded-actual, reason=reason))
 
     for row in rows:

@@ -52,7 +52,7 @@ class DiscoveryQueue(unittest.TestCase):
                             [('discovery', db.ident()) for _ in range(40)])
         self.assertTrue(self.audit_result(None))
         with db.tx() as cur:
-            cur.execute("UPDATE queue_admission_usage SET active_count=active_count+1 WHERE category='discovery' AND owner_id=''")
+            cur.execute("UPDATE queue_admission_usage SET active_count=active_count+1 WHERE category='discovery' AND owner_id='#00'")
         self.assertFalse(self.audit_result('counter_mismatch'))
         with db.tx() as cur:
             cur.execute("SELECT resource FROM media_admission WHERE resource='queue_corrupt:discovery'")
@@ -133,7 +133,7 @@ class DiscoveryQueue(unittest.TestCase):
             self.assertEqual({r['id']: r['admission_category'] for r in cur.fetchall()}, expected)
             cur.execute('SELECT job_id,category FROM media_job_queue ORDER BY id LIMIT 6')
             self.assertEqual({r['job_id']: r['category'] for r in cur.fetchall()}, expected)
-            cur.execute("SELECT category,active_count FROM queue_admission_usage WHERE owner_id='' ORDER BY category LIMIT 5")
+            cur.execute("SELECT category,SUM(active_count) AS active_count FROM queue_admission_usage WHERE owner_id LIKE '#%' GROUP BY category ORDER BY category LIMIT 5")
             counts = {r['category']: r['active_count'] for r in cur.fetchall()}
             self.assertEqual({k: counts[k] for k in ('discovery', 'editing', 'generation')}, {'discovery': 2, 'editing': 2, 'generation': 1})
 
@@ -219,12 +219,12 @@ class DiscoveryQueue(unittest.TestCase):
                 self.assertEqual(self.observe('media.cancel', lambda:media.cancel(cur, cid, jid)), 'cancelled')
                 raise Rollback()
         with db.tx() as cur:
-            cur.execute("SELECT active_count FROM queue_admission_usage WHERE category='discovery' AND owner_id=''")
+            cur.execute("SELECT SUM(active_count) AS active_count FROM queue_admission_usage WHERE category='discovery' AND owner_id LIKE '#%'")
             self.assertEqual(cur.fetchone()['active_count'], 1)
             self.assertEqual(self.observe('media.cancel', lambda:media.cancel(cur, cid, jid)), 'cancelled')
             self.assertEqual(self.observe('media.cancel', lambda:media.cancel(cur, cid, jid)), 'cancelled')
         with db.tx() as cur:
-            cur.execute("SELECT active_count FROM queue_admission_usage WHERE category='discovery' AND owner_id=''")
+            cur.execute("SELECT SUM(active_count) AS active_count FROM queue_admission_usage WHERE category='discovery' AND owner_id LIKE '#%'")
             self.assertEqual(cur.fetchone()['active_count'], 0)
 
     @tracked_sql(0, [], 'media_slots.discovery')

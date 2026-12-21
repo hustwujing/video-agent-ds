@@ -215,16 +215,15 @@ def enqueue(cur, conversation_id, dedupe_key, source, payload, trace_id=None, *,
     if queue_class is None:
         from .priority_cache import queued_class
         queue_class, priority_reason = queued_class(conversation_id, owner_id)
-    if external:
-        admission.check(cur, "dialogue", owner_id)
+    bucket = admission.check(cur, "dialogue", owner_id) if external else "#00"
     turn_id = ident()
     from . import workflow
     parent=workflow.origin(cur,conversation_id,source,payload)
     context=workflow.link(cur,conversation_id,parent) if parent else {'root_turn_id':turn_id,'root_queued_at':None}
     changed = cur.execute(
-        "INSERT INTO turns (id,conversation_id,owner_id,dedupe_key,source,payload,trace_id,origin_turn_id,root_turn_id,root_queued_at,queue_class,priority_reason) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
+        "INSERT INTO turns (admission_bucket,id,conversation_id,owner_id,dedupe_key,source,payload,trace_id,origin_turn_id,root_turn_id,root_queued_at,queue_class,priority_reason) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s) "
         "ON DUPLICATE KEY UPDATE id=id",
-        (turn_id, conversation_id, owner_id, dedupe_key, source, encode(payload), trace_id or obs.trace_id() or ident(),parent,context['root_turn_id'],context.get('root_queued_at'),queue_class,priority_reason),
+        (bucket, turn_id, conversation_id, owner_id, dedupe_key, source, encode(payload), trace_id or obs.trace_id() or ident(),parent,context['root_turn_id'],context.get('root_queued_at'),queue_class,priority_reason),
     )
     cur.execute("SELECT id,source,payload,sequence_id,queue_class,UNIX_TIMESTAMP(created_at)*1000 AS queued_at FROM turns WHERE conversation_id=%s AND dedupe_key=%s AND is_deleted=0",(conversation_id,dedupe_key))
     turn=cur.fetchone()

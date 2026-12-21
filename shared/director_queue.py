@@ -166,22 +166,22 @@ def recover_expired(cur):
     cur.execute("UPDATE director_conversation_queue SET state='ready',lease_token=NULL,lease_until=NULL,mtime=NOW(6) WHERE id=%s", (queue['id'],))
     _owner_delta(cur, account['id'], ready=1, running=-1, priority=int(current['is_priority']))
     if not cur.execute("UPDATE director_queue_usage SET running_count=running_count-1,mtime=NOW(6) "
-                       "WHERE scope_key='global' AND is_deleted=0 AND running_count>=1"):
+                       "WHERE scope_key=%s AND is_deleted=0 AND running_count>=1", (current['run_bucket'],)):
         raise RuntimeError('Director global projection underflow')
     return True
 
 
 def start(cur, account, queue, lease, lease_until):
-    cur.execute("SELECT * FROM director_queue_usage WHERE scope_key='global' AND is_deleted=0 FOR UPDATE")
-    usage = cur.fetchone()
-    if usage['running_count'] >= value('CLUSTER_DIRECTOR_CONCURRENCY'):
+    from .quota_buckets import choose
+    bucket = choose(cur, None, queue['owner_id'], value('CLUSTER_DIRECTOR_CONCURRENCY'))
+    if bucket is None:
         return False
-    cur.execute("UPDATE director_conversation_queue SET state='running',lease_token=%s,lease_until=%s,mtime=NOW(6) "
-                "WHERE id=%s AND state='ready'", (lease, lease_until, queue['id']))
+    cur.execute("UPDATE director_conversation_queue SET state='running',run_bucket=%s,lease_token=%s,lease_until=%s,mtime=NOW(6) "
+                "WHERE id=%s AND state='ready'", (bucket, lease, lease_until, queue['id']))
     if not cur.rowcount:
         return False
     _owner_delta(cur, account['id'], ready=-1, running=1, priority=-int(queue['is_priority']), started=True)
-    cur.execute('UPDATE director_queue_usage SET running_count=running_count+1,mtime=NOW(6) WHERE id=%s', (usage['id'],))
+    cur.execute('UPDATE director_queue_usage SET running_count=running_count+1,mtime=NOW(6) WHERE scope_key=%s AND is_deleted=0', (bucket,))
     return True
 
 
@@ -205,7 +205,7 @@ def advance(cur, cid, owner_id, finished_turn):
     _owner_delta(cur, account['id'], ready=int(bool(next_turn))-int(was_ready), running=-int(was_running),
                  priority=int(bool(next_turn) and high)-int(was_ready and queue['is_priority']))
     if was_running and not cur.execute("UPDATE director_queue_usage SET running_count=running_count-1,mtime=NOW(6) "
-                                      "WHERE scope_key='global' AND is_deleted=0 AND running_count>=1"):
+                                      "WHERE scope_key=%s AND is_deleted=0 AND running_count>=1", (queue['run_bucket'],)):
         raise RuntimeError('Director global projection underflow')
 
 

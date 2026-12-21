@@ -63,8 +63,8 @@ class TurnAdmission(QueueProcessMixin, unittest.TestCase):
                 return execute(sql,args)
             with patch.object(cur,'execute',record),patch.dict(os.environ,{'XIAOBAI_QUEUE_OWNER_LIMIT':'100'}):admission.check(cur,'dialogue',uid)
             self.assertTrue(all('JOIN' not in sql and 'COUNT(*)' not in sql for sql,_ in captured))
-            cur.execute("SELECT owner_id,active_count FROM queue_admission_usage WHERE category='dialogue' AND owner_id IN ('',%s)",(uid,))
-            counts={r['owner_id']:r['active_count'] for r in cur.fetchall()}
+            cur.execute("SELECT IF(owner_id LIKE '#%%','',owner_id) AS scope_id,SUM(active_count) AS active_count FROM queue_admission_usage WHERE category='dialogue' AND (owner_id LIKE '#%%' OR owner_id=%s) GROUP BY scope_id",(uid,))
+            counts={r['scope_id']:r['active_count'] for r in cur.fetchall()}
             self.assertEqual(counts[''],expected['total']);self.assertEqual(counts[uid],expected['personal'])
             ages=[(sql,args) for sql,args in captured if 'MIN(created_at)' in sql];self.assertEqual(len(ages),1)
             for sql,args in ages:
@@ -126,7 +126,7 @@ class TurnAdmission(QueueProcessMixin, unittest.TestCase):
             resumed = self.queue_call('api.message', message, *requests[rejected[0]], uid)
             self.assertIsInstance(resumed, dict)
             with db.tx() as cur:
-                cur.execute("SELECT active_count FROM queue_admission_usage WHERE category='dialogue' AND owner_id IN ('',%s)", (uid,))
+                cur.execute("SELECT SUM(active_count) AS active_count FROM queue_admission_usage WHERE category='dialogue' AND (owner_id LIKE '#%%' OR owner_id=%s) GROUP BY IF(owner_id LIKE '#%%','',owner_id)", (uid,))
                 self.assertEqual([row['active_count'] for row in cur.fetchall()], [limit, limit])
                 cur.execute("SELECT COUNT(*) AS n FROM conversation_events WHERE kind='turn.queued'")
                 self.assertEqual(cur.fetchone()['n'], limit + 1)

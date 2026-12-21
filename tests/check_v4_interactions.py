@@ -49,7 +49,7 @@ class Interactions(unittest.TestCase):
             rows = cur.fetchall()
             self.assertEqual(len(rows), 1)
             self.assertEqual(db.decode(rows[0]['payload'])['selected'][0]['id'], 'a')
-            cur.execute("SELECT active_count FROM queue_admission_usage WHERE category='dialogue' AND owner_id='' LIMIT 1")
+            cur.execute("SELECT SUM(active_count) AS active_count FROM queue_admission_usage WHERE category='dialogue' AND owner_id LIKE '#%' LIMIT 1")
             self.assertEqual(cur.fetchone()['active_count'], 2)
 
     def test_concurrent_different_answers_only_one_wins(self):

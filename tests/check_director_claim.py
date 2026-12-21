@@ -26,7 +26,7 @@ class DirectorClaim(QueueProcessMixin, unittest.TestCase):
         with db.tx() as cur:
             for table in ('conversation_events','turns','conversations','owner_dispatch','accounts','director_conversation_queue','director_owner_queue'):
                 cur.execute('DELETE FROM '+table)
-            cur.execute("UPDATE director_queue_usage SET running_count=0,is_deleted=0 WHERE scope_key='global'")
+            cur.execute("UPDATE director_queue_usage SET running_count=0,is_deleted=0")
 
     def owner(self):
         uid=db.ident()
@@ -176,7 +176,7 @@ class DirectorClaim(QueueProcessMixin, unittest.TestCase):
         with ThreadPoolExecutor(max_workers=12) as pool:claimed=[row for row in pool.map(compete,range(12)) if row]
         self.assertEqual(len(claimed),3);self.assertEqual(len({row[0]['id'] for row in claimed}),3)
         with db.tx() as cur:
-            cur.execute("SELECT running_count FROM director_queue_usage WHERE scope_key='global'");self.assertEqual(cur.fetchone()['running_count'],3)
+            cur.execute("SELECT SUM(running_count) AS running_count FROM director_queue_usage WHERE is_deleted=0");self.assertEqual(cur.fetchone()['running_count'],3)
             cur.execute("SELECT conversation_id,COUNT(*) AS n FROM turns WHERE status='running' GROUP BY conversation_id");self.assertTrue(all(row['n']==1 for row in cur.fetchall()))
 
 

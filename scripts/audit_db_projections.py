@@ -69,11 +69,11 @@ def _audit(table):
     with offline_reader() as cur:
         cur.execute('SELECT NOW(6) AS observed_at');now=cur.fetchone()['observed_at']
         heads=table('heads');high_conversations=table('high');admission_counts=table('admission')
-        for turn in pages(cur,'turns','sequence_id,id,conversation_id,owner_id,source,status,created_at,queue_class',"is_deleted=0 AND status IN ('queued','running')",key='sequence_id'):
+        for turn in pages(cur,'turns','sequence_id,id,conversation_id,owner_id,admission_bucket,source,status,created_at,queue_class',"is_deleted=0 AND status IN ('queued','running')",key='sequence_id'):
             heads.setdefault(turn['conversation_id'],turn)
             if turn['queue_class']==1:high_conversations[turn['conversation_id']]=True
             if turn['source'] in {'user','studio','copy','approval','interaction'}:
-                for key in (('dialogue',''),('dialogue',turn['owner_id'])):
+                for key in (('dialogue',turn['admission_bucket']),('dialogue',turn['owner_id'])):
                     admission_counts[key]=admission_counts.get(key,0)+1
         conversations=table('conversations')
         for batch in batches(heads):
@@ -81,7 +81,9 @@ def _audit(table):
             cur.execute('SELECT id,owner_id,lease,lease_until,director_turn_id FROM conversations WHERE is_deleted=0 AND id IN ('+marks+')',batch)
             conversations.update({r['id']:r for r in cur.fetchall()})
         queues=table('queues')
-        for r in pages(cur,'director_conversation_queue','id,conversation_id,owner_id,head_turn_id,state,lease_token,lease_until,deadline,is_priority', 'is_deleted=0'):
+        from shared.quota_buckets import DIRECTOR
+        occupied=dict.fromkeys(DIRECTOR,0)
+        for r in pages(cur,'director_conversation_queue','id,conversation_id,owner_id,head_turn_id,state,run_bucket,lease_token,lease_until,deadline,is_priority', 'is_deleted=0'):
             queues[r['conversation_id']]=r
         ready=table('ready');running=table('running');priority_ready=table('priority')
         for cid,queue in queues.items():
@@ -98,6 +100,8 @@ def _audit(table):
             if queue['owner_id']!=conversation['owner_id'] or turn['owner_id']!=conversation['owner_id']:
                 issue('director_owner_mismatch',conversation_id=cid)
             if queue['state']=='running':
+                bucket=queue['run_bucket']
+                occupied[bucket]=occupied.get(bucket,0)+1
                 if turn['status']!='running':issue('running_projection_without_running_turn',conversation_id=cid)
                 if queue['lease_token']!=conversation['lease'] or queue['lease_until']!=conversation['lease_until']:
                     issue('director_lease_mismatch',conversation_id=cid)
@@ -122,10 +126,10 @@ def _audit(table):
             if uid not in owners:issue('queue_without_owner',owner_id=uid)
         for uid in running:
             if uid not in ready and uid not in owners:issue('queue_without_owner',owner_id=uid)
-        cur.execute("SELECT running_count FROM director_queue_usage WHERE scope_key='global' AND is_deleted=0")
-        usage=cur.fetchone()
-        if not usage or usage['running_count']!=sum(running.values()):issue('global_queue_count_mismatch')
-        jobs = pages(cur,'media_jobs','id,owner_id,conversation_id,kind,generation_domain',
+        cur.execute("SELECT scope_key,running_count FROM director_queue_usage WHERE is_deleted=0 LIMIT 17")
+        actual={r['scope_key']:r['running_count'] for r in cur.fetchall()}
+        if actual!=occupied:issue('global_queue_count_mismatch')
+        jobs = pages(cur,'media_jobs','id,owner_id,conversation_id,kind,generation_domain,admission_bucket',
                      "is_deleted=0 AND status IN ('queued','running')")
         for batch in batches(jobs):
             ids = sorted({job['conversation_id'] for job in batch})
@@ -134,7 +138,7 @@ def _audit(table):
             parents = {row['id']:row['owner_id'] for row in cur.fetchall()}
             for job in batch:
                 category=media_queue.category(job['kind'], job['generation_domain'])
-                for key in ((category,''),(category,job['owner_id'])):
+                for key in ((category,job['admission_bucket']),(category,job['owner_id'])):
                     admission_counts[key]=admission_counts.get(key,0)+1
                 if parents.get(job['conversation_id'])!=job['owner_id']:
                     issue('media_owner_mismatch',job_id=job['id'])

@@ -250,7 +250,7 @@ http {{ include /etc/nginx/mime.types; access_log off;
             assert cur.fetchone() is None
             cur.execute('SELECT id FROM media_jobs WHERE conversation_id=%s LIMIT 1', (fixture.cid,))
             assert cur.fetchone() is None, 'Browser confirmation unexpectedly generated media'
-            cur.execute('SELECT running_count FROM director_queue_usage WHERE scope_key=%s', ('global',))
+            cur.execute('SELECT SUM(running_count) AS running_count FROM director_queue_usage WHERE is_deleted=0')
             assert cur.fetchone()['running_count'] == 0
         report.update(status='checking', browser=json.loads((work/'browser-report.json').read_text()),
                       external_paid_submissions=storage.posts)

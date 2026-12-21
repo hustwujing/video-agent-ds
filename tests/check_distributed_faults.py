@@ -200,7 +200,7 @@ except Exception as error:
     elif mode=='read_turn':
         with db.tx() as cur:
             cur.execute('SELECT status FROM turns WHERE id=%s FOR UPDATE NOWAIT',(args[0],));status=cur.fetchone()['status']
-            cur.execute("SELECT active_count FROM queue_admission_usage WHERE category='dialogue' AND owner_id='' FOR UPDATE NOWAIT");count=cur.fetchone()['active_count']
+            cur.execute("SELECT SUM(active_count) AS active_count FROM queue_admission_usage WHERE category='dialogue' AND owner_id LIKE '#%' FOR UPDATE NOWAIT");count=cur.fetchone()['active_count']
         emit('read_turn',status=status,active_count=count)
     elif mode=='probe':
         emit('probe_ready')
@@ -307,8 +307,8 @@ class DistributedFaults(unittest.TestCase):
         with db.tx() as cur:
             cur.execute('SELECT id,status FROM turns WHERE conversation_id=%s',(cid,));states={r['id']:r['status'] for r in cur.fetchall()}
             self.assertEqual(states,{first:'interrupted',second:'completed'})
-            cur.execute("SELECT running_count FROM director_queue_usage WHERE scope_key='global'");self.assertEqual(cur.fetchone()['running_count'],0)
-            cur.execute("SELECT active_count FROM queue_admission_usage WHERE category='dialogue' AND owner_id=''");self.assertEqual(cur.fetchone()['active_count'],0)
+            cur.execute("SELECT SUM(running_count) AS running_count FROM director_queue_usage WHERE is_deleted=0");self.assertEqual(cur.fetchone()['running_count'],0)
+            cur.execute("SELECT SUM(active_count) AS active_count FROM queue_admission_usage WHERE category='dialogue' AND owner_id LIKE '#%'");self.assertEqual(cur.fetchone()['active_count'],0)
             cur.execute("SELECT turn_id,COUNT(*) AS n FROM conversation_events WHERE conversation_id=%s AND kind='turn.started' GROUP BY turn_id",(cid,))
             self.assertEqual({r['turn_id']:r['n'] for r in cur.fetchall()},{first:1,second:1})
 

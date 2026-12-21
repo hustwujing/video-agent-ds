@@ -134,6 +134,7 @@ CREATE TABLE IF NOT EXISTS conversations (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 
 CREATE TABLE IF NOT EXISTS turns (
+ admission_bucket VARCHAR(8) NOT NULL DEFAULT '#00' COMMENT '原始配额桶',
   id CHAR(32) NOT NULL, conversation_id CHAR(32) NOT NULL, owner_id CHAR(32) NOT NULL,
   dedupe_key VARCHAR(128) NOT NULL, source VARCHAR(24) NOT NULL, payload JSON NOT NULL,
   queue_class TINYINT NOT NULL DEFAULT 0 COMMENT '缓存判级0普通1优先', priority_reason VARCHAR(32) NOT NULL DEFAULT 'normal' COMMENT '缓存判级原因',
@@ -217,6 +218,7 @@ CREATE TABLE IF NOT EXISTS interaction_receipts (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='用户卡片操作的不可变幂等回执';
 
 CREATE TABLE IF NOT EXISTS media_jobs (
+ admission_bucket VARCHAR(8) NOT NULL DEFAULT '#00' COMMENT '原始配额桶',
   pk_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', id CHAR(32) NOT NULL, conversation_id CHAR(32) NOT NULL, owner_id CHAR(32) NOT NULL, turn_id CHAR(32) NOT NULL,
   run_id VARCHAR(80) NOT NULL, kind VARCHAR(24) NOT NULL, dedupe_key CHAR(64) NOT NULL,
   generation_domain VARCHAR(5) NOT NULL DEFAULT 'video' COMMENT 'run_generation 的固定媒体域 image/video，由已消费审批决定',
@@ -457,6 +459,7 @@ CREATE TABLE IF NOT EXISTS director_owner_queue (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='导演调度账号公平投影';
 
 CREATE TABLE IF NOT EXISTS director_conversation_queue (
+ run_bucket VARCHAR(8) NOT NULL DEFAULT 'run:00' COMMENT '原始配额桶',
  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',conversation_id CHAR(32) NOT NULL COMMENT '对话业务标识',owner_id CHAR(32) NOT NULL COMMENT '账号业务标识',
  is_priority TINYINT NOT NULL DEFAULT 0 COMMENT '会话有效类别',
  head_turn_id CHAR(32) NOT NULL COMMENT '当前队首 turn',head_sequence_id BIGINT NOT NULL COMMENT '队首全局顺序',state VARCHAR(16) NOT NULL DEFAULT 'ready' COMMENT 'ready/running',
@@ -474,7 +477,7 @@ CREATE TABLE IF NOT EXISTS director_queue_usage (
  PRIMARY KEY(id),
  UNIQUE KEY uk_director_usage(scope_key,is_deleted),KEY idx_director_usage_mtime(mtime)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='导演集群运行配额投影';
-INSERT IGNORE INTO director_queue_usage(scope_key) VALUES('global');
+INSERT IGNORE INTO director_queue_usage(scope_key) VALUES ('run:00'),('run:01'),('run:02'),('run:03'),('run:04'),('run:05'),('run:06'),('run:07'),('run:08'),('run:09'),('run:10'),('run:11'),('run:12'),('run:13'),('run:14'),('run:15');
 
 CREATE TABLE IF NOT EXISTS conversation_activity_state (
  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',conversation_id CHAR(32) NOT NULL COMMENT '对话业务标识',
@@ -571,7 +574,7 @@ CREATE TABLE IF NOT EXISTS sse_quota_usage (
 
 CREATE TABLE IF NOT EXISTS queue_admission_usage (
  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义主键',
- category VARCHAR(16) NOT NULL COMMENT 'dialogue/generation/editing/discovery',owner_id CHAR(32) NOT NULL DEFAULT '' COMMENT '空字符串表示分类全局',active_count BIGINT NOT NULL DEFAULT 0 COMMENT '事务触发器维护的活动任务数',
+ category VARCHAR(16) NOT NULL COMMENT 'dialogue/generation/editing/discovery',owner_id CHAR(32) NOT NULL DEFAULT '' COMMENT '账号或#00至#15分类桶',active_count BIGINT NOT NULL DEFAULT 0 COMMENT '事务触发器维护的活动任务数',
  is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '审计软删除标记，计数行保留复用',
  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '最后修改时间',
  PRIMARY KEY(id),UNIQUE KEY uk_queue_admission_scope(category,owner_id),
@@ -579,6 +582,12 @@ CREATE TABLE IF NOT EXISTS queue_admission_usage (
  KEY idx_queue_admission_audit(audit_category,active_count,category,owner_id),
  KEY idx_queue_admission_nonzero(active_count,category,owner_id)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='队列准入计数派生投影';
+
+INSERT IGNORE INTO queue_admission_usage(category,owner_id) VALUES ('dialogue','#00'),('dialogue','#01'),('dialogue','#02'),('dialogue','#03'),('dialogue','#04'),('dialogue','#05'),('dialogue','#06'),('dialogue','#07'),('dialogue','#08'),('dialogue','#09'),('dialogue','#10'),('dialogue','#11'),('dialogue','#12'),('dialogue','#13'),('dialogue','#14'),('dialogue','#15'),
+('generation','#00'),('generation','#01'),('generation','#02'),('generation','#03'),('generation','#04'),('generation','#05'),('generation','#06'),('generation','#07'),('generation','#08'),('generation','#09'),('generation','#10'),('generation','#11'),('generation','#12'),('generation','#13'),('generation','#14'),('generation','#15'),
+('image_generation','#00'),('image_generation','#01'),('image_generation','#02'),('image_generation','#03'),('image_generation','#04'),('image_generation','#05'),('image_generation','#06'),('image_generation','#07'),('image_generation','#08'),('image_generation','#09'),('image_generation','#10'),('image_generation','#11'),('image_generation','#12'),('image_generation','#13'),('image_generation','#14'),('image_generation','#15'),
+('editing','#00'),('editing','#01'),('editing','#02'),('editing','#03'),('editing','#04'),('editing','#05'),('editing','#06'),('editing','#07'),('editing','#08'),('editing','#09'),('editing','#10'),('editing','#11'),('editing','#12'),('editing','#13'),('editing','#14'),('editing','#15'),
+('discovery','#00'),('discovery','#01'),('discovery','#02'),('discovery','#03'),('discovery','#04'),('discovery','#05'),('discovery','#06'),('discovery','#07'),('discovery','#08'),('discovery','#09'),('discovery','#10'),('discovery','#11'),('discovery','#12'),('discovery','#13'),('discovery','#14'),('discovery','#15');
 
 CREATE TABLE IF NOT EXISTS admission_audit_control (
  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',
@@ -633,32 +642,32 @@ INSERT IGNORE INTO runtime_protocol_state(protocol,state) VALUES('v4','ready');
 
 CREATE TRIGGER IF NOT EXISTS queue_usage_turns_insert AFTER INSERT ON turns FOR EACH ROW
 INSERT INTO queue_admission_usage(category,owner_id,active_count)
-SELECT category,owner_id,SUM(delta) FROM (SELECT 'dialogue' category,'' owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running') AND NEW.source IN ('user','studio','copy','approval','interaction')) delta UNION ALL SELECT 'dialogue',NEW.owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running') AND NEW.source IN ('user','studio','copy','approval','interaction'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id
+SELECT category,owner_id,SUM(delta) FROM (SELECT 'dialogue' category,NEW.admission_bucket owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running') AND NEW.source IN ('user','studio','copy','approval','interaction')) delta UNION ALL SELECT 'dialogue',NEW.owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running') AND NEW.source IN ('user','studio','copy','approval','interaction'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id DESC
 ON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count);
 
 CREATE TRIGGER IF NOT EXISTS queue_usage_turns_update AFTER UPDATE ON turns FOR EACH ROW
 INSERT INTO queue_admission_usage(category,owner_id,active_count)
-SELECT category,owner_id,SUM(delta) FROM (SELECT 'dialogue' category,'' owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running') AND OLD.source IN ('user','studio','copy','approval','interaction')) delta UNION ALL SELECT 'dialogue',OLD.owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running') AND OLD.source IN ('user','studio','copy','approval','interaction')) UNION ALL SELECT 'dialogue','',(NEW.is_deleted=0 AND NEW.status IN ('queued','running') AND NEW.source IN ('user','studio','copy','approval','interaction')) UNION ALL SELECT 'dialogue',NEW.owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running') AND NEW.source IN ('user','studio','copy','approval','interaction'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id
+SELECT category,owner_id,SUM(delta) FROM (SELECT 'dialogue' category,OLD.admission_bucket owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running') AND OLD.source IN ('user','studio','copy','approval','interaction')) delta UNION ALL SELECT 'dialogue',OLD.owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running') AND OLD.source IN ('user','studio','copy','approval','interaction')) UNION ALL SELECT 'dialogue',NEW.admission_bucket,(NEW.is_deleted=0 AND NEW.status IN ('queued','running') AND NEW.source IN ('user','studio','copy','approval','interaction')) UNION ALL SELECT 'dialogue',NEW.owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running') AND NEW.source IN ('user','studio','copy','approval','interaction'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id DESC
 ON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count);
 
 CREATE TRIGGER IF NOT EXISTS queue_usage_turns_delete AFTER DELETE ON turns FOR EACH ROW
 INSERT INTO queue_admission_usage(category,owner_id,active_count)
-SELECT category,owner_id,SUM(delta) FROM (SELECT 'dialogue' category,'' owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running') AND OLD.source IN ('user','studio','copy','approval','interaction')) delta UNION ALL SELECT 'dialogue',OLD.owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running') AND OLD.source IN ('user','studio','copy','approval','interaction'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id
+SELECT category,owner_id,SUM(delta) FROM (SELECT 'dialogue' category,OLD.admission_bucket owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running') AND OLD.source IN ('user','studio','copy','approval','interaction')) delta UNION ALL SELECT 'dialogue',OLD.owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running') AND OLD.source IN ('user','studio','copy','approval','interaction'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id DESC
 ON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count);
 
 CREATE TRIGGER IF NOT EXISTS queue_usage_media_jobs_insert AFTER INSERT ON media_jobs FOR EACH ROW
 INSERT INTO queue_admission_usage(category,owner_id,active_count)
-SELECT category,owner_id,SUM(delta) FROM (SELECT NEW.admission_category category,'' owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running')) delta UNION ALL SELECT NEW.admission_category,NEW.owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id
+SELECT category,owner_id,SUM(delta) FROM (SELECT NEW.admission_category category,NEW.admission_bucket owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running')) delta UNION ALL SELECT NEW.admission_category,NEW.owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id DESC
 ON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count);
 
 CREATE TRIGGER IF NOT EXISTS queue_usage_media_jobs_update AFTER UPDATE ON media_jobs FOR EACH ROW
 INSERT INTO queue_admission_usage(category,owner_id,active_count)
-SELECT category,owner_id,SUM(delta) FROM (SELECT OLD.admission_category category,'' owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running')) delta UNION ALL SELECT OLD.admission_category,OLD.owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running')) UNION ALL SELECT NEW.admission_category,'',(NEW.is_deleted=0 AND NEW.status IN ('queued','running')) UNION ALL SELECT NEW.admission_category,NEW.owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id
+SELECT category,owner_id,SUM(delta) FROM (SELECT OLD.admission_category category,OLD.admission_bucket owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running')) delta UNION ALL SELECT OLD.admission_category,OLD.owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running')) UNION ALL SELECT NEW.admission_category,NEW.admission_bucket,(NEW.is_deleted=0 AND NEW.status IN ('queued','running')) UNION ALL SELECT NEW.admission_category,NEW.owner_id,(NEW.is_deleted=0 AND NEW.status IN ('queued','running'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id DESC
 ON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count);
 
 CREATE TRIGGER IF NOT EXISTS queue_usage_media_jobs_delete AFTER DELETE ON media_jobs FOR EACH ROW
 INSERT INTO queue_admission_usage(category,owner_id,active_count)
-SELECT category,owner_id,SUM(delta) FROM (SELECT OLD.admission_category category,'' owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running')) delta UNION ALL SELECT OLD.admission_category,OLD.owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id
+SELECT category,owner_id,SUM(delta) FROM (SELECT OLD.admission_category category,OLD.admission_bucket owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running')) delta UNION ALL SELECT OLD.admission_category,OLD.owner_id,-(OLD.is_deleted=0 AND OLD.status IN ('queued','running'))) changeset GROUP BY category,owner_id HAVING SUM(delta)<>0 ORDER BY category,owner_id DESC
 ON DUPLICATE KEY UPDATE active_count=active_count+VALUES(active_count);
 
 CREATE TRIGGER IF NOT EXISTS conversation_activity_turns_insert AFTER INSERT ON turns FOR EACH ROW

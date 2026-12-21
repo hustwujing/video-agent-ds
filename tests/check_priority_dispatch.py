@@ -459,7 +459,7 @@ class PriorityDispatch(unittest.TestCase):
         with patch('shared.db.connect',side_effect=AssertionError('expired activity penetrated SQL')):
             self.assertEqual(self.classification()[0],0)
         with db.tx() as cur:
-            cur.execute("SELECT running_count FROM director_queue_usage WHERE scope_key='global' AND is_deleted=0")
+            cur.execute("SELECT SUM(running_count) AS running_count FROM director_queue_usage WHERE is_deleted=0")
             self.assertEqual(cur.fetchone()['running_count'],1)
         turns.finish(conversation,turn)
 
@@ -471,7 +471,7 @@ class PriorityDispatch(unittest.TestCase):
             turns.finish(conversation,turn)
         with db.tx() as cur:
             cur.execute('SELECT status FROM turns WHERE id=%s',(tid,));self.assertEqual(cur.fetchone()['status'],'completed')
-            cur.execute("SELECT running_count FROM director_queue_usage WHERE scope_key='global' AND is_deleted=0")
+            cur.execute("SELECT SUM(running_count) AS running_count FROM director_queue_usage WHERE is_deleted=0")
             self.assertEqual(cur.fetchone()['running_count'],0)
 
     def test_http_only_cached_hints_classify_and_client_cannot_elevate(self):
@@ -551,7 +551,7 @@ class PriorityDispatch(unittest.TestCase):
             with self.assertRaises(db.LeaseLost):turns.finish(*old)
             turns.finish(conversation,turn)
             with db.tx() as cur:
-                cur.execute("SELECT running_count FROM director_queue_usage WHERE scope_key='global' AND is_deleted=0")
+                cur.execute("SELECT SUM(running_count) AS running_count FROM director_queue_usage WHERE is_deleted=0")
                 self.assertEqual(cur.fetchone()['running_count'],0)
                 cur.execute('SELECT ready_count,running_count,priority_ready_count FROM director_owner_queue WHERE owner_id=%s',(self.uid,))
                 self.assertEqual(cur.fetchone(),{'ready_count':0,'running_count':0,'priority_ready_count':0})
@@ -565,7 +565,7 @@ class PriorityDispatch(unittest.TestCase):
             winners=[(child,claim) for child,claim in children if claim]
             self.assertEqual(len(winners),1)
             with db.tx() as cur:
-                cur.execute("SELECT running_count FROM director_queue_usage WHERE scope_key='global' AND is_deleted=0")
+                cur.execute("SELECT SUM(running_count) AS running_count FROM director_queue_usage WHERE is_deleted=0")
                 self.assertEqual(cur.fetchone()['running_count'],1)
             for child,claim in children:
                 if claim:child.stdin.write('finish\n');child.stdin.flush()

@@ -175,7 +175,7 @@ class DirectorInboxFlow(OwnedRedis, lab.RealMySQL):
                             elapsed = time.monotonic() - started
                             self.assertTrue(all(not future.done() for future in futures))
                             with db.tx() as cur:
-                                cur.execute("SELECT running_count FROM director_queue_usage WHERE scope_key='global' AND is_deleted=0")
+                                cur.execute("SELECT SUM(running_count) AS running_count FROM director_queue_usage WHERE is_deleted=0")
                                 self.assertEqual(cur.fetchone()['running_count'], 12)
                         finally: Model.release.set()
                         for future in futures: future.result(timeout=15)
@@ -334,7 +334,7 @@ class DirectorInboxFlow(OwnedRedis, lab.RealMySQL):
             cur.execute('SELECT checkpoint,lease FROM conversations WHERE id=%s', (cid,))
             row = cur.fetchone(); self.assertEqual(bool(db.decode(row['checkpoint'])), not (lost_receipt or cancel or crash))
             self.assertIsNone(row['lease'])
-            cur.execute("SELECT running_count FROM director_queue_usage WHERE scope_key='global' AND is_deleted=0")
+            cur.execute("SELECT SUM(running_count) AS running_count FROM director_queue_usage WHERE is_deleted=0")
             self.assertEqual(cur.fetchone()['running_count'], 0)
             if lost_receipt or crash:
                 cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND kind='turn.failed' "

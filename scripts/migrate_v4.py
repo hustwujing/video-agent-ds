@@ -80,11 +80,11 @@ def rebuild_admission() -> None:
     with db.tx() as cur:
         cur.execute("UPDATE queue_admission_usage SET active_count=0 "
                     "WHERE category IN ('image_generation','generation','editing','discovery')")
-        for owner in ('owner_id', "''"):
+        for owner in ('owner_id', 'admission_bucket'):
             cur.execute('INSERT INTO queue_admission_usage(category,owner_id,active_count) '
                         'SELECT admission_category,' + owner + ',COUNT(*) FROM media_jobs '
                         "WHERE is_deleted=0 AND status IN ('queued','running') "
-                        'GROUP BY admission_category' + (',owner_id' if owner == 'owner_id' else '') +
+                        'GROUP BY admission_category,' + owner +
                         ' ON DUPLICATE KEY UPDATE active_count=VALUES(active_count)')
 
 

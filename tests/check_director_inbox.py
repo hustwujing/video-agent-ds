@@ -154,7 +154,7 @@ class InboxSQL(lab.RealMySQL):
             self.assertEqual(rejected.exception.status, 429)
             self.assertEqual(set(self.states(cid)), {turn['id'], child['id']})
             with db.tx() as cur:
-                cur.execute("SELECT running_count FROM director_queue_usage WHERE scope_key='global' AND is_deleted=0")
+                cur.execute("SELECT SUM(running_count) AS running_count FROM director_queue_usage WHERE is_deleted=0")
                 self.assertEqual(cur.fetchone()['running_count'], 1)
                 cur.execute("SELECT active_count FROM queue_admission_usage WHERE category='dialogue' AND owner_id=%s",
                             (conversation['owner_id'],))

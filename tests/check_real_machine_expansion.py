@@ -804,7 +804,7 @@ class DependencyFailureCases(RealMySQL):
             self.assertEqual(cur.fetchone()['is_deleted'],0,'read path removed historical evidence')
         with self.assertRaisesRegex(RuntimeError,'offline reconciliation'):
             with db.tx() as cur:
-                cur.execute("UPDATE queue_admission_usage SET active_count=-1 WHERE category='dialogue' AND owner_id=''")
+                cur.execute("UPDATE queue_admission_usage SET active_count=-1 WHERE category='dialogue' AND owner_id LIKE '#%'")
                 admission.check(cur,'dialogue',uid)
         with db.tx() as cur:admission.check(cur,'dialogue',uid)
 

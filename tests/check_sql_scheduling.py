@@ -107,7 +107,7 @@ class SchedulingSQL(RealMySQL):
             cur.execute('UPDATE director_conversation_queue SET lease_until=NOW(6)-INTERVAL 1 SECOND WHERE conversation_id=%s',(cid,))
         self.assertIsNone(turns.claim());self.assertEqual(self.status(tid),'interrupted')
         with db.tx() as cur:
-            cur.execute("SELECT running_count FROM director_queue_usage WHERE scope_key='global'");self.assertEqual(cur.fetchone()['running_count'],0)
+            cur.execute("SELECT SUM(running_count) AS running_count FROM director_queue_usage WHERE is_deleted=0");self.assertEqual(cur.fetchone()['running_count'],0)
 
     def test_media_renewal_after_expiry_probe_prevents_recovery(self):
         self.job();job=media.claim('editing',admission=True);self.expire(job);original=media_queue.poll

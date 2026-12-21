@@ -217,3 +217,7 @@ V6 研究候选在线批查固定 `idx_research_candidate_token`，最多 64 个
 创建和复制会话的回执按账号与请求键唯一，必须与业务同事务提交。重复键依赖 MySQL 实际改行数，连接不得开启 CLIENT_FOUND_ROWS。归档不得释放请求身份。清理任务按会话、归档标志和主键续页，供应商未决判断必须覆盖已归档的原单。媒体准入分活动状态探测，保持原会话锁和限额。
 
 工作区的生成列只供分页，路径前缀相同必须按完整路径核对顺序。维护脚本不得在 Python 中积累整库状态，离线临时库必须私有、限页、用完清理。报表以服务端有界输出和执行超时保护数据库。结构变更执行[离线迁移与验收](../../deploy/SQL_REMEDIATION_20261220.md)，未知结构禁止自动改写。
+
+## 准入计数的键
+
+queue_admission_usage 的 owner_id 保留 #00 至 #15，禁止真实账号使用 # 前缀。turns 和 media_jobs 持久化 admission_bucket，触发器按账号、桶顺序更新。director_conversation_queue 的 run_bucket 对应 director_queue_usage 的 run:00 至 run:15。旧空键和 global 停用。必须逐桶核账，禁止只比合计。见[迁移与边界](../../deploy/QUOTA_BUCKETS.md)。

@@ -302,6 +302,8 @@ def require_ready() -> None:
         verify_admission_audit(cur)
         verify_sql_bounds(cur)
         verify(cur, definitions)
+        from .quota_buckets import verify as verify_buckets
+        verify_buckets(cur)
         cur.execute("SELECT protocol,state FROM runtime_protocol_state WHERE protocol IN ('v4','research_selection_v1','reference_dispatch_v1','catalog_selection_v1','design_review_v1') AND is_deleted=0 LIMIT 5")
         states={row['protocol']:row['state'] for row in cur.fetchall()}
         if any(states.get(protocol)!='ready' for protocol in ('v4','research_selection_v1','reference_dispatch_v1','catalog_selection_v1','design_review_v1')):

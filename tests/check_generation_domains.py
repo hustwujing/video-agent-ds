@@ -189,8 +189,8 @@ class GenerationDomains(unittest.TestCase):
         with db.tx() as cur:
             self.assertEqual(media.cancel(cur, cid, image), 'cancelled')
             self.assertEqual(media.cancel(cur, cid, image), 'cancelled')
-            cur.execute("SELECT category,active_count FROM queue_admission_usage "
-                        "WHERE owner_id='' AND category IN ('image_generation','generation') LIMIT 2")
+            cur.execute("SELECT category,SUM(active_count) AS active_count FROM queue_admission_usage "
+                        "WHERE owner_id LIKE '#%' AND category IN ('image_generation','generation') GROUP BY category LIMIT 2")
             self.assertEqual({row['category']: row['active_count'] for row in cur.fetchall()},
                              {'image_generation': 0, 'generation': 1})
         self.assertIsNone(media.claim('image_generation', admission=True))
