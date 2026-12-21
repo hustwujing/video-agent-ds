@@ -10,6 +10,7 @@ from .auth import owner
 from .pagination import bounds,pack,encode_cursor,decode_cursor,decode_int_cursor,decode_time_cursor
 from .studio import media_response
 from shared import db,materials,material_search,telemetry as obs
+from shared import material_views
 from shared.storage_budget import require_space
 from shared.errors import Failure, OperationError
 from shared.error_diagnostics import exception_details, report as diagnostic_event
@@ -124,7 +125,7 @@ def listing(q:str='',kind:str='',readiness:str='',cursor:str|None=None,page_size
                 'material_search','请稍后重试当前检索，无需修改关键词',True),headers={'Retry-After':'5'}) from error
     with db.tx() as cur:
         admin=materials.is_admin(cur,uid)
-        fields='id AS row_id,item_key AS id,kind,slug,entity_id,title,description,tags,readiness,file_count,size_bytes,owner_id,revision,preview_ref,ctime AS created_at,mtime AS updated_at,created_by_name,last_uploaded_by'
+        fields='id AS row_id,item_key AS id,kind,slug,entity_id,title,description,tags,readiness,file_count,size_bytes,owner_id,revision,preview_ref,ctime AS created_at,mtime AS updated_at,created_by_name,last_uploaded_by,'+material_views.CLOUD_FIELD
         if item_ids:
             marks=','.join(['%s']*len(item_ids));cur.execute('SELECT '+fields+' FROM material_items WHERE is_deleted=0 AND id IN ('+marks+')',item_ids)
             fetched={row['row_id']:row for row in cur.fetchall()};raw_rows=[fetched[item_id] for item_id in item_ids if item_id in fetched]
@@ -140,7 +141,7 @@ def listing(q:str='',kind:str='',readiness:str='',cursor:str|None=None,page_size
         rows=[]
         for raw in raw_rows:
             row=materials.decode(raw);row['can_manage']=materials.can_manage(cur,row,uid)
-            row['preview_url']='./api/library/items/'+row['id']+'/preview' if row.pop('preview_ref') else None
+            row['preview_url']=material_views.preview_url(row['id'],row.pop('preview_ref'),row.pop('cloud_view'))
             for key in ('created_at','updated_at'):row[key]=row[key].isoformat()+'Z'
             row.pop('owner_id');row.pop('row_id');rows.append(row)
         cur.execute("SELECT current_revision,item_count,kind_counts FROM material_release_state WHERE scope_key='global' AND is_deleted=0");state=cur.fetchone()

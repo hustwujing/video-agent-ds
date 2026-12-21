@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1368,
-  "total_cases": 1429,
+  "new_cases": 1369,
+  "total_cases": 1430,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -68191,6 +68191,68 @@
             "max_count": 1,
             "expected_data": {
               "result_count": 0
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-INDEX-012",
+      "title": "work title cloud views and stable library pages",
+      "origin": "new",
+      "source": "real MySQL and exact owned Milvus collections with controlled faults",
+      "selector": "test_work_title_cloud_views_and_stable_library_pages",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/run_material_incremental_check.py",
+      "impacts": [
+        "source_todos",
+        "materials",
+        "catalog",
+        "mysql",
+        "milvus",
+        "recovery"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "test_work_title_cloud_views_and_stable_library_pages"
+      ],
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_INCREMENTAL"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_INCREMENTAL": "1"
+      },
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "milvus_alias_absent",
+            "phase": "milvus_lookup",
+            "injection_point": "test_work_title_cloud_views_and_stable_library_pages",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data": {
+              "result_count": 0,
+              "matched_count": 1
             }
           }
         ],

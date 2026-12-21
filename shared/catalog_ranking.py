@@ -908,6 +908,24 @@ def _alias_matches_with_boundary(alias_low: str, q_low: str, entity_type: str) -
     return False
 
 
+def _character_work(query: str, doc: dict[str, Any]) -> str:
+    """Require both an explicit work title and evidence linking it to this character."""
+    if doc["entity_type"] != "character":
+        return ""
+    match = re.fullmatch(r"(?:《([^《》]{2,80})》|([^《》]{2,80}?))(?:角色|人物)?", query)
+    if not match:
+        return ""
+    name = doc["title"].strip().lower()
+    work = match[1] or match[2]
+    if name.endswith((f"（{work}）", f"({work})")):
+        return work
+    if not any(f"《{work}》" in str(text).lower() for text in doc.get("trigger_scenarios") or ()):
+        return ""
+    if any(str(alias).strip().lower() in (work + name, name + work) for alias in doc.get("aliases") or ()):
+        return work
+    return ""
+
+
 def lexical(
     query: str,
     q_tokens: set[str],
@@ -990,6 +1008,13 @@ def lexical(
 
     # Saturating BM25 scaling into [0, 3.2)
     bm25_score = 3.2 * (bm25_raw / (bm25_raw + 3.6)) if bm25_raw > 0.0 else 0.0
+
+    # A short work name alone contributes only one rare token. Keep the
+    # generic precision gate unchanged and rank below a direct name match.
+    if not alias_hit and (work := _character_work(q_low, doc)):
+        alias_score = 2.4
+        alias_hit = True
+        reasons.append(f"命中角色所属作品《{work}》")
 
     # Precision gate for pure lexical non-alias recall
     if alias_hit:

@@ -360,4 +360,42 @@ class MaterialIncremental(unittest.TestCase):
                 self.assertEqual(len(calls),5)
 
 
+    def test_work_title_cloud_views_and_stable_library_pages(self):
+        from api import materials as library, studio
+        cards = {}
+        for i, name in enumerate(('海星', '松鼠', '雨燕')):
+            key = 'char_sky_' + str(i)
+            url = f'https://i1.hdslb.com/bfs/archive/poses/bird_{i}.png'
+            metadata = dict(canonical_name=name, aliases=['晴空'+name], asset_readiness='ready',
+                retrieval=dict(trigger_scenarios=['用户明确要求《晴空》中的角色']), views=[dict(cloud_asset_id=url)])
+            docs = materials.search_documents(dict(kind='character',title=name,entity_id=key,metadata=metadata))
+            item,_ = self.release(title=name,documents=docs,metadata=metadata)
+            with db.tx() as cur:
+                cur.execute('UPDATE material_items SET metadata=%s,entity_id=%s WHERE id=%s',(db.encode(metadata),key,item))
+            cards[key] = url
+        self.indexer.full_rebuild()
+        material_search._state_cache=None
+        query = '晴空'
+        result = catalog_service.search(query,['character'])['results']
+        self.assertEqual({row['id'] for row in result},set(cards))
+        for row in result:
+            self.assertTrue(row['has_ready_media'] and row['has_cloud_media'])
+            self.assertFalse(row.get('preview_url'))
+            detail,ident,version = catalog_service.get_located('character',row['id'])
+            pinned = catalog_service.get_version('character',row['id'],ident,version)
+            self.assertTrue(detail['has_ready_media'] and pinned['has_cloud_media'])
+        for listing,field in [(library.listing,'entity_id'),(studio.catalog,'id')]:
+            cursor = None
+            found = {}
+            for _ in range(3):
+                page = listing(q=query,kind='character',page_size=1,uid='0'*32,cursor=cursor)
+                row, = page['items']
+                self.assertNotIn(row[field],found)
+                found[row[field]] = row['preview_url']
+                self.assertNotIn('cloud_view',row)
+                cursor = page['next_cursor']
+            self.assertIsNone(cursor)
+            self.assertEqual(found,cards)
+
+
 if __name__=='__main__':unittest.main(verbosity=2)

@@ -225,3 +225,7 @@ queue_admission_usage 的 owner_id 保留 #00 至 #15，禁止真实账号使用
 ## 媒体执行配额
 
 media_queue_usage 和 media_resource_usage 必须使用业务范围加 bucket 的联合唯一键。media_jobs 持久化 execution_bucket、sandbox_bucket，重建和审计必须核对逐桶实际任务及终态待清理资源。已提交总数不得用于授权，跳锁错过空位时只允许一次至多 16 键的加锁复核。详见[SQL 边界和迁移](../../deploy/MEDIA_EXECUTION_BUCKETS.md)。
+
+## 角色视图投影
+
+素材馆沿用当前页的素材主键集合或列表复合索引，只额外投影不超过 2048 字节的默认云端图字段。工作台沿用原预览批读，导演检索仅在返回角色时按主键批读一次，最多为列表上限加一，导演工具本身最多返回 20 条。读取默认图、视图数量和清单内路径存在性，禁止将整包 metadata 或 file_index 送到调用方。版本不匹配或软删除时不补图。详情和历史绑定使用原不可变 descriptor，不追加逐项 SQL。上述查询均为无锁读，不改变事务、索引、引用或 Redis。

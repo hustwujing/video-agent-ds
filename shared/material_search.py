@@ -307,7 +307,9 @@ def hybrid_candidates(collection, query, where, output, wanted, deadline, group_
         if vector:
             vectors['dense'] = vector
     maximum = value('LIBRARY_SEARCH_SCAN_LIMIT')
-    window = min(maximum, max(100, wanted*2))
+    # Library cursors index a single bounded RRF ranking. Changing the ANN
+    # depth with each page moves rows across the cursor even on a static index.
+    window = min(maximum, max(100, wanted if group_by_item else wanted*2))
     scanned = 0
     while True:
         remaining = deadline-time.monotonic()
@@ -324,8 +326,8 @@ def hybrid_candidates(collection, query, where, output, wanted, deadline, group_
             requests.append(AnnSearchRequest(data=[vector],anns_field=field,
                 param={'metric_type':'IP', **({'params':{'ef':max(64,window)}} if field!='bm25f' else {})},
                 limit=window,expr=where))
-        fields = [*output,'concept','lsa']
-        if 'dense' in vectors:
+        fields = output if group_by_item else [*output,'concept','lsa']
+        if not group_by_item and 'dense' in vectors:
             fields.append('dense')
         result = client().hybrid_search(collection_name=collection,reqs=requests,ranker=RRFRanker(),
             limit=window,output_fields=fields,consistency_level='Strong',timeout=remaining)
@@ -333,6 +335,9 @@ def hybrid_candidates(collection, query, where, output, wanted, deadline, group_
         for hit in _rows(result):
             row = dict(hit.get('entity',hit))
             row['_milvus_score'] = float(hit.get('distance') or hit.get('score') or 0)
+            if group_by_item:
+                entities.append(row)
+                continue
             row['_concept_similarity'] = sum(a*b for a,b in zip(vectors['concept'],row.pop('concept',[])))
             row['_lsa_similarity'] = sum(a*b for a,b in zip(vectors['lsa'],row.pop('lsa',[])))
             if 'dense' in vectors:
@@ -347,6 +352,8 @@ def hybrid_candidates(collection, query, where, output, wanted, deadline, group_
                 accepted.append(entity)
         if len(accepted) >= wanted or len(entities) < window:
             selected = accepted[:wanted]
+            if group_by_item:
+                return selected  # Only fetch and verify the requested page below.
             fetch_payloads(collection, selected, deadline)
             for entity in selected:
                 if time.monotonic() >= deadline:
@@ -449,7 +456,10 @@ def candidates(query,entity_types=None,filters=None,limit=20,offset=0,group_by_i
     # current identity and hash before any result can leave this service.
     deadline=time.monotonic()+timeout();scan=0;accepted=[];seen=set()
     wanted=max(0,int(offset))+limit;maximum=value('LIBRARY_SEARCH_SCAN_LIMIT')
-    if wanted>maximum:raise ValueError('Material search offset exceeds scan budget')
+    if group_by_item and query.strip():
+        wanted=min(maximum,value('LIBRARY_SEARCH_CANDIDATES'))
+        if offset>=wanted:return []
+    elif wanted>maximum:raise ValueError('Material search offset exceeds scan budget')
     if query.strip():
         accepted = hybrid_candidates(collection,query[:1000],where,output,wanted,deadline,group_by_item)
     while not query.strip() and scan<maximum and len(accepted)<wanted:
@@ -466,14 +476,16 @@ def candidates(query,entity_types=None,filters=None,limit=20,offset=0,group_by_i
         if len(entities)<size:break
         if scan>=maximum and len(accepted)<wanted:
             raise RuntimeError('素材索引正在清理历史版本，请稍后重试')
-    entities=accepted[max(0,int(offset)):wanted]
-    if not query.strip():
+    start=max(0,int(offset))
+    entities=accepted[start:start+limit]
+    if group_by_item or not query.strip():
         fetch_payloads(collection,entities,deadline)
+    if not query.strip():
         entities.sort(key=lambda row:(-float(row.get('popularity',0)),row.get('doc_key','')))
     rows=[]
     for entity in entities:
         payload=dict(entity.get('payload') or {});payload['_material_item_id']=int(entity['item_id']);payload['_material_item_version']=int(entity['item_version'])
-        if query.strip():
+        if query.strip() and not group_by_item:
             payload['_shared_rank'] = entity['_shared_rank']
         payload['_milvus_score']=float(entity.get('_milvus_score') or 0);rows.append(payload)
     return rows
@@ -500,6 +512,9 @@ def get_document(entity_type,entity_id):
     descriptor=db.decode(row['descriptor'])
     document=next((dict(doc) for doc in descriptor.get('search_documents') or materials.search_documents(descriptor) if materials.document_key(doc)==key),None)
     if not document:raise KeyError(entity_id)
+    if entity_type=='character':
+        from .material_views import descriptor_flags
+        document.update(descriptor_flags(descriptor))
     return document,projection['item_id'],projection['item_version']
 
 

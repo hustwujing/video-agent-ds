@@ -3,19 +3,23 @@
 import sys
 from .settings import BUSINESS
 from .runtime_config import value
-from . import material_search
+from . import material_search, material_views
 from .catalog_results import Results
 
 if str(BUSINESS) not in sys.path:sys.path.insert(0,str(BUSINESS))
 from core.catalog import LocalCatalogProvider
 
 PREVIEW_SQL = ("SELECT id,item_key,current_version,"
-    "JSON_TYPE(JSON_EXTRACT(preview_ref,'$.ref'))='OBJECT' AS has_preview "
+    "JSON_TYPE(JSON_EXTRACT(preview_ref,'$.ref'))='OBJECT' AS has_preview," + material_views.VIEW_FIELDS + " "
     "FROM material_items WHERE id IN %s AND is_deleted=0 LIMIT %s")
 
 
 def add_preview_urls(rows,documents):
-    """Resolve only the returned page to existing public preview routes."""
+    """Resolve the returned page only. Director tools never receive preview URLs."""
+    _add_media(rows,documents,previews=True)
+
+
+def _add_media(rows,documents,*,previews=False):
     from . import db
     if len(rows)>value('LIST_MAX_PAGE_SIZE')+1:
         raise ValueError('Catalog preview page exceeds configured bound')
@@ -30,9 +34,15 @@ def add_preview_urls(rows,documents):
     for row in rows:
         identity=locations.get((row['entity_type'],row['id']))
         item=available.get(identity[0]) if identity else None
-        if item and item['has_preview'] and item['current_version']==identity[1]:
-            row['preview_local']=None
-            row['preview_url']='./api/library/items/'+item['item_key']+'/preview'
+        if not item or item['current_version']!=identity[1]:
+            continue
+        if row['entity_type']=='character' and item.get('view_count'):
+            row.update(material_views.media_flags(item['view_count'],item['local_view'],item['cloud_view']))
+        if previews:
+            url=material_views.preview_url(item['item_key'],item['has_preview'],item.get('cloud_view'))
+            if url:
+                row['preview_local']=None
+                row['preview_url']=url
 
 
 def add_slots(rows, documents):
@@ -89,7 +99,12 @@ def search(query,entity_types=None,filters=None,top_k=5,offset=0,*,include_previ
     signals={(doc['entity_type'],doc['id']):doc.pop('_shared_rank') for doc in docs if '_shared_rank' in doc}
     result=Results(docs,signals).search(query,entity_types=entity_types,filters=filters,top_k=top_k,offset=offset)
     if not query.strip():add_slots(result.get('results',[]),docs)
-    if include_previews:add_preview_urls(result.get('results',[]),docs)
+    if include_previews:
+        add_preview_urls(result.get('results',[]),docs)
+    else:
+        characters=[row for row in result.get('results',[]) if row['entity_type']=='character']
+        if characters:
+            _add_media(characters,docs)
     for row in result.get('results',[]):
         for key in tuple(row):
             if key.startswith('_material_'):row.pop(key,None)
@@ -116,7 +131,10 @@ def get_version(entity_type,item_key,item_id,item_version):
     if not row:raise KeyError(item_key)
     descriptor=db.decode(row['descriptor'])
     docs=descriptor.get('search_documents') or materials.search_documents(descriptor)
-    return LocalCatalogProvider(documents=docs).get(entity_type,item_key)
+    result=LocalCatalogProvider(documents=docs).get(entity_type,item_key)
+    if entity_type=='character':
+        result.update(material_views.descriptor_flags(descriptor))
+    return result
 
 
 def presets(category=None,after_id=0,limit=None):
