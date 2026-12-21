@@ -139,3 +139,7 @@ runner.read_events 分流读取 activity（工具活动）、issue（脚本诊�
 | Redis 优先级、导演、媒体、事件 | 提交后各通道独立，异常不改变受理，无自动重提。读取异常按普通级别且不查库 | check_priority_dispatch、test_infrastructure_errors |
 | 对象流 | 读取及完整性错误优先，关闭失败另记，单独关闭失败沿用存储错误处理 | test_infrastructure_errors |
 | HTTP 总期限与进程组 | 超时保留底层异常链，终止失败仍尝试强制回收。不得重放原外部调用 | check_external_http_deadlines、test_process_stream |
+
+## 跨模块反向复审 · 用户可见故障
+
+[后端夹具](../tests/browser_failure_fixtures.py)调用供应商回执处理、原身份恢复、媒体事件发布及素材 API。SQL 和外部执行器隔离。由 [Chromium 检查](../tests/check_cross_layer_failures.cjs) 消费生成结果，核对刷新后的卡片原文、指导、排查编号、上传记录编号、请求计数和迟到错误。覆盖队列满、无法确认受理、已受理后审核拒绝、检索回执缺失、旧错误迟到、页面字段缺失和上传结果未知。另用 check_provider_outcomes.py 验证隔离 SQL 与本地 CLI 的调用及恢复证据。浏览器夹具不代表外部服务可用性或实际扣费。

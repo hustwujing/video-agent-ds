@@ -92,3 +92,7 @@ lease.renew_failed 可按资源与数据库原码定位。lease.renew_recovered 
 共享数据库、Redis 通知、对象流、进程与 HTTP 超时涉及 API、导演、媒体、索引和网关。无新增 SQL、表、配置、Redis 键、重试或前端变更。运行 test_infrastructure_errors、隔离队列与优先级故障、进程组、回环 HTTP 和容量恢复检查。HTTP 成功夹具使用非空模型输出。
 
 核对六类在途和配置备份，停后台应用实例，按原配置恢复，兼容轮换 API。核对每类配置、入口和网关健康、索引只读检索及 SQL 事务。回退恢复备份文件并重新启动相关进程和轮换 API。infrastructure.operation_failed 结合 error_phase、suppressed 与异常链排查。priority.cache_update_failed 保留旧事件名。sql_close_after_commit 代表提交已确认，不手动重发。
+
+### 跨层复审与素材馆前端
+
+仅素材馆静态资源改变。发布前运行 check_cross_layer_failures.cjs、check_api_receipts.cjs、check_library_upload_wait.cjs、check_submission_errors.cjs 和隔离 check_provider_outcomes.py。跨层脚本使用项目 Python、Playwright 和仅回环 TEST_BASE，所有 API 请求由夹具接管。通过 publish_frontend.py 新建不可变目录后切换入口，检查 Nginx、页面缓存策略、CSP 与实际脚本字节，复跑浏览器验证。回退恢复旧入口根目录和配置，检查后重载，无需服务重启或迁移。

@@ -13,7 +13,7 @@ const bytes=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1
 const date=v=>v?new Date(v).toLocaleString('zh-CN',{hour12:false}):'—';
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function toast(text){$('#toast').textContent=text;$('#toast').classList.add('visible');setTimeout(()=>$('#toast').classList.remove('visible'),3000)}
-async function api(path,options={},attempt=0){
+async function api(path,options={},attempt=0,sequence=generation){
  const upload=options.method==='POST' && path.startsWith('uploads?');
  const remove=options.method==='DELETE' && path.startsWith('items/');
  const revision=body=>Number.isSafeInteger(body.revision)&&body.revision>0;
@@ -35,9 +35,15 @@ async function api(path,options={},attempt=0){
  }
  if(!r.ok){
   const error=await responseError(r);
-  if(error.canWait && path.startsWith('items?') && attempt<2){
+  const record=upload && r.headers.get('X-Upload-Id');
+  if(record && /^[a-f0-9]{32}$/.test(record)){
+   error.message+=' · 上传记录编号 '+record;
+   error.notAccepted=false;
+  }
+  if(error.canWait && path.startsWith('items?') && attempt<2 && sequence===generation){
    await sleep(error.retryAfter*1000+Math.random()*250);
-   return api(path,options,attempt+1);
+   if(sequence!==generation)throw error;
+   return api(path,options,attempt+1,sequence);
   }
   throw error;
  }
@@ -46,6 +52,13 @@ async function api(path,options={},attempt=0){
   if(r.status!==200||!body||body.error||Array.isArray(body))return false;
   const parts=path.split('?')[0].split('/');
   if(parts[0]==='sync-status'||parts[2]==='sync')return Array.isArray(body.nodes)&&!!body.pagination;
+  if(parts[0]==='items'&&parts.length===1){
+   const count=n=>Number.isSafeInteger(n)&&n>=0;
+   return count(body.revision)&&body.counts&&typeof body.counts==='object'&&!Array.isArray(body.counts)&&
+    Object.values(body.counts).every(count)&&Array.isArray(body.items)&&
+    body.items.every(row=>key(row?.id)&&Array.isArray(row.tags))&&
+    (!body.has_more||key(body.next_cursor));
+  }
   if(parts[0]==='items'&&parts.length===2)return body.id===parts[1]&&Array.isArray(body.tags)&&Array.isArray(body.file_index);
   return Array.isArray(body.items);
  },'素材馆返回的数据无法确认，请刷新后核对');
@@ -62,7 +75,7 @@ async function load(){
   $('#grid').innerHTML=rows.length?rows.map(card).join(''):'<div class="empty"><strong>这里还没有找到素材</strong>换个关键词，或上传你的第一份创作素材。</div>';
   window.LibraryExports?.syncSelection();
   $('#pagination').innerHTML=`<button ${state.page<=1?'disabled':''} data-page="${state.page-1}">← 上一页</button><span>第 ${state.page} 页</span><button ${!result.has_more?'disabled':''} data-page="${state.page+1}">下一页 →</button>`;
- }catch(e){$('#notice').textContent=e.message;$('#grid').innerHTML='<div class="empty"><strong>暂时无法载入素材</strong>请稍后点击刷新。</div>'}
+ }catch(e){if(sequence!==generation)return;$('#notice').textContent=e.message;$('#grid').innerHTML='<div class="empty"><strong>暂时无法载入素材</strong>请稍后点击刷新。</div>'}
 }
 function deleteButton(r,card=false){return r.can_manage&&r.kind!=='shared'?`<button class="${card?'card-delete':'secondary danger'}" data-delete="${r.id}" aria-label="删除${esc(r.title)}">删除</button>`:''}
 function card(r){
@@ -177,7 +190,7 @@ const actions=document.createElement('div');actions.className='hero-actions';con
 const exampleHelp=document.createElement('section');exampleHelp.className='example-help';exampleHelp.innerHTML='<strong>不知道怎么组织素材包？</strong><p>下载对应示例，按填写说明修改。普通图片、视频和音频请在创作工作台直接上传。</p><div class="example-links">'+exampleLinks()+'</div>';$('#upload-progress').after(exampleHelp);
 $('#open-upload').onclick=()=>$('#upload').showModal();$('#zip-file').onchange=e=>upload(e.target.files);
 $('#dropzone').ondragover=e=>e.preventDefault();$('#dropzone').ondrop=e=>{e.preventDefault();upload(e.dataTransfer.files)};
-let debounce;$('#search').oninput=e=>{clearTimeout(debounce);state.q=e.target.value;state.page=1;state.cursors={1:''};debounce=setTimeout(load,250)};
+let debounce;$('#search').oninput=e=>{++generation;clearTimeout(debounce);state.q=e.target.value;state.page=1;state.cursors={1:''};debounce=setTimeout(load,250)};
 $('#readiness').onchange=e=>{state.readiness=e.target.value;state.page=1;state.cursors={1:''};load()};$('#refresh').onclick=()=>bootstrapLibrary();$('#show-sync').onclick=()=>showSync();
 async function bootstrapLibrary(){
  try{const response=await fetch('./api/limits',{cache:'no-store'});if(response.ok){const limits=await response.json();pageSize=limits.pagination?.default_page_size || 24;recordPageSize=Math.min(10,limits.pagination?.max_page_size || 100);}}catch{}

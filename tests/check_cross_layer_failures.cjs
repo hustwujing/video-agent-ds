@@ -1,0 +1,71 @@
+// Real FastAPI handlers and provider classifiers, isolated SQL and paid runner.
+const assert=require('node:assert/strict');
+const {execFileSync}=require('node:child_process');
+const {chromium}=require('playwright');
+(async()=>{
+ const base=new URL(process.env.TEST_BASE);
+ assert.equal(base.hostname,'127.0.0.1');
+ const fixtures=JSON.parse(execFileSync('python',[__dirname+'/browser_failure_fixtures.py'],{timeout:15000}));
+ const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox']});
+ try {
+  const page=await browser.newPage({serviceWorkers:'block'});
+  page.setDefaultTimeout(6000);
+  const errors=[],writes=[],events=fixtures.events.map((row,i)=>({...row,seq:i+1}));
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.route('**/*',route=>{
+   const req=route.request(),url=new URL(req.url()),path=url.pathname;
+   if(url.origin!==base.origin){errors.push('external');return route.abort();}
+   if(!path.includes('/api/'))return route.continue();
+   if(req.method()!=='GET'){
+    writes.push(path);
+    return path.endsWith('/library/uploads')?route.fulfill(fixtures.upload):route.abort();
+   }
+   if(path.endsWith('/items')&&url.searchParams.get('q')==='broken')return route.fulfill(fixtures.search);
+   const json=path.endsWith('/limits')?{browser:{idle_poll_ms:60000,queue_poll_ms:15000},sandbox_harnesses:[]}:
+    path.endsWith('/conversations')?[{id:'owned',title:'测试'}]:
+    path.endsWith('/history')?{events,cursor:events.length,more:false,state:{turns:[],jobs:[],approvals:[],interactions:[]}}:
+    path.endsWith('/items')?{items:[],counts:{},revision:1}:
+    {running:false,queued:false,cursor:events.length};
+   return route.fulfill({json});
+  });
+  for(let i=0;i<2;i++){
+   await page.goto(base.href);
+   for(const {payload} of events){
+    const text=await page.locator('[data-job-card="'+payload.job_id+'"] [role="alert"]').innerText();
+    const error=payload.result.error;
+    for(const field of [error.message,error.guidance,error.reference])assert(text.includes(field),text);
+    assert(!text.includes('PRIVATE'));
+   }
+  }
+  assert.deepEqual(writes,[]);
+  await page.goto(new URL('library.html',base).href);
+  await page.waitForFunction(()=>document.querySelector('#revision').textContent==='版本 1');
+  await page.fill('#search','broken');
+  await page.locator('#notice').filter({hasText:fixtures.search.json.error.message}).waitFor();
+  assert((await page.innerText('#notice')).includes('b'.repeat(32)));
+  const race=await page.evaluate(async failure=>{
+   const original=window.fetch;
+   let resolve;
+   window.fetch=()=>new Promise(done=>{resolve=done;});
+   const stale=load();
+   window.fetch=original;
+   state.q='current';await load();
+   resolve(Response.json(failure.json,{status:failure.status}));await stale;
+   const late=document.querySelector('#notice').textContent;
+   window.fetch=async()=>Response.json({items:[]},{headers:{'X-Trace-Id':'missing-counts'}});
+   await load();window.fetch=original;
+   return {late,invalid:document.querySelector('#notice').textContent};
+  },fixtures.search);
+  await page.evaluate(()=>document.querySelector('#upload').showModal());
+  await page.locator('#zip-file').setInputFiles({name:'owned.zip',mimeType:'application/zip',buffer:Buffer.from('fixture')});
+  await page.waitForFunction(()=>!uploading&&document.querySelector('#upload-progress').textContent.includes('暂时无法确认'));
+  const text=await page.innerText('#upload-progress');
+  assert.equal(writes.length,1);
+  assert(await page.locator('#retry-upload').isHidden());
+  assert.deepEqual(errors,[]);
+  assert.deepEqual({late:race.late,invalid:race.invalid.includes('missing-counts'),record:text.includes('a'.repeat(32)),
+   trace:text.includes('b'.repeat(32)),safe:!text.includes('PRIVATE')},
+   {late:'',invalid:true,record:true,trace:true,safe:true});
+  console.log('PASS: three media faults across reload, search failure, stale response, invalid page, one upload, no replay');
+ } finally {await browser.close();}
+})().catch(e=>{console.error(e);process.exitCode=1});
