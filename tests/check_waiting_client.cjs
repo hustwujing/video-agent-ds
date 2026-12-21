@@ -19,7 +19,7 @@ async function chromiumRetry() {
       assert.equal(req.method(), 'POST');
       calls.push({path:url.pathname, id:req.headers()['x-client-message-id'], body:req.postDataJSON(), time:Date.now()});
       assert(calls.length <= 5);
-      if (url.pathname === '/api/conversations') return route.fulfill({status:201,json:{id:'owned'}});
+      if (url.pathname === '/api/conversations') return route.fulfill({status:201,json:{id:'owned',title:'新对话'}});
       const status = [201,503,202,429,202][calls.length-1];
       return route.fulfill({status, headers:{'Retry-After':'1'},
         json:status===202 ? {turn_id:'accepted'} : busy});

@@ -36,3 +36,9 @@
 
 ### 删除、审批、取消与素材入库
 只发布前端不可变目录。核对 check_submission_errors、check_overload_client、check_library_upload_wait、check_material_delete，确认错误审批不能覆盖草稿，未确认入库不能触发自动重发。检查 Nginx 实际返回的资源、CSP 与缓存头。无数据库、Redis、租约、配额或 API 协议调整，回退时恢复原入口目录及配置后检查并重载 Nginx。
+
+### 回执清单与前端消费
+
+在项目虚拟环境运行 `PYTHONPATH=.:tests python -m unittest test_api_receipts`。以 127.0.0.1 静态服务提供待发前端，将 TEST_BASE 指向其根目录，配置 Playwright 和 CHROME_PATH 后运行 `node tests/check_api_receipts.cjs`。检查创建与复制、导入、链接上传、导出取消与下载的异常分支，确认没有重放、错改任务或错误导航。清单匹配不能替代行为测试。
+
+本次仅切换不可变前端目录。发布后核对入口和脚本摘要、健康与准入，再对发布目录隔离复测。回退时恢复备份的入口配置及旧目录引用，执行 nginx -t 后重载并复核。无需迁移数据或重启 Worker。

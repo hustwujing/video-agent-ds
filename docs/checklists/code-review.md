@@ -70,3 +70,4 @@
 - [ ] `git diff --check`、显式 staged diff 和远端 commit 已核对。
 - [ ] 已部署到对应服务/不可变前端并验证实际配置和目标 case。
 - [ ] 残余风险如实报告，没有用“测试通过”替代容量/生产证明。
+- [ ] API 或消费逻辑变化时更新[回执清单](../API_RECEIPTS.md)，执行 test_api_receipts 与 check_api_receipts.cjs，并补充对应业务用例。

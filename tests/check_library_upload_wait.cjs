@@ -15,7 +15,7 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
    accepted.push(name);return route.fulfill({status:201,json:{id:name,upload_id:'attempt-'+writes,revision:writes}});
   }
   assert.equal(r.method(),'GET');reads++;
-  if(url.pathname.includes('/items/'))return route.fulfill({json:{tags:[],file_index:[],kind:'character',file_count:0}});
+  if(url.pathname.includes('/items/'))return route.fulfill({json:{id:url.pathname.split('/').at(-1),tags:[],file_index:[],kind:'character',file_count:0}});
   return route.fulfill({json:url.pathname.endsWith('/limits')?{}:{items:[],counts:{blueprint:0,character:0,squad:0,shared:0},revision:1,has_more:false}});
  });
  await page.goto(new URL('library.html',base).href);await page.waitForFunction(()=>document.querySelector('#revision')?.textContent==='版本 1');

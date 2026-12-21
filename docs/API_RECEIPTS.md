@@ -1,0 +1,77 @@
+# HTTP 回执契约清单
+
+按服务与路由登记。消费位置为 frontend 下的脚本和检索锚点，横线表示无直接浏览器请求。状态列是路由声明的成功状态，文件流另允许范围读取 206 和服务端签名跳转。静态页面由 Nginx 发布，不计入 FastAPI 业务路由。
+
+所有写请求遇到非成功状态必须先处理错误，不能执行成功分支。未确认不自动重放。明确的准入等待按原身份退避。读取失败保留既有状态，二进制和 SSE 由对应浏览器组件消费。下表描述验收要求，路由检查只核对清单与消费位置，行为需另跑故障注入和浏览器测试。
+
+| 服务 | 方法 | 路径 | 状态 | 消费位置 | 关键条件 |
+|---|---|---|---|---|---|
+| api | GET | `/api/conversations/{cid}/interactions` | 200 | - | 交互卡片分页返回 items 和游标，工作台从历史及事件恢复卡片 |
+| api | POST | `/api/conversations/{cid}/interactions/{gate_id}/responses` | 202 | backend.respondInteraction | 核对卡片 ID、轮次、动作对应状态和版本，刷新版本加一 |
+| api | GET | `/api/conversations/{cid}/interactions/{gate_id}/script-pages/{index}` | 200 | interactions.script-pages | 页码、总页数、行数组及首页目录，失败保留编辑内容 |
+| api | GET,HEAD | `/api/conversations/{cid}/interactions/{gate_id}/media/{option_id}/{index}` | 200 | interactions.media | 选项的媒体流，按卡片版本加载 |
+| api | GET | `/api/agent-settings/policies/{role}` | 200 | - | 全局策略及权限，编辑器通过会话设置读取策略摘要 |
+| api | GET | `/api/agent-settings/policies/{role}/prompt` | 200 | agent-settings.policies | 角色、策略版本和原文，过期版本禁止覆盖 |
+| api | PUT | `/api/agent-settings/policies/{role}` | 200 | agent-settings.write | 策略角色及预期版本加一 |
+| api | GET | `/api/conversations/{cid}/agent-settings/{role}` | 200 | agent-settings.load | 角色、所有者、个人与全局版本、模型范围、分页边界 |
+| api | GET | `/api/agent-settings/builtins/{role}/{name}` | 200 | agent-settings.builtins | 角色、内置名、摘要、文本匹配 |
+| api | PUT | `/api/conversations/{cid}/agent-settings/{role}` | 200 | agent-settings.settle | 角色及 selection_revision 为预期值加一 |
+| api | GET | `/api/agent-settings/profiles` | 200 | agent-settings.paginate | 个人版本列表及游标 |
+| api | POST | `/api/agent-settings/profiles` | 200 | agent-settings.settle | 偏好 ID、角色与下一版本 |
+| api | GET | `/api/agent-settings/profiles/{profile_id}/versions/{version}` | 200 | agent-settings.versions | 偏好 ID、版本与正文 |
+| api | POST | `/api/agent-settings/profiles/{profile_id}/archive` | 200 | agent-settings.archive | 目标 ID、版本及 archived 为真 |
+| api | GET | `/api/agent-settings/receipts/{request_id}` | 200 | agent-settings.receipts | 按原请求查询并复用对应写回执校验 |
+| api | GET | `/healthz` | 200 | backend.probeHealth | status 为 ok，预热返回 503 |
+| api | GET | `/api/limits` | 200 | backend.limits | browser 参数，素材页采用有界分页默认值 |
+| api | GET | `/api/admission` | 200 | waiting.available | 只有 available 为真才刷新，离线退避 |
+| api | POST | `/api/register` | 201 | login.register | 注册用户名等于提交去空白后的用户名 |
+| api | POST | `/api/login` | 200 | login.login | 登录用户名与提交值一致 |
+| api | POST | `/api/logout` | 200 | studio.logout | ok 为真才离开工作台 |
+| api | GET | `/api/conversations` | 200 | backend.listConversations | 分页 items 或列表，逐项检查对话 ID |
+| api | GET | `/api/conversations/{cid}` | 200 | studio.requested | 深链返回相同对话 ID |
+| api | POST | `/api/conversations` | 201 | backend.createConversation | 新 ID、标题，复制不能返回源 ID，未知保留原请求 |
+| api | POST | `/api/conversations/{cid}/messages` | 202 | backend.sendPrompt | 轮次 ID，明确未受理才按原身份重试 |
+| api | GET | `/api/conversations/{cid}/activity` | 200 | studio.deferLiveRefresh | 运行及排队布尔值和游标，202 refreshing 使用有限退避 |
+| api | GET | `/api/conversations/{cid}/history` | 200 | studio.syncLiveHistory | events 数组，按游标接续 |
+| api | GET | `/api/conversations/{cid}/events` | 200 | studio.EventSource | 事件流，按序列恢复并区分刷新竞争和真实失败 |
+| api | POST | `/api/conversations/{cid}/approvals/{approval_id}/{decision}` | 200 | backend.respondUi | 返回提交的 approved 或 declined |
+| api | POST | `/api/conversations/{cid}/assets` | 201 | backend.uploadFile | 资产 ID，原始上传不重放 |
+| api | POST | `/api/conversations/{cid}/assets/uploads` | 201 | backend.uploadFile | 票据 ID、地址和条件写入头 |
+| api | POST | `/api/conversations/{cid}/assets/uploads/{aid}/complete` | 200 | backend.uploadFile | 完成回执必须匹配原票据 ID |
+| api | POST | `/api/conversations/{cid}/assets/import` | 201 | backend.transferFile | 资产 ID 及文件名，未知先查文件列表 |
+| api | POST | `/api/conversations/{cid}/assets/{asset_id}/export` | 200 | backend.transferFile | 附件传输字节数与源文件大小相同 |
+| api | POST | `/api/conversations/{cid}/workspace-export` | 200 | backend.transferFile | 工作区传输字节数与源文件大小相同 |
+| api | GET,HEAD | `/api/conversations/{cid}/assets/{asset_id}` | 200 | backend.attachmentView | 资产流，预览和下载保留原资产链接 |
+| api | POST | `/api/library/exports` | 202 | library-exports.sendPending | 任务 ID、范围和已知状态，待确认保留原请求 |
+| api | GET | `/api/library/exports` | 200 | library-exports.refresh | 所有者一致，任务列表 ID 唯一，状态已知 |
+| api | GET | `/api/library/exports/{key}` | 200 | library-exports.download_url | 同一任务完成且无下载错误才跳转 |
+| api | POST | `/api/library/exports/{key}/cancel` | 200 | library-exports.cancel | 同一任务已进入终态或运行中且明确请求取消 |
+| api | GET,HEAD | `/api/library/exports/{key}/download` | 200 | library-exports.download_url | 文件流或签名重定向，过期先查原任务 |
+| api | GET | `/api/library/items` | 200 | library.load | 分页素材列表、版本和分类计数 |
+| api | GET | `/api/library/items/{ident}` | 200 | library.detail | 同一素材 ID、标签及文件数组 |
+| api | GET | `/api/library/items/{ident}/sync` | 200 | library.detailPage | 节点数组和分页 |
+| api | GET | `/api/library/items/{ident}/files` | 200 | library.detailPage | 文件列表 |
+| api | GET | `/api/library/items/{ident}/history` | 200 | library.detailPage | 上传历史列表 |
+| api | POST | `/api/library/uploads` | 201 | library.upload | 素材 ID、上传 ID、正版本，未知核对记录 |
+| api | GET | `/api/library/uploads` | 200 | library.upload-records | 上传记录列表，逐项展示失败原因 |
+| api | GET | `/api/library/items/{ident}/download` | 200 | library.download | 素材包文件流 |
+| api | GET | `/api/library/examples` | 200 | - | 示例元数据列表，浏览器直接使用分类下载入口 |
+| api | GET | `/api/library/examples/{kind}/download` | 200 | library.exampleLinks | 示例文件流 |
+| api | GET | `/api/library/items/{ident}/preview` | 200 | library.preview_url | 图片预览流 |
+| api | DELETE | `/api/library/items/{ident}` | 200 | library.deleted | 软删除标记与正版本号 |
+| api | GET | `/api/library/sync-status` | 200 | library.sync-status | 节点数组及分页 |
+| api | GET | `/api/studio/catalog` | 200 | backend.listCatalog | results 数组及游标 |
+| api | GET | `/api/studio/presets` | 200 | backend.listPresets | 分页 items 或列表 |
+| api | GET | `/api/conversations/{cid}/runs` | 200 | backend.listRuns | 运行列表及游标，过期页面丢弃 |
+| api | GET | `/api/conversations/{cid}/runs/{rid}/view` | 200 | backend.getRunView | run_id 匹配路径，失效读取丢弃 |
+| api | GET,HEAD | `/api/studio/library` | 200 | studio.mediaUrl | 素材媒体流 |
+| api | GET,HEAD | `/api/conversations/{cid}/workspace-media` | 200 | studio.mediaUrl | 工作区媒体流 |
+| api | GET | `/api/conversations/{cid}/files` | 200 | backend.listFiles | 资产与工作区数组、标识和非负整数大小 |
+| api | POST | `/api/conversations/{cid}/studio-actions` | 202 | backend.action | 轮次 ID，查询不能替代提交 |
+| api | GET | `/api/conversations/{cid}/turns/{tid}` | 200 | backend.action | 已定义轮次状态，保留失败信息 |
+| api | POST | `/api/conversations/{cid}/turns/{tid}/cancel` | 200 | backend.stopReply | 取消中或真实终态 |
+| api | POST | `/api/conversations/{cid}/jobs/{jid}/cancel` | 200 | backend.cancelJob | 取消中或实际媒体终态 |
+| api | GET | `/api/conversations/{cid}/jobs/{jid}` | 200 | - | 媒体状态、阶段及结果，工作台从历史和事件恢复 |
+| api | DELETE | `/api/conversations/{cid}` | 200 | backend.deleteConversation | 同一对话 ID 及 deleting 才清草稿 |
+| gateway | GET | `/healthz` | 200 | - | 网关健康状态 |
+| gateway | POST | `/v1/models/{harness}/v1/{route:path}` | 200 | - | 内部模型调用，按实际上游状态、流结束和用量对账 |

@@ -42,7 +42,13 @@ async function api(path,options={},attempt=0){
   throw error;
  }
  if(receipt)return readMutationReceipt(r,receipt);
- return readReceipt(r,body=>body && typeof body==='object','素材馆返回的数据无法确认，请刷新后核对');
+ return readReceipt(r,body=>{
+  if(r.status!==200||!body||body.error||Array.isArray(body))return false;
+  const parts=path.split('?')[0].split('/');
+  if(parts[0]==='sync-status'||parts[2]==='sync')return Array.isArray(body.nodes)&&!!body.pagination;
+  if(parts[0]==='items'&&parts.length===2)return body.id===parts[1]&&Array.isArray(body.tags)&&Array.isArray(body.file_index);
+  return Array.isArray(body.items);
+ },'素材馆返回的数据无法确认，请刷新后核对');
 }
 async function load(){
  const sequence=++generation;$('#notice').textContent='';

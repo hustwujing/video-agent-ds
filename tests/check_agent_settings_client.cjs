@@ -43,7 +43,7 @@ const assert=require('assert/strict');
           builtin_profiles:path.endsWith('/script_writer')?builtinProfiles:[],
           limits:{profile_bytes:65536,profile_page_size:32}};
       }else if(path.includes('/agent-settings/builtins/')){
-        json={role:'script_writer',name:path.split('/').at(-1),text:builtinText};
+        json={role:'script_writer',reference:{builtin:path.split('/').at(-1),sha256:url.searchParams.get('sha256')},name:path.split('/').at(-1),text:builtinText};
       }else if(path.endsWith('/agent-settings/profiles')){
         profilePages++;
         json={items:url.searchParams.get('after')==='1'?[{profile_id:profile,version:1,role:'script_writer',name:'原偏好'}]:[],
@@ -51,7 +51,7 @@ const assert=require('assert/strict');
       }else if(path.includes('/versions/'))json={profile_id:profile,version:1,name:'原偏好',text:'保持原始对白'};
       else if(path.endsWith('/prompt')){
         if(promptFailure)return route.fulfill({status:503,json:{detail:'暂时无法读取'}});
-        json={revision:policy.revision,text:'管理员原偏好'};
+        json={role:path.split('/').at(-2),revision:policy.revision,text:'管理员原偏好'};
       }
       else if(path.endsWith('/limits'))json={browser:{idle_poll_ms:60000,queue_poll_ms:15000,request_timeout_ms:10000},sandbox_harnesses:[]};
       else if(path.endsWith('/conversations'))json=[{id:cid,title:'设置测试'}];

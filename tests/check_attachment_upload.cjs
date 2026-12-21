@@ -41,7 +41,7 @@ const assert = require('node:assert/strict');
         messages.push(req.postDataJSON());
         return route.fulfill({status:202,json:{turn_id:'c'.repeat(32)}});
       }
-      return route.fulfill({json});
+      return route.fulfill({status:path.endsWith('/uploads')?201:200,json});
     });
     await page.goto(process.env.TEST_BASE+'?conversation='+cid);
     await page.waitForFunction(()=>activeTab()?.lastSyncedAt);
@@ -117,7 +117,7 @@ const assert = require('node:assert/strict');
       assert.equal(await page.locator('[data-a=uploadRetry]').count(),Number(retryable));
       await page.locator('[data-a=uploadRemove]').click();
     }
-    await page.route('**/assets/uploads',route=>route.fulfill({json:{
+    await page.route('**/assets/uploads',route=>route.fulfill({status:201,json:{
       id:'direct',url:new URL('/denied',process.env.TEST_BASE).href,headers:{'If-None-Match':'*'},
     }}),{times:1});
     await page.route('**/denied',route=>route.fulfill({status:403,body:'PRIVATE'}));

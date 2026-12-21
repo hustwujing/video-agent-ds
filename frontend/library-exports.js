@@ -22,17 +22,29 @@
   }catch{}
   syncSelection();renderPending();
  }
- async function request(path,options={}){
+ async function request(path,options={},expectedId=null){
   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);
   try{
    const response=await fetch('./api/library/exports'+path,{cache:'no-store',...options,signal:controller.signal});
    if(!response.ok)throw await responseError(response);
    const creating=path===''&&options.method==='POST';
    return await readReceipt(response,body=>{
-    if(path.startsWith('?'))return Array.isArray(body?.items)&&!!body.owner_id;
-    return (!creating||response.status===202)&&typeof body?.id==='string'&&!!body.id.trim()&&
-      Object.hasOwn(labels,body.status);
+    const validJob=job=>receiptKey(job?.id)&&typeof job.status==='string'&&Object.hasOwn(labels,job.status);
+    if(response.status!==(creating?202:200))return false;
+    if(path.startsWith('?'))return Array.isArray(body?.items)&&receiptKey(body.owner_id)&&
+      (!ownerId||body.owner_id===ownerId)&&body.items.every(validJob)&&
+      new Set(body.items.map(job=>job.id)).size===body.items.length;
+    if(!validJob(body))return false;
+    if(creating)return body.scope===pending?.scope;
+    if(body.id!==expectedId)return false;
+    if(path.endsWith('/cancel'))return ['cancelled','completed','failed'].includes(body.status)||
+      (body.status==='running'&&body.cancel_requested===true);
+    return body.status==='completed'||!!body.download_error||body.status==='failed';
    },creating?'导出受理结果尚未确认，请在任务中心核对原请求':'导出回执无效，请刷新任务中心核对');
+  }catch(error){
+   if(error.status)throw error;
+   const operation=path.endsWith('/cancel')?'取消导出':options.method==='POST'?'创建导出':'查询导出';
+   throw new Error(operation+(controller.signal.aborted?'超时':'连接中断')+'，请先核对任务中心');
   }finally{clearTimeout(timeout)}
  }
  async function ensureOwner(){
@@ -129,7 +141,11 @@
   row.querySelector('[data-cancel]').onclick=async()=>{
    if(!confirm('取消这次导出？素材原件不会受影响。'))return;
    const button=row.querySelector('[data-cancel]');button.disabled=true;
-   try{await request('/'+job.id+'/cancel',{method:'POST'});await refresh(true)}catch(error){toast(error.message)}finally{button.disabled=false}
+   try{
+    const result=await request('/'+encodeURIComponent(job.id)+'/cancel',{method:'POST'},job.id);
+    if(row.isConnected)updateJob(row,result);
+    await refresh(true);
+   }catch(error){button.disabled=false;toast(error.message)}
   };
   row.querySelector('[data-download]').onclick=async event=>{
    const link=event.currentTarget,expiry=Number(link.dataset.expires||0);
@@ -137,8 +153,10 @@
    event.preventDefault();if(link.dataset.loading==='1')return;
    link.dataset.loading='1';
    try{
-    const current=await request('/'+encodeURIComponent(job.id));updateJob(row,current);
-    if(!current.download_url)throw Error(current.download_error||'下载暂不可用，请刷新任务中心');
+    const current=await request('/'+encodeURIComponent(job.id),{},job.id);
+    if(!row.isConnected||row.dataset.jobId!==current.id||!center.open)return;
+    updateJob(row,current);
+    if(current.status!=='completed'||current.download_error||!current.download_url)throw Error(current.download_error||describeFailure(current.error,'下载暂不可用，请刷新任务中心'));
     location.assign(link.href);
    }catch(error){toast(error.message)}finally{delete link.dataset.loading}
   };

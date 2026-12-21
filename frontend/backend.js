@@ -13,22 +13,67 @@ async function readMutationReceipt(res, {status, valid, message}) {
     !Array.isArray(body) && !body.error && valid(body), message);
 }
 
+function receiptKey(value) {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function validRead(path, status, row) {
+  const key = path.split("?")[0];
+  const page = Array.isArray(row) ? row : row?.items;
+  if (status === 202) return key.endsWith("/activity") && row?.state === "refreshing";
+  if (status !== 200 || !row || typeof row !== "object") return false;
+  // Failed turns are successful reads. Their structured cause must reach action().
+  if (row.error && !(/^conversations\/[^/]+\/turns\/[^/]+$/.test(key) &&
+      ["failed","cancelled","interrupted"].includes(row.status))) return false;
+  if (key === "conversations") return Array.isArray(page) && page.every(item => receiptKey(item?.id));
+  if (key === "limits") return !!row.browser && typeof row.browser === "object";
+  if (key === "studio/catalog") return Array.isArray(row.results);
+  if (key === "agent-settings/profiles") return Array.isArray(row.items);
+  if (key === "studio/presets" || key.endsWith("/runs")) return Array.isArray(page);
+  if (Array.isArray(row)) return false;
+  const parts = key.split("/");
+  if (parts[0] === "conversations" && parts.length === 2) return row.id === decodeURIComponent(parts[1]);
+  if (key.endsWith("/activity")) return typeof row.running === "boolean" && typeof row.queued === "boolean" &&
+    Number.isSafeInteger(row.cursor) && row.cursor >= 0;
+  if (key.endsWith("/history")) return Array.isArray(row.events);
+  if (key.endsWith("/files")) return Array.isArray(row.assets) && Array.isArray(row.workspace) &&
+    row.assets.every(file => receiptKey(file?.id) && Number.isSafeInteger(file.size_bytes) && file.size_bytes >= 0) &&
+    row.workspace.every(file => receiptKey(file?.path) && Number.isSafeInteger(file.size_bytes) && file.size_bytes >= 0);
+  if (key.endsWith("/view")) return row.run_id === decodeURIComponent(parts.at(-2));
+  if (parts[2] === "agent-settings") return row.role === parts[3] && receiptKey(row.owner_id) &&
+    Number.isInteger(row.selection?.revision) && Number.isInteger(row.policy?.revision) &&
+    Array.isArray(row.policy.allowed_models) && Number.isInteger(row.limits?.profile_page_size);
+  if (key.startsWith("agent-settings/builtins/")) return row.role === parts[2] && typeof row.text === "string" &&
+    row.reference?.builtin === decodeURIComponent(parts[3]) && row.reference.sha256 === new URLSearchParams(path.split("?")[1]).get("sha256");
+  if (key.startsWith("agent-settings/profiles/")) return row.profile_id === parts[2] &&
+    row.version === Number(parts[4]) && typeof row.text === "string";
+  if (key.startsWith("agent-settings/policies/")) return row.role === parts[2] && Number.isInteger(row.revision) && typeof row.text === "string";
+  if (parts[4] === "script-pages") return row.index === Number(parts[5]) && Array.isArray(row.rows);
+  return Object.keys(row).length > 0;
+}
+
 const BackendAdapter = {
   supportsConversations: true,
 
   async json(path, options = {}, receipt = {}) {
+    const reading = !options.method || options.method === "GET";
+    const action = options.method === "POST" && path.endsWith("/studio-actions");
+    const message = action || (options.method === "POST" && path.endsWith("/messages"));
+    if (!reading && !message && typeof receipt.valid !== "function")
+      throw new Error("操作缺少回执校验，尚未提交");
     const res = await request("./api/" + path, {
       ...options,
+      signal: options.signal || AbortSignal.timeout(30000),
       headers: {"Content-Type": "application/json", ...options.headers},
       cache: "no-store",
     });
     if (!res.ok) throw await responseError(res);
-    const action = options.method === "POST" && path.endsWith("/studio-actions");
-    const message = action || (options.method === "POST" && path.endsWith("/messages"));
+    const check = row => reading ? validRead(path, res.status, row) && (!receipt.valid || receipt.valid(row)) :
+      res.status === (path.endsWith("/assets/uploads") ? 201 : 200) && !row?.error && !!receipt.valid?.(row);
     const result = receipt.status ? await readMutationReceipt(res, receipt) : await readReceipt(res, message ? body =>
-      res.status === 202 && typeof body?.turn_id === "string" && !!body.turn_id.trim() : receipt.valid,
+      res.status === 202 && typeof body?.turn_id === "string" && !!body.turn_id.trim() && !body.error : check,
       action ? "规格修改受理结果尚未确认，请先核对原对话" :
-      message ? "消息受理结果尚未确认，请先核对原对话" : receipt.message);
+      message ? "消息受理结果尚未确认，请先核对原对话" : receipt.message || "服务回执不完整，请刷新核对");
     if (options.method === "POST" && path.startsWith("conversations/") && typeof connectLiveSse === "function") {
       setTimeout(connectLiveSse, 0);
     }
@@ -41,8 +86,10 @@ const BackendAdapter = {
   },
 
   async probeHealth() {
-    const resp = await fetch("./healthz");
-    return resp.ok ? {ok: true} : null;
+    const resp = await fetch("./healthz", {signal: AbortSignal.timeout(10000)});
+    if (!resp.ok) throw await responseError(resp);
+    await readReceipt(resp, row => resp.status === 200 && row?.status === "ok", "服务健康状态尚未确认");
+    return {ok: true};
   },
 
   limits() {
@@ -53,6 +100,7 @@ const BackendAdapter = {
     try {
       return await this.json(path, {...options, signal: AbortSignal.timeout(S.browser.request_timeout_ms || 30000)}, receipt);
     } catch (error) {
+      if (receipt.message && !error.status && error.name === "Error") throw new Error("连接中断，" + receipt.message);
       if (error.name === "TimeoutError") throw new Error(receipt.message ? "请求超时，" + receipt.message : "对话请求超时");
       throw error;
     }
@@ -66,7 +114,10 @@ const BackendAdapter = {
   },
 
   createConversation(payload = {}) {
-    return this.conversationJson("conversations", {method: "POST", body: JSON.stringify(payload)});
+    return this.conversationJson("conversations", {method: "POST", body: JSON.stringify(payload)}, {
+      status: 201, valid: row => receiptKey(row.id) && row.id !== payload.copy_from && receiptKey(row.title),
+      message: payload.copy_from ? "复制结果尚未确认，请核对对话列表" : "新建结果尚未确认，请核对对话列表",
+    });
   },
 
   resetRunList() {
@@ -199,8 +250,10 @@ const BackendAdapter = {
           signal: AbortSignal.timeout(S.browser.request_timeout_ms || 30000), cache: 'no-store',
         });
         if (!response.ok) throw await responseError(response);
-        const result = await readReceipt(response, body =>
-          response.status === 202 && body?.id === gateId && typeof body.status === 'string' && !!body.status,
+        const expected = body.action === "refresh" ? "refreshing" : body.action === "decline" ? "declined" : "answered";
+        const result = await readReceipt(response, row =>
+          response.status === 202 && row?.id === gateId && row.status === expected && !row.error &&
+          receiptKey(row.turn_id) && row.revision === body.revision + Number(body.action === "refresh"),
           '选择尚未确认受理，内容已保留，请核对后继续');
         if (typeof connectLiveSse === 'function') setTimeout(connectLiveSse, 0);
         return result;
@@ -261,13 +314,25 @@ const BackendAdapter = {
     return this.json(this.conversation(cid) + "/files?"+query).then(result=>{result.page=page;if(result.has_more)S.fileCursors[cid][page+1]={asset:result.next_asset_cursor||'',workspace:result.next_workspace_cursor||'',assetsDone:result.assets_done,workspaceDone:result.workspace_done};return result});
   },
 
-  transferFile(cid, file, url, name) {
+  async transferFile(cid, file, url, name) {
     let endpoint = "/assets/import";
     if (file?.id) endpoint = "/assets/" + encodeURIComponent(file.id) + "/export";
     else if (file?.path) endpoint = "/workspace-export?path=" + encodeURIComponent(file.path);
-    return this.json(this.conversation(cid) + endpoint, {
-      method: "POST", body: JSON.stringify(file ? {url} : {url, name}),
-    });
+    else if (file) throw new Error("文件标识缺失，请刷新文件列表");
+    if (file && (!Number.isSafeInteger(file.size_bytes) || file.size_bytes < 0))
+      throw new Error("源文件大小尚未确认，请刷新文件列表");
+    const message = file ? "传输结果尚未确认，请核对目标文件和字节数" : "导入结果尚未确认，请核对当前对话文件";
+    try {
+      return await this.json(this.conversation(cid) + endpoint, {
+        method: "POST", signal: AbortSignal.timeout(900000), body: JSON.stringify(file ? {url} : {url, name}),
+      }, {
+        status: file ? 200 : 201, message,
+        valid: row => file ? row.size_bytes === file.size_bytes : receiptKey(row.id) && receiptKey(row.name),
+      });
+    } catch (error) {
+      if (error.status) throw error;
+      throw new Error((error.name === "TimeoutError" ? "传输超时，" : "连接中断，") + message);
+    }
   },
 
   getRunView(runId, cid, lifetime) {
@@ -326,7 +391,7 @@ const BackendAdapter = {
       const url = "./api/" + this.conversation(cid) + "/assets?name=" + encodeURIComponent(file.name);
       const res = await transferAttachment(url, file, {"Content-Type": file.type || "application/octet-stream"}, false, progress, signal);
       if (!res.ok) throw await responseError(res);
-      const asset = await readReceipt(res, body => !!body?.id, "文件上传结果尚未确认，请核对原文件");
+      const asset = await readReceipt(res, body => res.status === 201 && !body?.error && receiptKey(body?.id), "文件上传结果尚未确认，请核对原文件");
       return attachmentView(asset, cid, file.name, file.type);
     }
 
@@ -401,7 +466,7 @@ async function readReceipt(res, valid, message = "服务返回了无法解析的
   let body;
   try { body = await res.json(); } catch { /* Never display fragments of the raw response. */ }
   if (body !== undefined && (!valid || valid(body))) return body;
-  const reference = res.headers.get("X-Trace-Id");
+  const reference = res.headers.get("X-Trace-Id") || (typeof body?.error?.reference === "string" ? body.error.reference : null);
   throw Object.assign(new Error(describeFailure({reference}, message)),
     {status: res.status, reference, code: "invalid_receipt", phase: "response_validation", sideEffectState: "unknown"});
 }

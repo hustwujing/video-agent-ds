@@ -24,17 +24,22 @@ form.onsubmit = async (event) => {
   error.textContent = "";
   try {
     const res = await request(registering ? "./api/register" : "./api/login", {
-      method: "POST",
+      method: "POST", signal: AbortSignal.timeout(30000),
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify(fields),
     });
     if (!res.ok) throw await responseError(res, {redirectUnauthorized: false});
+    await readMutationReceipt(res, {
+      status: registering ? 201 : 200,
+      valid: row => row.username === (registering ? fields.username.trim() : fields.username),
+      message: registering ? "注册结果尚未确认，请先核对账号" : "登录结果尚未确认，请刷新核对登录状态",
+    });
     const target = new URL("./", location.href);
     const cid = new URLSearchParams(location.search).get("conversation");
     if (cid) target.searchParams.set("conversation", cid);
     location.replace(target);
   } catch (failure) {
-    error.textContent = failure.message;
+    error.textContent = failure.name === "TimeoutError" ? "请求超时，请先核对账号和登录状态" : failure.message;
     submit.disabled = toggle.disabled = false;
   }
 };

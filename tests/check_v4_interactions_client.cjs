@@ -24,9 +24,9 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
         requests.push(route.request().postDataJSON());
         if(fail) return route.abort('failed');
         const body=requests.at(-1);
-        return route.fulfill({status:202,json:{id:url.pathname.split('/').at(-2),revision:body.revision,status:body.action==='refresh'?'refreshing':'answered',turn_id:'c'.repeat(32),
+        return route.fulfill({status:202,json:{id:url.pathname.split('/').at(-2),revision:body.revision+Number(body.action==='refresh'),status:body.action==='refresh'?'refreshing':body.action==='decline'?'declined':'answered',turn_id:'c'.repeat(32),
           response:{action:body.action,selected_ids:body.selected_ids,text:body.text,attachments:[]}}});
-      } else if(url.pathname.endsWith('/assets')) return route.fulfill({json:{id:'d'.repeat(32),name:url.searchParams.get('name'),media_type:'application/octet-stream'}});
+      } else if(url.pathname.endsWith('/assets')) return route.fulfill({status:201,json:{id:'d'.repeat(32),name:url.searchParams.get('name'),media_type:'application/octet-stream'}});
       await route.fulfill({json});
     });
     await page.route('**/fixture.png', route => { imageRequests++;return route.fulfill({contentType:'image/png',body:png}); });
@@ -209,7 +209,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
     await page.evaluate(card=>applyStudioEvent(activeTab(),{seq:2001,kind:'interaction.required',payload:card}),
       {...review,id:'2'.repeat(32)});
     await page.getByRole('button',{name:'暂不确认',exact:true}).click();
-    await page.waitForFunction(()=>activeTab().interactions.get('2'.repeat(32)).status==='answered');
+    await page.waitForFunction(()=>activeTab().interactions.get('2'.repeat(32)).status==='declined');
     assert.equal(requests.at(-1).action,'decline');
     const sent=requests.length;
     await page.evaluate(card=>{

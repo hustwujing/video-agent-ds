@@ -4271,8 +4271,12 @@ case "newChat": {
       return;
 
     case "logout":
-      await BackendAdapter.json("logout", {method: "POST", body: "{}"});
-      loginPage();
+      try {
+        await BackendAdapter.json("logout", {method: "POST", body: "{}"}, {
+          status: 200, valid: row => row.ok === true, message: "退出结果尚未确认，请刷新核对登录状态",
+        });
+        loginPage();
+      } catch (error) { showToast(error.name === "TimeoutError" ? "退出超时，请核对登录状态" : error.message); }
       return;
 
     case "requestResetTab":
