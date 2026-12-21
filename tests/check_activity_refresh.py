@@ -96,6 +96,13 @@ class ActivityRefresh(lab.RealMySQL):
         self.enterContext(patch('api.main.request_gate', Gate()))
         self.uid, self.cid, self.tid, _ = self.conversation()
         self.raw_turn(self.uid, self.cid, self.tid, status='queued')
+        self.addCleanup(self.release_fixture)
+
+    def release_fixture(self):
+        # Raw fixtures default to #00. Leave no reservation for the next API startup.
+        with db.tx() as cur:
+            cur.execute("DELETE FROM turns WHERE id=%s AND conversation_id=%s AND owner_id=%s",
+                        (self.tid, self.cid, self.uid))
 
     def complete(self):
         with db.tx() as cur:
