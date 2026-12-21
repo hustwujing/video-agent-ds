@@ -11,7 +11,7 @@ from time import perf_counter
 
 from shared import db, telemetry as obs, turns
 from shared.error_diagnostics import exception_details
-from shared.errors import Failure, from_exception, exception_site, safe_reason
+from shared.errors import Failure, OperationError, from_exception, exception_site, safe_reason
 from shared.runtime_config import value as configured
 
 log = logging.getLogger("xiaobai.mcp")
@@ -102,7 +102,7 @@ def _call_tool(tools, params):
         value = tools.call(name, params.get("arguments", {}))
     except Exception as error:
         failure = from_exception(error)
-        if failure.code=='execution_failed':
+        if failure.code=='execution_failed' and not isinstance(error, OperationError):
             read_only={'catalog_search','catalog_get','editing_presets','asset_list','workspace_list','run_get','run_list','edit_context','job_status'}
             failure=(Failure('tool_read_unavailable','本次信息暂未读取完成','tool_read',
                              '系统会有限重试；仍未完成时保留排查编号并稍后继续',True)

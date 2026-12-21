@@ -220,6 +220,28 @@ class Streaming(unittest.TestCase):
                 self.assertNotIn('request_bytes',emit.call_args.kwargs)
                 self.assertNotIn('max_output_tokens',emit.call_args.kwargs)
 
+    def test_http_200_error_and_partial_output_never_become_success(self):
+        for payload,code,effect in [
+                ({'status':'completed'},'vision_response_invalid','completed'),
+                ({'status':'failed','error':{'message':'PRIVATE'}},'vision_response_failed','accepted'),
+                ({'status':'incomplete','output_text':'partial'},'vision_response_incomplete','completed'),
+                ({'error':{'message':'PRIVATE'}},'vision_response_failed','unknown'),
+                ({'status':'queued'},'vision_response_invalid','unknown')]:
+            with self.subTest(code=code,effect=effect):
+                failure,_,logs=self.call({'parts':[json.dumps(payload).encode()]},responses=True)
+                self.assertEqual((failure.code,failure.side_effect_state,failure.retryable),(code,effect,False))
+                self.assertNotIn('PRIVATE',str(logs))
+                self.assertEqual(self.server.requests,1)
+        valid={'status':'completed','output':[{'type':'web_search_call','action':{'sources':[]}}]}
+        self.assertEqual(self.call({'parts':[json.dumps(valid).encode()]},responses=True)[0],valid)
+
+    def test_filter_overrides_partial_content_in_both_protocols(self):
+        for case in ({'parts':[frame({'content':'partial'},finish='content_filter')]},
+                     {'content_type':'application/json','parts':[b'{"choices":[{"finish_reason":"content_filter"}]}']}):
+            failure,_,_=self.call(case)
+            self.assertEqual((failure.code,failure.side_effect_state),('vision_content_filtered','completed'))
+            self.assertEqual(self.server.requests,1)
+
     def test_known_rejection_is_not_lost_to_slow_error_body(self):
         for responses in (False,True):
             with self.subTest(responses=responses):

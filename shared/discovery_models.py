@@ -8,6 +8,7 @@ from time import monotonic
 from typing import Callable, Any
 
 from . import db, media, telemetry as obs
+from .error_diagnostics import exception_details, report
 from .errors import Cancelled, Failure, OperationError
 from .media_queue import DISCOVERY_KINDS
 from .runtime_config import value
@@ -246,13 +247,31 @@ def _invoke(kind: str, payload: dict, send: Callable[[str | None], Any]):
             '已保留原请求编号，停止自动重试；请先核对原请求', False, 'unknown') if kind=='video_review' else Failure(
             'discovery_model_failed', '检索模型未返回可确认的完整结果', 'reference_research',
             '已保留原请求编号，请先核对原请求', False, 'unknown'))
+        if kind != 'video_review':
+            if received:
+                failure = Failure('discovery_receipt_failed', '模型已返回，原回执保存发生异常',
+                    'result_storage', '请核对原任务的保存结果，不要重新调用模型', False, 'completed')
+            elif not isinstance(error, OperationError):
+                if isinstance(error, TimeoutError):
+                    failure = Failure('discovery_model_timeout','等待检索模型响应超时，原请求结果尚未确认',
+                        'reference_research','请核对原请求，不自动重发',False,'unknown')
+                elif isinstance(error, (ValueError, KeyError, TypeError)):
+                    failure = Failure('discovery_response_invalid','检索模型响应未通过解析，原请求结果尚未确认',
+                        'result_validation','请核对原请求，不自动重发',False,'unknown')
+            report('discovery.request_failed', level=logging.ERROR, job_id=job_id, request_key=request_key,
+                   error_code=failure.code, error_phase=failure.phase, side_effect_state=failure.side_effect_state,
+                   error_type=type(error).__name__, reason=failure.code, **exception_details(error))
         if kind=='video_review' and received:
             failure=Failure('video_review_receipt_failed','审片模型已返回，原回执保存发生异常','result_storage',
                 '保留原请求编号，核对原回执；不得重新调用模型',False,'completed')
         if kind=='video_review' and failure.code.startswith('vision_'):
             messages={'vision_timeout':'视频审片等待模型结果超时','vision_unavailable':'视频审片服务尚未配置',
                       'vision_access_denied':'视频审片服务拒绝访问','vision_model_unavailable':'视频审片模型暂不可用',
-                      'vision_busy':'视频审片服务繁忙'}
+                      'vision_busy':'视频审片服务繁忙',
+                      'vision_output_truncated':'视频审片模型已结束，但输出被截断',
+                      'vision_content_filtered':'视频审片模型输出被内容策略拦截',
+                      'vision_response_failed':'视频审片模型返回了失败回执（HTTP 200）',
+                      'vision_stream_failed':'视频审片响应流中断，原请求结果尚未确认'}
             message = messages.get(failure.code,'视频审片原请求未返回可确认的完整结果')
             guidance = '已保留原请求编号，停止自动重试；请先核对原请求'
             status = getattr(error, 'http_status', None)
@@ -266,7 +285,7 @@ def _invoke(kind: str, payload: dict, send: Callable[[str | None], Any]):
                       error_code=failure.code,error_phase=failure.phase,reason=failure.code,
                       error_type=type(error).__name__,side_effect_state=failure.side_effect_state,used=1,limit=1)
         try:
-            if kind=='video_review' and received:
+            if received and (kind == 'video_review' or not isinstance(error,(ValueError,TypeError,OverflowError))):
                 # One bounded local settlement of the exact same response.
                 # No network resend, even if both persistence attempts fail.
                 receipt(job_id, request_key, result=result)
@@ -280,11 +299,14 @@ def _invoke(kind: str, payload: dict, send: Callable[[str | None], Any]):
                     side_effect_state='completed' if received else failure.side_effect_state,
                     failed_attempt=2 if received else 1,retry_limit=1 if received else 0)
             else:
-                obs.event('discovery.receipt_unconfirmed', job_id=job_id, request_key=request_key,
-                          error_type=type(persistence_error).__name__)
-        if kind=='video_review':
-            raise OperationError(failure) from error
-        raise
+                report('discovery.receipt_unconfirmed',level=logging.ERROR,job_id=job_id,request_key=request_key,
+                       error_type=type(persistence_error).__name__,error_code='discovery_receipt_unconfirmed',
+                       error_phase='result_storage',original_error_code=failure.code,
+                       side_effect_state=failure.side_effect_state, **exception_details(persistence_error))
+        if isinstance(error, (Cancelled, db.LeaseLost)) or (
+                kind != 'video_review' and isinstance(error, OperationError) and not received):
+            raise
+        raise OperationError(failure) from error
     finally:
         _request_identity.reset(identity_token)
         _request_deadline.reset(deadline_token)

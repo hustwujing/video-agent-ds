@@ -282,7 +282,9 @@ def execute_turn(runtime, bridge, conversation, turn):
             pass
         except Exception as error:
             runtime.stop()
-            if phase == "session_restore":
+            if phase in ('session_restore', 'checkpoint') and isinstance(error, OperationError):
+                failure = error.failure
+            elif phase == "session_restore":
                 failure = Failure("native_session_unavailable", "会话检查点恢复失败", phase, "使用排查编号查看恢复日志")
             elif phase == "checkpoint":
                 failure = Failure("checkpoint_failed", "会话检查点保存失败", phase, "使用排查编号查看存储日志")

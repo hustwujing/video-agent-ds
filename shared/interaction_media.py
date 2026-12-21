@@ -46,20 +46,27 @@ def _put(path, store, *, deadline, check, byte_limit):
             '原素材未修改，请稍后重试展示', True, 'unknown'))
     try:
         response = json.loads(result.stdout)
-        if not isinstance(response, dict): raise ValueError('Invalid child result')
+        if (not isinstance(response, dict) or type(response.get('ok')) is not bool
+                or response['ok'] and not isinstance(response.get('ref'), dict)):
+            raise ValueError('Invalid child result')
     except (ValueError, TypeError):
         response = {'ok': False, 'error_type': 'InvalidUploadResult'}
     if not response.get('ok'):
         kind = response.get('error_type', '')
         reason = response.get('reason')
+        if not isinstance(reason, str):
+            reason = 'invalid_child_result'
         obs.event('interaction.media_upload.failed', error_code='storage_write_failed', error_phase='storage_write',
                   boundary=boundary_detail(response.get("boundary")),
                   error_type=kind if isinstance(kind, str) and re.fullmatch(r'[A-Za-z][A-Za-z0-9_]{0,63}', kind) else 'UploadError',
                   reason=reason if reason in {'source_missing', 'preview_size_limit', 'storage_write_failed'} else 'invalid_child_result',
                   byte_limit=byte_limit, actual_bytes=response.get('actual_bytes') if type(response.get('actual_bytes')) is int else None,
                   side_effect_state='unknown')
-        raise OperationError(Failure('storage_write_failed', '卡片预览暂未保存成功', 'storage_write',
-            '原素材未修改，请稍后重试展示', True, 'unknown'))
+        message = {'source_missing':'卡片预览所需的素材文件缺失',
+                   'preview_size_limit':'卡片预览文件超过大小限制',
+                   'invalid_child_result':'卡片预览保存进程未返回有效回执'}.get(reason,'卡片预览暂未保存成功')
+        raise OperationError(Failure('storage_write_failed', message, 'storage_write',
+            '请先核对原素材和预览保存状态', reason == 'storage_write_failed', 'unknown'))
     return response['ref']
 
 

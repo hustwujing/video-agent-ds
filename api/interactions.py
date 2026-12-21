@@ -67,12 +67,31 @@ def script_page(cid: str, gate_id: str, index: int, revision: int, uid: str = De
     except (ValueError, OperationError, OSError) as error:
         import logging
         from shared import telemetry
+        from shared.error_diagnostics import exception_details
+        failure = script_page_failure(error)
         telemetry.event('script.page_read.failed', level=logging.ERROR,
-            error_code='script_page_unavailable', error_phase='script_preview', error_type=type(error).__name__,
-            side_effect_state='none', conversation_id=cid, gate_id=gate_id, page=index,
-            revision=revision, reason='frozen_page_read_failed', status=503)
-        raise HTTPException(503, Failure('script_page_unavailable', '这一页剧本暂时无法读取，请稍后重试',
-            'script_preview', '原稿和修改内容已保留', True, 'none'), headers={'Retry-After': '5'}) from None
+            error_code=failure.code, error_phase=failure.phase, error_type=type(error).__name__,
+            side_effect_state=failure.side_effect_state, conversation_id=cid, gate_id=gate_id, page=index,
+            revision=revision, reason='frozen_page_read_failed', status=503, **exception_details(error))
+        raise HTTPException(503, failure, headers={'Retry-After': '5'} if failure.retryable else None) from None
+
+
+def script_page_failure(error):
+    from shared.errors import Failure, OperationError
+    # Internal storage failures can contain object hashes and process diagnostics.
+    source = error.failure if isinstance(error, OperationError) else None
+    messages = {'script_writer_storage_timeout':'读取剧本页面超时',
+                'script_writer_deadline':'读取剧本页面已超出处理期限',
+                'script_writer_storage_process_failed':'剧本页面读取进程异常退出',
+                'storage_access_denied':'剧本页面存储访问被拒绝',
+                'stored_file_missing':'剧本页面文件缺失',
+                'stored_file_corrupt':'剧本页面文件校验失败'}
+    if source:
+        return Failure(source.code, messages.get(source.code,'剧本页面存储读取失败'), source.phase,
+                       '请保留排查编号核对原稿', source.retryable, source.side_effect_state)
+    message = ('剧本页面内容或校验信息无效' if isinstance(error, ValueError) else
+               '剧本页面读取超时' if isinstance(error, TimeoutError) else '剧本页面文件读取失败')
+    return Failure('script_page_unavailable',message,'script_preview','原稿和修改内容已保留',True,'none')
 
 
 @router.api_route('/{cid}/interactions/{gate_id}/media/{option_id}/{index}', methods=['GET', 'HEAD'])

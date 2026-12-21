@@ -42,6 +42,35 @@ def _http_error(failure, status):
     return error
 
 
+def _response_contract(decoded, probe):
+    """A valid HTTP envelope is not a model completion receipt."""
+    status = decoded.get('status')
+    if decoded.get('error') is not None or status in ('failed', 'cancelled'):
+        probe.phase = 'provider_error'
+        probe.provider_error(decoded.get('error'))
+        raise OperationError(Failure('vision_response_failed','检索模型返回了失败回执（HTTP 200）',
+            'reference_research','请核对原请求，不自动重发',False,
+            'accepted' if status in ('failed','cancelled') else 'unknown'))
+    if status == 'incomplete':
+        probe.phase = 'incomplete'
+        raise OperationError(Failure('vision_response_incomplete','检索模型已结束，但输出不完整',
+            'result_validation','不使用部分结果，不自动重发',False,'completed'))
+    probe.phase = 'response_output'
+    output = decoded.get('output')
+    text = decoded.get('output_text')
+    if (status not in (None, 'completed')
+            or output is not None and (not isinstance(output,list) or any(not isinstance(i,dict) for i in output))
+            or not output and not (isinstance(text,str) and text.strip())):
+        reason = '检索模型尚未返回终态' if status not in (None,'completed') else '检索模型回执缺少有效输出'
+        raise OperationError(Failure('vision_response_invalid',reason,'result_validation',
+            '请核对原请求，不自动重发',False,'completed' if status == 'completed' else 'unknown'))
+
+
+def _filtered():
+    return OperationError(Failure('vision_content_filtered','模型输出被内容策略拦截',
+        'image_analysis','核对素材和请求内容，不自动重发',False,'completed'))
+
+
 class Progress:
     def __init__(self,callback,request_id):
         self.callback=callback or (lambda stage,**fields:None)
@@ -194,6 +223,9 @@ def _stream(response,client,deadline,progress):
         if finish_reason:break
         probe.phase='sse_frame'
     probe.phase='terminal'
+    if finish_reason=='content_filter':
+        progress.meta['finish_reason']='content_filter'
+        raise _filtered()
     if finish_reason=='length':
         progress.meta['finish_reason']='length'
         raise OperationError(Failure('vision_output_truncated','图片识别原请求已结束，但输出被截断',
@@ -252,6 +284,7 @@ def responses(body,*,timeout=None,request_id=None):
                     probe.phase='read'
                     result=_read_bounded(response,client,deadline,probe)
             decoded=probe.require(probe.decode(result),dict,'root')
+            _response_contract(decoded,probe)
             obs.event('vision.responses.end',outcome='completed',duration_ms=round((monotonic()-started)*1000),response_bytes=len(result))
             return decoded
         except OperationError as error:
@@ -365,10 +398,18 @@ def _complete(preview,question,*,messages=None,model=None,max_tokens=None,timeou
                             tracker.response_bytes=len(raw)
                             if len(raw)>value('VISION_MAX_RESPONSE_BYTES'):raise ValueError('vision response byte budget exceeded')
                             result=probe.require(probe.decode(raw),dict,'root')
+                            if result.get('error') is not None:
+                                probe.phase='provider_error'
+                                probe.provider_error(result['error'])
+                                raise OperationError(Failure('vision_response_failed','识别模型返回了失败回执（HTTP 200）',
+                                    'image_analysis','请核对原请求，不自动重发',False,'unknown'))
                             choices=probe.require(result.get('choices'),list,'choices')
                             probe.phase='first_choice'
                             choice=probe.require(choices[0],dict,'choice')
                             probe.phase='finish_reason'
+                            if choice.get('finish_reason')=='content_filter':
+                                tracker.meta['finish_reason']='content_filter'
+                                raise _filtered()
                             if choice.get('finish_reason')=='length':
                                 tracker.meta['finish_reason']='length'
                                 content=choice['message'].get('content') if isinstance(choice.get('message'),dict) else None

@@ -59,6 +59,20 @@ def _forward_child_line(raw,operation,job=None,*,progress=None):
             obs.event('reference.detail_unavailable', level=logging.ERROR, status=status,
                       error_code='reference_detail_http_error', error_phase='reference_metadata',
                       side_effect_state='none', reason='bilibili_detail_http_non200', retry_limit=0)
+    elif entry.get('event') in ('discovery.request_failed', 'discovery.receipt_unconfirmed'):
+        from .error_diagnostics import observed_boundary
+        if not job or job['kind'] not in ('image_search','reference_discover','reference_analyze'):
+            return
+        key = entry.get('request_key')
+        if not isinstance(key,str) or not re.fullmatch(r'[0-9a-f]{32}',key):
+            return
+        fields = {}
+        for name in ('error_code','original_error_code','error_phase','side_effect_state'):
+            value = entry.get(name)
+            if isinstance(value,str) and re.fullmatch(r'[a-z][a-z0-9_]{0,63}',value):
+                fields[name] = value
+        obs.event(entry['event'],level=logging.ERROR,job_id=job['id'],request_key=key,
+                  boundary=observed_boundary(entry),**fields)
     elif entry.get('event') == 'reference.pre_search':
         stage, hits = entry.get('stage'), entry.get('hits')
         if (operation in ('reference-discover', 'reference-analyze', 'image-search')
@@ -239,6 +253,7 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
             env["XIAOBAI_DIAGNOSTIC_STDERR"] = "1"
     launch = [sys.executable, "-m", "core.owner_exec", sys.executable, "-m", "core.cli", *arguments]
     operation = arguments[0]
+    effect = 'unknown' if job and job['kind'] in REMOTE_MEDIA else 'none'
     label = OPERATIONS.get(operation.replace("-", "_"), operation)
     obs.event("cli.start", operation=operation)
     obs.capture("cli", "input", arguments, fields={"operation": operation})
@@ -262,8 +277,7 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
     except subprocess.TimeoutExpired as error:
         raise OperationError(Failure("cli_timeout", f"{label}执行超时", "execution",
                                      "使用排查编号确认任务状态", False,
-                                     'unknown' if job and job['kind'] in {'image_search', 'reference_discover',
-                                                                        'reference_analyze', 'video_read'} else 'none')) from error
+                                     effect)) from error
     finally:
         obs.event("cli.end", operation=operation, exit_code=completed.returncode if completed else None,
                   duration_ms=round((perf_counter()-clock)*1000),diagnostic_forward_errors=forward_errors)
@@ -271,20 +285,36 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
     probe = ResponseProbe()
     parse_error = None
     try:
+        value = None
         value = probe.decode(completed.stdout)
         probe.require(value, dict, 'root')
         probe.require(value.get('ok'), bool, 'ok')
+        if value['ok']:
+            probe.phase = 'result_missing'
+            if 'data' not in value and 'result' not in value:
+                raise ValueError('Missing CLI result')
+        else:
+            detail = probe.require(value.get('error'), dict, 'error')
+            category = probe.require(detail.get('type'), str, 'error_type')
+            if not category:
+                raise ValueError('Missing CLI error type')
+            if category == 'OperationError':
+                for field in ('code','message','phase','guidance','side_effect_state'):
+                    probe.require(detail.get(field), str, 'error_' + field)
+                if (detail['side_effect_state'] not in ('none','accepted','completed','unknown')
+                        or not detail['code'] or not detail['message'] or not detail['phase']
+                        or type(detail.get('retryable',False)) is not bool):
+                    raise ValueError('Invalid CLI failure contract')
     except (UnicodeError, ValueError, RecursionError) as error:
         parse_error = error
         obs.capture("cli", "output", {"stdout": completed.stdout[-8192:].decode(errors="replace"),
                                       "stderr": completed.stderr[-8192:].decode(errors="replace")})
-        value = None
-    if not isinstance(value,dict) or value.get('ok') is not True or completed.returncode:
+    if parse_error is not None or not isinstance(value,dict) or value.get('ok') is not True or completed.returncode:
         from .failure_diagnostics import record as record_failure
         record_failure(operation,completed,value,diagnostic=probe.snapshot(parse_error))
-    if not isinstance(value, dict) or type(value.get("ok")) is not bool:
+    if parse_error is not None:
         raise OperationError(Failure("cli_invalid_response", f"{label}程序未返回有效结果", "result_validation",
-                                     "使用排查编号检查程序输出"))
+                                     "使用排查编号核对原任务和程序输出，避免重复提交", False, effect))
     stderr = completed.stderr.decode(errors="replace")
     if not streamed_lines:
         for line in stderr.splitlines():forward(line)
@@ -314,17 +344,25 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
         failure = provider_failure(error.get("code"))
         if failure:
             raise OperationError(failure)
-        if kind in ("ValueError", "FileNotFoundError", "KeyError"):
+        if kind in ('KeyError','JSONDecodeError','UnicodeDecodeError','TypeError','IndexError'):
+            reasons = {'KeyError':'处理数据时缺少必需字段','TypeError':'处理数据时类型不匹配',
+                       'IndexError':'处理数据时缺少所需条目','JSONDecodeError':'无法解析 JSON 数据',
+                       'UnicodeDecodeError':'无法解码文本数据'}
+            failure = Failure('cli_data_invalid', f'{label}：{reasons[kind]}', 'result_validation',
+                              '请保留排查编号核对原任务，避免重复提交', False, effect)
+            log_cli_failure(operation, kind, failure, completed.returncode)
+            raise OperationError(failure)
+        if kind in ("ValueError", "FileNotFoundError"):
             message = safe_reason(error.get("message")) or "参数无效，或当前对话缺少方案或素材"
             raise OperationError(Failure("media_input_missing" if kind == "FileNotFoundError" else "invalid_input",
                                          f"{label}：{message}", "input_validation", "检查当前素材和输入参数"))
         failure = Failure("cli_execution_failed", f"{label}程序执行异常", "execution",
-                          "使用排查编号查看该步骤的程序日志")
+                          "使用排查编号查看该步骤的程序日志", False, effect)
         log_cli_failure(operation, kind, failure, completed.returncode)
         raise OperationError(failure)
     if completed.returncode:
         raise OperationError(Failure("cli_exit_error", f"{label}程序异常退出（代码 {completed.returncode}）",
-                                     "execution", "使用排查编号查看程序日志"))
+                                     "execution", "使用排查编号查看程序日志", False, effect))
     return value.get("data", value.get("result", value))
 
 

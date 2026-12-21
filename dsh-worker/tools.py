@@ -408,7 +408,7 @@ class Tools:
             raise OperationError(Failure(
                 blocked.code, blocked.message, blocked.phase,
                 blocked.guidance if name in {'director_storyboard_a2a', 'script_writer_a2a'}
-                else "本轮已确认该工具不可用，请勿重复调用；向用户说明并保留排查编号",
+                else '本轮请勿重复调用；' + safe_reason(blocked.guidance),
                 False, blocked.side_effect_state,
             ))
         fingerprint=db.fingerprint([name,args])
@@ -416,6 +416,10 @@ class Tools:
         if fingerprint in rejected:
             original = rejected[fingerprint]
             if original:
+                if isinstance(original, Failure):
+                    obs.event('tool.retry.blocked',operation=name,error_code=original.code,error_phase=original.phase,
+                              reason='same_arguments',side_effect_state='none',retry_limit=0)
+                    raise OperationError(original)
                 code, phase = original
                 obs.event('tool.retry.blocked',operation=name,error_code=code,error_phase=phase,
                           reason='same_arguments',side_effect_state='none',retry_limit=0)
@@ -459,12 +463,15 @@ class Tools:
                 else:self.blocked_tools[name]=Failure('tool_transient_retry_exhausted','本轮临时错误重试次数已用完',
                     failure.phase,'稍后继续原任务，不要创建新的外部任务')
             elif not failure.retryable:
-                # Keep only bounded machine identifiers for the lifetime of this turn.
+                # Keep bounded public context only for validated machine identifiers.
                 original = None
                 if failure.phase != 'input_validation':
                     fields = (failure.code, failure.phase)
-                    original = (fields if all(isinstance(s,str) and re.fullmatch(r'[a-z][a-z0-9_]{0,63}',s)
-                                              for s in fields) else ('execution_failed','execution'))
+                    if all(isinstance(s,str) and re.fullmatch(r'[a-z][a-z0-9_]{0,63}',s) for s in fields):
+                        original = Failure(failure.code,safe_reason(failure.message),failure.phase,
+                                           '不要原样重复调用；' + safe_reason(failure.guidance))
+                    else:
+                        original = ('execution_failed','execution')
                 self.failed_tool_calls.setdefault(name,{})[fingerprint] = original
             raise
 

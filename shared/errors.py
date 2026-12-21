@@ -1,6 +1,7 @@
 """One bounded public error across API, tool and queue boundaries."""
 from dataclasses import asdict, dataclass, replace
 import errno
+import json
 import re
 
 from .telemetry import scrub, trace_id
@@ -219,6 +220,9 @@ def from_exception(error, phase="execution"):
     if isinstance(error, WorkspaceChanged):
         return Failure('workspace_changed', safe_reason(str(error)) or '工作区已更新', 'publication',
                        '重新读取最新工作区并核对版本，不要原样重复提交')
+    if isinstance(error, (json.JSONDecodeError, UnicodeDecodeError)):
+        return Failure('internal_decode_failed', '服务无法解析所读取的数据', 'result_validation',
+                       '请保留排查编号核对原任务，避免重复提交', False, 'unknown')
     if isinstance(error, ValueError):
         return Failure("invalid_input", safe_reason(str(error)) or "参数无效", "input_validation", "检查输入参数")
     return Failure("execution_failed", "执行服务遇到异常", phase, "使用排查编号查看日志")
@@ -282,12 +286,18 @@ def edit_failure(value):
 def media_failure(value, operation):
     label = OPERATIONS[operation]
     if not isinstance(value, dict):
-        return Failure("invalid_media_result", f"{label}未返回有效结果", "result_validation", "使用排查编号检查任务结果")
+        return Failure("invalid_media_result", f"{label}未返回有效结果", "result_validation", "请核对原任务，不自动重发", False, "unknown")
     if not (value.get("ok") is False or value.get("blocked") or value.get("halted")
             or value.get("status") in ("failed", "error")):
         return None
     if operation == "agent_edit" and isinstance(value.get("failure_reason"), dict):
         reason = value["failure_reason"]
+        if (not all(isinstance(reason.get(k), str) and reason[k].strip() for k in ("code", "message", "phase"))
+                or not isinstance(reason.get("retryable", False), bool)
+                or reason.get("side_effect_state", "none") not in ("none", "accepted", "completed", "unknown")
+                or not isinstance(reason.get("guidance") or "", str)):
+            return Failure("invalid_media_result", "沙箱已报告失败，但错误回执字段不完整或格式错误",
+                           "result_validation", "请核对原沙箱任务，不自动重发", False, "unknown")
         return Failure(reason["code"], reason["message"], reason["phase"],
                        reason.get("guidance") or "使用排查编号查看任务阶段和失败信息",
                        reason.get("retryable", False), reason.get("side_effect_state", "none"))

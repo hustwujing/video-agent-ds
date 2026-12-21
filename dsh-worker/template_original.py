@@ -183,7 +183,7 @@ def deliver(tools, blueprint):
             deadline=monotonic()+value('DSH_TOOL_TIMEOUT_SECONDS')-15, byte_limit=interaction_media.MAX_PREVIEW_BYTES)
     except OperationError as error:
         failure = error.failure
-        raise OperationError(Failure(failure.code, '参考视频原文件暂未保存为附件', failure.phase,
+        raise OperationError(Failure(failure.code, '参考视频原文件暂未保存为附件；' + failure.message, failure.phase,
             '原文件仍在，请稍后核对附件，不需要生成', False, failure.side_effect_state)) from error
     if ref['size'] != demo.size:
         raise OperationError(Failure('original_size_changed','参考视频大小已变化，未发送附件',

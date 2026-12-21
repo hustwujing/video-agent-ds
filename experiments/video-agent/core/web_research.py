@@ -3509,7 +3509,7 @@ def _decompose_single_clip(
             parsed = invoke('reference_analysis', payload, lambda request_key:
                 _call_keyframe_grid_vlm(grid_to_use, active_prompt, [], model=model,
                                        audit=False, temporal_frames=frames, request_id=request_key, max_tokens=4096))
-            if not parsed.get("shots"):
+            if not isinstance(parsed, dict) or not parsed.get("shots"):
                 raise OperationError(Failure("reference_analysis_invalid", "原模型已完成，但未返回分镜", "result_processing", "已保留原结果，不自动重发", False, "completed"))
             return parsed, f"bilibili-gateway/{model}:grid"
     finally:
@@ -3534,7 +3534,7 @@ def _decompose_single_clip(
                            "max_tokens": 4096}
                 parsed = invoke('reference_analysis', payload, lambda request_key:
                     _call_doubao_video_understand(v_url, active_prompt, [], model=model, request_id=request_key, max_tokens=4096))
-                if not parsed.get("shots"):
+                if not isinstance(parsed, dict) or not parsed.get("shots"):
                     raise OperationError(Failure("reference_analysis_invalid", "原模型已完成，但未返回分镜", "result_processing", "已保留原结果，不自动重发", False, "completed"))
                 return parsed, f"bilibili-gateway/{model}:video"
         except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
@@ -3755,7 +3755,7 @@ def _default_vlm_decompose(
         return idx, seg_start, seg_end, parsed, engine
 
     seg_results: list[tuple[int, float, float, dict[str, Any], str]] = []
-    seg_errors: list[str] = []
+    seg_errors: list[tuple[int, Exception]] = []
     with tempfile.TemporaryDirectory(prefix="ref_seg_") as td:
         td_path = Path(td)
         with SearchPool(max_workers=min(MAX_VIDEO_SEGMENTS, total_segs)) as pool:
@@ -3765,13 +3765,18 @@ def _default_vlm_decompose(
                 try:
                     seg_results.append(fut.result())
                 except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
-                    seg_errors.append(f"seg{idx + 1}:{exc}")
+                    seg_errors.append((idx + 1, exc))
 
-    if seg_errors:
-        raise ValueError("分段视频分析未完整完成；保留已完成原请求，不自动重发")
-    if not seg_results:
-        raise ValueError("所有分段拆解失败")
-    return _merge_segment_decompositions(seg_results, max_shots=max_shots, total_segments=total_segs)
+    if seg_errors or not seg_results:
+        number, cause = seg_errors[0] if seg_errors else (1, None)
+        reason = "切片或文件读写失败" if isinstance(cause, (OSError, subprocess.SubprocessError)) else "解析数据不完整"
+        raise OperationError(Failure("video_analysis_segment_failed", f"第 {number} 段视频{reason}",
+            "result_processing", "请核对原任务，不自动重发", False, "unknown")) from cause
+    try:
+        return _merge_segment_decompositions(seg_results, max_shots=max_shots, total_segments=total_segs)
+    except (ValueError, KeyError, TypeError, IndexError) as exc:
+        raise OperationError(Failure("video_analysis_merge_failed", "各段模型已返回，但分镜数据无法合并",
+            "result_processing", "请核对原结果，不自动重发", False, "completed")) from exc
 
 
 def _recommend_merged_segments(shots: list[dict[str, Any]], bounds: dict[str, Any] | None) -> list[dict[str, Any]]:
