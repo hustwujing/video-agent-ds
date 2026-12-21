@@ -62,6 +62,18 @@ class StreamUsage:
         self.terminal = False
         self.diagnostic = None
         self.parse_failures = 0
+        self.error_code = None
+
+    def provider_failure(self, status, error, probe):
+        if status in ('failed', 'incomplete', 'cancelled'):
+            self.terminal = True
+            self.error_code = self.error_code or 'model_response_' + status
+        elif error:
+            self.error_code = self.error_code or 'model_stream_error'
+        else:
+            return
+        probe.provider_error(error)
+        self.note_failure(probe)
 
     def note_failure(self, probe, error=None):
         self.parse_failures += 1
@@ -96,9 +108,10 @@ class StreamUsage:
                 probe.phase = 'event_type'
                 self.note_failure(probe)
                 continue
-            if event.get('error') or kind in ('error', 'response.failed', 'response.incomplete', 'response.cancelled'):
-                probe.provider_error(event.get('error'))
-                self.note_failure(probe)
+            response = event.get('response')
+            nested = response if isinstance(response, dict) else {}
+            status = kind.removeprefix('response.') if kind and kind.startswith('response.') else None
+            self.provider_failure(status, event.get('error') or nested.get('error') or kind == 'error', probe)
             self.terminal |= kind in {"message_stop", "response.completed"}
             message = event.get("message") or event.get("response") or {}
             usage = event.get("usage") or (message.get("usage") if isinstance(message, dict) else None)
@@ -143,6 +156,26 @@ class StreamUsage:
         if not self.terminal:
             return None
         usage = self.usage
+        def valid(n):
+            return type(n) is int and 0 <= n <= 64 * 1024**2
+
+        counters = ('input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens',
+                    'prompt_cache_hit_tokens', 'prompt_cache_miss_tokens', 'total_tokens')
+        if any(key in usage and not valid(usage[key]) for key in counters):
+            return None
+        details = usage.get('input_tokens_details')
+        has_split = 'prompt_cache_hit_tokens' in usage or 'prompt_cache_miss_tokens' in usage
+        if ('input_tokens_details' in usage or has_split) and (
+                usage.get('cache_read_input_tokens') or usage.get('cache_creation_input_tokens')):
+            return None
+        if 'input_tokens_details' in usage and (has_split or not isinstance(details, dict)
+                or not valid(details.get('cached_tokens', 0))
+                or details.get('cached_tokens', 0) > usage.get('input_tokens', 0)):
+            return None
+        if ('prompt_cache_hit_tokens' in usage and 'prompt_cache_miss_tokens' not in usage
+                and usage['prompt_cache_hit_tokens'] > usage.get('input_tokens', 0)):
+            return None
+
         def count(value):
             return value if type(value) is int and value >= 0 else 0
 
@@ -191,16 +224,21 @@ app.add_middleware(GatewayEntry)
 async def complete(upstream,client,request_id,*,state,actual=None,code=None):
     # Starlette client-disconnect cancellation must not skip durable settlement.
     with anyio.CancelScope(shield=True):
-        with anyio.move_on_after(12):
+        for target, resource in (('upstream', upstream), ('client', client)):
+            if resource is None:
+                continue
             try:
-                if upstream is not None:await upstream.aclose()
-                await client.aclose()
-            except (httpx.HTTPError,OSError):pass
+                with anyio.fail_after(1):
+                    await resource.aclose()
+            except Exception as error:
+                diagnostic_event('sandbox.model_close_failed', model_request_id=request_id,
+                                 reason=target, error_type=type(error).__name__, **exception_details(error))
+        with anyio.move_on_after(10):
             try:
                 await run_in_threadpool(model_requests.finish,request_id,state=state,actual_tokens=actual,error_code=code)
                 return True
             except Exception as error:
-                obs.event('sandbox.model_settlement_failed',model_request_id=request_id,error_type=type(error).__name__,**exception_details(error),exception_site=exception_site(error))
+                diagnostic_event('sandbox.model_settlement_failed',model_request_id=request_id,error_type=type(error).__name__,**exception_details(error),exception_site=exception_site(error))
     return False
 
 
@@ -210,7 +248,7 @@ class ModelStream(StreamingResponse):
         self.upstream,self.client,self.request_id,self.deadline=upstream,client,request_id,deadline
         self.usage=StreamUsage();self.total=0;self.received=bytearray();self.done=False
         self.probe=ResponseProbe();self.probe.phase='read';self.probe.status=upstream.status_code
-        self.settlement_started = False
+        self.settlement_started = self.settled = False
         self.is_sse='text/event-stream' in upstream.headers.get('content-type','')
         super().__init__(self.fragments(),**kwargs)
 
@@ -233,10 +271,11 @@ class ModelStream(StreamingResponse):
         if not self.is_sse:
             try:
                 body=self.probe.require(self.probe.decode(self.received),dict,'root')
+                self.usage.provider_failure(body.get('status'), body.get('error'), self.probe)
                 usage=self.probe.require(body.get('usage'),dict,'usage')
-                self.usage.usage=usage;self.usage.terminal=True
-                if body.get('error') or body.get('status') in ('failed', 'incomplete', 'cancelled'):
-                    self.usage.note_failure(self.probe)
+                self.usage.usage = usage
+                if body.get('status') in (None, 'completed') and not body.get('error'):
+                    self.usage.terminal = True
             except (ValueError,AttributeError,TypeError,RecursionError) as error:
                 self.usage.note_failure(self.probe,error)
         self.done = self.usage.terminal
@@ -247,16 +286,25 @@ class ModelStream(StreamingResponse):
 
     async def settle(self):
         self.settlement_started = True
-        settled = await complete(self.upstream, self.client, self.request_id,
-                              state='completed' if self.done else 'unknown',
-                              actual=self.usage.charged() if self.done else None,
-                              code=None if self.done else 'model_outcome_unknown')
+        actual = self.usage.charged() if self.done else None
+        code = self.usage.error_code
+        if self.done and actual is None and self.request_id:
+            code = code or 'model_usage_unconfirmed'
+            diagnostic_event('sandbox.model_usage_unconfirmed', model_request_id=self.request_id,
+                             error_code=code, error_phase='settlement', side_effect_state='completed')
+        self.settled = await complete(self.upstream, self.client, self.request_id,
+                              state='completed' if self.done else 'unknown', actual=actual,
+                              code=code or (None if self.done else 'model_outcome_unknown'))
         if self.estimate:
-            actual = self.usage.logical_input() if settled and self.done and self.upstream.is_success else None
-            calibration.finish(self.estimate, actual)
-            obs.event('sandbox.model_input_estimate', model_request_id=self.request_id,
-                      logical_input_tokens=actual, **self.estimate.metrics())
-        return settled
+            try:
+                logical = self.usage.logical_input() if self.settled and self.done and not code and self.upstream.is_success else None
+                calibration.finish(self.estimate, logical)
+                diagnostic_event('sandbox.model_input_estimate', model_request_id=self.request_id,
+                                 logical_input_tokens=logical, **self.estimate.metrics())
+            except Exception as error:
+                diagnostic_event('sandbox.model_calibration_failed', model_request_id=self.request_id,
+                                 error_type=type(error).__name__, **exception_details(error))
+        return self.settled
 
     async def __call__(self,scope,receive,send):
         code=None
@@ -264,9 +312,11 @@ class ModelStream(StreamingResponse):
             async with asyncio.timeout_at(self.deadline):
                 await super().__call__(scope,receive,send)
         except (TimeoutError,httpx.HTTPError,ValueError,OSError) as error:
-            code='model_outcome_unknown'
-            obs.event('sandbox.model_stream_failed',model_request_id=self.request_id,
-                      error_type=type(error).__name__,code=code,side_effect_state='unknown',
+            code = ('model_delivery_failed' if self.settled else 'model_settlement_unconfirmed'
+                    if self.settlement_started else 'model_outcome_unknown')
+            diagnostic_event('sandbox.model_stream_failed',model_request_id=self.request_id,
+                      error_type=type(error).__name__,code=code,error_code=code,
+                      side_effect_state='completed' if self.done else 'unknown',
                       response_bytes=self.total,diagnostic=self.probe.snapshot(error),exception_site=exception_site(error))
         finally:
             if self.usage.diagnostic or not self.done:
@@ -343,9 +393,15 @@ async def forward(harness: str, route: str, request: Request):
     try:
         async with asyncio.timeout_at(deadline):
             upstream = await client.send(client.build_request("POST", base + "/" + route, content=bytes(raw), headers=headers), stream=True)
-            await run_in_threadpool(model_requests.record_identity,request_id,
-                                   upstream.headers.get('request-id') or upstream.headers.get('x-request-id'))
-            obs.event("sandbox.model_upstream", job_id=job_id, harness=harness, status=upstream.status_code,model_request_id=request_id)
+            try:
+                await run_in_threadpool(model_requests.record_identity,request_id,
+                                       upstream.headers.get('request-id') or upstream.headers.get('x-request-id'))
+            except Exception as error:
+                diagnostic_event('sandbox.model_identity_failed', model_request_id=request_id,
+                                 http_status=upstream.status_code, error_type=type(error).__name__, **exception_details(error))
+                if upstream.status_code < 400:
+                    raise
+            diagnostic_event("sandbox.model_upstream", job_id=job_id, harness=harness, status=upstream.status_code,model_request_id=request_id)
             if upstream.status_code >= 400:
                 status=upstream.status_code
                 known=status in {400,401,403,404,422,429}

@@ -101,3 +101,15 @@ runner.read_events 分流读取 activity（工具活动）、issue（脚本诊�
 | 实际交付 | mcp.end 的 completed 表示宿主已生成有效回执 | 不代表客户端已读。网络故障以接收端结果为准 |
 
 验证见 test_mcp_wire、check_mcp_wire.mjs、test_mcp_call_identity、check_director_inbox_native、check_director_inbox_flow 和 check_runtime_streams。
+
+## 沙箱模型网关
+
+| 边界 | 证据与错误 | 结算与恢复 |
+|---|---|---|
+| 非成功 HTTP 响应 | 已有 429 等明确拒绝优先于供应商请求号保存异常，另记 sandbox.model_identity_failed | 按原 request_id 结算，明确拒绝与结果未知保持分离 |
+| JSON 和 SSE | failed、incomplete、cancelled 终态分别记录 model_response_failed、model_response_incomplete、model_response_cancelled | completed 表示外部请求已结束，业务失败由 error_code 区分。返回原响应，按可信用量结算 |
+| 缺少终态 | 流错误记录 model_stream_error，in_progress 即使带 usage 也不能完成 | unknown 保留原预留，禁止重放 |
+| 用量异常 | 拒绝负值、布尔、超界和冲突的缓存计数，记录 sandbox.model_usage_unconfirmed | 终态保留，actual_tokens 为空，原预算不退，不写校准样本 |
+| 清理与结算 | 关闭上游、客户端分别受限，失败记录 sandbox.model_close_failed。账本未确认与结算后下游交付失败分别报告 | 保持总清理期限及单次结算，不因校准或诊断异常丢失已结算回执 |
+
+验证见 test_gateway_error_contract、test_model_calibration、test_error_boundary_diagnostics、check_gateway_transport、check_gateway_lifecycle 和 test_sandbox_security。
