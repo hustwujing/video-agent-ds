@@ -315,7 +315,7 @@ class ProcessCollector:
                 observation[key] = value
         observation['data'] = {key: record[key] for key in ('http_status', 'status_code', 'status', 'exit_code',
             'attempt', 'submit_count', 'resource_count', 'timeout_ms', 'result_count', 'result_revision',
-            'matched_count', 'expected_count', 'byte_limit', 'actual_bytes', 'revision', 'model_completed', 'request_sent', 'response_bytes', 'failed_attempt', 'failed_count', 'blocked_count', 'retry_limit', 'actual_rows', 'expected_rows', 'used', 'requested', 'limit', 'object_bytes', 'maximum_bytes', 'path_exists', 'total', 'rejected_total', 'rejected_429', 'rejected_503', 'window_ms') + ADMISSION_METRICS if type(record.get(key)) in (int, bool)}
+            'matched_count', 'expected_count', 'byte_limit', 'actual_bytes', 'revision', 'model_completed', 'request_sent', 'response_bytes', 'failed_attempt', 'failed_count', 'blocked_count', 'locked_slots', 'retry_limit', 'actual_rows', 'expected_rows', 'used', 'requested', 'limit', 'object_bytes', 'maximum_bytes', 'path_exists', 'total', 'rejected_total', 'rejected_429', 'rejected_503', 'window_ms') + ADMISSION_METRICS if type(record.get(key)) in (int, bool)}
         if event == 'material.export.stage' and record.get('service') == 'media-worker':
             observation['export_worker'] = True
         if (event == 'http.server.end' and record.get('service') == 'api'

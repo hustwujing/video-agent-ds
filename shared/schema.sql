@@ -218,6 +218,8 @@ CREATE TABLE IF NOT EXISTS interaction_receipts (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='用户卡片操作的不可变幂等回执';
 
 CREATE TABLE IF NOT EXISTS media_jobs (
+ execution_bucket TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '媒体运行桶',
+ sandbox_bucket TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '沙箱资源桶',
  admission_bucket VARCHAR(8) NOT NULL DEFAULT '#00' COMMENT '原始配额桶',
   pk_id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键', id CHAR(32) NOT NULL, conversation_id CHAR(32) NOT NULL, owner_id CHAR(32) NOT NULL, turn_id CHAR(32) NOT NULL,
   run_id VARCHAR(80) NOT NULL, kind VARCHAR(24) NOT NULL, dedupe_key CHAR(64) NOT NULL,
@@ -521,18 +523,23 @@ CREATE TABLE IF NOT EXISTS media_job_queue (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='媒体任务可领取投影';
 
 CREATE TABLE IF NOT EXISTS media_queue_usage (
+ bucket TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '逻辑配额桶 0 至 15',
  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',category VARCHAR(16) NOT NULL,running_count BIGINT NOT NULL DEFAULT 0,
  is_deleted TINYINT(1) NOT NULL DEFAULT 0,ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
- PRIMARY KEY(id),UNIQUE KEY uk_media_queue_usage(category)
+ PRIMARY KEY(id),UNIQUE KEY uk_media_queue_usage(category,bucket)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='媒体分类运行额度投影';
-INSERT IGNORE INTO media_queue_usage(category) VALUES('image_generation'),('generation'),('editing'),('discovery');
+INSERT IGNORE INTO media_queue_usage(category,bucket) VALUES ('image_generation',0),('image_generation',1),('image_generation',2),('image_generation',3),('image_generation',4),('image_generation',5),('image_generation',6),('image_generation',7),('image_generation',8),('image_generation',9),('image_generation',10),('image_generation',11),('image_generation',12),('image_generation',13),('image_generation',14),('image_generation',15),
+('generation',0),('generation',1),('generation',2),('generation',3),('generation',4),('generation',5),('generation',6),('generation',7),('generation',8),('generation',9),('generation',10),('generation',11),('generation',12),('generation',13),('generation',14),('generation',15),
+('editing',0),('editing',1),('editing',2),('editing',3),('editing',4),('editing',5),('editing',6),('editing',7),('editing',8),('editing',9),('editing',10),('editing',11),('editing',12),('editing',13),('editing',14),('editing',15),
+('discovery',0),('discovery',1),('discovery',2),('discovery',3),('discovery',4),('discovery',5),('discovery',6),('discovery',7),('discovery',8),('discovery',9),('discovery',10),('discovery',11),('discovery',12),('discovery',13),('discovery',14),('discovery',15);
 
 CREATE TABLE IF NOT EXISTS media_resource_usage (
+ bucket TINYINT UNSIGNED NOT NULL DEFAULT 0 COMMENT '逻辑配额桶 0 至 15',
  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',resource VARCHAR(24) NOT NULL,active_count BIGINT NOT NULL DEFAULT 0,
  is_deleted TINYINT(1) NOT NULL DEFAULT 0,ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
- PRIMARY KEY(id),UNIQUE KEY uk_media_resource_usage(resource)
+ PRIMARY KEY(id),UNIQUE KEY uk_media_resource_usage(resource,bucket)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='媒体全局稀缺资源额度投影';
-INSERT IGNORE INTO media_resource_usage(resource) VALUES('sandbox');
+INSERT IGNORE INTO media_resource_usage(resource,bucket) VALUES ('sandbox',0),('sandbox',1),('sandbox',2),('sandbox',3),('sandbox',4),('sandbox',5),('sandbox',6),('sandbox',7),('sandbox',8),('sandbox',9),('sandbox',10),('sandbox',11),('sandbox',12),('sandbox',13),('sandbox',14),('sandbox',15);
 
 CREATE TABLE IF NOT EXISTS conversation_workspace_files (
  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',conversation_id CHAR(32) NOT NULL,path VARCHAR(4096) NOT NULL,

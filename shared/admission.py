@@ -15,16 +15,44 @@ class Overloaded(Exception):
         super().__init__(self.message)
 
 
-def _reject_queue(cur, category, oldest, detail):
+def _resolve_miss(cur, category, oldest, detail):
     # Non-locking diagnostic snapshot only. Never grant capacity from a sum.
     from .quota_buckets import ADMISSION
     marks = ','.join(['%s'] * len(ADMISSION))
-    cur.execute('SELECT SUM(active_count) AS total FROM queue_admission_usage '
+    cur.execute('SELECT COUNT(*) AS buckets,SUM(active_count) AS total FROM queue_admission_usage '
                 f'FORCE INDEX (uk_queue_admission_scope) WHERE category=%s AND owner_id IN ({marks}) '
                 'AND is_deleted=0', (category, *ADMISSION))
+    snapshot = cur.fetchone()
+    if snapshot['buckets'] != len(ADMISSION):
+        raise RuntimeError('Incomplete admission bucket set')
+    total = int(snapshot['total'])
+    limit = value("QUEUE_" + category.upper() + "_LIMIT")
+    fields = {}
+    if detail == 'quota_full_or_busy':
+        detail = 'quota_full'
+        if total < limit:
+            # Only on a contradictory miss, inspect up to 16 current rows.
+            # A concurrent rollback may already have made a real slot usable.
+            cur.execute('SELECT owner_id,active_count FROM queue_admission_usage '
+                        f'FORCE INDEX (uk_queue_admission_scope) WHERE category=%s AND owner_id IN ({marks}) '
+                        'AND is_deleted=0 FOR UPDATE SKIP LOCKED', (category, *ADMISSION))
+            current = {row['owner_id']: row['active_count'] for row in cur.fetchall()}
+            locked = 0
+            for i, key in enumerate(ADMISSION):
+                capacity = (limit + len(ADMISSION) - 1 - i) // len(ADMISSION)
+                if key not in current:
+                    locked += capacity
+                elif current[key] < 0 or current[key] > capacity:
+                    raise RuntimeError('Invalid admission bucket count')
+                elif current[key] < capacity:
+                    return key
+            detail = 'quota_busy' if locked else 'quota_full'
+            fields = dict(used=sum(current.values()), locked_slots=locked)
+        else:
+            fields = dict(used=total, locked_slots=0)
+        fields['blocked_count'] = fields['used'] + fields['locked_slots']
     obs.event("admission.rejected", category=category, reason="queue_count_or_age",
-              detail=detail, total=int(cur.fetchone()['total'] or 0), oldest_wait_seconds=oldest,
-              limit=value("QUEUE_" + category.upper() + "_LIMIT"))
+              detail='quota_full_or_busy' if fields else detail, quota_state=detail, total=total, oldest_wait_seconds=oldest, limit=limit, **fields)
     raise Overloaded()
 
 
@@ -56,7 +84,7 @@ def check(cur, category, owner):
     max_wait = value("QUEUE_MAX_WAIT_SECONDS" if category == "dialogue" else
                      "QUEUE_" + category.upper() + "_MAX_WAIT_SECONDS")
     if oldest >= max_wait:
-        _reject_queue(cur, category, oldest, "queue_age")
+        _resolve_miss(cur, category, oldest, "queue_age")
     if category in {"generation", "image_generation"}:
         cur.execute("SELECT COUNT(*) AS n FROM (SELECT pk_id FROM provider_attempts FORCE INDEX (ix_provider_state) "
                     "WHERE state IN ('submitting','accepted','unknown') LIMIT %s) AS bounded",(value('PROVIDER_INFLIGHT_LIMIT'),))
@@ -68,7 +96,7 @@ def check(cur, category, owner):
     limit = value("QUEUE_" + category.upper() + "_LIMIT")
     bucket = choose(cur, category, owner, limit)
     if bucket is None:
-        _reject_queue(cur, category, oldest, "quota_full_or_busy")
+        return _resolve_miss(cur, category, oldest, "quota_full_or_busy")
     return bucket
 
 

@@ -182,7 +182,7 @@ class DiscoveryQueue(unittest.TestCase):
         self.assertEqual(len(editing), 2, 'Discovery pressure blocked editing workers')
         self.assertEqual(len({job['id'] for job in claimed}), 2)
         with db.tx() as cur:
-            cur.execute("SELECT running_count FROM media_queue_usage WHERE category='discovery' AND is_deleted=0")
+            cur.execute("SELECT SUM(running_count) AS running_count FROM media_queue_usage WHERE category='discovery' AND is_deleted=0")
             self.assertEqual(cur.fetchone()['running_count'], 2)
         for job in claimed+editing: self.complete(job)
         self.assertIsNotNone(self.claim('discovery'), 'Waiting discovery task never entered')
@@ -202,7 +202,7 @@ class DiscoveryQueue(unittest.TestCase):
             with db.tx() as cur:
                 self.observe('media.owned.expired', lambda:media.owned(cur, old, lock=True))
         with db.tx() as cur:
-            cur.execute("SELECT running_count FROM media_queue_usage WHERE category='discovery' AND is_deleted=0")
+            cur.execute("SELECT SUM(running_count) AS running_count FROM media_queue_usage WHERE category='discovery' AND is_deleted=0")
             self.assertEqual(cur.fetchone()['running_count'], 1)
         self.complete(restored)
 

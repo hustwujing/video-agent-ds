@@ -301,7 +301,7 @@ class PriorityDispatch(unittest.TestCase):
                     cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,status,phase,execution_deadline,allocation_deadline,sandbox_id) "
                                 "VALUES(%s,%s,%s,%s,'',%s,%s,'{}','running',%s,%s,%s,'controlled')",
                                 (jid,cid,uid,tid,kind,jid,initial_phase,int(time.time())+600,int(time.time())+600))
-                    cur.execute('SELECT id,owner_id,kind,generation_domain,status,next_at,queue_deadline FROM media_jobs WHERE id=%s',(jid,))
+                    cur.execute('SELECT id,owner_id,kind,generation_domain,status,next_at,queue_deadline,execution_bucket,sandbox_bucket FROM media_jobs WHERE id=%s',(jid,))
                     media_queue.enqueue(cur,cur.fetchone())
                     if accepted:
                         cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,conversation_id,state,task_id) "
@@ -374,7 +374,7 @@ class PriorityDispatch(unittest.TestCase):
             cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,status,phase,sandbox_id,allocation_deadline) "
                         "VALUES(%s,%s,%s,%s,'','edit_script',%s,'{}','completed','cleanup','controlled',%s)",
                         (jid,self.cid,self.uid,tid,jid,int(time.time())+600))
-            cur.execute("UPDATE media_resource_usage SET active_count=active_count+1 WHERE resource='sandbox' AND is_deleted=0")
+            cur.execute("UPDATE media_resource_usage SET active_count=active_count+1 WHERE resource='sandbox' AND bucket=0 AND is_deleted=0")
             cur.priority_cleanup.add(jid)
             db.event(cur,self.cid,'job.completed',{'job_id':jid},tid)
             priority_cache.stage_activity(cur,self.cid,self.uid,1,True,'director:other')
@@ -393,7 +393,7 @@ class PriorityDispatch(unittest.TestCase):
         self.assertIsNotNone(self.client.get(base+':flag:'+self.uid+'|director:other'))
         with db.tx() as cur:
             cur.execute("SELECT phase FROM media_jobs WHERE id=%s",(jid,));self.assertEqual(cur.fetchone()['phase'],'done')
-            cur.execute("SELECT active_count FROM media_resource_usage WHERE resource='sandbox' AND is_deleted=0")
+            cur.execute("SELECT SUM(active_count) AS active_count FROM media_resource_usage WHERE resource='sandbox' AND is_deleted=0")
             self.assertEqual(cur.fetchone()['active_count'],0)
 
     def test_two_flags_end_in_reverse_order_and_old_updates_cannot_resurrect(self):

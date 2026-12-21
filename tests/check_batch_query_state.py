@@ -29,16 +29,16 @@ class BatchQueryState(unittest.TestCase):
         name=os.environ.get('XIAOBAI_DB_NAME','')
         if not name.startswith('xiaobai_claim_check_'):raise RuntimeError('Disposable database required')
         with db.tx() as cur:
-            for table in ('media_job_queue','media_owner_queue','media_owner_usage'):
-                cur.execute('DELETE FROM '+table)
-            cur.execute('UPDATE media_queue_usage SET running_count=0')
-            cur.execute('UPDATE media_resource_usage SET active_count=0')
             cur.execute('SELECT DATABASE() AS name');assert cur.fetchone()['name']==name
 
     def setUp(self):
         settings=patch.dict(os.environ,{'XIAOBAI_REDIS_URL':'','XIAOBAI_LIBRARY_SYNC_ENABLED':'0'})
         settings.start();self.addCleanup(settings.stop)
         with db.tx() as cur:
+            for table in ('media_job_queue','media_owner_queue','media_owner_usage'):
+                cur.execute('DELETE FROM '+table)
+            cur.execute('UPDATE media_queue_usage SET running_count=0')
+            cur.execute('UPDATE media_resource_usage SET active_count=0')
             for table in ('material_task_refs','provider_attempts','tool_receipts','model_gateway_requests','sandbox_agent_updates','sandbox_agent_jobs','sandbox_allocation_attempts','conversation_events','media_jobs','approvals','turns','conversations','owner_dispatch','accounts','media_admission'):
                 cur.execute('DELETE FROM '+table)
             cur.execute("INSERT INTO media_admission(resource) VALUES('sandbox')")
@@ -58,6 +58,8 @@ class BatchQueryState(unittest.TestCase):
             cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,status,phase,sandbox_id,execution_deadline,lease,lease_until,created_at) VALUES(%s,%s,%s,%s,'','agent_edit',%s,%s,'running','executing','fixture-sandbox',UNIX_TIMESTAMP()+3600,%s,NOW(6)+INTERVAL 1 HOUR,NOW(6))",(jid,cid,self.uid,tid,jid,db.encode(payload),lease))
             cur.execute("INSERT INTO sandbox_allocation_attempts(job_id,attempt_no,allocation_token,sandbox_id,state,expires_at) VALUES(%s,0,%s,'fixture-sandbox','active',UNIX_TIMESTAMP()+3600)",(jid,db.ident()))
             cur.execute('INSERT INTO sandbox_agent_jobs(job_id,conversation_id,requests_left,tokens_left) VALUES(%s,%s,%s,100000)',(jid,cid,requests))
+            cur.execute('UPDATE media_jobs SET sandbox_bucket=%s WHERE id=%s',
+                        (media_queue.select_media(cur, 'sandbox', self.uid), jid))
             cur.execute('SELECT * FROM media_jobs WHERE id=%s FOR UPDATE',(jid,));row=cur.fetchone()
             media_queue.enqueue(cur,row)
             sandbox_authority.bind(cur,row,{'execution_id':execution,'capability':token,**payload},0)

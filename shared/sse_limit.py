@@ -119,6 +119,31 @@ class Limiter:
     def available(self):
         with self.lock:return len(self.active)<self.local
 
+    def candidates(self, owner, conversation, first):
+        # A snapshot can only skip a busy shard. All grants still use lock_scopes.
+        with db.tx() as cur:
+            cur.execute("SELECT scope_type,scope_key,active_count FROM sse_quota_usage "
+                        "FORCE INDEX(uk_sse_quota_scope) WHERE namespace=%s AND is_deleted=0 AND "
+                        "(scope_type='shard' OR (scope_type='owner' AND scope_key=%s) OR "
+                        "(scope_type='conversation' AND scope_key=%s)) LIMIT %s",
+                        (self.namespace, owner, conversation, self.shards + 2))
+            counts = {(r['scope_type'], r['scope_key']): r['active_count'] for r in cur.fetchall()}
+            order = [(first + i) % self.shards for i in range(self.shards)]
+            free = [n for n in order if counts.get(('shard', str(n)), 0) < self.cluster // self.shards]
+            full = [n for n in order if counts.get(('shard', str(n)), 0) >= self.cluster // self.shards]
+            if not free:
+                # At most one indexed endpoint per shard, no writes on a full
+                # cluster without expired reservations.
+                for start in range(0, len(full), 16):
+                    group = full[start:start + 16]
+                    probe = ("(SELECT quota_shard FROM sse_connections FORCE INDEX(ix_sse_active_scope) "
+                             "WHERE namespace=%s AND is_deleted=0 AND quota_shard=%s AND expires_at<=NOW(6) "
+                             "ORDER BY expires_at,pk_id LIMIT 1)")
+                    cur.execute(' UNION ALL '.join([probe] * len(group)),
+                                tuple(v for n in group for v in (self.namespace, n)))
+                    free.extend(r['quota_shard'] for r in cur.fetchall())
+        return free, counts
+
     def acquire(self,owner,conversation):
         token=uuid.uuid4().hex;deadline=time.monotonic()+self.ttl
         first_shard=int(token[:8],16)%self.shards
@@ -126,12 +151,18 @@ class Limiter:
             if len(self.active)>=self.local:raise Rejected('local')
             self.active[token]=deadline
         try:
-            self.ensure_scope('owner',owner)
-            self.ensure_scope('conversation',conversation)
-            for offset in range(self.shards):
-                shard=(first_shard+offset)%self.shards
-                self.ensure_scope('shard',shard)
-                self.reap(owner,conversation,shard)
+            candidates, counts = self.candidates(owner, conversation, first_shard)
+            if not candidates:
+                raise Rejected('cluster')
+            for kind, key in (('owner', owner), ('conversation', conversation)):
+                if (kind, key) not in counts:
+                    self.ensure_scope(kind, key)
+            for shard in candidates:
+                if ('shard', str(shard)) not in counts:
+                    self.ensure_scope('shard', shard)
+                # No old reservation can belong to three entirely new scopes.
+                if any((kind, key) in counts for kind, key, _ in self.scopes(owner, conversation, shard)):
+                    self.reap(owner, conversation, shard)
                 try:
                     with db.tx() as cur:
                         scopes=self.lock_scopes(cur,owner,conversation,shard)

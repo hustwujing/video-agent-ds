@@ -317,16 +317,22 @@ def claim(role=None, *, admission=None):
         if 'lease' in pending:media_queue.recover_expired(cur)
         expired_ids=media_queue.expired(cur,role) if 'deadline' in pending else []
         candidates=expired_ids+media_queue.candidate(cur,role,admission)
-        seen=set()
-        for job_id in candidates:
-            if job_id in seen:continue
-            seen.add(job_id)
+    # A rejected candidate must release its locks before trying another owner.
+    for job_id in dict.fromkeys(candidates):
+        with db.tx() as cur:
             cur.execute("SELECT * FROM media_jobs WHERE id=%s AND is_deleted=0 AND status IN ('queued','running') "
                         "AND (lease_until IS NULL OR lease_until<=NOW(6)) FOR UPDATE SKIP LOCKED",(job_id,))
             job = cur.fetchone()
             if not job:continue
+            # The candidate list is advisory. A different worker can start and
+            # pause a job between discovery and the current locked read.
+            expired = job['id'] in expired_ids
+            if expired and job['status'] != 'queued':
+                continue
+            if not expired and admission is not None and admission != (job['status'] == 'queued'):
+                continue
             cur.changed_conversations.add(job['conversation_id'])
-            if job["status"] == "queued" and job['id'] in expired_ids:
+            if expired:
                 # Cancel/status endpoints lock conversation -> media job. This
                 # path discovered the job through the scheduler first, so it
                 # must never wait in the reverse order. Skip and retry the
@@ -348,12 +354,12 @@ def claim(role=None, *, admission=None):
             job["lease"] = db.ident()
             cur.execute('SELECT NOW(6)+INTERVAL %s SECOND AS lease_until',(configured('MEDIA_LEASE_SECONDS'),));lease_until=cur.fetchone()['lease_until']
             if not media_queue.start(cur,job,job['lease'],lease_until):continue
-            cur.execute("UPDATE media_jobs SET status='running',lease=%s,lease_until=NOW(6)+INTERVAL %s SECOND,"
-                        "started_at=COALESCE(started_at,NOW(6)) WHERE id=%s AND is_deleted=0", (job["lease"], configured("MEDIA_LEASE_SECONDS"), job["id"]))
+            cur.execute("UPDATE media_jobs SET status='running',execution_bucket=%s,sandbox_bucket=%s,lease=%s,lease_until=NOW(6)+INTERVAL %s SECOND,"
+                        "started_at=COALESCE(started_at,NOW(6)) WHERE id=%s AND is_deleted=0", (job["execution_bucket"], job["sandbox_bucket"], job["lease"], configured("MEDIA_LEASE_SECONDS"), job["id"]))
             job.update(workflow.timing(cur,'media_jobs',job['id']));job.update(workflow.stored(cur,job['conversation_id'],job['turn_id'],job))
             job['first_start']=first_start
             return job
-        return None
+    return None
 
 
 def started(job):

@@ -253,7 +253,7 @@ def _verify_structure(cur, definitions, tables):
     for name, definition in definitions.items():
         if not trigger_matches(rows.get(name), name, definition):
             raise RuntimeError('V4 media trigger migration required: ' + name)
-    cur.execute("SELECT category FROM media_queue_usage WHERE category IN ('image_generation','generation','editing','discovery') "
+    cur.execute("SELECT category FROM media_queue_usage WHERE bucket=0 AND category IN ('image_generation','generation','editing','discovery') "
                 "AND is_deleted=0 ORDER BY category LIMIT 5")
     if {row['category'] for row in cur.fetchall()} != {'image_generation', 'generation', 'editing', 'discovery'}:
         raise RuntimeError('V4 media usage categories are incomplete')
@@ -304,6 +304,9 @@ def require_ready() -> None:
         verify(cur, definitions)
         from .quota_buckets import verify as verify_buckets
         verify_buckets(cur)
+        from .quota_buckets import media_counts
+        media_counts(cur)
+        cur.execute('SELECT execution_bucket,sandbox_bucket FROM media_jobs LIMIT 0')
         cur.execute("SELECT protocol,state FROM runtime_protocol_state WHERE protocol IN ('v4','research_selection_v1','reference_dispatch_v1','catalog_selection_v1','design_review_v1') AND is_deleted=0 LIMIT 5")
         states={row['protocol']:row['state'] for row in cur.fetchall()}
         if any(states.get(protocol)!='ready' for protocol in ('v4','research_selection_v1','reference_dispatch_v1','catalog_selection_v1','design_review_v1')):

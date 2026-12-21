@@ -80,8 +80,11 @@ class MediaClaim(QueueProcessMixin, unittest.TestCase):
             cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,status,phase,created_at) VALUES(%s,%s,%s,%s,'run',%s,%s,'{}',%s,%s,NOW(6))",(jid,cid,owner,tid,kind,jid,status,phase))
             if expired:cur.execute('UPDATE media_jobs SET created_at=NOW(6)-INTERVAL 2 DAY,queue_deadline=NOW(6)-INTERVAL 1 DAY WHERE id=%s',(jid,))
             if future:cur.execute('UPDATE media_jobs SET next_at=NOW(6)+INTERVAL 1 HOUR WHERE id=%s',(jid,))
+            if media_queue.resource(kind) and (status == 'running' or phase == 'cleanup'):
+                bucket = media_queue.select_media(cur, 'sandbox', owner)
+                cur.execute('UPDATE media_jobs SET sandbox_bucket=%s WHERE id=%s', (bucket, jid))
             if held:cur.execute('UPDATE media_jobs SET lease=%s,lease_until=NOW(6)+INTERVAL 1 HOUR WHERE id=%s',(db.ident(),jid))
-            cur.execute('SELECT id,owner_id,kind,generation_domain,status,phase,next_at,queue_deadline FROM media_jobs WHERE id=%s',(jid,));media_queue.enqueue(cur,cur.fetchone())
+            cur.execute('SELECT id,owner_id,kind,generation_domain,status,phase,next_at,queue_deadline,execution_bucket,sandbox_bucket FROM media_jobs WHERE id=%s',(jid,));media_queue.enqueue(cur,cur.fetchone())
         return jid
 
     def complete(self,jid):

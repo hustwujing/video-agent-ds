@@ -144,7 +144,7 @@ class SandboxCreate(fixtures.SandboxReconciliation):
             self.assertEqual(row['phase'],'done');self.assertIn('并发已满',fixtures.db.decode(row['result'])['error']['message'])
             cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND kind='job.cleanup.completed' ORDER BY seq DESC LIMIT 1",(job['conversation_id'],))
             self.assertEqual(fixtures.db.decode(cur.fetchone()['payload'])['remote_outcome'],'rejected')
-            cur.execute("SELECT active_count FROM media_resource_usage WHERE resource='sandbox'")
+            cur.execute("SELECT SUM(active_count) AS active_count FROM media_resource_usage WHERE resource='sandbox'")
             self.assertEqual(cur.fetchone()['active_count'],0)
         self.assertEqual(len(calls),1)
 

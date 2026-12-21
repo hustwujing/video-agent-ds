@@ -335,7 +335,7 @@ class DistributedFaults(unittest.TestCase):
             cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,created_at,root_turn_id,root_queued_at) VALUES(%s,%s,%s,%s,'run_fault','run_generation',%s,'{}',NOW(6),%s,1)",(jid,cid,uid,tid,jid,tid))
             from generation_fixtures import authorize
             authorize(cur,jid,['shot_01','new-after-full','next-batch',*[str(i) for i in range(16)]])
-            cur.execute('SELECT id,owner_id,kind,generation_domain,status,phase,next_at,queue_deadline FROM media_jobs WHERE id=%s AND is_deleted=0',(jid,));media_queue.enqueue(cur,cur.fetchone())
+            cur.execute('SELECT id,owner_id,kind,generation_domain,status,phase,next_at,queue_deadline,execution_bucket,sandbox_bucket FROM media_jobs WHERE id=%s AND is_deleted=0',(jid,));media_queue.enqueue(cur,cur.fetchone())
         return jid
 
     def provider_budget_case(self,limit):

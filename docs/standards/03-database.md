@@ -221,3 +221,7 @@ V6 研究候选在线批查固定 `idx_research_candidate_token`，最多 64 个
 ## 准入计数的键
 
 queue_admission_usage 的 owner_id 保留 #00 至 #15，禁止真实账号使用 # 前缀。turns 和 media_jobs 持久化 admission_bucket，触发器按账号、桶顺序更新。director_conversation_queue 的 run_bucket 对应 director_queue_usage 的 run:00 至 run:15。旧空键和 global 停用。必须逐桶核账，禁止只比合计。见[迁移与边界](../../deploy/QUOTA_BUCKETS.md)。
+
+## 媒体执行配额
+
+media_queue_usage 和 media_resource_usage 必须使用业务范围加 bucket 的联合唯一键。media_jobs 持久化 execution_bucket、sandbox_bucket，重建和审计必须核对逐桶实际任务及终态待清理资源。已提交总数不得用于授权，跳锁错过空位时只允许一次至多 16 键的加锁复核。详见[SQL 边界和迁移](../../deploy/MEDIA_EXECUTION_BUCKETS.md)。

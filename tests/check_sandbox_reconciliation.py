@@ -236,7 +236,7 @@ class SandboxReconciliation(unittest.TestCase):
         with db.tx() as cur:
             cur.execute('SELECT status,phase FROM media_jobs WHERE id=%s',(job['id'],))
             self.assertEqual(cur.fetchone(),{'status':'failed','phase':'done'})
-            cur.execute("SELECT active_count FROM media_resource_usage WHERE resource='sandbox'")
+            cur.execute("SELECT SUM(active_count) AS active_count FROM media_resource_usage WHERE resource='sandbox'")
             self.assertEqual(cur.fetchone()['active_count'],0)
         self.assertEqual(aliyun.allocation(job)['state'],'expired_unknown')
 

@@ -42,7 +42,7 @@ def main():
                         "'running','executing',%s,NOW(6)+INTERVAL 1 MINUTE)", (jid,cid,uid,tid,db.fingerprint(jid),lease))
             from generation_fixtures import authorize
             authorize(cur, jid, ['shot_01', 'failed-shot', 'shot_02'], run_id='run')
-            cur.execute('SELECT id,owner_id,kind,generation_domain,status,phase,next_at,queue_deadline FROM media_jobs WHERE id=%s',(jid,))
+            cur.execute('SELECT id,owner_id,kind,generation_domain,status,phase,next_at,queue_deadline,execution_bucket,sandbox_bucket FROM media_jobs WHERE id=%s',(jid,))
             media_queue.enqueue(cur,cur.fetchone())
         assert client.post("/api/login",json=account).status_code == 200
         stop = client.post(f"/api/conversations/{cid}/turns/{tid}/cancel")

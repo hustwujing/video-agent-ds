@@ -172,7 +172,7 @@ class GenerationDomains(unittest.TestCase):
                 media.owned(cur, original, lock=True)
         self.complete(restored)
         with db.tx() as cur:
-            cur.execute("SELECT running_count FROM media_queue_usage WHERE category='image_generation'")
+            cur.execute("SELECT SUM(running_count) AS running_count FROM media_queue_usage WHERE category='image_generation'")
             self.assertEqual(cur.fetchone()['running_count'], 0)
         self.assertTrue(admission.audit())
 

@@ -118,7 +118,7 @@ class CancelResultContract(lab.RealMySQL):
                         "AND ref_id=%s AND kind IN ('job.cancel_requested','job.cancelled') ORDER BY seq LIMIT 4",
                         (job['conversation_id'], job['id']))
             row['events'] = [event['kind'] for event in cur.fetchall()]
-            cur.execute("SELECT running_count FROM media_queue_usage WHERE category='editing'")
+            cur.execute("SELECT SUM(running_count) AS running_count FROM media_queue_usage WHERE category='editing'")
             row['running_count'] = cur.fetchone()['running_count']
         return row
 

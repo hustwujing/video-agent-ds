@@ -127,11 +127,28 @@ class Indexer:
             return bool(self.current)
 
     def renew(self):
+        # Always check the live token and deadline, including on both sides of
+        # remote calls. Avoid rewriting an already fresh lease every few ms.
+        seconds = value('LIBRARY_INDEX_LEASE_SECONDS')
         with db.tx() as cur:
-            cur.execute("UPDATE material_search_index_state SET lease_until=NOW(6)+INTERVAL %s SECOND,mtime=NOW(6) "
-                        "WHERE scope_key='global' AND lease_token=%s AND lease_until>NOW(6) AND is_deleted=0",(value('LIBRARY_INDEX_LEASE_SECONDS'),self.token))
-            if not cur.rowcount:raise LeaseLost()
-            cur.execute("SELECT * FROM material_search_index_state WHERE scope_key='global' AND lease_token=%s AND lease_until>NOW(6) AND is_deleted=0",(self.token,));self.current=cur.fetchone()
+            cur.execute("SELECT *,lease_until<=NOW(6)+INTERVAL %s MICROSECOND AS needs_renewal "
+                        "FROM material_search_index_state WHERE scope_key='global' AND lease_token=%s "
+                        "AND lease_until>NOW(6) AND is_deleted=0", (max(seconds * 900000, (value('LIBRARY_INDEX_OPERATION_SECONDS') + 1) * 1000000), self.token))
+            state = cur.fetchone()
+            if not state:
+                raise LeaseLost()
+            if state.pop('needs_renewal'):
+                cur.execute("UPDATE material_search_index_state SET lease_until=NOW(6)+INTERVAL %s SECOND,mtime=NOW(6) "
+                            "WHERE scope_key='global' AND lease_token=%s AND lease_until>NOW(6) AND is_deleted=0",
+                            (seconds, self.token))
+                if not cur.rowcount:
+                    raise LeaseLost()
+                cur.execute("SELECT * FROM material_search_index_state WHERE scope_key='global' AND lease_token=%s "
+                            "AND lease_until>NOW(6) AND is_deleted=0", (self.token,))
+                state = cur.fetchone()
+                if not state:
+                    raise LeaseLost()
+            self.current = state
         return self.current
 
     def target(self):

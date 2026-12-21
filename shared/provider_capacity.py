@@ -13,7 +13,7 @@ def blocked(cur, domain):
         raise ValueError('Unsupported provider media domain')
     cur.execute("INSERT INTO media_admission(resource) VALUES ('provider') "
                 "ON DUPLICATE KEY UPDATE resource=resource,is_deleted=0")
-    cur.execute("SELECT resource FROM media_admission WHERE resource='provider' AND is_deleted=0 FOR UPDATE")
+    # The unique-key upsert already holds the exclusive row lock until commit.
     checks = (
         ('inflight', 'PROVIDER_INFLIGHT_LIMIT',
          "SELECT pk_id FROM provider_attempts FORCE INDEX(ix_provider_state) "
@@ -28,14 +28,19 @@ def blocked(cur, domain):
          "SELECT pk_id FROM provider_attempts FORCE INDEX(ix_provider_domain_created) "
          "WHERE media_kind=%s AND created_at>=NOW(6)-INTERVAL 1 MINUTE LIMIT %s", (domain,)),
     )
+    # One snapshot under the mutex. Each scalar has its own indexed bound.
+    probes, params, budgets = [], [], []
     for reason, setting, sql, args in checks:
-        limit=value(setting)
-        if limit == 0:
-            return reason, 0, 0
-        # LIMIT is inside the aggregate: retain the original bounded scan and
-        # rejection ordering, but do not transfer up to limit IDs to Python.
-        cur.execute('SELECT COUNT(*) AS n FROM ('+sql+') AS bounded', (*args, limit))
-        count=cur.fetchone()['n']
+        limit = value(setting)
+        budgets.append((reason, limit))
+        probes.append(f'(SELECT COUNT(*) FROM ({sql}) AS bounded) AS n{len(probes)}')
+        params.extend((*args, limit))
+        if not limit:
+            break
+    cur.execute('SELECT ' + ','.join(probes), tuple(params))
+    counts = cur.fetchone()
+    for i, (reason, limit) in enumerate(budgets):
+        count = counts[f'n{i}']
         if count >= limit:
             return reason, count, limit
     return None

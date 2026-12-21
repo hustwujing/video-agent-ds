@@ -93,7 +93,7 @@ class RealMySQL(unittest.TestCase):
         with db.tx() as cur:
             cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,status,phase,created_at,queue_deadline) "
                         "VALUES(%s,%s,%s,%s,'run',%s,%s,'{}',%s,%s,NOW(6),NOW(6)+INTERVAL 1 HOUR)",(jid,cid,uid,tid,kind,jid,status,phase))
-            cur.execute('SELECT id,owner_id,kind,generation_domain,status,phase,next_at,queue_deadline FROM media_jobs WHERE id=%s',(jid,));media_queue.enqueue(cur,cur.fetchone())
+            cur.execute('SELECT id,owner_id,kind,generation_domain,status,phase,next_at,queue_deadline,execution_bucket,sandbox_bucket FROM media_jobs WHERE id=%s',(jid,));media_queue.enqueue(cur,cur.fetchone())
         return jid
 
 

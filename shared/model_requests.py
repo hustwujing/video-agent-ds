@@ -15,10 +15,6 @@ def reserve(job_id, execution_id, digest, input_tokens, maximum, *, harness, req
     if harness not in {'deepseek','claude','codex'}:raise ValueError('Invalid model harness')
     if not re.fullmatch(r'[0-9a-f]{64}',request_hash):raise ValueError('Invalid request hash')
     with db.tx() as cur:
-        # One short global admission lock; SQL intent and budget are atomic.
-        if not count_only:
-            cur.execute("SELECT id FROM model_gateway_capacity WHERE scope_key='global' AND is_deleted=0 FOR UPDATE")
-            if not cur.fetchone():raise RuntimeError('Missing model admission authority')
         cur.execute('SELECT requests_left,tokens_left,conversation_id FROM sandbox_agent_jobs '
                     'WHERE job_id=%s AND execution_id=%s AND capability_hash=%s AND auth_harness=%s '
                     'AND auth_expires_at>UNIX_TIMESTAMP() AND is_deleted=0 FOR UPDATE',
@@ -34,10 +30,6 @@ def reserve(job_id, execution_id, digest, input_tokens, maximum, *, harness, req
                         'ORDER BY id DESC LIMIT 1',(execution_id,request_hash))
             prior=cur.fetchone()
             if prior and prior['state']!='rejected':raise Rejected(409,'model_request_duplicate')
-            limit=value('GATEWAY_INFLIGHT_LIMIT')
-            pending="(SELECT id FROM model_gateway_requests FORCE INDEX(ix_gateway_pending) WHERE state=%s LIMIT %s)"
-            cur.execute('SELECT COUNT(*) AS n FROM ('+pending+' UNION ALL '+pending+') AS bounded',('started',limit,'unknown',limit))
-            if cur.fetchone()['n']>=limit:raise Rejected(429,'model_capacity')
         if budget['requests_left']<=0:raise Rejected(429,'model_budget_exhausted')
         amount=0
         if not count_only:
@@ -46,6 +38,13 @@ def reserve(job_id, execution_id, digest, input_tokens, maximum, *, harness, req
             maximum=min(maximum,remaining);amount=input_tokens+maximum
         request_id=None
         if not count_only:
+            # Wait for this job's budget before taking the cluster mutex.
+            cur.execute("SELECT id FROM model_gateway_capacity WHERE scope_key='global' AND is_deleted=0 FOR UPDATE")
+            if not cur.fetchone():raise RuntimeError('Missing model admission authority')
+            limit=value('GATEWAY_INFLIGHT_LIMIT')
+            pending="(SELECT id FROM model_gateway_requests FORCE INDEX(ix_gateway_pending) WHERE state=%s LIMIT %s)"
+            cur.execute('SELECT COUNT(*) AS n FROM ('+pending+' UNION ALL '+pending+') AS bounded',('started',limit,'unknown',limit))
+            if cur.fetchone()['n']>=limit:raise Rejected(429,'model_capacity')
             request_id=db.ident()
             cur.execute('INSERT INTO model_gateway_requests(request_id,job_id,conversation_id,execution_id,harness,'
                         'request_hash,state,reserved_tokens,unconfirmed_until) '
@@ -53,7 +52,10 @@ def reserve(job_id, execution_id, digest, input_tokens, maximum, *, harness, req
                         (request_id,job_id,budget['conversation_id'],execution_id,harness,request_hash,amount,
                          value('GATEWAY_'+harness.upper()+'_UNKNOWN_RELEASE_SECONDS')))
         cur.execute('UPDATE sandbox_agent_jobs SET requests_left=requests_left-1,tokens_left=tokens_left-%s '
-                    'WHERE job_id=%s AND is_deleted=0',(amount,job_id))
+                    'WHERE job_id=%s AND auth_expires_at>UNIX_TIMESTAMP() AND is_deleted=0',(amount,job_id))
+        if cur.rowcount != 1:
+            # A capability may expire while waiting. Roll back the intent too.
+            raise Rejected(401, 'invalid_capability')
     return {'request_id':request_id,'reserved_tokens':amount,'allowed_output':maximum}
 
 

@@ -173,9 +173,8 @@ def rebuild_projections():
                     "AND q.phase_class='continuation' AND q.state='ready' AND q.is_deleted=0 ORDER BY q.next_at,q.id LIMIT 1),"
                     "eligible_admission=(o.admission_ready_count>0 AND COALESCE((SELECT u.running_count FROM media_owner_usage u WHERE u.owner_id=o.owner_id AND u.is_deleted=0),0)<%s),"
                     "eligible_continuation=(o.continuation_ready_count>0),mtime=NOW(6) WHERE o.is_deleted=0",(value('MEDIA_OWNER_CONCURRENCY'),))
-        for category_ in ('image_generation','generation','editing','discovery'):
-            cur.execute("UPDATE media_queue_usage SET running_count=(SELECT COUNT(*) FROM media_jobs WHERE is_deleted=0 AND status='running' AND admission_category=%s),is_deleted=0 WHERE category=%s",(category_,category_))
-        cur.execute("UPDATE media_resource_usage SET active_count=(SELECT COUNT(*) FROM media_jobs WHERE is_deleted=0 AND kind IN ('agent_edit','edit_script') AND (status='running' OR phase='cleanup')),is_deleted=0 WHERE resource='sandbox'")
+        from scripts.migrate_media_buckets import rebuild
+        rebuild(cur)
         for scope_type,scope_sql in (('shard','CAST(quota_shard AS CHAR)'),('owner','owner_id'),('conversation','conversation_id')):
             cur.execute("INSERT INTO sse_quota_usage(namespace,scope_type,scope_key,active_count,is_deleted) SELECT namespace,%s,"+scope_sql+",COUNT(*),0 "
                         "FROM sse_connections WHERE is_deleted=0 GROUP BY namespace,"+scope_sql+" ON DUPLICATE KEY UPDATE active_count=VALUES(active_count),is_deleted=0,mtime=NOW(6)",(scope_type,))

@@ -1,6 +1,7 @@
 """Durable two-level media scheduler projection; ``media_jobs`` remains authority."""
 
 from .runtime_config import value
+from .quota_buckets import select_media
 
 CATEGORIES = ('image_generation', 'generation', 'editing', 'discovery')
 DISCOVERY_KINDS = frozenset({'image_search', 'reference_discover'})
@@ -68,7 +69,7 @@ def _refresh_owner(cur, category_, owner_id, global_running, *phases):
 def enqueue(cur, job):
     if job['status'] not in {'queued','running'}:
         if job.get('phase')=='cleanup' and resource(job['kind']):
-            cur.execute('UPDATE media_resource_usage SET active_count=active_count+1 WHERE resource=%s AND is_deleted=0',(resource(job['kind']),))
+            cur.execute('UPDATE media_resource_usage SET active_count=active_count+1 WHERE resource=%s AND bucket=%s AND is_deleted=0',(resource(job['kind']),job['sandbox_bucket']))
         return
     category_ = category(job['kind'], job['generation_domain']); phase_class = 'admission' if job['status'] == 'queued' else 'continuation'
     owner,usage_owner = _lock_owner(cur,category_,job['owner_id'],ensure=True)
@@ -81,8 +82,8 @@ def enqueue(cur, job):
                 (phase_class == 'admission', phase_class == 'continuation',running, owner['id']))
     if running:
         cur.execute('UPDATE media_owner_usage SET running_count=running_count+1 WHERE id=%s', (usage_owner['id'],))
-        cur.execute('UPDATE media_queue_usage SET running_count=running_count+1 WHERE category=%s AND is_deleted=0',(category_,))
-        if resource(job['kind']):cur.execute('UPDATE media_resource_usage SET active_count=active_count+1 WHERE resource=%s AND is_deleted=0',(resource(job['kind']),))
+        cur.execute('UPDATE media_queue_usage SET running_count=running_count+1 WHERE category=%s AND bucket=%s AND is_deleted=0',(category_,job['execution_bucket']))
+        if resource(job['kind']):cur.execute('UPDATE media_resource_usage SET active_count=active_count+1 WHERE resource=%s AND bucket=%s AND is_deleted=0',(resource(job['kind']),job['sandbox_bucket']))
     _refresh_owner(cur, category_,job['owner_id'], usage_owner['running_count'] + int(running),phase_class)
 
 
@@ -175,22 +176,14 @@ def start(cur, job, lease, lease_until):
         cur.execute('UPDATE media_job_queue SET next_at=NOW(6)+INTERVAL %s SECOND WHERE id=%s',
                     (value('MEDIA_RETRY_SECONDS'), queue['id']))
         return False
-    cur.execute('SELECT * FROM media_queue_usage WHERE category=%s AND is_deleted=0 FOR UPDATE', (category_,));usage=cur.fetchone()
-    if usage is None:
-        raise RuntimeError('Missing media category usage projection')
-    execution_limits = {
-        'discovery': 'CLUSTER_DISCOVERY_CONCURRENCY',
-        'image_generation': 'CLUSTER_IMAGE_GENERATION_CONCURRENCY',
-        'generation': 'CLUSTER_GENERATION_CONCURRENCY',
-    }
-    if (expected_phase == 'admission' and category_ in execution_limits
-            and usage['running_count'] >= value(execution_limits[category_])):
-        return False
-    resource_name = queue['resource']
-    resource_row = None
-    if expected_phase == 'admission' and resource_name:
-        cur.execute('SELECT * FROM media_resource_usage WHERE resource=%s AND is_deleted=0 FOR UPDATE', (resource_name,));resource_row=cur.fetchone()
-        if not resource_row or resource_row['active_count'] >= value('SANDBOX_CAPACITY'):return False
+    if expected_phase == 'admission':
+        execution = select_media(cur, category_, job['owner_id'])
+        if execution is None:
+            return False
+        sandbox = select_media(cur, 'sandbox', job['owner_id']) if queue['resource'] else 0
+        if sandbox is None:
+            return False
+        job.update(execution_bucket=execution, sandbox_bucket=sandbox)
     cur.execute('UPDATE media_job_queue SET state=\'leased\',lease_token=%s,lease_until=%s WHERE id=%s', (lease, lease_until, queue['id']))
     if not cur.execute('UPDATE media_owner_queue SET ready_count=ready_count-1,admission_ready_count=admission_ready_count-%s,'
                 'continuation_ready_count=continuation_ready_count-%s,running_count=running_count+%s,last_started=NOW(6) WHERE id=%s',
@@ -198,8 +191,13 @@ def start(cur, job, lease, lease_until):
         raise RuntimeError('Media owner ready projection underflow')
     if expected_phase == 'admission':
         cur.execute('UPDATE media_owner_usage SET running_count=running_count+1 WHERE id=%s', (usage_owner['id'],))
-        cur.execute('UPDATE media_queue_usage SET running_count=running_count+1 WHERE id=%s', (usage['id'],))
-        if resource_row:cur.execute('UPDATE media_resource_usage SET active_count=active_count+1 WHERE id=%s', (resource_row['id'],))
+        if not cur.execute('UPDATE media_queue_usage SET running_count=running_count+1 '
+                           'WHERE category=%s AND bucket=%s AND is_deleted=0', (category_, execution)):
+            raise RuntimeError('Missing media execution bucket')
+        if queue['resource'] and not cur.execute(
+                'UPDATE media_resource_usage SET active_count=active_count+1 '
+                'WHERE resource=%s AND bucket=%s AND is_deleted=0', (queue['resource'], sandbox)):
+            raise RuntimeError('Missing sandbox bucket')
     _refresh_owner(cur, category_,job['owner_id'], usage_owner['running_count'] + int(expected_phase == 'admission'),expected_phase)
     return True
 
@@ -218,7 +216,6 @@ def finish(cur, job, *, cleanup=False):
     category_ = category(job['kind'], job['generation_domain']); owner,usage_owner = _lock_owner(cur,category_,job['owner_id'])
     cur.execute('SELECT id,state,phase_class,resource FROM media_job_queue WHERE job_id=%s AND is_deleted=0 FOR UPDATE', (job['id'],));queue=cur.fetchone()
     if not queue:return
-    cur.execute('SELECT * FROM media_queue_usage WHERE category=%s AND is_deleted=0 FOR UPDATE', (category_,));usage=cur.fetchone()
     cur.execute("UPDATE media_job_queue SET state='done',is_deleted=1,lease_token=NULL,lease_until=NULL WHERE id=%s", (queue['id'],))
     if queue['state']=='ready':
         if not cur.execute('UPDATE media_owner_queue SET ready_count=ready_count-1,admission_ready_count=admission_ready_count-%s,'
@@ -230,10 +227,10 @@ def finish(cur, job, *, cleanup=False):
     if not cur.execute('UPDATE media_owner_usage SET running_count=running_count-1 WHERE id=%s AND running_count>0', (usage_owner['id'],)):
         raise RuntimeError('Media global owner projection underflow')
     _refresh_owner(cur, category_,job['owner_id'], usage_owner['running_count'] - 1,*([queue['phase_class']] if queue['state']=='ready' else []))
-    if not cur.execute('UPDATE media_queue_usage SET running_count=running_count-1 WHERE id=%s AND running_count>0', (usage['id'],)):
+    if not cur.execute('UPDATE media_queue_usage SET running_count=running_count-1 WHERE category=%s AND bucket=%s AND is_deleted=0 AND running_count>0', (category_,job['execution_bucket'])):
         raise RuntimeError('Media global running projection underflow')
     if queue['resource'] and not cleanup:
-        if not cur.execute('UPDATE media_resource_usage SET active_count=active_count-1 WHERE resource=%s AND active_count>0 AND is_deleted=0', (queue['resource'],)):
+        if not cur.execute('UPDATE media_resource_usage SET active_count=active_count-1 WHERE resource=%s AND bucket=%s AND active_count>0 AND is_deleted=0', (queue['resource'],job['sandbox_bucket'])):
             raise RuntimeError('Media resource projection underflow')
 
 
@@ -253,5 +250,5 @@ def cancel_queued(cur, job):
 def cleanup_done(cur, job):
     resource_name=resource(job['kind'])
     if resource_name:
-        if not cur.execute('UPDATE media_resource_usage SET active_count=active_count-1 WHERE resource=%s AND active_count>0 AND is_deleted=0',(resource_name,)):
+        if not cur.execute('UPDATE media_resource_usage SET active_count=active_count-1 WHERE resource=%s AND bucket=%s AND active_count>0 AND is_deleted=0',(resource_name,job['sandbox_bucket'])):
             raise RuntimeError('Media resource projection underflow')

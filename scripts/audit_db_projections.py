@@ -66,6 +66,9 @@ def _audit(table):
         severities[severity]+=1
         counts[kind]=counts.get(kind,0)+1
         if sum(x['kind']==kind for x in issues)<sample_limit:issues.append({'kind':kind,'severity':severity,**detail})
+    from scripts.migrate_media_buckets import audit as audit_media
+    with db.tx() as quota_cursor:
+        audit_media(quota_cursor)
     with offline_reader() as cur:
         cur.execute('SELECT NOW(6) AS observed_at');now=cur.fetchone()['observed_at']
         heads=table('heads');high_conversations=table('high');admission_counts=table('admission')

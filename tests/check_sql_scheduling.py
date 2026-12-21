@@ -98,7 +98,7 @@ class SchedulingSQL(RealMySQL):
         with patch.object(media_queue,'poll',compete):self.assertIsNone(media.claim('editing',admission=True))
         self.assertEqual(winners[0]['id'],key)
         with db.tx() as cur:
-            cur.execute("SELECT running_count FROM media_queue_usage WHERE category='editing'");self.assertEqual(cur.fetchone()['running_count'],1)
+            cur.execute("SELECT SUM(running_count) AS running_count FROM media_queue_usage WHERE category='editing'");self.assertEqual(cur.fetchone()['running_count'],1)
 
     def test_expired_director_is_recovered_without_ready_owner(self):
         cid=self.director_conversation();tid=self.turn(cid);conversation,_=turns.claim()

@@ -403,14 +403,14 @@ def _execute_canary(conversation,turn,kind,directory,evidence):
         with db.tx() as cur:
             cur.execute('SELECT * FROM media_jobs WHERE id=%s AND is_deleted=0 FOR UPDATE',(job['id'],))
             row=cur.fetchone()
-            cur.execute("SELECT active_count FROM media_resource_usage WHERE resource='sandbox' AND is_deleted=0")
+            cur.execute("SELECT SUM(active_count) AS active_count FROM media_resource_usage WHERE resource='sandbox' AND is_deleted=0")
             before=cur.fetchone()['active_count']
             assert row['phase']=='cleanup' and before>0,'Completed sandbox released capacity before cleanup'
             # The local execution process has exited. Preserve published artifacts
             # while releasing the same domain cleanup projection.
             media_queue.cleanup_done(cur,row)
             cur.execute("UPDATE media_jobs SET phase='done' WHERE id=%s AND is_deleted=0",(job['id'],))
-            cur.execute("SELECT active_count FROM media_resource_usage WHERE resource='sandbox' AND is_deleted=0")
+            cur.execute("SELECT SUM(active_count) AS active_count FROM media_resource_usage WHERE resource='sandbox' AND is_deleted=0")
             after=cur.fetchone()['active_count']
             assert after==before-1
             db.event(cur,row['conversation_id'],'job.cleanup.completed',{'job_id':row['id']},row['turn_id'])
@@ -563,6 +563,19 @@ def collect_process_evidence(collector,capture,report,work):
                                                       'expected_errors':[],'agent_required':False}}
         reviews[kind]=evaluate_collected(case,claim,subset,single_selector=True)
     errors=[row for row in collection['observations'] if row['signals']]
+    # Keep the original full-capacity proof AND validate any bucket contention.
+    rejects = [row['data'] for row in errors if row.get('error_code') == 'queue_admission_rejected'
+               and row['event'] == 'admission.rejected']
+    if not any(r.get('total') == r.get('used') == 3 and r.get('locked_slots') == 0 for r in rejects):
+        collection['missing'].append('no_committed_full_queue')
+    for r in rejects:
+        if (any(type(r.get(k)) is not int or not 0 <= r[k] <= 3
+                for k in ('total', 'used', 'locked_slots'))
+                or r['used'] + r['locked_slots'] != 3):
+            collection['missing'].append('unproven_bucket_pressure')
+            break
+    report['bucket_pressure'] = {'full': sum(r.get('total') == 3 for r in rejects),
+                                 'busy': sum(bool(r.get('locked_slots')) for r in rejects)}
     recovery=[row['sha256'] for row in collection['observations']
               if row['event']=='capacity.recovered' and row.get('outcome')=='passed'
               and row['data'].get('result_count')==3 and row['data'].get('request_sent')==report['users']

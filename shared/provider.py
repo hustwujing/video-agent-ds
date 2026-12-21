@@ -305,8 +305,7 @@ def _request_intent(job, key, kind, item_id, cmd, project, continuation, existin
         from .provider_capacity import blocked
         require_provider_target(cur, row, kind, item_id)
         provider_model(cur, row, kind, cmd)
-        capacity = blocked(cur, kind)
-        if not capacity and input_ref is not None:
+        if input_ref is not None:
             from .external_reconciliation import lookup_identity, release_seconds
             identity = lookup_identity(kind, key, cmd)
             identity['generation_input_ref'] = input_ref
@@ -315,10 +314,14 @@ def _request_intent(job, key, kind, item_id, cmd, project, continuation, existin
             if continuation is not None:
                 from .video_continuation import receipt_binding
                 identity['continuation'] = receipt_binding(continuation, job['id'])
+            encoded = db.encode(identity)
+            duration = release_seconds(kind)
+        capacity = blocked(cur, kind)
+        if not capacity and input_ref is not None:
             cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,project_id,conversation_id,"
                         "receipt,reconcile_at,unconfirmed_until) VALUES (%s,%s,%s,%s,%s,%s,%s,"
                         "NOW(6)+INTERVAL 30 SECOND,NOW(6)+INTERVAL %s SECOND)",
-                        (job['id'],key,kind,item_id,project,row['conversation_id'],db.encode(identity),release_seconds(kind)))
+                        (job['id'],key,kind,item_id,project,row['conversation_id'],encoded,duration))
     if capacity:
         reason, current, limit = capacity
         obs.event('provider.capacity_wait',media_kind=kind,item_id=item_id,reason=reason,current=current,limit=limit)

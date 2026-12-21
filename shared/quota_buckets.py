@@ -18,11 +18,17 @@ def choose(cur, category, owner, limit):
         field, count = 'owner_id', 'active_count'
         table, prefix = 'queue_admission_usage', (category,)
         scope = 'is_deleted=0 AND category=%s AND '
+    index = 'uk_director_usage' if category is None else 'uk_queue_admission_scope'
+    query = f'SELECT {field} AS bucket,{count} AS used FROM {table} FORCE INDEX ({index}) WHERE {scope}'
+    return _select(cur, owner, limit, keys, field, count, prefix, query)
+
+
+def _select(cur, owner, limit, keys, field, count, prefix, query):
+    if limit <= 0:
+        return None
     width = min(limit, WIDTH)
     first = crc32(owner.encode()) % width
     capacity, extra = divmod(limit, WIDTH)
-    index = 'uk_director_usage' if category is None else 'uk_queue_admission_scope'
-    query = f'SELECT {field} AS bucket,{count} AS used FROM {table} FORCE INDEX ({index}) WHERE {scope}'
     cur.execute(query + f'{field}=%s FOR UPDATE SKIP LOCKED', (*prefix, keys[first]))
     row = cur.fetchone()
     if row and row['used'] < 0:
@@ -31,7 +37,7 @@ def choose(cur, category, owner, limit):
         return row['bucket']
     if width == 1:
         return None
-    # Fixed-width ASCII keys sort by bucket number. The first extra rows own
+    # Keys sort by bucket number. The first extra rows own
     # one additional slot, so even a limit below WIDTH remains exact.
     candidates = keys[:first] + keys[first+1:width]
     marks = ','.join(['%s'] * len(candidates))
@@ -63,3 +69,51 @@ def verify(cur):
         if set(rows) != set(keys) or any(not 0 <= rows[k] <= (limit + WIDTH - 1 - i)//WIDTH
                                          for i, k in enumerate(keys)):
             raise RuntimeError(f'Quota bucket migration or offline rebalance required: {category or "director"}')
+
+
+MEDIA_KEYS = tuple(range(WIDTH))
+MEDIA_LIMITS = {
+    'discovery': 'CLUSTER_DISCOVERY_CONCURRENCY',
+    'image_generation': 'CLUSTER_IMAGE_GENERATION_CONCURRENCY',
+    'generation': 'CLUSTER_GENERATION_CONCURRENCY',
+    'sandbox': 'SANDBOX_CAPACITY',
+    'editing': None,
+}
+
+
+def media_limit(scope):
+    from .runtime_config import value
+    name = MEDIA_LIMITS[scope]
+    return value(name) if name else None
+
+
+def select_media(cur, scope, owner):
+    limit = media_limit(scope)
+    if limit is None:
+        # Editing has a projection but no independent execution ceiling.
+        return crc32(owner.encode()) % WIDTH
+    if scope == 'sandbox':
+        table, key, count = 'media_resource_usage', 'resource', 'active_count'
+    else:
+        table, key, count = 'media_queue_usage', 'category', 'running_count'
+    query = (f'SELECT bucket,{count} AS used FROM {table} FORCE INDEX (uk_{table}) '
+             f'WHERE {key}=%s AND is_deleted=0 AND ')
+    return _select(cur, owner, limit, MEDIA_KEYS, 'bucket', count, (scope,), query)
+
+
+def media_counts(cur):
+    counts = {}
+    for scope in MEDIA_LIMITS:
+        if scope == 'sandbox':
+            table, key, count = 'media_resource_usage', 'resource', 'active_count'
+        else:
+            table, key, count = 'media_queue_usage', 'category', 'running_count'
+        cur.execute(f'SELECT bucket,{count} AS used FROM {table} WHERE {key}=%s AND is_deleted=0 LIMIT 17', (scope,))
+        rows = {r['bucket']: r['used'] for r in cur.fetchall()}
+        limit = media_limit(scope)
+        if set(rows) != set(MEDIA_KEYS) or any(
+                n < 0 or (limit is not None and n > (limit + WIDTH - 1 - i)//WIDTH)
+                for i, n in rows.items()):
+            raise RuntimeError('Media bucket migration or rebalance required: ' + scope)
+        counts[scope] = rows
+    return counts
