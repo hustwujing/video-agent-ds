@@ -11,15 +11,15 @@
 
 ### 如何证明用例没有漏迁
 
-- 固定实际移植的源 SHA，以该版本 [真机清单](tests/real_machine_cases.json) 的 cases[].id 为核对依据。0741635 有 **1,419 个唯一 ID**。若纳入更新提交，重新统计并核对差异。另盘点 tests/ 下独立测试、检查脚本和其他目录的测试入口，分别对账。
+- 固定实际移植的源 SHA，以该版本 [真机清单](tests/real_machine_cases.json) 的 cases[].id 为核对依据。按第 02 节动态统计唯一 ID，逐项核对。另盘点 tests/ 下独立测试、检查脚本和其他目录的测试入口，分别对账。
 - 连同断言、夹具、测试数据生成器、执行器、过程日志检查和真实工具路径检查一起迁移。允许适配环境与路径，保留原测试意图、覆盖和严格程度。改名时提供源 ID 到目标用例的映射。禁止删例、弱化断言、用模拟成功替代原真机要求。
 - 在目标项目最终候选版本运行全量。按源 ID 比对实际结果，重复记录或新增用例不能抵消缺项。失败、跳过、未执行、待核查、缺少过程证据均计为未通过。环境或权限阻塞时记录缺口，补齐后跑完。修复后在最终版本复核全量结果。
-- 交付源与目标 SHA、架构对照、用例映射、执行命令、逐条结果与脱敏证据位置。基线真机验收应为 **1,419 / 1,419 通过**，清单外测试也须全部通过。这里给出的是验收目标，尚未在目标项目执行。
+- 交付源与目标 SHA、架构对照、用例映射、执行命令、逐条结果与脱敏证据位置。真机验收要求源清单中的每一个 ID 都有对应的通过证据，清单外测试也须全部通过。这里给出的是验收目标，尚未在目标项目执行。
 
 ## 01 可直接复制给 Code Agent 的任务
 
 ```text
-读取 CODE_HANDOFF.md，核对第 02 节业务基线和后续变更。先确认本次要移植的能力与目标仓库。
+读取 CODE_HANDOFF.md，先按第 02 节获取远端业务分支最新提交并统计用例。先确认本次要移植的能力与目标仓库。
 分别阅读两端 AGENTS.md 及相关目录约束，再读源 docs/CODING_STANDARDS.md 和对应分章。
 逐项追踪入口、持久状态、执行主体、外部副作用、失败恢复、用户可见结果和测试。
 根据实际代码列出已有实现、缺失项和冲突。每项给出文件路径、函数或表名、提交 SHA 和依据。
@@ -28,20 +28,29 @@
 
 单独传递本文时，请一并提供源仓库读取权限。源仓库针对原机器的部署授权、路径和推送脚本仅适用于原环境。
 
-## 02 固定来源与选择提交
+## 02 获取业务分支最新提交并选择补丁
 
-2026-12-21 核对的 [业务基线](https://github.com/hustwujing/video-agent-ds/tree/0741635ec07eb694f11162602465d898a6816da8) 来自分支 `feat/source-todos-20261219`，与当时部署标记一致。当时 GitHub main 在 `da121b8`，到基线有 113 个非合并提交。这个数字只适用于这两个端点。本文后续的文档提交不改变业务基线。
+唯一指定的来源是 [feat/source-todos-20261219](https://github.com/hustwujing/video-agent-ds/tree/feat/source-todos-20261219)。每次开始交接或增量同步时重新获取远端分支头，记录本次 source_sha。代码、测试、配置和规范都从该提交读取。本文所在分支只用于传递指南，文中相对路径以本次源代码树为准。
 
-在目标仓库执行。以下只取源代码并生成候选清单，不切分支。
+在目标仓库执行。拉取失败时停止，避免误用上次的 FETCH_HEAD。以下命令不切换工作区。
 
 ```bash
-git fetch --no-tags https://github.com/hustwujing/video-agent-ds.git refs/heads/feat/source-todos-20261219
-source_sha=0741635ec07eb694f11162602465d898a6816da8
-git merge-base --is-ancestor "$source_sha" FETCH_HEAD || exit 1
+git fetch --no-tags https://github.com/hustwujing/video-agent-ds.git refs/heads/feat/source-todos-20261219 || exit 1
+source_sha=$(git rev-parse --verify 'FETCH_HEAD^{commit}') || exit 1
+echo "$source_sha"
+python3 - "$source_sha" <<'PYTHON' || exit 1
+import json, subprocess, sys
+manifest = json.loads(subprocess.check_output(
+    ["git", "show", sys.argv[1] + ":tests/real_machine_cases.json"]))
+ids = [case["id"] for case in manifest["cases"]]
+if not ids or not all(ids) or len(set(ids)) != len(ids) or len(ids) != manifest["total_cases"]:
+    raise SystemExit("用例清单为空、ID 缺失或重复、或总数不符，请先核对")
+print("本次应通过的真机用例数", len(ids))
+PYTHON
 git status --short
-git log --oneline "$source_sha"..FETCH_HEAD
-git merge-base HEAD "$source_sha"
 ```
+
+交付前再次获取同一远端分支并与本次 source_sha 比较。若有更新，核对新增、修改和删除的内容，按最新提交更新移植清单并重新执行全量验收。
 
 - **有共同历史**。从目标已吸收的最后一个源提交开始。用下列命令核对共同祖先、等价补丁和依赖。已有 squash 或手工移植时还要对照文件、表结构与测试。不要把整段历史盲选进目标。
 - **空项目或无共同历史**。优先从固定 SHA 建导入分支，或将该 SHA 的 Git 快照导入目标独立子目录并记录来源。随后才逐条挑增量。单挑分支头只会拿到最后一个补丁。
@@ -101,7 +110,7 @@ git diff --stat "$base_sha" "$source_sha"
 
 ## 04B 配置项从哪里查
 
-- [数值配置表](deploy/CONFIGURATION.md) 逐项列出默认值、范围、作用域和中文含义，表内省略 XIAOBAI_ 前缀。基线共 407 项。用 PYTHONPATH=. python scripts/render_config_reference.py 生成后与原表比较。代码默认值与环境实效值分开核对。
+- [数值配置表](deploy/CONFIGURATION.md) 逐项列出默认值、范围、作用域和中文含义，表内省略 XIAOBAI_ 前缀。配置数量以本次源提交中 shared/runtime_config.py 的 GROUPS 各组条目总数为准。用 PYTHONPATH=. python scripts/render_config_reference.py 生成后与原表比较。代码默认值与环境实效值分开核对。
 - [服务配置说明](deploy/SERVICE_CONFIGURATION.md) 覆盖地址、模型、凭证来源和加载顺序。另核对 shared/configure.sh 与实际读取点，后加载的同名值覆盖前值。迁移记录只写密钥来源，不填密钥内容。
 - 区分部署输入与进程间参数。例如 XIAOBAI_MEDIA_JOB_LEASE 由 shared/business.py 按任务传给子进程，不可配置成所有任务共用的固定值。
 
