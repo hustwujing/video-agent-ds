@@ -1,4 +1,6 @@
 """Local SQLite bytes stay atomic through state changes, rollback and restart."""
+import gc
+import os
 import sqlite3
 import tempfile
 from pathlib import Path
@@ -28,6 +30,7 @@ class CacheCounter(unittest.TestCase):
 
     def tearDown(self):
         expected = {
+            'test_zero_open_handles_after_repeated_cleanup': ('ic', []),
             'test_all_state_transitions_and_delete_keep_exact_bytes': ('itttt', []),
             'test_rollback_restores_both_record_and_counter': ('it', []),
             'test_restart_retains_committed_counter_and_rejects_missing_projection': ('iitx', [(1,1,'ready',123)]),
@@ -36,7 +39,7 @@ class CacheCounter(unittest.TestCase):
         sequence, rows = expected[self._testMethodName]
 
         def route():
-            names = {'i':'cache.initialize','t':'cache.counter','x':'cache.missing_projection'}
+            names = {'c':'cache.cleanup','i':'cache.initialize','t':'cache.counter','x':'cache.missing_projection'}
             self.assertEqual([r['name'] for r in self.trace.calls], [names[k] for k in sequence])
             return dict(matched_count=len(sequence))
 
@@ -116,6 +119,29 @@ class CacheCounter(unittest.TestCase):
                 state.execute('PRAGMA user_version=1')
         self.initialize();self.assertEqual(self.total(),123)
         self.initialize();self.assertEqual(self.total(),123)
+
+    def test_zero_open_handles_after_repeated_cleanup(self):
+        database = str(cache.path().resolve())
+
+        def repeated_cleanup():
+            enabled = gc.isenabled()
+            gc.disable()
+            try:
+                for _ in range(50):
+                    cache.cleanup()
+                    for descriptor in Path('/proc/self/fd').iterdir():
+                        try:
+                            target = os.readlink(descriptor)
+                        except FileNotFoundError:
+                            continue
+                        self.assertFalse(target.startswith(database), target)
+            finally:
+                if enabled:
+                    gc.enable()
+            return 50
+
+        self.trace.call('cache.cleanup', repeated_cleanup,
+                        lambda count: dict(result_category='closed', result_count=count))
 
 
 if __name__=='__main__':unittest.main()

@@ -2,7 +2,7 @@
 Requires MYSQL_ROOT_PASSWORD for the local test server. No model or BOSS calls.
 """
 import os,json,pymysql,tempfile,types,sys
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from unittest.mock import patch
 from shared import db,materials,material_indexer,material_search,material_cache
@@ -33,6 +33,7 @@ def fixture():
  with db.tx() as c:
   c.execute("INSERT INTO accounts(id,username,password_hash) VALUES(%s,%s,'unused')",(uid,'audit-'+uid))
   c.execute("INSERT INTO conversations(id,owner_id,title,session_id,workspace,lease,lease_until) VALUES(%s,%s,'fixture',%s,'{}',%s,NOW(6)+INTERVAL 1 HOUR)",(cid,uid,cid,lease))
+  c.execute("UPDATE conversations SET director_turn_id=%s WHERE id=%s", (tid,cid))
   c.execute("INSERT INTO turns(id,conversation_id,owner_id,dedupe_key,source,payload,status) VALUES(%s,%s,%s,%s,'user','{}','running')",(tid,cid,uid,tid))
  materials.publish_item(descriptor(),uid)
  with db.tx() as c:c.execute('SELECT id FROM material_items');item=c.fetchone()['id']
@@ -98,7 +99,7 @@ with fresh():
   root=Path(folder)
   with patch.object(material_cache,'cache_root',return_value=root):
    material_cache.initialize();package=root/'packages'/str(item)/('1-'+'0'*64);package.mkdir(parents=True);(package/'.package.json').write_text('{}')
-   with material_cache.connect() as c:
+   with closing(material_cache.connect()) as c:
     with c:c.execute("INSERT INTO package_cache(item_id,item_version,content_sha256,package_path,size_bytes,state,last_access_at) VALUES(?,1,?,?,1,'ready',0)",(item,'0'*64,str(package)))
    with patch('shared.storage_budget.tree_bytes',side_effect=AssertionError('cache hit must not scan trees')),patch('shared.storage_budget.require_space',side_effect=AssertionError('cache hit needs no new space')):
     result=material_cache.ensure(item,1)

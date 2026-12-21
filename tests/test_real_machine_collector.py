@@ -120,6 +120,23 @@ class CollectorTests(unittest.TestCase):
             self.assertTrue(all('error_code' not in row for row in collector.observations))
             self.assertIn('unpaired_queue_admission_rejection',collector.report()['missing'])
 
+    def test_quota_snapshot_needs_explicit_busy_or_full_decision(self):
+        base = dict(trace_id='c'*32, request_id='d'*32)
+        for total, detail, valid in [(0, 'quota_full_or_busy', True), (2, 'quota_full_or_busy', True),
+                                     (4, 'quota_full_or_busy', True), (5, 'quota_full_or_busy', False),
+                                     (2, 'queue_age', False), (4, None, False)]:
+            collector = self.collector()
+            self.emit(collector, dict(base, event='admission.rejected', category='dialogue',
+                                      reason='queue_count_or_age', total=total, limit=4, detail=detail))
+            self.emit(collector, dict(base, event='http.server.end', method='POST',
+                                      route='/api/conversations/{cid}/messages', status=503,
+                                      timing_scope='http_response', response_complete=True,
+                                      client_disconnected=False))
+            admission, response = collector.report()['observations']
+            self.assertEqual(admission['data']['total'], total)
+            self.assertEqual(admission['data'].get('quota_full_or_busy') == 1, valid)
+            self.assertEqual(admission['related_observation_ref'], response['sha256'])
+
     def test_sensitive_body_and_reason_are_not_persisted(self):
         collector=self.collector()
         self.emit(collector,{'event':'mcp.end','operation':'read_file','error_code':'bad',
@@ -232,6 +249,11 @@ class CollectorTests(unittest.TestCase):
         rule={'code':'injected','phase':'storage','min_count':2,'max_count':2,'injection_point':'missing_object',
               'expected_data_by_event':{'storage.failed':{'actual_bytes':23},'storage.cleanup.failed':{'resource_count':0}}}
         case['acceptance_policy']['expected_errors']=[rule]
+        self.assertEqual(audit.evaluate_collected(case,evidence,collector.report())['status'],'passed')
+        rule['required_sample_by_event'] = {'storage.failed': {'actual_bytes': 24}}
+        self.assertIn('required_fault_sample_not_observed',
+                      audit.evaluate_collected(case,evidence,collector.report())['reasons'])
+        rule['required_sample_by_event']['storage.failed']['actual_bytes'] = 23
         self.assertEqual(audit.evaluate_collected(case,evidence,collector.report())['status'],'passed')
         rule['expected_data_by_event']['storage.cleanup.failed']['resource_count']=1
         self.assertEqual(audit.evaluate_collected(case,evidence,collector.report())['status'],'needs_review')

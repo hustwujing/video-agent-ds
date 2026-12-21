@@ -367,6 +367,11 @@ class ProcessCollector:
             if (record.get('category')!='dialogue' or record.get('reason')!='queue_count_or_age' or
                 type(record.get('total')) is not int or not 0<=record['total']<=2**63-1 or
                 type(record.get('limit')) is not int or not 0<record['limit']<=2**63-1):return
+            # The nonlocking diagnostic snapshot may precede other owners'
+            # commits. Retain the actual total and only attest the explicit
+            # quota decision, never an age rejection or an invalid counter.
+            if record.get('detail') == 'quota_full_or_busy' and record['total'] <= record['limit']:
+                observation['data']['quota_full_or_busy'] = 1
             kind='admission'
         elif event=='http.server.end':
             route=record.get('route')
@@ -669,8 +674,19 @@ def evaluate_collected(case, evidence, collection, *, single_selector=False, for
     rules = policy.get('expected_errors', [])
     for rule in rules if isinstance(rules, list) else []:
         if not isinstance(rule, dict): continue
-        count = sum(item.get('error_code') == rule.get('code') and item.get('error_phase', item.get('phase')) == rule.get('phase')
-                    and (not rule.get('injection_point') or rule['injection_point']==item.get('injection_point')) for item in errors)
+        matching = [item for item in errors if item.get('error_code') == rule.get('code')
+                    and item.get('error_phase', item.get('phase')) == rule.get('phase')
+                    and (not rule.get('injection_point') or rule['injection_point'] == item.get('injection_point'))]
+        count = len(matching)
+        required = rule.get('required_sample_by_event', {})
+        if not isinstance(required, dict):
+            missing.append('invalid_required_sample')
+        else:
+            for event, fields in required.items():
+                if not isinstance(fields, dict) or not fields or not any(
+                        item['event'] == event and all(item['data'].get(k) == v for k, v in fields.items())
+                        for item in matching):
+                    missing.append('required_fault_sample_not_observed')
         if type(rule.get('max_count')) is int and count > rule['max_count']:
             issues.append('expected_error_count_exceeded')
         minimum = rule.get('min_count', 1)

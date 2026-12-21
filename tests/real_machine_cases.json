@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1361,
-  "total_cases": 1422,
+  "new_cases": 1362,
+  "total_cases": 1423,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -7924,10 +7924,16 @@
             "injection_point": "queue_admission_backpressure",
             "min_count": 2,
             "max_count": 2048,
-            "expected_data_by_event": {
+            "required_sample_by_event": {
               "admission.rejected": {
                 "limit": 3,
                 "total": 3
+              }
+            },
+            "expected_data_by_event": {
+              "admission.rejected": {
+                "limit": 3,
+                "quota_full_or_busy": 1
               },
               "http.server.end": {
                 "status": 503
@@ -69436,6 +69442,47 @@
         "-v"
       ],
       "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-SQL-CACHE-005",
+      "title": "zero open handles after repeated cleanup",
+      "origin": "new",
+      "source": "owned real MySQL/SQLite and controlled concurrent faults",
+      "selector": "test_zero_open_handles_after_repeated_cleanup",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/test_material_cache_counter.py",
+      "impacts": [
+        "mysql",
+        "bounded_sql",
+        "materials",
+        "sse",
+        "lease",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned SQL/files and injected faults; no production or cloud throughput claim",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [

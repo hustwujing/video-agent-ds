@@ -2,7 +2,7 @@
 Requires MYSQL_ROOT_PASSWORD for the local test server. No model or BOSS calls.
 """
 import os,json,pymysql,tempfile,types,sys
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from pathlib import Path
 from unittest.mock import patch
 from shared import db,materials,material_indexer,material_search,material_cache
@@ -45,7 +45,7 @@ with fresh():
  uid,cid,tid,lease,item=fixture();actual_check=materials.has_active_reference;injected=[False]
  with tempfile.TemporaryDirectory() as folder,patch.object(material_cache,'cache_root',return_value=Path(folder)):
   material_cache.initialize();package=Path(folder)/'packages'/str(item)/('1-'+'0'*64);package.mkdir(parents=True);(package/'.lease').touch();(package/'.package.json').write_text('{}')
-  with material_cache.connect() as c:
+  with closing(material_cache.connect()) as c:
    with c:c.execute("INSERT INTO package_cache(item_id,item_version,content_sha256,package_path,size_bytes,state,last_access_at) VALUES(?,1,?,?,1,'ready',0)",(item,'0'*64,str(package)))
   def race(cur,i,v,**kw):
    value=actual_check(cur,i,v,**kw)
@@ -68,9 +68,13 @@ with fresh():
   def close(self):pass
  def late_switch(name):
   with db.tx() as c:
-   c.execute("UPDATE material_search_index_state SET lease_token='new-owner',lease_until=NOW(6)+INTERVAL 60 SECOND,active_collection='new-leader',state='ready' WHERE scope_key='global'")
+   c.execute("UPDATE material_search_index_state SET lease_token='new-owner',lease_until=NOW(6)+INTERVAL 60 SECOND,active_collection='new-leader',schema_version=%s,state='ready' WHERE scope_key='global'",(material_search.SCHEMA_VERSION,))
   alias[0]=name
- with patch.object(indexer,'snapshot',return_value=(base,EmptyProjection())),patch.object(indexer,'target',return_value=base),patch.object(indexer,'report'), \
+ # This fault targets SQL lease loss during publication. Keep all remote
+ # encoder and vector operations inside the simulated search backend.
+ encoder=types.SimpleNamespace(query=lambda query: {})
+ with patch.object(indexer,'build_encoder'),patch('shared.catalog_encoder_store.get',return_value=encoder), \
+      patch.object(indexer,'snapshot',return_value=(base,EmptyProjection())),patch.object(indexer,'target',return_value=base),patch.object(indexer,'report'), \
       patch.object(material_search,'has_collection',return_value=False),patch.object(material_search,'create_collection'), \
       patch.object(material_search,'flush'),patch.object(material_search,'collection_count',return_value=0), \
       patch.object(material_search,'collection_checksum',return_value=(0,'0'*16)),patch.object(material_search,'switch_alias',side_effect=late_switch):
@@ -79,16 +83,18 @@ with fresh():
   else:raise AssertionError('stale SQL token was not rejected')
  with db.tx() as c:c.execute("SELECT active_collection FROM material_search_index_state WHERE scope_key='global'");active=c.fetchone()['active_collection']
  assert active=='new-leader' and alias[0]!=active
- fake=types.SimpleNamespace(search=lambda **kw:captured.append(kw) or [])
+ fake=types.SimpleNamespace(hybrid_search=lambda **kw:captured.append(kw) or [])
  captured=[]
- with patch.object(material_search,'client',return_value=fake):material_search.candidates('test',['character'])
+ with patch.object(material_search,'client',return_value=fake), patch('shared.catalog_encoder_store.get',return_value=encoder) as lookup:
+  material_search.candidates('test',['character'])
+  assert lookup.call_args.args[0]==active
  assert captured[0]['collection_name']==active
  save('DBA-020',fixed_for_reads=True,sql_pointer=active,external_alias=alias[0],queried_collection=captured[0]['collection_name'],external_backend_simulated=True,stale_sql_write_rejected=True)
 with fresh():
  uid,cid,tid,lease,item=fixture()
  with tempfile.TemporaryDirectory() as folder,patch.object(material_cache,'cache_root',return_value=Path(folder)):
   root=Path(folder);material_cache.initialize();package=root/'packages'/str(item)/('1-'+'0'*64);package.mkdir(parents=True);(package/'.lease').touch();(package/'.package.json').write_text('{}')
-  with material_cache.connect() as c:
+  with closing(material_cache.connect()) as c:
    with c:c.execute("INSERT INTO package_cache(item_id,item_version,content_sha256,package_path,size_bytes,state,last_access_at) VALUES(?,1,?,?,1,'ready',0)",(item,'0'*64,str(package)))
   path,fd=material_cache.lease_package(item,1)
   old_value=material_cache.value

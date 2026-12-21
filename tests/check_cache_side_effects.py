@@ -1,4 +1,5 @@
 """Owned package bytes/SQL/SQLite/HTTP; fail only optional reporting writes."""
+from contextlib import closing
 import os
 from pathlib import Path
 import tempfile
@@ -72,6 +73,13 @@ class CacheSideEffects(lab.RealMySQL):
             return material_cache.ensure(self.item, 1)
 
         def verify_owner():
+            database = str(material_cache.path().resolve())
+            for descriptor in Path('/proc/self/fd').iterdir():
+                try:
+                    target = os.readlink(descriptor)
+                except FileNotFoundError:
+                    continue
+                self.assertFalse(target.startswith(database), target)
             self.assertEqual(requests, [(node, self.item, 1, state) for state in expected_states])
             return {'matched_count': len(requests)}
 
@@ -89,12 +97,12 @@ class CacheSideEffects(lab.RealMySQL):
             evidence.assertion('no_duplicate_side_effects', verify_reports)
 
     def state(self):
-        with material_cache.connect() as connection:
+        with closing(material_cache.connect()) as connection:
             return dict(connection.execute('SELECT state,error_code FROM package_cache WHERE item_id=? AND item_version=1', (self.item,)).fetchone())
 
     def test_warm_package_survives_access_report_failure(self):
         package = material_cache.ensure(self.item, 1)
-        with material_cache.connect() as connection:
+        with closing(material_cache.connect()) as connection:
             with connection: connection.execute('UPDATE package_cache SET last_access_at=0 WHERE item_id=?', (self.item,))
         def verify(result):
             self.assertEqual(result, package)

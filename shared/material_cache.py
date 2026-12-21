@@ -10,7 +10,7 @@ import sqlite3
 import time
 import fcntl
 import uuid
-from contextlib import contextmanager, ExitStack
+from contextlib import closing, contextmanager, ExitStack
 from threading import Lock
 
 from .library_paths import cache_root
@@ -87,8 +87,13 @@ def ensure_initialized():
 
 def connect():
     connection=sqlite3.connect(path(),timeout=5)
-    connection.row_factory=sqlite3.Row;connection.execute('PRAGMA busy_timeout=5000')
-    return connection
+    try:
+        connection.row_factory = sqlite3.Row
+        connection.execute('PRAGMA busy_timeout=5000')
+        return connection
+    except BaseException:
+        connection.close()
+        raise
 
 
 def report(item_id,item_version,state,last_access,error=None):
@@ -157,7 +162,7 @@ def ensure(item_id,item_version):
     locks=cache_root()/'package-locks';locks.mkdir(exist_ok=True)
     with (locks/(str(item_id)+'-'+str(item_version)+'.lock')).open('a') as lock,ExitStack() as reservation:
         fcntl.flock(lock,fcntl.LOCK_EX)
-        with connect() as state:
+        with closing(connect()) as state:
             cached=state.execute('SELECT state,package_path,last_access_at,content_sha256 FROM package_cache WHERE item_id=? AND item_version=?',(item_id,item_version)).fetchone()
             if cached and cached['state']=='ready' and cached['content_sha256']==sha and Path(cached['package_path'])==destination and Path(cached['package_path']).is_dir() and (Path(cached['package_path'])/'.package.json').is_file():
                 if now-cached['last_access_at']>=60:
@@ -186,13 +191,13 @@ def ensure(item_id,item_version):
             if destination.exists():shutil.rmtree(destination)
             os.replace(source,destination)
             size=descriptor.get('size_bytes',0);now=int(time.time())
-            with connect() as state:
+            with closing(connect()) as state:
                 with state:state.execute("UPDATE package_cache SET state='ready',size_bytes=?,last_access_at=?,ready_at=?,error_code=NULL,error_message=NULL WHERE item_id=? AND item_version=?",
                                          (size,now,now,item_id,item_version))
             report(item_id,item_version,'ready',now);return destination
         except Exception as error:
             retry=int(time.time())+60
-            with connect() as state:
+            with closing(connect()) as state:
                 with state:state.execute("UPDATE package_cache SET state='error',retry_after=?,error_code=?,error_message=? WHERE item_id=? AND item_version=?",
                                          (retry,type(error).__name__,str(error)[:500],item_id,item_version))
             report(item_id,item_version,'error',int(time.time()),str(error)[:500]);raise
@@ -223,7 +228,7 @@ def cleanup():
     """Serialize GC with readers and reference writers before detaching a package."""
     from . import db,materials
     now=int(time.time());limit=value('LIBRARY_CACHE_MAX_BYTES');high=limit*value('LIBRARY_CACHE_HIGH_WATERMARK_PERCENT')//100;low=limit*value('LIBRARY_CACHE_LOW_WATERMARK_PERCENT')//100
-    with connect() as state:
+    with closing(connect()) as state:
         counter=state.execute('SELECT total_ready_bytes FROM cache_meta WHERE rowid=1').fetchone()
         if counter is None or counter[0]<0:raise RuntimeError('Cache byte projection missing or negative')
         total=counter[0]
@@ -238,7 +243,7 @@ def cleanup():
         trash=None;fd=None
         with (locks/(str(snapshot['item_id'])+'-'+str(snapshot['item_version'])+'.lock')).open('a') as entry:
             fcntl.flock(entry,fcntl.LOCK_EX)
-            with connect() as state:
+            with closing(connect()) as state:
                 row=state.execute("SELECT item_id,item_version,package_path,size_bytes,last_access_at FROM package_cache WHERE item_id=? AND item_version=? AND state='ready'",(snapshot['item_id'],snapshot['item_version'])).fetchone()
             if not row or row['last_access_at']!=snapshot['last_access_at']:continue
             root=Path(row['package_path']);packages=(cache_root()/'packages').resolve()
@@ -255,7 +260,7 @@ def cleanup():
                     if materials.has_active_reference(cur,row['item_id'],row['item_version'],lock=True):continue
                     trash=cache_root()/'package-trash'/uuid.uuid4().hex;trash.parent.mkdir(exist_ok=True)
                     if root.exists():os.replace(root,trash)
-                    with connect() as state:
+                    with closing(connect()) as state:
                         with state:state.execute("UPDATE package_cache SET state='absent',size_bytes=0,package_path='',last_access_at=? WHERE item_id=? AND item_version=?",(now,row['item_id'],row['item_version']))
                 total-=row['size_bytes'];report(row['item_id'],row['item_version'],'absent',now)
             finally:

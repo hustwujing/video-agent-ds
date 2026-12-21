@@ -1,6 +1,8 @@
 """Exact-package cleanup races use only temporary data-disk trees."""
 
-from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing, contextmanager
+import sqlite3
 import fcntl,json,os,socket,tempfile,time
 from pathlib import Path
 import unittest
@@ -25,7 +27,7 @@ class MaterialLocks(unittest.TestCase):
     def package(self,item=1,version=1):
         root=self.root/'packages'/str(item)/(str(version)+'-'+'0'*64);root.mkdir(parents=True);(root/'.lease').touch()
         (root/'.package.json').write_text(json.dumps({'item_id':item,'item_version':version}))
-        with material_cache.connect() as state:
+        with closing(material_cache.connect()) as state:
             with state:state.execute("INSERT INTO package_cache(item_id,item_version,content_sha256,package_path,size_bytes,state,last_access_at) VALUES(?,?,?,?,?,'ready',?)",
                                      (item,version,'0'*64,str(root),1024,int(time.time())-3600))
         return root
@@ -56,6 +58,30 @@ class MaterialLocks(unittest.TestCase):
         root=self.package();fd=os.open(root/'.lease',os.O_RDONLY);os.replace(root/'.lease',root/'.old-lease');(root/'.lease').touch()
         try:self.assertFalse(library_paths.same_lease_file(root,fd))
         finally:os.close(fd)
+
+    def test_concurrent_cleanup_closes_readers_even_on_error(self):
+        with closing(material_cache.connect()) as writer:
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                futures = [pool.submit(material_cache.cleanup) for _ in range(32)]
+                for future in futures:
+                    future.result(timeout=10)
+            with writer:
+                writer.execute('DELETE FROM cache_meta WHERE rowid=1')
+        with self.assertRaisesRegex(RuntimeError, 'Cache byte projection missing') as caught:
+            material_cache.cleanup()
+        self.assertIsNotNone(caught.exception)
+        self.assertFalse(Path(str(material_cache.path()) + '-wal').exists())
+
+    def test_setup_error_closes_connection(self):
+        connection = sqlite3.connect(material_cache.path(), timeout=5)
+        self.addCleanup(connection.close)
+        connection.set_authorizer(lambda operation, *_: sqlite3.SQLITE_DENY
+                                  if operation == sqlite3.SQLITE_PRAGMA else sqlite3.SQLITE_OK)
+        with patch.object(sqlite3, 'connect', return_value=connection):
+            with self.assertRaises(sqlite3.DatabaseError):
+                material_cache.connect()
+        with self.assertRaises(sqlite3.ProgrammingError):
+            connection.execute('SELECT 1')
 
 
 if __name__=='__main__':unittest.main()

@@ -201,7 +201,7 @@ except Exception as error:
         with db.tx() as cur:
             cur.execute('SELECT status FROM turns WHERE id=%s FOR UPDATE NOWAIT',(args[0],));status=cur.fetchone()['status']
             cur.execute("SELECT SUM(active_count) AS active_count FROM queue_admission_usage WHERE category='dialogue' AND owner_id LIKE '#%' FOR UPDATE NOWAIT");count=cur.fetchone()['active_count']
-        emit('read_turn',status=status,active_count=count)
+        emit('read_turn',status=status,active_count=int(count))
     elif mode=='probe':
         emit('probe_ready')
         for command in sys.stdin:
