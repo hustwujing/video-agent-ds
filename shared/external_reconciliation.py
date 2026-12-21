@@ -155,6 +155,9 @@ def finish_provider(row, reply=None, *, lookup_error=None):
                 from .provider import failed_video_code
                 error = failed_video_code(task, error_details, receipt.get('video_input'),
                                           diagnostics.get('upstream_error_code') or error)
+            elif status in ('failed','error') and diagnostics.get('upstream_error_code') == 'SERVICE_UNAVAILABLE':
+                from .provider import terminal_generation_code
+                error = terminal_generation_code(diagnostics['upstream_error_code'])
             elif current['media_kind']=='video' and status in ('cancelled','canceled'):
                 error = 'TASK_CANCELLED'
         elif current['expired']:

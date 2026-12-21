@@ -18,3 +18,9 @@
 ## 检索与参数纠错补充检查
 
 同步更新导演、媒体 Worker 及其 CLI。无新增配置、数据库访问或外部调用。新校验仅遍历已有字节上限内的回执，不另存正文。回滚时恢复相同版本的 shared 和导演工具，保留原台账。用 test_vision_stream 验证空来源、错误嵌套、拒答和 HTTP 状态，用 test_failure_propagation 验证恢复不重发，用 test_sandbox_recovery 验证重复输入保留首次原因及纠错次数上限。
+
+## 回执终态和流式中断
+
+同步部署 shared 到导演和媒体 Worker，核对检索、识别及审片的错误提示。无 SQL、配置或队列迁移。test_vision_stream 覆盖子任务失败、部分消息、两种响应模式拒答、错误结束和断流。check_v6_video_review_requests 使用隔离 HTTPS 和数据库验证错误结束时一次请求、无部分结果入库、重复读取保留原原因。未知终态继续对账，回滚代码不得删除回执或重发。校验复用原有界遍历、查询结果与响应预算。
+
+生成终态新增 TASK_SERVICE_UNAVAILABLE，沿用 provider_task_failed、accepted 和禁止重发。同步更新媒体 Worker 与对账调用者。使用隔离 check_external_reconciliation 和 check_provider_deletion 验证原任务身份、终态落库、重读及名额。无需改表，旧版本遇到新码可能显示未分类，回退保留原记录。

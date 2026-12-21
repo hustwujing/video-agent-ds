@@ -221,6 +221,21 @@ class VideoReviewRequests(unittest.TestCase):
 
     def test_actual_https_502_keeps_unknown_occupancy(self):self.http_unknown(502)
 
+    def test_actual_https_finish_error_blocks_partial_and_replay(self):
+        self.server.finish_reason='error'
+        with self.evidence():
+            for code in ('video_review_finish_failed','video_review_unknown'):
+                with self.assertRaises(OperationError) as raised:
+                    self.call('video_review.complete',self.send,point='finish_error')
+                self.assertEqual(raised.exception.failure.code,code)
+                self.assertIn('结束标记',raised.exception.failure.message)
+                self.assertEqual(raised.exception.failure.side_effect_state,'unknown')
+            original=self.rows()[0]
+            self.assertEqual(original['state'],'unknown')
+            self.assertIn('结束标记',db.decode(original['error'])['message'])
+            self.assertIsNone(original['response'])
+            self.expected_rows=self.expected_posts=1
+
     def test_actual_https_truncated_output_preserves_completed_failure(self):
         self.server.finish_reason='length'
         with self.evidence():

@@ -128,9 +128,36 @@ class Streaming(unittest.TestCase):
         result,phases,logs=self.call({'content_type':'application/json','parts':[body]})
         self.assertEqual(result,'answer');self.assertIn('waiting_response',[stage for stage,_ in phases]);self.assertNotIn('inference',[stage for stage,_ in phases]);self.assertNotIn('upstream_queue_ms',logs[-1])
 
+    def test_nested_terminal_state_overrides_parent_success(self):
+        for item,code in [
+            (dict(type='web_search_call',status='failed',action=dict(type='search',sources=[])), 'vision_search_failed'),
+            (dict(type='web_search_call',error={'message':'PRIVATE'},action={'sources':[]}), 'vision_search_failed'),
+            (dict(type='message',status='incomplete',content=[dict(type='output_text',text='PRIVATE')]), 'vision_response_incomplete'),
+            (dict(type='message',status='failed',content=[]), 'vision_response_failed')]:
+            with self.subTest(code=code):
+                payload=dict(status='completed',output_text='PRIVATE',output=[item])
+                failure,_,logs=self.call({'parts':[json.dumps(payload).encode()]},responses=True)
+                self.assertEqual((failure.code,failure.side_effect_state,failure.retryable),(code,'completed',False))
+                self.assertNotIn('PRIVATE',str(logs)+str(failure))
+                self.assertEqual(self.server.requests,1)
+
+    def test_chat_refusal_and_error_never_publish_partial_text(self):
+        for finish,extra,code,effect in [
+                ('stop',{'refusal':'PRIVATE'},'vision_response_refused','completed'),
+                ('error',{},'vision_finish_failed','unknown'),
+                ('unexpected',{},'vision_finish_failed','unknown')]:
+            message=dict(content='PRIVATE',**extra)
+            body=json.dumps(dict(choices=[dict(finish_reason=finish,message=message)])).encode()
+            for case in [dict(parts=[frame(message,finish)]),dict(content_type='application/json',parts=[body])]:
+                with self.subTest(finish=finish,mode=case.get('content_type','stream')):
+                    failure,_,logs=self.call(case)
+                    self.assertEqual((failure.code,failure.side_effect_state,failure.retryable),(code,effect,False))
+                    self.assertNotIn('PRIVATE',str(logs)+str(failure))
+                    self.assertEqual(self.server.requests,1)
+
     def test_disconnect_does_not_return_partial_success_or_retry(self):
         result,_,logs=self.call({'parts':[frame({'content':'partial'})]})
-        self.assertEqual(result.code,'vision_failed');self.assertEqual(logs[-1]['outcome'],'failed');self.assertEqual(self.server.requests,1)
+        self.assertEqual(result.code,'vision_stream_interrupted');self.assertEqual(logs[-1]['outcome'],'failed');self.assertEqual(self.server.requests,1)
 
     def test_upstream_error_and_output_limit_are_explicit(self):
         truncated=json.dumps({'choices':[{'message':{'content':'PRIVATE_PARTIAL'},'finish_reason':'length'}]}).encode()

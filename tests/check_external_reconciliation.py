@@ -78,6 +78,7 @@ class ExternalReconciliation(unittest.TestCase):
         with patch.dict(os.environ,environment),patch.object(recovery.obs,'event') as event:
             self.assertTrue(recovery.reconcile_provider())
         row=self.read(job);self.assertEqual((row['state'],row['task_id']),('failed',task))
+        self.assertEqual(row['error_code'],'TASK_SERVICE_UNAVAILABLE')
         fields=event.call_args.kwargs
         self.assertIn('controlled unavailable',fields['terminal_reason'])
         self.assertEqual(fields['upstream_error_code'],'SERVICE_UNAVAILABLE')
@@ -97,7 +98,11 @@ class ExternalReconciliation(unittest.TestCase):
         with patch.dict(os.environ,{**environment,'XIAOBAI_MEDIA_JOB_ID':job['id'],'XIAOBAI_MEDIA_JOB_LEASE':job['lease']}),patch.object(provider,'request_key',return_value=key),patch.object(provider.obs,'event') as event:
             reply=self.submit('historical-shot',recovery.query)
             self.assertEqual(self.submit('historical-shot',lambda _:self.fail('No replay')),reply)
-        self.assertEqual(reply['error']['code'],'TASK_FAILED')
+        self.assertEqual(reply['error']['code'],'TASK_SERVICE_UNAVAILABLE')
+        from shared.errors import media_failure
+        failure=media_failure(reply,'run_generation')
+        self.assertIn('生成服务暂时不可用',failure.message)
+        self.assertEqual((failure.side_effect_state,failure.retryable),('accepted',False))
         records=[c.kwargs for c in event.call_args_list if c.args[0]=='provider.wait.end']
         self.assertEqual(len(records),1);self.assertIn('controlled terminal detail',records[0]['reason'])
         self.assertLessEqual(len(records[0]['reason']),280)

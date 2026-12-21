@@ -51,7 +51,7 @@ def _http_error(failure, status):
     return error
 
 
-def _valid_output(items, text):
+def _valid_output(items, text, effect):
     # Validate the nested values consumed by web_research, including empty searches.
     usable = isinstance(text, str) and bool(text.strip())
     if items is None:
@@ -62,6 +62,15 @@ def _valid_output(items, text):
         if not isinstance(item, dict) or not isinstance(item.get('type'), str):
             return False
         kind = item['type']
+        state = item.get('status')
+        if item.get('error') is not None or state in ('failed', 'cancelled', 'error'):
+            search = kind == 'web_search_call'
+            raise OperationError(Failure('vision_search_failed' if search else 'vision_response_failed',
+                '检索模型的搜索子任务失败或被取消' if search else '检索模型的子步骤失败或被取消',
+                'reference_research','核对原请求，不使用部分结果，不自动重发',False,effect))
+        if state not in (None, 'completed'):
+            raise OperationError(Failure('vision_response_incomplete','检索模型子步骤未返回完整结果',
+                'result_validation','不使用部分结果，不自动重发',False,effect))
         if kind == 'message':
             content = item.get('content')
             if not isinstance(content, list):
@@ -112,7 +121,7 @@ def validate_response(decoded, probe=None):
     output = decoded.get('output')
     text = decoded.get('output_text')
     if (status not in (None, 'completed')
-            or not _valid_output(output, text)):
+            or not _valid_output(output, text, 'completed' if status == 'completed' else 'unknown')):
         reason = '检索模型尚未返回终态' if status not in (None,'completed') else '检索模型回执缺少有效输出'
         raise OperationError(Failure('vision_response_invalid',reason,'result_validation',
             '请核对原请求，不自动重发',False,'completed' if status == 'completed' else 'unknown'))
@@ -235,14 +244,44 @@ def _frames(response,client,deadline,progress):
         if pending.startswith(b'data:'):data.append(bytes(pending[5:]).strip())
         elif pending.strip() and not pending.startswith(b':'):
             progress.probe.phase='sse_incomplete_frame'
-            raise ValueError('incomplete vision frame')
+            raise _interrupted()
     if sum(map(len,data))>maximum:
         progress.probe.phase='sse_event_budget'
         raise ValueError('vision event byte budget exceeded')
     if data:yield event,b'\n'.join(data)
 
 
+def _interrupted():
+    return OperationError(Failure('vision_stream_interrupted','图片识别响应流在结束标记前中断',
+        'image_analysis','请核对原请求，不使用部分结果，不自动重发',False,'unknown'))
+
+
+def _check_chat_finish(reason, refused, progress):
+    if refused:
+        raise OperationError(Failure('vision_response_refused','图片识别模型明确拒绝了本次请求',
+            'image_analysis','请核对请求内容，不自动重发',False,'completed'))
+    if reason in ('content_filter','length'):
+        progress.meta['finish_reason']=reason
+        if reason == 'content_filter':
+            raise _filtered()
+        raise OperationError(Failure('vision_output_truncated','图片识别原请求已结束，但输出被截断',
+            'image_analysis','保留原请求记录，不将截断内容作为完整结果，不自动重发',False,'completed'))
+    if reason not in (None,'stop'):
+        progress.meta['finish_reason']='error' if reason == 'error' else 'unsupported'
+        raise OperationError(Failure('vision_finish_failed','图片识别模型返回错误或不支持的结束标记',
+            'image_analysis','核对原请求，不使用部分结果，不自动重发',False,'unknown'))
+
+
 def _stream(response,client,deadline,progress):
+    try:
+        return _read_stream(response,client,deadline,progress)
+    except TimeoutError:
+        raise
+    except (OSError,HTTPException) as exc:
+        raise _interrupted() from exc
+
+
+def _read_stream(response,client,deadline,progress):
     parts=[];terminal=False;finish_reason=None
     probe=progress.probe
     probe.phase='sse_frame'
@@ -251,7 +290,7 @@ def _stream(response,client,deadline,progress):
         data=probe.require(probe.decode(raw),dict,'event')
         progress.frames+=1
         probe.phase='provider_error'
-        if data.get('error') or event=='error':
+        if data.get('error') is not None or event=='error':
             probe.provider_error(data.get('error'))
             raise OperationError(Failure('vision_stream_failed','图片识别过程中断，原请求结果尚未确认',
                 'image_analysis','保留原请求身份，先核对原结果，不自动重发',False,'unknown'))
@@ -269,20 +308,15 @@ def _stream(response,client,deadline,progress):
                 probe.phase='content_budget'
                 if progress.output_chars>16384:raise ValueError('vision output exceeds character budget')
                 parts.append(content);progress.signal('content')
+            _check_chat_finish(choice.get('finish_reason'),delta.get('refusal'),progress)
             if choice.get('finish_reason'):
                 terminal=True;finish_reason=choice['finish_reason']
         progress.heartbeat()
         if finish_reason:break
         probe.phase='sse_frame'
     probe.phase='terminal'
-    if finish_reason=='content_filter':
-        progress.meta['finish_reason']='content_filter'
-        raise _filtered()
-    if finish_reason=='length':
-        progress.meta['finish_reason']='length'
-        raise OperationError(Failure('vision_output_truncated','图片识别原请求已结束，但输出被截断',
-            'image_analysis','保留原请求记录，不将截断内容作为完整结果，不自动重发',False,'completed'))
-    if not terminal:raise ValueError('vision stream ended without a terminal event')
+    if not terminal:
+        raise _interrupted()
     return ''.join(parts)
 
 
@@ -459,16 +493,12 @@ def _complete(preview,question,*,messages=None,model=None,max_tokens=None,timeou
                             probe.phase='first_choice'
                             choice=probe.require(choices[0],dict,'choice')
                             probe.phase='finish_reason'
-                            if choice.get('finish_reason')=='content_filter':
-                                tracker.meta['finish_reason']='content_filter'
-                                raise _filtered()
-                            if choice.get('finish_reason')=='length':
-                                tracker.meta['finish_reason']='length'
-                                content=choice['message'].get('content') if isinstance(choice.get('message'),dict) else None
-                                if isinstance(content,str):tracker.output_chars=len(content)
-                                raise OperationError(Failure('vision_output_truncated','图片识别原请求已结束，但输出被截断',
-                                    'image_analysis','保留原请求记录，不将截断内容作为完整结果，不自动重发',False,'completed'))
-                            message=probe.require(choice.get('message'),dict,'message')
+                            message=choice.get('message')
+                            if isinstance(message,dict) and isinstance(message.get('content'),str):
+                                tracker.output_chars=len(message['content'])
+                            _check_chat_finish(choice.get('finish_reason'),
+                                message.get('refusal') if isinstance(message,dict) else None,tracker)
+                            message=probe.require(message,dict,'message')
                             probe.phase='content'
                             answer=message.get('content')
                             if isinstance(answer,str):tracker.output_chars=len(answer)

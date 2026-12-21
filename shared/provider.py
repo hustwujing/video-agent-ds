@@ -382,11 +382,18 @@ def submit_and_wait(cmd, item_id, tier, runner, *, continuation=None, existing_o
         return reply
 
 
+def terminal_generation_code(code):
+    # Only after the original task has a matching terminal failure.
+    if code == 'SERVICE_UNAVAILABLE':
+        return 'TASK_SERVICE_UNAVAILABLE'
+    if not code or code in QUERY_UNKNOWN or code == video_policy.UNCHANGED:
+        return 'TASK_FAILED'
+    return code
+
+
 def failed_video_code(task, error, video_input, code):
     result = video_policy.terminal_failure(task, error, record(video_input).get('model'), code)
-    if not result or result in QUERY_UNKNOWN or result == video_policy.UNCHANGED:
-        return 'TASK_FAILED'
-    return result
+    return terminal_generation_code(result)
 
 
 def _submit_or_collect(job, key, kind, item_id, cmd, project, runner, recorded, input_ref, video_input):
@@ -473,8 +480,8 @@ def _submit_or_collect(job, key, kind, item_id, cmd, project, runner, recorded, 
         elif kind == 'video':
             source = record(acceptance.get('video_input')) if recorded else video_input
             code = failed_video_code(task, outer_error, source, code)
-        elif not code or code in QUERY_UNKNOWN or code == video_policy.UNCHANGED:
-            code = "TASK_FAILED"
+        else:
+            code = terminal_generation_code(code)
         obs.event("provider.wait.end", provider_project_id=project,provider_job_id=task_id, status="failed",error_code=code,upstream_error_code=upstream_code,reason=response_reason(reply) or code,media_kind=kind,item_id=item_id,duration_ms=round((monotonic()-poll_started)*1000),attempt_age_ms=attempt_age_ms+round((monotonic()-poll_started)*1000))
         persist_receipt(job, key, project_id=project,provider_task_id=task_id,state="failed", error=code, receipt=receipt_fields(data or details))
         return response(code, str(task_id))

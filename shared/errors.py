@@ -81,6 +81,8 @@ PROVIDER = {
                                   "execution", "检查提示词、参考素材、时长及分辨率后重新确认", False, "accepted"),
     "TASK_PROVIDER_UNAVAILABLE": Failure("provider_task_unavailable", "视频任务已受理，供应商服务或资源不可用",
                                          "execution", "请使用排查编号核对供应商状态后再试", False, "accepted"),
+    "TASK_SERVICE_UNAVAILABLE": Failure("provider_task_failed", "上游生成任务已失败，生成服务暂时不可用（SERVICE_UNAVAILABLE）",
+        "execution", "请保留排查编号核对原任务和积分状态，不自动重发", False, "accepted"),
     "TASK_FAILED": Failure("provider_task_failed", "上游生成任务执行失败", "execution", "查看上游任务记录和排查编号", False, "accepted"),
     "TASK_CANCELLED": Failure("provider_task_cancelled", "上游生成任务已取消", "cancellation", "核对原任务和积分记录后重新提交", False, "accepted"),
     "GENERATION_NOT_SUBMITTED": Failure("generation_not_submitted", "此项生成请求未提交", "submission", "查看原任务状态后按需重新提交"),

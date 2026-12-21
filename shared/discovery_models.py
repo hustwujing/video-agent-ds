@@ -9,7 +9,7 @@ from typing import Callable, Any
 
 from . import db, media, telemetry as obs
 from .error_diagnostics import exception_details, report
-from .errors import Cancelled, Failure, OperationError
+from .errors import Cancelled, Failure, OperationError, safe_reason
 from .media_queue import DISCOVERY_KINDS
 from .runtime_config import value
 
@@ -50,13 +50,16 @@ def review_error(failure, job_id=None, request_key=None, **counts):
     return OperationError(failure)
 
 
-def unresolved(review=False, *, job_id=None, request_key=None) -> OperationError:
+def unresolved(review=False, *, job_id=None, request_key=None, original_error=None) -> OperationError:
+    recorded = db.decode(original_error) if original_error else None
+    reason = safe_reason(recorded.get('message')) if isinstance(recorded,dict) else ''
+    detail = '。原请求提示：' + reason if reason else ''
     if review:
-        return review_error(Failure('video_review_unknown', '视频审片原请求结果尚未确认', 'video_review',
+        return review_error(Failure('video_review_unknown', '视频审片原请求结果尚未确认' + detail, 'video_review',
             '已保留原请求编号，停止自动重试；请先核对原请求', False, 'unknown'),
             job_id,request_key,used=1,limit=1)
     return OperationError(Failure(
-        'discovery_model_unknown', '检索模型的原请求尚未确认结果', 'reference_research',
+        'discovery_model_unknown', '检索模型的原请求尚未确认结果' + detail, 'reference_research',
         '已保留原请求编号；先核对原请求，不自动重复调用', False, 'unknown'))
 
 
@@ -103,11 +106,13 @@ def reserve(job: dict, kind: str, payload: dict) -> tuple[str | None, Any]:
             if attempt['state'] == 'failed':
                 failure = db.decode(attempt['error'])
                 raise OperationError(Failure(**{name: failure[name] for name in Failure.__dataclass_fields__}))
-            raise unresolved(review,job_id=job['id'],request_key=attempt['request_key'])
+            raise unresolved(review,job_id=job['id'],request_key=attempt['request_key'],
+                             original_error=attempt['error'])
         blocked = {'started', 'unknown', 'expired_unknown'}
         if any(attempt['state'] in blocked for attempt in attempts):
             original=next(attempt for attempt in attempts if attempt['state'] in blocked)
-            raise unresolved(review,job_id=job['id'],request_key=original['request_key'])
+            raise unresolved(review,job_id=job['id'],request_key=original['request_key'],
+                             original_error=original['error'])
         if scope and scope.get('recovery_only'):
             raise video_analysis.failure('video_analysis_recovery_request_missing',
                 '原解析请求或输入无法准确匹配，已停止恢复；不会重新调用模型', effect='completed')
@@ -274,6 +279,9 @@ def _invoke(kind: str, payload: dict, send: Callable[[str | None], Any]):
                       'vision_output_truncated':'视频审片模型已结束，但输出被截断',
                       'vision_content_filtered':'视频审片模型输出被内容策略拦截',
                       'vision_response_failed':'视频审片模型返回了失败回执（HTTP 200）',
+                      'vision_response_refused':'视频审片模型明确拒绝了本次请求',
+                      'vision_finish_failed':'视频审片模型返回错误或不支持的结束标记',
+                      'vision_stream_interrupted':'视频审片响应流在结束标记前中断',
                       'vision_stream_failed':'视频审片响应流中断，原请求结果尚未确认'}
             message = messages.get(failure.code,'视频审片原请求未返回可确认的完整结果')
             guidance = '已保留原请求编号，停止自动重试；请先核对原请求'
