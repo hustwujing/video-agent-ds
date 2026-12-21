@@ -20,6 +20,94 @@ from shared.errors import OperationError
 
 class SandboxCreate(fixtures.SandboxReconciliation):
     # Only new methods are selected by the manifest; SQL fixture helpers reused.
+    def check_command(self, mode, background=False):
+        import httpx
+        import sandbox_commands
+        from types import SimpleNamespace
+        from e2b.connection_config import ConnectionConfig
+        from packaging.version import Version
+        calls = []
+        closed = Event()
+
+        def envelope(payload, flag=0):
+            data = json.dumps(payload).encode()
+            return bytes([flag]) + len(data).to_bytes(4, 'big') + data
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *_):
+                pass
+
+            def do_POST(self):
+                self.connection.settimeout(4)
+                self.rfile.read(int(self.headers['Content-Length']))
+                calls.append((self.path, self.headers.get('X-Access-Token')))
+                try:
+                    if mode == 'silent':
+                        self.connection.recv(1)
+                        return
+                    self.send_response(200)
+                    self.send_header('Content-Type', 'application/connect+json')
+                    self.end_headers()
+                    self.wfile.write(envelope({'event': {'start': {'pid': 17}}}))
+                    if mode == 'ping':
+                        for _ in range(100):
+                            self.wfile.write(envelope({'event': {'keepalive': {}}}))
+                            time.sleep(.05)
+                        return
+                    self.wfile.write(envelope({'event': {'data': {'stdout': 'b2s='}}}))
+                    self.wfile.write(envelope({'event': {'end': {'exitCode': 0, 'exited': True}}}))
+                    self.wfile.write(envelope({}, 2))
+                except (ConnectionResetError, BrokenPipeError):
+                    pass
+                finally:
+                    closed.set()
+
+        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        self.addCleanup(server.server_close)
+        thread = Thread(target=server.serve_forever, args=(.05,), daemon=True)
+        thread.start()
+        self.addCleanup(server.shutdown)
+        config = ConnectionConfig(extra_sandbox_headers={'X-Access-Token': 'owned-stream'})
+        sandbox = SimpleNamespace(envd_api_url=f'http://127.0.0.1:{server.server_port}',
+                                  connection_config=config, _envd_version=Version('0.3.0'))
+        limit = {'silent': 2, 'ping': 2, 'expired': -1}.get(mode, 10)
+        if mode in ('silent', 'ping'):
+            from shared import telemetry
+            job = self.job()
+            self.enterContext(telemetry.bind(job_id=job['id']))
+        command = sandbox_commands.Commands(sandbox, time.time() + limit)
+        started = time.monotonic()
+        if mode == 'ok':
+            reply = command.run('printf ok', user='user', timeout=25, background=background)
+            self.assertEqual(reply.stdout, '' if background else 'ok')
+        elif background:
+            with self.assertRaises(OperationError) as caught:
+                command.run('true', user='user', timeout=490, background=True)
+            self.assertEqual(caught.exception.failure.side_effect_state, 'unknown')
+            self.assertIsInstance(caught.exception.__cause__, httpx.TransportError)
+        else:
+            with self.assertRaises(httpx.ReadTimeout):
+                command.run('uname', user='user', timeout=25)
+        self.assertLess(time.monotonic() - started, max(0, limit) + 1)
+        if mode != 'expired':
+            self.assertTrue(closed.wait(1))
+        self.assertEqual(calls, [] if mode == 'expired' else [('/process.Process/Start', 'owned-stream')])
+
+    def test_command_silent_launch_retains_unknown(self):
+        self.check_command('silent', background=True)
+
+    def test_command_keepalive_does_not_extend_deadline(self):
+        self.check_command('ping')
+
+    def test_command_stream_receives_probe_output(self):
+        self.check_command('ok')
+
+    def test_command_background_receives_start(self):
+        self.check_command('ok', background=True)
+
+    def test_command_expired_never_dispatches(self):
+        self.check_command('expired')
+
     def server(self, slow=False, token='owned-envd-token', status=201, version='0.2.5', before_reply=None,
                error_identity=False):
         calls = []; entered = Event(); disconnected = Event()

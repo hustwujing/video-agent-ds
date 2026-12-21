@@ -170,6 +170,12 @@ CASES = {
     'check_gateway_transport': GATEWAY_FAULTS,
     'check_director_model_relay': RELAY_FAULTS,
     'check_sandbox_create': {
+        'test_command_silent_launch_retains_unknown': [
+            ('sandbox.command.interrupted', 'sandbox_command_deadline', 'sandbox_launch',
+             dict(error_type='TimeoutExpired', background=True))],
+        'test_command_keepalive_does_not_extend_deadline': [
+            ('sandbox.command.interrupted', 'sandbox_command_deadline', 'sandbox_preparation',
+             dict(error_type='TimeoutExpired', background=False))],
         'test_explicit_create_refusals_close_original_and_never_auto_recreate': [
             *refused(400), *refused(401), *refused(429)],
         'test_unknown_create_server_error_retains_original_without_replay': [

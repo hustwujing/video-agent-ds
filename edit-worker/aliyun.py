@@ -274,13 +274,13 @@ def inventory(job, opts, *, attempt=None):
     return reply['ids']
 
 
-def stage_runner(sandbox, template):
+def stage_runner(sandbox, template, commands):
     files, version = edit_runtime.bundle()
     folder = WORK_DIR / "runner"
     sandbox.files.make_dir(str(folder), user=SANDBOX_USER)
     for name, data in files.items():
         sandbox.files.write(str(folder / name), data, user=SANDBOX_USER)
-    probe = sandbox.commands.run("python3 /workspace/edit/runner/remote_worker.py --capabilities",
+    probe = commands.run("python3 /workspace/edit/runner/remote_worker.py --capabilities",
                                  user=SANDBOX_USER, timeout=25)
     capabilities = json.loads(probe.stdout)
     capabilities.update(source="aliyun", verified=True, template=template, runner=version)

@@ -13,6 +13,7 @@ import secrets
 import time
 
 import httpx
+import sandbox_commands
 from e2b import Sandbox
 from e2b.exceptions import FileNotFoundException, RateLimitException, SandboxException, TimeoutException
 
@@ -60,19 +61,19 @@ def mkdir(sandbox, path):
     sandbox.files.make_dir(str(path), user=SANDBOX_USER)
 
 
-def stage_runtime(sandbox, harness, template, image_harness):
+def stage_runtime(sandbox, harness, template, image_harness, commands):
     mkdir(sandbox, WORK_DIR)
     with sandbox_step("capabilities"):
-        stage_runner(sandbox, template or "sandbox-agent")
+        stage_runner(sandbox, template or "sandbox-agent", commands)
         if template:
             probe = ("from PIL import Image; import numpy, cv2, av, moviepy, pydub; "
                      "assert numpy.asarray(Image.new('RGB', (2, 2))).shape == (2, 2, 3); "
                      "assert cv2.cvtColor(numpy.zeros((2, 2, 3), dtype=numpy.uint8), cv2.COLOR_BGR2GRAY).shape == (2, 2)")
-            sandbox.commands.run("python3 -c " + quote(probe),
+            commands.run("python3 -c " + quote(probe),
                                  user=SANDBOX_USER, timeout=25)
             if image_harness:
                 command = "python3 -c 'import deepseek_harness'" if harness == "deepseek" else harness + " --version"
-                sandbox.commands.run(command, user=SANDBOX_USER, timeout=18)
+                commands.run(command, user=SANDBOX_USER, timeout=18)
     mkdir(sandbox, CONTROL)
     mkdir(sandbox, RUNTIME)
     mkdir(sandbox, BUNDLE)
@@ -90,7 +91,7 @@ def stage_runtime(sandbox, harness, template, image_harness):
     with archive.open("rb") as source:
         for number, chunk in enumerate(iter(lambda: source.read(8 * 1024**2), b"")):
             put(sandbox, BUNDLE / f"part-{number:04}", chunk)
-    sandbox.commands.run("cat harness/part-* | tar -xzf - -C harness && rm -f harness/part-*",
+    commands.run("cat harness/part-* | tar -xzf - -C harness && rm -f harness/part-*",
                          cwd=str(WORK_DIR), user=SANDBOX_USER, timeout=60)
 
 
@@ -216,14 +217,14 @@ def gateway_address():
     return gateway, str(address), parsed.port or (443 if parsed.scheme == "https" else 80)
 
 
-def restrict_gateway(sandbox, host, port):
+def restrict_gateway(commands, host, port):
     command = (
         f"iptables -C OUTPUT -d {host}/32 -p tcp --dport {port} -j ACCEPT 2>/dev/null || "
         f"iptables -I OUTPUT 1 -d {host}/32 -p tcp --dport {port} -j ACCEPT; "
         f"iptables -C OUTPUT -d {host}/32 -j REJECT 2>/dev/null || "
         f"iptables -I OUTPUT 2 -d {host}/32 -j REJECT"
     )
-    sandbox.commands.run("set -e; " + command, user="root", timeout=15)
+    commands.run("set -e; " + command, user="root", timeout=15)
 
 
 def prepare_execution(sandbox, job, spec, state, updates, store, manifest, gateway):
@@ -286,9 +287,10 @@ def run(job, workspace, store, manifest):
     seconds = configured("SANDBOX_TASK_SECONDS")
     if row["phase"] == "allocating":
         media.progress(job, "sandbox_probing")
+        commands = sandbox_commands.Commands(sandbox, row["allocation_deadline"])
         with sandbox_step("configuration"):
-            restrict_gateway(sandbox, host, port)
-        stage_runtime(sandbox, spec["harness"], template, bool(template))
+            restrict_gateway(commands, host, port)
+        stage_runtime(sandbox, spec["harness"], template, bool(template), commands)
         row = owned(jid, lease, {"phase": "executing", "execution_deadline": int(time.time()) + seconds})
 
     state, updates = revisions(job)
@@ -304,8 +306,9 @@ def run(job, workspace, store, manifest):
             command = (f"if mkdir control/launch-{revision} 2>/dev/null; then "
                        "PYTHONPATH=/workspace/edit/runtime:/workspace/edit/runner:/workspace/edit/harness/python "
                        f"python3 runtime/runner.py {revision}; fi")
+            commands = sandbox_commands.Commands(sandbox, row["execution_deadline"])
             with sandbox_step("launch"):
-                sandbox.commands.run(command, background=True, cwd=str(WORK_DIR), user=SANDBOX_USER,
+                commands.run(command, background=True, cwd=str(WORK_DIR), user=SANDBOX_USER,
                                      timeout=max(1, row["execution_deadline"] - int(time.time()) + 10))
         raise media.AwaitRemote("await_sandbox", configured("SANDBOX_POLL_SECONDS"))
 

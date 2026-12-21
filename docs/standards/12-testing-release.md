@@ -363,3 +363,5 @@ V4 图片检索的 `--case discovery --verify-notice` 在发生部分失败时�
 ## 2026-12-20 数据库整改约束
 
 SQL 变更必须复核点位、调用上下文、参数和执行计划，结构和控制语句单列。执行 tests/check_final_sql_review.py 及 tests/check_sql_remediation.py。线上同构库还需验证从快照恢复、首次迁移、重复无动作、原字段指纹和协议种子。逐案区分隔离依赖、压测和真实供应商调用，保留首次失败及复测证据。
+
+沙箱命令流使用 tests/check_sandbox_create.py 的命令用例和 tests/sandbox_case_capture.py 验证。必须检查真实 SDK 的进程路径、原命令 POST 数量、停流与心跳的超时回收、正常探测输出、后台启动确认与过期零发送。故障只在本机回环端注入，不调用云端付费模型，不把回环成功计为云服务可用性。

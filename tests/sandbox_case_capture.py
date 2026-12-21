@@ -1,11 +1,16 @@
 """Bound sandbox acceptance to original SDK subprocesses and loopback requests."""
 import os
 import re
+from pathlib import Path
 import sys
 
 from background_case_capture import BackgroundProfile
 
 CREATE = 'SandboxCreate'
+COMMANDS = {'test_command_silent_launch_retains_unknown', 'test_command_keepalive_does_not_extend_deadline',
+            'test_command_stream_receives_probe_output', 'test_command_background_receives_start',
+            'test_command_expired_never_dispatches'}
+BLOCKED = {'test_command_silent_launch_retains_unknown', 'test_command_keepalive_does_not_extend_deadline'}
 PARENT = 'test_create_parent_death_closes_original_request_without_replay'
 EXPIRED = 'test_create_expired_preparation_does_not_start_provider'
 DELETE = 'test_post_create_cleanup_auth_error_is_not_creation_rejection'
@@ -34,6 +39,9 @@ class SandboxProfile(BackgroundProfile):
             return
         if self.selector == PARENT and args == [sys.executable,'-c',PARENT_SCRIPT]:
             role = 'parent'
+        elif self.selector in COMMANDS and args == [sys.executable, '-I',
+                str(Path(__file__).resolve().parents[1] / 'edit-worker' / 'sandbox_commands.py'), str(os.getpid())]:
+            role = 'command'
         elif self.creates and args == [sys.executable,'-m','sandbox_create',str(os.getpid())]:
             role = 'create'
         elif self.selector == CONTROL and args == [sys.executable,'-m','shared.sandbox_control']:
@@ -68,7 +76,7 @@ class SandboxProfile(BackgroundProfile):
         if event != 'call':
             return
         module = frame.f_globals.get('__name__')
-        if module in ('sandbox_create','shared.sandbox_control','aliyun'):
+        if module in ('sandbox_commands','sandbox_create','shared.sandbox_control','aliyun'):
             self.operations[module+'.'+name] += 1
         if name in ('do_POST','do_DELETE','do_GET') and len(self.requests) < 8:
             server = getattr(frame.f_locals.get('self'),'server',None)
@@ -76,6 +84,10 @@ class SandboxProfile(BackgroundProfile):
                 self.requests.append((name,'http://127.0.0.1:'+str(server.server_port)))
 
     def sdk_calls(self):
+        if self.selector in COMMANDS:
+            expected = [] if self.selector == 'test_command_expired_never_dispatches' else ['do_POST']
+            return (self.operations['sandbox_commands.run'] == 1 and not self.endpoints
+                    and [verb for verb, _ in self.requests] == expected)
         if self.selector == CONTROL:
             return (len({url for _,url in self.requests}) == 1
                     and [method for method,_ in self.requests] == ['do_DELETE','do_GET'])
@@ -123,7 +135,7 @@ class SandboxProfile(BackgroundProfile):
                 or self.statuses or self.restore or self.admin_ops or self.spawned or not 0 < self.assertions <= 100000
                 or self.external != len(self.children) or not self.sdk_calls()):
             return False
-        if self.selector in (PARENT, CONTROL, PAGER, PROBES):
+        if self.selector in COMMANDS - BLOCKED or self.selector in (PARENT, CONTROL, PAGER, PROBES):
             if self.statements:
                 return False
         elif not 0 < self.statements <= 100000:
@@ -132,15 +144,17 @@ class SandboxProfile(BackgroundProfile):
             return False
         expected = {CONTROL:['control'], PROBES:['timeout','flood'], CRASH:['claim'], PARENT:['parent'], EXPIRED:[]}
         roles = expected.get(self.selector,['create'] * len(self.endpoints) if self.creates else [])
+        if self.selector in COMMANDS:
+            roles = [] if self.selector == 'test_command_expired_never_dispatches' else ['command']
         if [role for role,_ in self.children] != roles or len({p.pid for _,p in self.children}) != len(roles):
             return False
         for role, proc in self.children:
             if not proc.pid or proc.returncode is None:
                 return False
-            if self.selector in LIMIT or role in ('timeout','flood'):
+            if self.selector in BLOCKED or self.selector in LIMIT or role in ('timeout','flood'):
                 if proc.pid not in self.terminated or proc.returncode not in (-15,-9,0):
                     return False
-                if (role == 'timeout' or self.selector.startswith('test_create_trickle')) and proc.returncode == 0:
+                if (self.selector in BLOCKED or role == 'timeout' or self.selector.startswith('test_create_trickle')) and proc.returncode == 0:
                     return False
             elif proc.returncode != (-9 if role == 'parent' else 0):
                 return False

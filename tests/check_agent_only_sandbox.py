@@ -203,7 +203,7 @@ class AgentOnlySandbox(lab.RealMySQL):
             def run(self, command, **kwargs):
                 return SimpleNamespace(stdout=json.dumps({'ffmpeg': None, 'probe_status': {'ffmpeg': 'missing'}}))
         result = self.invoke('sandbox.stage_runner',lambda:aliyun.stage_runner(
-            SimpleNamespace(files=Files(), commands=Commands()), 'owned-no-media'))
+            SimpleNamespace(files=Files()), 'owned-no-media', Commands()))
         self.assertEqual(result['probe_status']['ffmpeg'], 'missing')
         self.assertIsNone(result['ffmpeg'])
         self.assertEqual(len(staged), 2)

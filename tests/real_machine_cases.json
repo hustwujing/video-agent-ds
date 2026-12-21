@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1363,
-  "total_cases": 1424,
+  "new_cases": 1368,
+  "total_cases": 1429,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -69554,6 +69554,223 @@
             }
           }
         ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-SANDBOX-COMMAND-001",
+      "title": "command silent launch retains unknown",
+      "origin": "new",
+      "source": "installed SDK subprocess and real loopback command stream with controlled response timing",
+      "selector": "test_command_silent_launch_retains_unknown",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_create.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "reconciliation",
+        "lease",
+        "bounded_resources"
+      ],
+      "asserts": [
+        "command_dispatch_count",
+        "bounded_child_exit",
+        "original_command_stream",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "OS child, real SDK and loopback Connect stream. No cloud execution or billing claim.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "sandbox_command_deadline",
+            "phase": "sandbox_launch",
+            "injection_point": "test_command_silent_launch_retains_unknown",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-SANDBOX-COMMAND-002",
+      "title": "command keepalive does not extend deadline",
+      "origin": "new",
+      "source": "installed SDK subprocess and real loopback command stream with controlled response timing",
+      "selector": "test_command_keepalive_does_not_extend_deadline",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_create.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "reconciliation",
+        "lease",
+        "bounded_resources"
+      ],
+      "asserts": [
+        "command_dispatch_count",
+        "bounded_child_exit",
+        "original_command_stream",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "OS child, real SDK and loopback Connect stream. No cloud execution or billing claim.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "sandbox_command_deadline",
+            "phase": "sandbox_preparation",
+            "injection_point": "test_command_keepalive_does_not_extend_deadline",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-SANDBOX-COMMAND-003",
+      "title": "command stream receives probe output",
+      "origin": "new",
+      "source": "installed SDK subprocess and real loopback command stream with controlled response timing",
+      "selector": "test_command_stream_receives_probe_output",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_create.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "reconciliation",
+        "lease",
+        "bounded_resources"
+      ],
+      "asserts": [
+        "command_dispatch_count",
+        "bounded_child_exit",
+        "original_command_stream",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "OS child, real SDK and loopback Connect stream. No cloud execution or billing claim.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-SANDBOX-COMMAND-004",
+      "title": "command background receives start",
+      "origin": "new",
+      "source": "installed SDK subprocess and real loopback command stream with controlled response timing",
+      "selector": "test_command_background_receives_start",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_create.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "reconciliation",
+        "lease",
+        "bounded_resources"
+      ],
+      "asserts": [
+        "command_dispatch_count",
+        "bounded_child_exit",
+        "original_command_stream",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "OS child, real SDK and loopback Connect stream. No cloud execution or billing claim.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-SANDBOX-COMMAND-005",
+      "title": "command expired never dispatches",
+      "origin": "new",
+      "source": "installed SDK subprocess and real loopback command stream with controlled response timing",
+      "selector": "test_command_expired_never_dispatches",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_sandbox_create.py",
+      "impacts": [
+        "mysql",
+        "sandbox",
+        "reconciliation",
+        "lease",
+        "bounded_resources"
+      ],
+      "asserts": [
+        "command_dispatch_count",
+        "bounded_child_exit",
+        "original_command_stream",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "OS child, real SDK and loopback Connect stream. No cloud execution or billing claim.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
