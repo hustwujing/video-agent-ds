@@ -89,3 +89,15 @@ runner.read_events 分流读取 activity（工具活动）、issue（脚本诊�
 | 幂等读取与已有结果回收 | 核对任务及修订，编剧另核对存在的稿件版本。结果错误附原任务编号和修订 | 只查询原任务，保留模型 completed 或本地 none，不回显对象正文 |
 
 验证见 test_child_error_contract、test_child_stream_socket、test_v6_storyboard_transport、test_v6_storyboard_storage、check_scriptwriter_lifecycle、check_v6_storyboard_lifecycle、check_scriptwriter_tools 和 check_v6_storyboard_tools。
+
+## MCP 工具桥接
+
+| 边界 | 错误证据 | 恢复 |
+|---|---|---|
+| 路由 | 会话不存在、已结束、消息上下文无效和租约过期分别报告 routing 原因 | 未执行工具，不能借用另一会话 |
+| Python 工具执行 | 结构化失败保留原错误。可能写入的工具执行超时为 tool_timeout_unknown | 在原输入共享的 unsafe_tools 保留未知结果阻断，沿用原查询例外 |
+| 工具结果 | 空值、无效 JSON、缺失读文件元数据和编码后超限分别检查。按含转义和换行的完整包计 2 MiB | 先编码再记录执行成功。只读工具保留 none，可能已写入按 unknown 核查 |
+| 原生 DS 和 stdio | 核对 JSON-RPC 版本、编号和工具内容。原生 DS 合并字节后严格解码 UTF-8 | 连接前失败 none，发送开始后的超时、断流、错号、非法内容 unknown。桥接不重发 |
+| 实际交付 | mcp.end 的 completed 表示宿主已生成有效回执 | 不代表客户端已读。网络故障以接收端结果为准 |
+
+验证见 test_mcp_wire、check_mcp_wire.mjs、test_mcp_call_identity、check_director_inbox_native、check_director_inbox_flow 和 check_runtime_streams。

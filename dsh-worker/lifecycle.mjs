@@ -13,30 +13,57 @@ const requestSession = new AsyncLocalStorage();
 
 function rpc(socketPath, request, signal, timeoutMs) {
   return new Promise((resolve, reject) => {
-    let body = '', done = false;
+    const limit = 2 * 1024 * 1024;
+    const chunks = [];
+    let bytes = 0, done = false, sent = false;
     const socket = net.createConnection(socketPath);
     const finish = (error, value) => {
       if (done) return;
       done = true;
+      clearTimeout(timer);
       signal?.removeEventListener('abort', abort);
       socket.destroy();
       error ? reject(error) : resolve(value);
     };
-    const abort = () => finish(new Error('Session tool cancelled'));
-    socket.setTimeout(timeoutMs, () => finish(new Error('Tool bridge timeout')));
-    socket.on('connect', () => socket.write(JSON.stringify(request) + '\n'));
-    socket.on('error', error => finish(error));
-    socket.on('data', chunk => {
-      body += chunk;
-      if (body.length > 2 * 1024 * 1024) return finish(new Error('Tool response too large'));
-      if (!body.includes('\n')) return;
-      try {
-        const reply = JSON.parse(body.split('\n')[0]);
-        if (reply.error) throw new Error(reply.error.message);
-        finish(null, reply.result);
-      } catch (error) { finish(error); }
+    const fail = (code, message) => finish(new Error(JSON.stringify({
+      code, message, phase:'tool_bridge', retryable:false, side_effect_state:sent ? 'unknown' : 'none',
+      guidance:sent ? '请先核对原操作结果，不要重复提交' : '工具未发送，请核对会话及请求',
+    })));
+    const abort = () => fail('tool_bridge_cancelled','工具调用已中断');
+    const timer = setTimeout(() => fail('tool_bridge_timeout','等待工具回执超时'), timeoutMs);
+    socket.on('connect', () => {
+      if (done) return;
+      let line;
+      try { line = JSON.stringify(request) + '\n'; }
+      catch { return fail('tool_request_invalid','工具请求无法编码'); }
+      if (Buffer.byteLength(line) > limit) return fail('tool_request_too_large','工具请求超过 2 MiB 限制');
+      sent = true;
+      socket.write(line);
     });
-    socket.on('end', () => { if (!done) finish(new Error('Tool bridge closed')); });
+    socket.on('error', () => fail('tool_bridge_connection_failed','工具连接异常'));
+    socket.on('data', chunk => {
+      const end = chunk.indexOf(10);
+      const part = end < 0 ? chunk : chunk.subarray(0,end);
+      bytes += part.length;
+      if (bytes >= limit) return fail('tool_reply_too_large','工具回执超过 2 MiB 限制');
+      chunks.push(part);
+      if (end < 0) return;
+      try {
+        const reply = JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks,bytes)));
+        if (reply?.jsonrpc !== '2.0') throw new Error();
+        if (reply.id !== request.id) return fail('tool_reply_mismatch','工具回执编号与原调用不一致');
+        if (reply.error) return fail('tool_rpc_error','工具桥接服务返回协议错误');
+        const result = reply.result;
+        const content = result?.content;
+        if (typeof result?.isError !== 'boolean' || !Array.isArray(content) || content.length !== 1 ||
+            content[0]?.type !== 'text' || typeof content[0].text !== 'string') throw new Error();
+        const value = JSON.parse(content[0].text);
+        if (value === null || (result.isError && (typeof value.code !== 'string' ||
+            typeof value.message !== 'string'))) throw new Error();
+        finish(null, result);
+      } catch { fail('tool_reply_invalid','工具回执格式或内容无效'); }
+    });
+    socket.on('end', () => fail('tool_bridge_closed','工具连接在完整回执到达前关闭'));
     signal?.addEventListener('abort', abort, {once:true});
     if (signal?.aborted) abort();
   });
