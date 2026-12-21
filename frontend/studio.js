@@ -3321,7 +3321,7 @@ function applyStudioEvent(tab, event, batch = null) {
         tab.history.push({kind: "qc_report", id: id + "-qc", report: row.result});
       }
       const assets = row.assets || [];
-      const outputs = generationOutputAssets(row, assets);
+      const {outputs, retained} = generationOutputAssets(row, assets);
       const items = outputs.map(asset => {
         const attached = attachmentView(asset, tab.id);
         return {type: attached.kind, label: displayAssetName(asset.name), url: attached.url, asset_id: asset.id};
@@ -3329,10 +3329,11 @@ function applyStudioEvent(tab, event, batch = null) {
       if (items.length || failure || row.result?.execution_report || !(row.kind === "video_read" && row.result?.verdict)) {
         const trial = row.kind === "run_generation" && row.result?.phase === "smoke";
         const needsInput = event.kind === 'job.completed' && row.kind === 'reference_analyze' && row.result?.a2a_state === 'input-required';
-        const status = failed ? "任务失败" : cancelled ? "已取消" : needsInput ? '需要补充素材' : "已完成";
-        const discoveryNotice = event.kind === "job.completed" && ['reference_discover','image_search'].includes(row.kind)
-          && row.result?.partial_result === true && typeof row.result.user_message === 'string'
-          ? row.result.user_message.slice(0,1200) : null;
+        const partialSearch = event.kind === "job.completed" && ['reference_discover','image_search'].includes(row.kind)
+          && row.result?.partial_result === true;
+        const discoveryNotice = partialSearch ? searchNotice(row.result) : null;
+        const status = failed ? (retained ? "任务失败 · 部分产物已保留" : "任务失败") :
+          cancelled ? "已取消" : needsInput ? "需要补充素材" : partialSearch ? "已完成 · 检索不完整" : "已完成";
         tab.history.push({kind: "media", id, jobId: row.job_id,
                           jobStatus:status,queueWaitMs:row.queue_wait_ms,processingElapsedMs:row.processing_elapsed_ms,rootTurnId:row.root_turn_id,
                           title: trial ? "试拍结果" : row.result?.title || liveJob?.phase || mediaLabel(row.kind), items,
@@ -3372,13 +3373,25 @@ function renderStudioEvents(tab, followSubmission, preserveScroll=false) {
   }
 }
 
+function searchNotice(result) {
+  const message = typeof result.user_message === "string" && result.user_message.trim()
+    ? result.user_message.slice(0,1200) : "部分检索未完成，不能据此判断没有匹配结果。";
+  const warnings = Array.isArray(result.warnings) ? result.warnings.slice(0,30) : [];
+  const references = [...new Set(warnings.map(w => w?.reference)
+    .filter(ref => typeof ref === "string" && /^[a-f0-9]{32}$/i.test(ref)))].slice(0,3);
+  return references.length ? message + " · 排查编号 " + references.join("、") : message;
+}
+
 function generationOutputAssets(row, assets) {
-  if (row.kind !== "run_generation") return assets;
+  if (row.kind !== "run_generation") return {outputs: assets, retained: false};
   const result = row.result || {};
-  const outputs = new Set([...(result.video_results || []), ...(result.design_results || [])]
-    .map((item) => item.local_path?.split("/").at(-1)?.slice(0, 120)).filter(Boolean));
+  const rows = [result.video_results, result.design_results].filter(Array.isArray).flat();
+  const filename = item => typeof item?.local_path === "string" ? item.local_path.split("/").at(-1)?.slice(0,120) : "";
+  const outputs = new Set(rows.map(filename).filter(Boolean));
   const generated = assets.filter((asset) => outputs.has(displayAssetName(asset.name)));
-  return generated.length ? generated : assets;
+  const completed = new Set(rows.filter(item => item?.status === "completed").map(filename).filter(Boolean));
+  return {outputs: generated.length ? generated : assets,
+          retained: generated.some(asset => completed.has(displayAssetName(asset.name)))};
 }
 
 function mediaLabel(kind) {

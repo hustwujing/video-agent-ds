@@ -49,6 +49,17 @@ const {chromium}=require('playwright');
    ['turn.queued',{id:'gate',source:'approval',status:'approved'}],
    ['turn.failed',{error:primary}],
   ].map(([kind,payload],i)=>({kind,payload,seq:events.length+i+1,turn_id:i>=5?'approved':'original'}));
+  for(const [group,name,type] of [['design_results','image.png','image/png'],['video_results','clip.mp4','video/mp4']]){
+   const error=fixtures.events[0].payload.result.error;
+   scenario.push({seq:events.length+scenario.length+1,kind:'job.failed',turn_id:'original',payload:{
+    job_id:group,kind:'run_generation',assets:[{id:group,name,media_type:type}],
+    result:{error,[group]:[{status:'completed',local_path:'generated/'+name}]},
+   }});
+  }
+  scenario.push({seq:events.length+scenario.length+1,kind:'job.failed',turn_id:'original',payload:{
+   job_id:'unmatched',kind:'run_generation',assets:[{id:'reference',name:'source.png',media_type:'image/png'}],
+   result:{error:primary,design_results:[{status:'completed',local_path:'generated/output.png'}]},
+  }});
   scenario.push(...fixtures.turns.map((row,i)=>({...row,seq:events.length+scenario.length+i+1})));
   await page.evaluate(rows=>{
    for(const row of rows)applyStudioEvent(activeTab(),row);
@@ -70,6 +81,13 @@ const {chromium}=require('playwright');
     if(id==='stop')assert(text.includes('已取消')&&!text.includes('任务失败'),text);
     assert(!text.includes('PRIVATE'));
    }
+   assert.doesNotMatch(await page.locator('[data-job-card="unmatched"]').innerText(),/部分产物已保留/);
+   for(const group of ['design_results','video_results']){
+    const card=page.locator('[data-job-card="'+group+'"]');
+    assert.match(await card.innerText(),/部分产物已保留/);
+    assert((await card.locator('[role="alert"]').innerText()).includes(fixtures.events[0].payload.result.error.message));
+    assert.equal(await card.locator('.file-download').count(),1);
+   }
    for(const {payload:{error}} of fixtures.turns){
     const text=await page.locator('.system-pill').filter({hasText:error.message}).innerText();
     for(const field of [error.message,error.guidance,error.reference])assert(text.includes(field),text);
@@ -79,6 +97,13 @@ const {chromium}=require('playwright');
   }
   await page.goto(new URL('library.html',base).href);
   await page.waitForFunction(()=>document.querySelector('#revision').textContent==='版本 1');
+  const sync=await page.evaluate(()=>{
+   const div=document.createElement('div');
+   div.innerHTML=syncRows([{service:'api',error:'同步异常<img>',package_error:'缓存异常'}]);
+   return [div.textContent,div.querySelectorAll('img').length];
+  });
+  assert.match(sync[0],/同步异常<img>.*缓存异常/);
+  assert.equal(sync[1],0);
   await page.fill('#search','broken');
   await page.locator('#notice').filter({hasText:fixtures.search.json.error.message}).waitFor();
   assert((await page.innerText('#notice')).includes('b'.repeat(32)));

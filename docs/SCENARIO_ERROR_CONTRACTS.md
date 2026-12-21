@@ -10,9 +10,9 @@
 | S04 | 编剧与分镜 | 缺 artifact、身份错配、内容拒绝 → 显示模型回执原因，不归因用户输入 | test_child_error_contract.py | 部分 |
 | S05 | 上传 | 任意类型、空文件、容量或存储拒绝 → 标明失败文件与阶段，未知不重传 | check_attachment_upload.cjs | 部分 |
 | S06 | 素材馆 | 上传失联、索引异常、搜索坏页、引用失效、删除竞争 → 保留编号，区分无结果 | check_cross_layer_failures.cjs | 部分 |
-| S07 | 外部搜索 | B 站或图片来源部分失败 → 区分部分、全失败、零命中 | check_source_research.py | 待审 |
-| S08 | 视频解析 | 原片不可用、分析失败、归档缺失 → 区分需补素材与模型异常 | check_video_analysis_worker.py | 待审 |
-| S09 | 图片生成 | 并发部分失败、依赖阻断 → 保留成功图，指出阻断项 | check_image_dependencies.py | 待审 |
+| S07 | 外部搜索 | B 站或图片来源部分失败 → 区分部分、全失败、零命中 | check_source_research.py | 部分 |
+| S08 | 视频解析 | 原片不可用、分析失败、归档缺失 → 区分需补素材与模型异常 | check_video_analysis_worker.py | 部分 |
+| S09 | 图片生成 | 并发部分失败、依赖阻断 → 保留成功图，指出阻断项 | check_image_dependencies.py | 部分 |
 | S10 | 视频生成 | 队满、额度不足、未知、受理后拒绝 → 展示具体原因与核对建议 | check_cross_layer_failures.cjs | 部分 |
 | S11 | 音频生成 | 配音、音乐、音效拒绝或超时 → 区分资源和受理状态 | check_provider_outcomes.py | 待审 |
 | S12 | 沙箱剪辑 | 创建、执行、产物发布、清理失败 → 同时展示主因与不同的附加异常 | check_cross_layer_failures.cjs | 部分 |
@@ -33,3 +33,10 @@
 - S02 使用 check_live_client.cjs 对比 422 明确未受理与 202 回执损坏，后者保留原草稿和编号，刷新不重发。check_waiting_client.cjs 覆盖等待取消。追加到原生会话的断线竞争另验。
 - S03、S04 使用 check_cross_layer_failures.cjs。真实导演结束原因校验和编剧、分镜模型空正文分类后，将错误注入 turns.finish，隔离数据库和模型，核对事件消费与历史中的系统消息。未验证子任务到导演决策的中间环节、真实进程退出或缺 artifact 的全流程。
 - S05 使用 check_attachment_upload.cjs 验证未知扩展名的坏票据、签名 PUT 拒绝、原票据条件重试和普通上传失联。真实容量边界及存储故障另验。
+
+## S06 至 S10 的隔离证据
+
+- S06 在 check_cross_layer_failures.cjs 注入同一节点同时发生元信息与完整包故障，检查两条原因和 HTML 转义。索引积压、删除与引用竞争仍需跨服务复验。
+- S07 在 check_v6_reference_message_client.cjs 验证检索不完整、真实空结果、缺失公开提示、编号、取消和失败的区别，检查历史和手机宽度。未请求真实搜索服务。
+- S08 使用 check_video_analysis_worker.py 核对无原片、取消、迟到准备结果、原件变化和归档恢复，浏览器核对需补素材与失败的区别。模型和媒体来源隔离，未验证真实供应商链路。
+- S09、S10 使用 check_image_dependencies.py、check_provider_outcomes.py 检查兄弟节点、依赖失败、原请求和拒绝。check_cross_layer_failures.cjs 注入部分图像或视频已完成的失败事件，检查原错误、匹配的下载入口、无匹配时不声称有产物、刷新不重提。下载字节由 run_v6_browser_contracts.py delivery_links 使用独立文件验证。真实付费、重新登录和端到端事件关联仍待验证。

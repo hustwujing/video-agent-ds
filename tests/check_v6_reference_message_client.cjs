@@ -38,11 +38,12 @@ const checkpoint=(operation,data)=>console.log(JSON.stringify({event:'browser.co
     await page.goto(base);await loaded();
     const unavailable='参考网站暂时拒绝了访问请求。部分参考来源暂时无法访问，不能据此判断没有匹配结果。你可以提供参考链接、上传素材，或补充作品名和版本。';
     const warnings=[{code:'discovery_source_unavailable',phase:'reference_research',retryable:false,side_effect_state:'none',
-      message:'DO_NOT_RENDER_PROVIDER_BODY',data:{http_status:412}}];
+      reference:'a'.repeat(32),message:'DO_NOT_RENDER_PROVIDER_BODY',data:{http_status:412}}];
     await result('partial-video','reference_discover',{partial_result:true,user_message:unavailable,warnings});
     const video=page.locator('[data-job-card="partial-video"]');
     assert((await video.innerText()).includes(unavailable));
     assert((await video.locator('.eyebrow').innerText()).includes('已完成'),'source warning changed job outcome');
+    assert((await video.innerText()).includes('排查编号 '+'a'.repeat(32)));
     assert.equal(await video.locator('[role="alert"]').count(),0);
     const escaped='参考网站暂时限制了访问频率。<img src=x onerror="window.untrusted=true">';
     await result('partial-image','image_search',{partial_result:true,user_message:escaped,warnings});
@@ -52,6 +53,7 @@ const checkpoint=(operation,data)=>console.log(JSON.stringify({event:'browser.co
     await result('unrelated','agent_edit',{partial_result:true,user_message:'UNRELATED_NOTICE'});
     await result('not-partial','reference_discover',{partial_result:false,user_message:'NORMAL_NOTICE'});
     await result('invalid-type','reference_discover',{partial_result:true,user_message:{message:'INVALID_NOTICE'}});
+    assert.match(await page.locator('[data-job-card="invalid-type"]').innerText(),/不能据此判断没有匹配结果/);
     await result('coerced-partial','image_search',{partial_result:1,user_message:'COERCED_NOTICE'});
     await result('bounded','image_search',{partial_result:true,user_message:'有'.repeat(1300)});
     assert.equal(await page.locator('[data-job-card="bounded"] > p').innerText(),'有'.repeat(1200));
@@ -91,7 +93,7 @@ const checkpoint=(operation,data)=>console.log(JSON.stringify({event:'browser.co
     await page.reload();await loaded();
     assert.equal(await page.locator('[data-job-card="partial-video"]').innerText(),before,'durable history lost source notice');
     checkpoint('original_identity_preserved',{matched_count:1,job_id:'partial-video',turn_id:'original-turn'});
-    assert.equal(await page.locator('[data-job-card="partial-video"] .eyebrow').innerText(),'已完成');
+    assert.equal(await page.locator('[data-job-card="partial-video"] .eyebrow').innerText(),'已完成 · 检索不完整');
     assert((await page.locator('.director-body').innerText()).includes(emptyText));
     assert.equal(await page.locator('[data-job-card="empty"] > p').count(),0);
     await assertNoRaw();

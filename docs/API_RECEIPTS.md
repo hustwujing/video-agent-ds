@@ -83,3 +83,5 @@
 业务场景按[用户场景错误审计](SCENARIO_ERROR_CONTRACTS.md)核对，接口或内部单点通过不代表整条链路通过。
 
 S01、S02、S05 的浏览器回归覆盖空正文 401 的认证响应头、消息未受理与坏回执的区别、上传票据未知时的按钮状态。详见[场景证据](SCENARIO_ERROR_CONTRACTS.md)。
+
+S06 至 S10 的读取与回放检查见[场景清单](SCENARIO_ERROR_CONTRACTS.md)。素材详情分别消费 error、package_error，任务回放独立判断终态、检索完整性和已交付产物。

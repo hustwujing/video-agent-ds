@@ -104,7 +104,7 @@ function capabilityRows(r){
  const audio=m.preloaded_audio||[];
  return `<div><dt>角色协议</dt><dd>${esc(m.schema_version||'template.character/v2')}</dd></div><div><dt>对白方式</dt><dd>${audio.length?'预装干声 / 原生对白':'模型原生对白'}</dd></div><div><dt>声音素材</dt><dd>${audio.length} 份</dd></div><div><dt>重拍能力</dt><dd>${m.supports_dub_reshoot?'支持对白重拍':'标准重拍'}</dd></div>`;
 }
-function syncRows(items){return items.map(n=>`<div class="sync-node"><b>${roles[n.service]||esc(n.service)} · PID ${n.pid||'—'} · ${n.synced?'元信息已同步':'元信息未同步'}</b><small>服务版本 ${n.applied_revision} · ${packageStates[n.package_state]||esc(n.package_state)} · ${esc(date(n.checked_at))}</small>${n.error||n.package_error?`<p>${esc(n.package_error||n.error)}</p>`:''}</div>`).join('')}
+function syncRows(items){return items.map(n=>`<div class="sync-node"><b>${roles[n.service]||esc(n.service)} · PID ${n.pid||'—'} · ${n.synced?'元信息已同步':'元信息未同步'}</b><small>服务版本 ${n.applied_revision} · ${packageStates[n.package_state]||esc(n.package_state)} · ${esc(date(n.checked_at))}</small>${n.error?`<p>元信息同步异常 · ${esc(n.error)}</p>`:''}${n.package_error?`<p>完整包缓存异常 · ${esc(n.package_error)}</p>`:''}</div>`).join('')}
 async function detailPage(id,part,page){
  try{const key=id+':'+part;detailCursors[key] ||= {1:''};const params=new URLSearchParams();const cursor=detailCursors[key][page];if(cursor)params.set('cursor',cursor);const result=await api('items/'+id+'/'+part+'?'+params);result.page=page;if(result.next_cursor)detailCursors[key][page+1]=result.next_cursor;
   const host=$('#detail-'+part);if(!host||$('#detail-content').dataset.itemId!==id)return;
