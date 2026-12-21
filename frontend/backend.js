@@ -2,6 +2,17 @@ function loginPage(failure) {
   AuthNotice.redirect(failure);
 }
 
+const cancellationMessages = Object.freeze({
+  cancelling: "已请求取消，正在等待任务停止", cancelled: "任务已取消",
+  completed: "任务已完成，未执行取消", failed: "任务已失败，请查看原任务的失败原因",
+  interrupted: "任务已中断，请查看原任务",
+});
+
+async function readMutationReceipt(res, {status, valid, message}) {
+  return readReceipt(res, body => res.status === status && body && typeof body === "object" &&
+    !Array.isArray(body) && !body.error && valid(body), message);
+}
+
 const BackendAdapter = {
   supportsConversations: true,
 
@@ -14,7 +25,7 @@ const BackendAdapter = {
     if (!res.ok) throw await responseError(res);
     const action = options.method === "POST" && path.endsWith("/studio-actions");
     const message = action || (options.method === "POST" && path.endsWith("/messages"));
-    const result = await readReceipt(res, message ? body =>
+    const result = receipt.status ? await readMutationReceipt(res, receipt) : await readReceipt(res, message ? body =>
       res.status === 202 && typeof body?.turn_id === "string" && !!body.turn_id.trim() : receipt.valid,
       action ? "规格修改受理结果尚未确认，请先核对原对话" :
       message ? "消息受理结果尚未确认，请先核对原对话" : receipt.message);
@@ -38,11 +49,11 @@ const BackendAdapter = {
     return this.json("limits");
   },
 
-  async conversationJson(path, options = {}) {
+  async conversationJson(path, options = {}, receipt = {}) {
     try {
-      return await this.json(path, {...options, signal: AbortSignal.timeout(S.browser.request_timeout_ms)});
+      return await this.json(path, {...options, signal: AbortSignal.timeout(S.browser.request_timeout_ms || 30000)}, receipt);
     } catch (error) {
-      if (error.name === "TimeoutError") throw new Error("对话请求超时");
+      if (error.name === "TimeoutError") throw new Error(receipt.message ? "请求超时，" + receipt.message : "对话请求超时");
       throw error;
     }
   },
@@ -89,7 +100,10 @@ const BackendAdapter = {
   },
 
   async deleteConversation(id) {
-    await this.conversationJson(this.conversation(id), {method: "DELETE"});
+    await this.conversationJson(this.conversation(id), {method: "DELETE"}, {
+      status: 200, valid: body => body.id === id && body.status === "deleting",
+      message: "移除结果尚未确认，草稿已保留",
+    });
     // Only the confirmed DELETE invalidates older page and activity snapshots.
     S.conversationRequest = Symbol();
     if (S.conversationPageIds) S.conversationPageIds = S.conversationPageIds.filter(value => value !== id);
@@ -145,20 +159,31 @@ const BackendAdapter = {
     }
   },
 
+  cancelTask(cid, resource, id) {
+    return this.conversationJson(this.conversation(cid) + "/" + resource + "/" + encodeURIComponent(id) + "/cancel",
+      {method: "POST", body: "{}"}, {
+        status: 200,
+        valid: body => typeof body.status === "string" && Object.hasOwn(cancellationMessages, body.status) &&
+          (resource === "turns" || body.status !== "interrupted"),
+        message: resource === "turns" ? "停止回复的结果尚未确认，请查看原对话" : "取消结果尚未确认，请查看原媒体任务",
+      });
+  },
+
   stopReply(cid, turnId) {
-    return this.json(this.conversation(cid) + "/turns/" + encodeURIComponent(turnId) + "/cancel",
-                     {method: "POST", body: "{}"});
+    return this.cancelTask(cid, "turns", turnId);
   },
 
   cancelJob(cid, jobId) {
-    return this.json(this.conversation(cid) + "/jobs/" + encodeURIComponent(jobId) + "/cancel",
-                     {method: "POST", body: "{}"});
+    return this.cancelTask(cid, "jobs", jobId);
   },
 
   respondUi(payload, cid = activeTab()?.id) {
     const decision = payload.confirmed ? "approved" : "declined";
-    return this.json(this.conversation(cid) + "/approvals/" + encodeURIComponent(payload.id) + "/" + decision,
-                     {method: "POST", body: "{}"});
+    return this.conversationJson(this.conversation(cid) + "/approvals/" + encodeURIComponent(payload.id) + "/" + decision,
+      {method: "POST", body: "{}"}, {
+        status: 200, valid: body => body.status === decision,
+        message: "审批结果尚未确认，请先核对原确认单",
+      });
   },
 
   async respondInteraction(cid, gateId, body, shouldContinue) {

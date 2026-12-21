@@ -4,7 +4,7 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  const p=contract.page(await b.newPage()),requests=[],errors=[];p.on('pageerror',e=>errors.push(e.message));
  const base={kind:'character',title:'旧素材',description:'',tags:[],file_count:1,size_bytes:80,can_manage:true,readiness:'ready',preview_url:null,created_by_name:'tongxi',last_uploaded_by:'vijay',created_at:'2026-12-09T02:00:00Z',updated_at:'2026-12-09T03:00:00Z',metadata:{schema_version:'template.character/v2',preloaded_audio:[{audio_id:'voice-1'}],supports_dub_reshoot:true}};
  await p.route('**/api/library/**',async route=>{const u=new URL(route.request().url());requests.push(u);let json;
-  if(u.pathname.endsWith('/uploads')&&route.request().method()==='POST')json={id:'new',title:'新素材',entity_id:'char_new_upload'};
+  if(u.pathname.endsWith('/uploads')&&route.request().method()==='POST')json={id:'new',upload_id:'upload',revision:7,title:'新素材',entity_id:'char_new_upload'};
   else if(u.pathname.endsWith('/uploads')&&u.searchParams.get('q')==='rare'&&!u.searchParams.has('cursor'))json={items:[],has_more:true,next_cursor:'scan2',search_incomplete:true};
   else if(u.pathname.endsWith('/uploads')){const second=Boolean(u.searchParams.get('cursor'));json={items:[{id:'attempt',actor_name:'tongxi',filename:second?'page-two.zip':'bad.zip',status:'failed',size_bytes:50,error:'没有 manifest.json，请下载示例补全后重试',created_at:base.created_at}],page_size:10,has_more:!second,next_cursor:second?null:'next'};}
   else if(u.pathname.endsWith('/sync-status'))json={expected:{'dsh-worker':3},active_counts:{'dsh-worker':3},nodes:[1,2,3].map(pid=>({node:'same-host:'+pid,pid,service:'dsh-worker',revision:7,checked_at:base.updated_at,active:true,state:pid===3?'pending':'ready'})),indexers:[],interval_seconds:60,task_references:{},pagination:{has_more:false},references_pagination:{has_more:false},indexers_pagination:{has_more:false}};
@@ -14,7 +14,7 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
    {node:'dsh:2',pid:2,service:'dsh-worker',state:'ready',applied_revision:7,synced:true,checked_at:base.updated_at},
    {node:'edit:3',pid:3,service:'media-worker',state:'error',applied_revision:6,synced:false,error:'同步失败',checked_at:base.updated_at},
   ],pagination:{has_more:false}},upload_history:[{actor_name:'tongxi',action:'upload',revision:1,created_at:base.created_at},{actor_name:'vijay',action:'update',revision:7,created_at:base.updated_at}]};
-  await route.fulfill({json});
+  await route.fulfill({status:route.request().method()==='POST'?201:200,json});
  });
  await p.goto((process.env.TEST_BASE||'http://127.0.0.1:3460/')+'library.html');
  try{await p.locator('.card').waitFor()}catch(error){console.error('material UI bootstrap errors',errors,await p.locator('body').innerText());throw error}

@@ -30,6 +30,12 @@ const {chromium} = require('playwright');
     assert.equal(posts.length,2);
     assert.deepEqual(posts[0],posts[1]);
     assert.match(await page.innerText('#export-center-notice'),/尚未确认/);
+    await page.evaluate(async()=>{
+      window.fetch=async()=>Response.json({},{status:201,headers:{'X-Trace-Id':'upload-incomplete'}});
+      await upload([new File(['fixture'],'incomplete.zip')]);
+    });
+    assert.match(await page.innerText('#upload-progress'),/入库结果尚未确认.*upload-incomplete/);
+    assert(await page.locator('#retry-upload').isHidden());
     const results=await page.evaluate(async()=>{
       window.S={browser:{request_timeout_ms:1000}};
       const rows=[];
@@ -81,6 +87,43 @@ const {chromium} = require('playwright');
     assert.deepEqual(actions.map(row=>row[0]),[1,2,2]);
     for(const [,message] of actions)assert.match(message,/action-ref/);
     assert.match(actions[2][1],/查询被拒绝/);
-    console.log('PASS: failed submissions, malformed acknowledgements, trace fallback and export identity');
+    const mutations=await page.evaluate(async()=>{
+      const draftKey='xiaobai:draft:cid';
+      localStorage.setItem(draftKey,'保留原稿');
+      S.tabs=[{id:'cid'}];
+      const cases=[
+        [()=>BackendAdapter.deleteConversation('cid'),{status:'deleting',id:'other'}],
+        [()=>BackendAdapter.respondUi({id:'gate',confirmed:true},'cid'),{status:'declined'}],
+        [()=>BackendAdapter.respondUi({id:'gate',confirmed:false},'cid'),{status:'approved'}],
+        [()=>BackendAdapter.stopReply('cid','turn'),{status:'running'}],
+        [()=>BackendAdapter.cancelJob('cid','job'),{status:'unrecognized'}],
+        [()=>api('uploads?filename=a.zip',{method:'POST'}),{id:'a',revision:1},201],
+        [()=>api('items/a',{method:'DELETE'}),{deleted:false,revision:1}],
+      ];
+      let writes=0;
+      const failures=[];
+      for(const [invoke,wrong,status=200] of cases){
+        for(const body of [{},wrong,[],null]){
+          window.fetch=async()=>{
+            writes++;
+            return Response.json(body,{status,headers:{'X-Trace-Id':'mutation-ref'}});
+          };
+          try{await invoke();}
+          catch(error){
+            if(error.code!=='invalid_receipt'||!error.message.includes('mutation-ref'))throw error;
+            failures.push(error.sideEffectState);
+          }
+        }
+      }
+      window.fetch=async()=>Response.json({status:'completed'});
+      const late=await BackendAdapter.cancelJob('cid','job');
+      return {writes,failures,draft:localStorage.getItem(draftKey),tab:S.tabs[0]?.id,late:late.status};
+    });
+    assert.equal(mutations.writes,28);
+    assert.deepEqual(mutations.failures,Array(28).fill('unknown'));
+    assert.equal(mutations.draft,'保留原稿');
+    assert.equal(mutations.tab,'cid');
+    assert.equal(mutations.late,'completed');
+    console.log('PASS: mutation receipts, preserved drafts, failed submissions, malformed acknowledgements, trace fallback and export identity');
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1});

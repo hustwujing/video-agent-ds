@@ -4311,7 +4311,7 @@ case "newChat": {
           ? "对话已移除，新建失败，请点击“新建对话”重试：" + result.creationError
           : "已移除对话");
       } catch (e) {
-        showToast(e.status && e.status < 500
+        showToast(e.status >= 400 && e.status < 500
           ? "移除失败：" + e.message
           : "暂时无法确认是否已移除，请刷新核对：" + e.message);
       } finally {
@@ -4434,7 +4434,9 @@ case "newChat": {
       const req = tab?.pendingGates.find((g) => g.id === v);
       if (!req) return;
       if (S.mode === "live") {
-        await BackendAdapter.respondUi({ id: req.id, confirmed: false }).catch((e) => showToast(e.message));
+        try { await BackendAdapter.respondUi({ id: req.id, confirmed: false }, tab.id); }
+        catch (error) { showToast(error.message); return; }
+        if (activeTab() !== tab) return;
       } else {
         tab.pendingGates = tab.pendingGates.filter((g) => g.id !== req.id);
         tab.history.push({ kind: "receipt", id: uid(), title: "暂缓开拍", summary: "先继续调整方案", confirmed: false });
@@ -4684,13 +4686,19 @@ case "newChat": {
 
     case "stopReply":
       if (tab?.runningTurn === v) {
-        await BackendAdapter.stopReply(tab.id, v).catch(e => showToast(e.message));
+        try {
+          const result = await BackendAdapter.stopReply(tab.id, v);
+          if (activeTab() === tab) showToast(cancellationMessages[result.status]);
+        } catch (error) { showToast(error.message); }
       }
       return;
 
     case "cancelJob":
       if (tab?.jobs.has(v)) {
-        await BackendAdapter.cancelJob(tab.id, v).catch(e => showToast(e.message));
+        try {
+          const result = await BackendAdapter.cancelJob(tab.id, v);
+          if (activeTab() === tab) showToast(cancellationMessages[result.status]);
+        } catch (error) { showToast(error.message); }
       }
       return;
 

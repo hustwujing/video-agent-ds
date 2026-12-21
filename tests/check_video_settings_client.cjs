@@ -36,7 +36,7 @@ const assert=require('node:assert/strict');
           return route.fulfill({status:202,json:{turn_id:turn}});
         }
         if(path.includes('/approvals/')){
-          confirmations.push(body);return route.fulfill({status:202,json:{status:'approved',turn_id:turn}});
+          confirmations.push(body);return route.fulfill({status:200,json:{status:'approved',turn_id:turn}});
         }
         throw Error('Unexpected mutation '+path);
       }

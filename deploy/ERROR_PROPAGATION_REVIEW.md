@@ -33,3 +33,6 @@
 
 ### 审批、设置及文件上传
 发布前运行 check_submission_errors、check_agent_settings_client 和 check_attachment_upload，检查无效回执、查询拒绝、版本冲突及直传错误。用 test_material_cache_startup 验证并发首次打开，十万到达验收检查 API 素材访问和完整过程日志。共享缓存仅改变进程内就绪判定，API、导演及媒体进程在空闲时重载，无 SQL、Redis、业务租约或配置变更。前端发布新目录，核对 Nginx，回退时恢复上一入口、代码和配置并在空闲时重启涉及进程。
+
+### 删除、审批、取消与素材入库
+只发布前端不可变目录。核对 check_submission_errors、check_overload_client、check_library_upload_wait、check_material_delete，确认错误审批不能覆盖草稿，未确认入库不能触发自动重发。检查 Nginx 实际返回的资源、CSP 与缓存头。无数据库、Redis、租约、配额或 API 协议调整，回退时恢复原入口目录及配置后检查并重载 Nginx。

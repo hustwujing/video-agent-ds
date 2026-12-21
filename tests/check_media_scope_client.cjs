@@ -67,7 +67,7 @@ async function ownedStatic(){
         if(fail)return route.fulfill({status:409,json:{detail:'当前生成内容已变化，请确认最新范围'}});
         // Hold briefly so a second click exercises the actual in-flight guard.
         await new Promise(resolve=>setTimeout(resolve,100));
-        return route.fulfill({status:202,json:{status:'approved',turn_id:'c'.repeat(32)}});
+        return route.fulfill({status:200,json:{status:'approved',turn_id:'c'.repeat(32)}});
       }
       await route.fulfill({json});
     });

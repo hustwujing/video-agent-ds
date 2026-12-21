@@ -12,9 +12,10 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
    const name=url.searchParams.get('filename');submitted.push(name);
    if(name==='uncertain.zip')return route.fulfill({status:503,json:{waiting:true,detail:'上传结果尚未确认',error:{phase:'execution',side_effect_state:'unknown'}}});
    if(name==='second.zip'&&submitted.filter(n=>n===name).length===1)return route.fulfill({status:503,headers:{'Retry-After':'2'},json:{waiting:true,detail:'素材上传名额暂满，本次文件尚未接收',error:{code:'api_upload_capacity',message:'素材上传名额暂满，本次文件尚未接收',phase:'admission',side_effect_state:'none',retryable:true,guidance:'请稍后再次上传，无需修改素材包',reference:'c'.repeat(32)}}});
-   accepted.push(name);return route.fulfill({status:201,json:{}});
+   accepted.push(name);return route.fulfill({status:201,json:{id:name,upload_id:'attempt-'+writes,revision:writes}});
   }
   assert.equal(r.method(),'GET');reads++;
+  if(url.pathname.includes('/items/'))return route.fulfill({json:{tags:[],file_index:[],kind:'character',file_count:0}});
   return route.fulfill({json:url.pathname.endsWith('/limits')?{}:{items:[],counts:{blueprint:0,character:0,squad:0,shared:0},revision:1,has_more:false}});
  });
  await page.goto(new URL('library.html',base).href);await page.waitForFunction(()=>document.querySelector('#revision')?.textContent==='版本 1');

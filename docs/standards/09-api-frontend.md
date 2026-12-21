@@ -233,3 +233,5 @@ API 速率拒绝沿用 503、waiting、Retry-After 与原追踪编号，并返�
 - 已删除最后一条对话后新建失败，要分别说明删除结果和重试入口。回归与回退见[删除生命周期发布说明](../../deploy/SOFT_DELETE_LIFECYCLE_REPAIR.md)。
 
 规格修改需要 202 和有效 turn_id，查询只接受已定义的轮次状态。设置保存和原请求核对共用校验，按角色验证 selection_revision、策略 revision 或偏好标识和版本，归档还需 archived=true。回执不匹配时保留原请求与草稿，禁止显示保存成功。
+
+上述写操作通过 readMutationReceipt 校验。对话移除要求同一 id 和 deleting，审批要求与提交的 approved 或 declined 一致。取消区分 cancelling、cancelled 和已到达的终态。素材入库要求 201、素材和上传记录标识及正版本号，软删除要求 deleted=true 与正版本号，其他五类操作要求 200。新增写入口应配套空回执、错误字段和原请求不重放的浏览器回归。

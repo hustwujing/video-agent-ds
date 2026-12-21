@@ -7,7 +7,7 @@ const assert=require('node:assert/strict');
   let rows=[{id:'managed',kind:'blueprint',title:'可管理模板',can_manage:true},{id:'foreign',kind:'character',title:'其他用户素材',can_manage:false},{id:'system',kind:'shared',title:'系统基础资源',can_manage:true}].map(r=>({...r,readiness:'ready',tags:[],file_count:1,size_bytes:100,description:'',preview_url:null}));
   await page.route('**/api/library/**',async route=>{
    const req=route.request(),path=new URL(req.url()).pathname;
-   if(req.method()==='DELETE'){deletes++;assert(path.endsWith('/managed'));rows=rows.filter(r=>r.id!=='managed');return route.fulfill({json:{deleted:true}})}
+   if(req.method()==='DELETE'){deletes++;assert(path.endsWith('/managed'));rows=rows.filter(r=>r.id!=='managed');return route.fulfill({json:{deleted:true,revision:2}})}
    if(path.endsWith('/items'))return route.fulfill({json:{items:rows,total:rows.length,counts:{blueprint:1,character:1,shared:1},revision:1}});
    const row=rows.find(r=>path.endsWith('/'+r.id));return route.fulfill({json:{...row,file_index:[],entity_id:row?.id,revision:1,permission_hint:row?.can_manage?'':'仅上传者可修改或删除这份素材。'}});
   });

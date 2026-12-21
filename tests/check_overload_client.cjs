@@ -9,6 +9,7 @@ const assert=require('node:assert/strict');
    const path=new URL(route.request().url()).pathname;
    if(failed && (path.endsWith('/conversations')||path.endsWith('/view')))
     return route.fulfill({status:503,json:{detail:'服务繁忙，请稍后重试'}});
+   if(route.request().method()==='DELETE')return route.fulfill({json:{id:path.split('/').at(-1),status:'deleting'}});
    let json=[];
    if(path.endsWith('/limits'))json={browser:{idle_poll_ms:60000,queue_poll_ms:15000},sandbox_harnesses:[]};
    else if(path.endsWith('/conversations'))json=[{id:'conversation',title:'overload UI'}];
@@ -30,11 +31,28 @@ const assert=require('node:assert/strict');
   await page.evaluate(async()=>{await refreshConversationActivity();await loadRunView('fixture');});
   assert(await page.locator('#conversation-connection').isHidden());
   assert.doesNotMatch(await page.locator('#home-mode-text').innerText(),/暂未刷新/);
+  const retained=await page.evaluate(async()=>{
+    const tab=activeTab(), original=window.fetch, id='controlled-decline';
+    const text=S.inputText;
+    tab.pendingGates.push({id});
+    S.gateDrafts.set(id,{text:'原方案'});
+    window.fetch=async()=>Response.json({status:'approved'});
+    try{
+      await performAction('rejectGate',id);
+      return S.gateDrafts.get(id)?.text==='原方案' && text===S.inputText &&
+        document.querySelector('#toast').textContent.includes('审批结果尚未确认');
+    }finally{
+      window.fetch=original;
+      tab.pendingGates=tab.pendingGates.filter(gate=>gate.id!==id);
+      S.gateDrafts.delete(id);
+    }
+  });
+  assert(retained,'decline mismatch must preserve the original draft');
   const calls=await page.evaluate(async()=>{
    const original=BackendAdapter.json;let polls=0;
    BackendAdapter.json=async(path,options)=>{
     if(options?.method==='POST')return {turn_id:'accepted'};
-    if(++polls===1)throw Object.assign(new Error('busy'),{status:503,retryAfter:.001});
+    if(++polls===1)throw Object.assign(new Error('busy'),{status:503,retryable:true,retryAfter:.001});
     return {status:'completed'};
    };
    const before=S.browser.action_poll_ms;S.browser.action_poll_ms=1;

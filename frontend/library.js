@@ -14,7 +14,25 @@ const date=v=>v?new Date(v).toLocaleString('zh-CN',{hour12:false}):'—';
 const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function toast(text){$('#toast').textContent=text;$('#toast').classList.add('visible');setTimeout(()=>$('#toast').classList.remove('visible'),3000)}
 async function api(path,options={},attempt=0){
- const r=await fetch('./api/library/'+path,{cache:'no-store',...options});
+ const upload=options.method==='POST' && path.startsWith('uploads?');
+ const remove=options.method==='DELETE' && path.startsWith('items/');
+ const revision=body=>Number.isSafeInteger(body.revision)&&body.revision>0;
+ const key=value=>typeof value==='string'&&!!value.trim();
+ const receipt=upload?{
+  status:201,valid:body=>key(body.id)&&key(body.upload_id)&&revision(body),
+  message:'素材入库结果尚未确认，请核对上传记录',
+ }:remove?{
+  status:200,valid:body=>body.deleted===true&&revision(body),
+  message:'素材删除结果尚未确认，请刷新素材列表核对',
+ }:null;
+ let r;
+ try{
+  r=await request('./api/library/'+path,{cache:'no-store',...options,signal:AbortSignal.timeout(upload?900000:30000)});
+ }catch(error){
+  if(error.name==='TimeoutError')throw new Error('请求超时，'+(receipt?.message||'请稍后刷新素材馆'));
+  if(receipt)throw new Error('网络连接中断，'+receipt.message);
+  throw error;
+ }
  if(!r.ok){
   const error=await responseError(r);
   if(error.canWait && path.startsWith('items?') && attempt<2){
@@ -23,6 +41,7 @@ async function api(path,options={},attempt=0){
   }
   throw error;
  }
+ if(receipt)return readMutationReceipt(r,receipt);
  return readReceipt(r,body=>body && typeof body==='object','素材馆返回的数据无法确认，请刷新后核对');
 }
 async function load(){

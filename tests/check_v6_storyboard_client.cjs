@@ -60,7 +60,7 @@ const checkpoint=(operation,data)=>console.log(JSON.stringify({event:'browser.co
       } else if(path.endsWith('/cancel')){
         assert.equal(path,new URL(base).pathname+'api/conversations/'+cid+'/turns/'+reply+'/cancel');
         cancelRequested=true;
-        return route.fulfill({status:202,json:{status:'cancel_requested'}});
+        return route.fulfill({status:200,json:{status:'cancelling'}});
       } else if(request.method()!=='GET')assert.fail('Unexpected fixture write: '+path);
       return route.fulfill({json});
     });
