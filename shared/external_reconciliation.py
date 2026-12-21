@@ -90,7 +90,7 @@ def claim_provider():
 
 
 def finish_provider(row, reply=None, *, lookup_error=None):
-    from .provider import SUCCESS, TERMINAL_ERROR, task_data, reply_matches_task, receipt_fields, error_code, response_reason
+    from .provider import ACTIVE, SUCCESS, TERMINAL_ERROR, task_data, reply_matches_task, receipt_fields, error_code, response_reason
     reply = record(reply)
     data, returned_id = task_data(reply)
     task = record(data.get('task')) or data
@@ -99,11 +99,17 @@ def finish_provider(row, reply=None, *, lookup_error=None):
     expected_id = command[-1] if command else None
     # A successful lookup must identify the exact original request. Absence,
     # 404, or an error body with a tempting status is never terminal evidence.
-    confirmed = (reply.get('ok') is True and expected_id is not None
-                 and str(returned_id or '') == expected_id and reply_matches_task(reply, expected_id)
-                 and status in SUCCESS | TERMINAL_ERROR | {'pending', 'processing', 'running', 'queued', 'creating'})
-    reason = lookup_error or ('provider_lookup_identity_mismatch' if reply.get('ok') is True and not confirmed
-                              else error_code(reply.get('error')) or 'provider_lookup_unavailable')
+    reason = lookup_error
+    if not reason:
+        if reply.get('ok') is not True:
+            reason = error_code(reply.get('error')) or 'provider_lookup_unavailable'
+        elif not returned_id or expected_id is None:
+            reason = 'provider_lookup_identity_missing'
+        elif str(returned_id) != expected_id or not reply_matches_task(reply, expected_id):
+            reason = 'provider_lookup_identity_mismatch'
+        elif status not in SUCCESS | TERMINAL_ERROR | ACTIVE:
+            reason = 'provider_lookup_status_invalid' if status else 'provider_lookup_status_missing'
+    confirmed = not reason
     error_details = record(reply.get('error'))
     diagnostics = {}
     if confirmed and status in TERMINAL_ERROR:
@@ -118,7 +124,7 @@ def finish_provider(row, reply=None, *, lookup_error=None):
         if type(http_status) is int and 100 <= http_status <= 599:
             diagnostics['lookup_http_status'] = http_status
         diagnostics['lookup_reason'] = response_reason(reply)
-        if reason == 'provider_lookup_identity_mismatch':
+        if reason.startswith(('provider_lookup_identity_', 'provider_lookup_status_')):
             diagnostics.update(error_code=reason,error_phase='reconciliation',side_effect_state='unknown',
                                result_count=0)
     with db.tx() as cur:
@@ -150,16 +156,11 @@ def finish_provider(row, reply=None, *, lookup_error=None):
             task_id = expected_id
             receipt.update({k: v for k, v in receipt_fields(data).items() if k not in receipt})
             state = 'completed' if status in SUCCESS else 'failed' if status in TERMINAL_ERROR else 'accepted'
-            error = (error_code(task.get('error')) or 'TASK_FAILED') if state == 'failed' else None
-            if current['media_kind']=='video' and status in ('failed','error'):
-                from .provider import failed_video_code
-                error = failed_video_code(task, error_details, receipt.get('video_input'),
-                                          diagnostics.get('upstream_error_code') or error)
-            elif status in ('failed','error') and diagnostics.get('upstream_error_code') == 'SERVICE_UNAVAILABLE':
-                from .provider import terminal_generation_code
-                error = terminal_generation_code(diagnostics['upstream_error_code'])
-            elif current['media_kind']=='video' and status in ('cancelled','canceled'):
-                error = 'TASK_CANCELLED'
+            error = None
+            if state == 'failed':
+                from .provider import terminal_task_code
+                error = terminal_task_code(current['media_kind'], status, task, error_details,
+                                           receipt.get('video_input'), diagnostics['upstream_error_code'])
         elif current['expired']:
             state = 'expired_unknown'
             audit.update(local_occupancy_released=True, remote_outcome='unknown',

@@ -31,3 +31,20 @@ SDK 子进程只传分类及可选数字退出码。父进程按固定步骤生�
 runner.read_events 分流读取 activity（工具活动）、issue（脚本诊断）和 report（主动汇报）。各流仅保留首个异常分类，终态 event_gaps 由宿主核对 execution_id 和 revision 后按白名单记录 sandbox.event_gap。日志不含事件正文。活动丢失使工具证据汇总为 unknown，不能认定过程完整。诊断或汇报丢失不改写真实交付结果，不触发重试。
 
 完整坏行记 invalid，半行等待写完，最终仍不完整记 truncated。超长或超过总量记 oversized，写入端报告缺口记 writer_gap，日志已满记 journal_full，已读文件消失记 missing，读写异常记 io。验证见 test_v6_sandbox_tool_events。
+
+## UpDream 生成与原请求对账
+
+适用于统一账本的 image、video、audio、music 和 text 类型。资源类型覆盖不代表五种产品入口都已接入。原始响应文本不能决定是否受理、释放或重发。
+
+| 调用点 | 判据 | 错误传递与恢复 |
+|---|---|---|
+| executor.default_updream_runner | 本地找不到程序或没有执行权限 | LocalStartFailure 映射 CLI_START_FAILED，提示检查安装和权限。远端同名字段无效 |
+| provider.submission_error | 缺少结构化回执、身份冲突、无明确拒绝证据 | SUBMISSION_UNKNOWN，保留原身份核对。空输出记 CLI_RECEIPT_MISSING，不能根据 stderr 判断参数错误 |
+| provider._submit_or_collect | 明确拒绝且无受理证据 | rejected，区分限流、队列满、鉴权、权限、积分、参数、引用、审核与升级 |
+| provider._submit_or_collect | 原任务仍在执行或状态不可用 | 保持 accepted，分别显示等待与状态暂不可用，查询失败不等于生成失败 |
+| provider.terminal_task_code | 匹配的失败或取消终态 | 轮询与对账共用判定，取消优先，视频保留模型专属映射 |
+| external_reconciliation.finish_provider | 查询缺身份、身份冲突、缺状态、未知状态 | 记录不同原因，按原 token 有界续查或到期释放本地占位，迟到回执不重开 |
+| errors.generation_error 和 generation_progress.counts | 原任务失败与提交前拒绝可返回同码 | 原任务 ID 或账本 failed 决定已受理提示，固定文案供进度和终态使用，不自动换路由 |
+| executor._classify_error | 已带原任务 ID、缺失回执或本地启动失败 | 停止重发，已有查询及回收按原身份继续 |
+
+测试见 test_provider_error_contracts、test_v6_generation_wire_observation、check_provider_outcomes、check_external_reconciliation。提交次数、原身份、终态、进度文案和迟到结果需同时检查。

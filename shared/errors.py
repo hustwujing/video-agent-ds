@@ -56,6 +56,7 @@ SANDBOX_CREATION = {
 }
 
 PROVIDER = {
+    "CLI_START_FAILED": Failure("provider_cli_start_failed", "生成工具未能启动，本次请求未提交", "submission", "请管理员检查生成工具安装路径及执行权限"),
     "INSUFFICIENT_CREDIT": Failure("insufficient_credit", "生成积分不足", "submission", "补充积分后重新提交"),
     "AUTH_INVALID": Failure("provider_auth_invalid", "生成服务认证失败", "authorization", "检查生成服务凭证"),
     "UPGRADE_REQUIRED": Failure("provider_client_upgrade_required", "生成服务要求更新连接工具，本次请求未受理", "submission", "联系管理员更新后再提交"),
@@ -96,13 +97,26 @@ def record(value):
 
 
 # Presentation only. The upstream codes still drive routing and reconciliation.
-ACCEPTED_MODERATION = {
+ACCEPTED_FAILURES = {
     "CONTENT_POLICY": Failure("provider_task_content_rejected", "生成任务已受理，后续内容审核未通过",
                               "execution", "查看原任务记录，修改提示词或更换有授权的参考素材后重新确认",
                               False, "accepted"),
     "FACE_AUDIT_REJECTED": Failure("provider_task_content_rejected", "生成任务已受理，后续人脸素材审核未通过",
                                    "execution", "查看原任务记录，更换有授权的人脸参考素材后重新确认",
                                    False, "accepted"),
+    "INTERNAL_ERROR": Failure("provider_task_internal_error", "生成服务返回内部错误（INTERNAL_ERROR）",
+                              "execution", "上游未提供明确原因，请使用排查编号核对原任务和积分状态", False, "accepted"),
+    **{code: Failure("provider_task_" + suffix, "生成任务已受理，" + reason, "execution",
+                     "请先核对原任务及积分记录，不自动重发", False, "accepted")
+       for code, suffix, reason in (
+           ("RATE_LIMITED", "rate_limited", "生成服务随后限流"),
+           ("AUTH_INVALID", "auth_invalid", "执行时生成服务认证失败"),
+           ("PERMISSION_DENIED", "permission_denied", "执行时生成服务拒绝访问"),
+           ("INVALID_ARGUMENT", "input_invalid", "生成服务随后拒绝了输入参数"),
+           ("INSUFFICIENT_CREDIT", "insufficient_credit", "执行时生成积分不足"),
+           ("REFERENCE_MISMATCH", "reference_mismatch", "提示词与引用素材不匹配"),
+           ("UPGRADE_REQUIRED", "upgrade_required", "生成服务要求更新连接工具"),
+       )},
 }
 
 
@@ -159,12 +173,9 @@ def generation_error(error):
     error = record(error)
     code = error.get("code")
     task_id = record(error.get("data")).get("task_id")
-    if code == "INTERNAL_ERROR" and isinstance(task_id, str) and task_id.strip() and len(task_id) <= 128:
-        return Failure("provider_task_internal_error", "生成服务返回内部错误（INTERNAL_ERROR）",
-                       "execution", "上游未提供明确原因，请使用排查编号核对原任务和积分状态", False, "accepted")
-    if (isinstance(code, str) and code in ACCEPTED_MODERATION and isinstance(task_id, str)
+    if (isinstance(code, str) and code in ACCEPTED_FAILURES and isinstance(task_id, str)
             and 0 < len(task_id) <= 128 and task_id.strip()):
-        return ACCEPTED_MODERATION[code]
+        return ACCEPTED_FAILURES[code]
     return provider_failure(code)
 
 

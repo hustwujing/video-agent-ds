@@ -48,3 +48,9 @@
 核对 [命令清单](../docs/ERROR_CONTRACTS.md) 和 test_command_contracts。隔离数据库运行 check_sandbox_create，核验 SDK 单次 RPC、命令拒绝分类、准备退出码及超时保留原身份。只更新 Media Worker，父进程和按路径启动的命令子进程需同步切换。确认媒体任务和清理已排空后停止全部媒体实例，备份并同步文件，再恢复所有媒体实例，核对进程、配置、队列和健康。回退时同样停媒体实例，恢复原文件并复核。无数据库或前端变更。
 
 同批同步 sandbox-runtime/runner.py，由 Media Worker 为新沙箱下发。运行 test_v6_sandbox_tool_events，验证工具证据损坏显示 unknown，正常半行等待写完。排障按原任务与修订查看 sandbox.event_gap 的 stream 和 reason。无需重新运行历史任务。
+
+### 供应商提交与对账
+
+核对 [供应商清单](../docs/ERROR_CONTRACTS.md)。执行 test_provider_error_contracts、test_v6_generation_wire_observation 和隔离 MySQL 的 check_provider_outcomes、check_external_reconciliation 相关用例。核对同码拒绝与已受理失败、错配取消和超时释放。CLI 使用本机测试服务，禁止拿付费请求验证重放。
+
+本批修改的共享生成分类、进度、对账及生成 CLI 路径由统一 Media Worker 和其子进程消费。API 与导演继续读取原有结果字段，未改 SQL、配置、入口或索引。排空媒体在途后备份并同步共享文件与 CLI，恢复所有媒体实例，核对实际配置、任务、供应商与健康。回退需同时还原两部分代码，保留原账本。

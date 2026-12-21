@@ -162,8 +162,11 @@ def default_updream_runner(cmd: list[str]) -> dict[str, Any]:
     except subprocess.TimeoutExpired:
         _record_generate_invocation(snapshot, 'timeout')
         return {"ok": False, "error": {"code": "TASK_TIMEOUT", "message": "updream CLI execution timed out"}}
-    except OSError as exc:
-        return {"ok": False, "error": {"code": "INVALID_ARGUMENT", "message": f"updream CLI exec error: {exc}"}}
+    except (FileNotFoundError, PermissionError):
+        from shared.provider import LocalStartFailure
+        return LocalStartFailure()
+    except OSError:
+        return {"ok": False, "error": {"code": "NETWORK_ERROR", "message": "生成工具进程通信异常"}}
     _record_generate_invocation(snapshot, 'returned')
     raw = proc.stdout.strip()
     if observed:
@@ -171,16 +174,9 @@ def default_updream_runner(cmd: list[str]) -> dict[str, Any]:
         except ValueError:detail = {"stdout": raw[:16384]}
         obs.capture("updream.cli", "output", {"returncode": proc.returncode, "body": detail, "stderr": proc.stderr[-8192:]})
     if not raw:
-        stderr_txt = proc.stderr.strip() or f"exit={proc.returncode}"
-        low = stderr_txt.lower()
-        if any(tok in low for tok in ("usage:", "unrecognized arguments", "unknown flag", "no such file", "command not found", "invalid argument")):
-            err_code = "INVALID_ARGUMENT"
-        else:
-            err_code = "NETWORK_ERROR"
-        return {
-            "ok": False,
-            "error": {"code": err_code, "message": stderr_txt},
-        }
+        # Stderr alone cannot establish rejection or authorize a different route.
+        return {"ok": False, "error": {"code": "CLI_RECEIPT_MISSING",
+                                       "message": f"生成工具未返回回执，退出码 {proc.returncode}"}}
     try:
         return json.loads(raw)
     except json.JSONDecodeError:
@@ -575,7 +571,10 @@ def _resolve_task_result_url(
 def _classify_error(err_obj: dict[str, Any], policy: dict[str, Any]) -> str:
     ep = policy.get("error_handling_policy", {})
     code = str(err_obj.get("code") or "")
-    if code in {'SUBMISSION_UNKNOWN','PROVIDER_CAPACITY','PROVIDER_QUEUE_FULL','GENERATION_NOT_SUBMITTED',
+    data = err_obj.get('data')
+    if isinstance(data, dict) and data.get('task_id'):
+        return 'halt'
+    if code in {'CLI_START_FAILED', 'CLI_RECEIPT_MISSING', 'SUBMISSION_UNKNOWN','PROVIDER_CAPACITY','PROVIDER_QUEUE_FULL','GENERATION_NOT_SUBMITTED',
                 'PROVIDER_PENDING','COLLECTION_FAILED'}:
         return 'halt'
     details = err_obj.get('details')

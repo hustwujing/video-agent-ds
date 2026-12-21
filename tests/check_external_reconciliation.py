@@ -56,6 +56,51 @@ class ExternalReconciliation(unittest.TestCase):
                      'UPDREAM_BASE_URL':f'http://127.0.0.1:{server.server_port}/api','UPDREAM_NO_TELEMETRY':'1'}
         return environment,calls
 
+    def test_foreign_cancel_cannot_override_unknown_deadline(self):
+        job, _, _ = self.pending(expired=True)
+        self.assertTrue(recovery.reconcile_provider(lambda _: dict(ok=True, data=dict(task_id='other', status='canceled'))))
+        row = self.read(job)
+        self.assertEqual(row['state'], 'expired_unknown')
+        self.assertNotEqual(row['error_code'], 'TASK_CANCELLED')
+
+    def test_lookup_distinguishes_missing_status_and_identity_from_conflict(self):
+        for field, reason in [('missing', 'identity_missing'), ('other', 'identity_mismatch'),
+                              ('empty', 'status_missing'), ('novel', 'status_invalid')]:
+            job, _, task = self.pending()
+            data = {} if field == 'missing' else {'task_id': 'other' if field == 'other' else task}
+            if field != 'empty':
+                data['status'] = 'novel' if field == 'novel' else 'completed'
+            self.assertTrue(recovery.reconcile_provider(lambda _: dict(ok=True, data=data)))
+            row = self.read(job)
+            self.assertEqual(row['state'], 'unknown')
+            audit = db.decode(row['receipt'])['reconciliation']
+            self.assertEqual(audit['reason'], 'provider_lookup_' + reason)
+
+    def test_reconciliation_preserves_terminal_code_for_every_resource(self):
+        from shared import generation_progress
+        from shared.errors import media_failure
+        for kind in ('image', 'video', 'audio', 'music', 'text'):
+            for status, expected in [('failed', 'RATE_LIMITED'), ('canceled', 'TASK_CANCELLED')]:
+                with self.subTest(kind=kind, status=status):
+                    job, key = self.fixture(state='accepted')
+                    task = db.ident()
+                    with db.tx() as cur:
+                        cur.execute('UPDATE provider_attempts SET media_kind=%s,task_id=%s,reconcile_at=NOW(6) '
+                                    'WHERE job_id=%s AND request_key=%s', (kind, task, job['id'], key))
+                    calls = []
+                    def query(command):
+                        calls.append(command[-3:])
+                        return dict(ok=True, data=dict(task_id=task, status=status, error_code='RATE_LIMITED'))
+                    self.assertTrue(recovery.reconcile_provider(query))
+                    row = self.read(job)
+                    self.assertEqual((row['state'], row['error_code'], row['task_id']), ('failed', expected, task))
+                    self.assertEqual(calls, [['task', 'get', task]])
+                    failure = media_failure(provider.response(expected, task), 'run_generation')
+                    with db.tx() as cur:
+                        summary = generation_progress.counts(cur, job['id'])[kind]
+                    self.assertEqual(summary['reasons'], [failure.message])
+                    self.assertEqual((summary['failed'], summary['pending']), (1, 0))
+
     def test_installed_cli_systemd_environment_without_home_reconciles_original_task(self):
         job,_,task=self.pending();environment,calls=self.installed_query_server(task)
         with patch.dict(os.environ,environment):

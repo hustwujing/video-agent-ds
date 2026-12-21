@@ -34,6 +34,9 @@ marker=path.parent/'calls'
 with marker.open('a') as stream:stream.write('invoked\\n')
 mode=sys.argv[-1]
 if mode=='mutate':path.write_text('{"PRIVATE_CHANGED":true}')
+if mode=='empty':
+    print('invalid argument PRIVATE',file=sys.stderr)
+    sys.exit(2)
 if mode=='timeout':time.sleep(5)
 print(json.dumps({'ok':True,'data':{'task_id':'local-fixture-task','read_sha256':hashlib.sha256(raw).hexdigest()}}))
 ''')
@@ -102,9 +105,17 @@ print(json.dumps(result))
         self.assertEqual(records[0]['invocation_state'], 'timeout')
         self.assertFalse(any(row['event'] == 'provider.submit.end' for row in records))
 
+    def test_stderr_cannot_authorize_new_route(self):
+        from shared.provider import submission_error
+        reply, records = self.invoke('empty')
+        self.assertEqual(reply['error']['code'], 'CLI_RECEIPT_MISSING')
+        self.assertNotIn('PRIVATE', str(reply))
+        self.assertIsNone(submission_error(reply)[0])
+        self.assertEqual(len(records), 1)
+
     def test_failed_spawn_cannot_claim_actual_invocation(self):
         reply, records = self.invoke(executable=False)
-        self.assertEqual(reply['error']['code'], 'INVALID_ARGUMENT')
+        self.assertEqual(reply['error']['code'], 'CLI_START_FAILED')
         self.assertEqual(records, [])
         self.assertFalse((self.root / 'calls').exists())
 

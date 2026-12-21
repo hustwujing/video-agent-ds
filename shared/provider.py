@@ -15,6 +15,7 @@ from .runtime_config import OPTIONS, value
 REJECTIONS = {"AUTH_INVALID", "PERMISSION_DENIED", "INVALID_ARGUMENT", "INSUFFICIENT_CREDIT",
               "CONTENT_POLICY", "FACE_AUDIT_REJECTED", "REFERENCE_MISMATCH", "RATE_LIMITED", "UPGRADE_REQUIRED"}
 QUERY_UNKNOWN = {"NETWORK_ERROR", "TASK_TIMEOUT", "UPSTREAM_ERROR", "SERVICE_UNAVAILABLE", "INTERRUPTED"}
+ACTIVE = {"pending", "processing", "running", "queued", "creating"}
 SUCCESS = {"completed", "succeeded", "success", "done"}
 TERMINAL_ERROR = {"failed", "error", "cancelled", "canceled"}
 
@@ -63,12 +64,21 @@ def error_code(error):
     return code if isinstance(code, str) and re.fullmatch(r"[A-Z][A-Z0-9_]{1,47}", code) else None
 
 
+class LocalStartFailure(dict):
+    """Only local exec failures carry this type. JSON from upstream cannot assert it."""
+
+    def __init__(self):
+        super().__init__(ok=False, error={'code': 'CLI_START_FAILED', 'message': '生成工具未能启动'})
+
+
 def submission_error(reply):
     """Normalize an unaccepted UpDream submission using structured evidence only.
 
     Call only after checking for an original task ID. A task receipt wins over
     rejection metadata. Text, missing IDs and an HTTP status alone prove nothing.
     """
+    if isinstance(reply, LocalStartFailure):
+        return 'CLI_START_FAILED', {}
     error=record(reply.get('error'));code=error_code(error)
     status=error.get('http_status')
     backend=error_code({'code':record(error.get('details')).get('backend_code')})
@@ -78,7 +88,7 @@ def submission_error(reply):
     if evidence and code:evidence['cli_code']=code
     for data in (record(reply.get('data')),record(error.get('data'))):
         task=record(data.get('task')) or data
-        if str(task.get('status') or '').lower() in SUCCESS | TERMINAL_ERROR | {'pending','queued','running','processing','creating'}:
+        if str(task.get('status') or '').lower() in SUCCESS | TERMINAL_ERROR | ACTIVE:
             return None,evidence
     if reply.get('ok') is not False:return None,evidence
     # The provider rejects this request before dispatch and exposes no task ID.
@@ -396,6 +406,14 @@ def failed_video_code(task, error, video_input, code):
     return terminal_generation_code(result)
 
 
+def terminal_task_code(kind, status, task, error, video_input, code):
+    if status in {'cancelled', 'canceled'}:
+        return 'TASK_CANCELLED'
+    if kind == 'video':
+        return failed_video_code(task, error, video_input, code)
+    return terminal_generation_code(code)
+
+
 def _submit_or_collect(job, key, kind, item_id, cmd, project, runner, recorded, input_ref, video_input):
     if recorded:
         if recorded['state'] in {'closed_unknown','expired_unknown'}:
@@ -475,21 +493,17 @@ def _submit_or_collect(job, key, kind, item_id, cmd, project, runner, recorded, 
     code = error_code(task.get("error")) or error_code({"code": task.get("error_code")}) or outer_code
     upstream_code=code
     if status in TERMINAL_ERROR or outer_code in {"TASK_FAILED", "TASK_CANCELLED", "TASK_CANCELED"}:
-        if status in {"cancelled", "canceled"} or outer_code in {"TASK_CANCELLED","TASK_CANCELED"}:
-            code = "TASK_CANCELLED"
-        elif kind == 'video':
-            source = record(acceptance.get('video_input')) if recorded else video_input
-            code = failed_video_code(task, outer_error, source, code)
-        else:
-            code = terminal_generation_code(code)
+        source = record(acceptance.get('video_input')) if recorded else video_input
+        terminal_status = 'cancelled' if outer_code in {'TASK_CANCELLED', 'TASK_CANCELED'} else status
+        code = terminal_task_code(kind, terminal_status, task, outer_error, source, code)
         obs.event("provider.wait.end", provider_project_id=project,provider_job_id=task_id, status="failed",error_code=code,upstream_error_code=upstream_code,reason=response_reason(reply) or code,media_kind=kind,item_id=item_id,duration_ms=round((monotonic()-poll_started)*1000),attempt_age_ms=attempt_age_ms+round((monotonic()-poll_started)*1000))
         persist_receipt(job, key, project_id=project,provider_task_id=task_id,state="failed", error=code, receipt=receipt_fields(data or details))
         return response(code, str(task_id))
     if reply.get("ok") is not True or status not in SUCCESS:
         obs.event("provider.wait.end", provider_project_id=project,provider_job_id=task_id, status="accepted",reason=response_reason(reply) if code or reply.get('ok') is not True else '',
-                  error_code=code or ("PROVIDER_INVALID_STATUS" if not status else None),media_kind=kind,item_id=item_id,duration_ms=round((monotonic()-poll_started)*1000),attempt_age_ms=attempt_age_ms+round((monotonic()-poll_started)*1000))
+                  error_code=code or ("PROVIDER_INVALID_STATUS" if status not in ACTIVE else None),media_kind=kind,item_id=item_id,duration_ms=round((monotonic()-poll_started)*1000),attempt_age_ms=attempt_age_ms+round((monotonic()-poll_started)*1000))
         percent = task.get("progress")
-        unavailable = not status or (reply.get("ok") is not True and code != "TASK_TIMEOUT")
+        unavailable = status not in ACTIVE or (reply.get("ok") is not True and code != "TASK_TIMEOUT")
         media.progress(job, "provider_status_unavailable" if unavailable else "provider_waiting", item_id=item_id,
                        percent=percent if type(percent) in (int, float) and 0 <= percent <= 100 else None)
         return response("COLLECTION_FAILED" if collected else "PROVIDER_PENDING", str(task_id))
