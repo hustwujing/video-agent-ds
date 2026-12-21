@@ -20,12 +20,45 @@ def links(source):
             yield (source.parent / target.split("#", 1)[0]).resolve()
 
 
+def check_recovery(root):
+    docs = root / "docs"
+    scenarios = {row.split("|")[1].strip() for row in
+                 (docs / "SCENARIO_ERROR_CONTRACTS.md").read_text().splitlines()
+                 if row.startswith("| S")}
+    matrix = docs / "ERROR_RECOVERY_CONTRACTS.md"
+    rows = [row for row in matrix.read_text().splitlines() if row.startswith("| R")]
+    assert len(rows) >= 12, "Missing recovery dimensions"
+    covered = set()
+    for index, row in enumerate(rows, 1):
+        key, dimension, refs, oracle, runner, status, evidence = (
+            value.strip() for value in row.strip("|").split("|")
+        )
+        assert key == f"R{index:02d}" and dimension, row
+        cases = set(refs.split(","))
+        assert cases <= scenarios, key
+        covered.update(cases)
+        assert all(oracle.partition("→")) and evidence, key
+        assert Path(runner).name == runner and (root / "tests" / runner).is_file(), key
+        assert status in {"待审", "部分", "通过"}, key
+        if status == "通过":
+            targets = re.findall(r"\[[^]]+\]\(([^)#]+\.md)\)", evidence)
+            assert any((docs / target).resolve().is_relative_to(docs.resolve())
+                       and (docs / target).is_file() and (docs / target).resolve() != matrix
+                       for target in targets), f"{key} missing evidence document"
+    assert covered == scenarios, f"Missing recovery mapping: {scenarios - covered}"
+
+
 def main():
     index = ROOT / "docs" / "CODING_STANDARDS.md"
     # Deployment workspaces may have private .w/AGENTS.md instructions. Those
     # files are not repository service guides and must remain outside this gate.
     scoped_guides = sorted(path for path in ROOT.glob("*/AGENTS.md") if not path.parent.name.startswith('.'))
     documents = [ROOT / "README.md", ROOT / "AGENTS.md", index, *CHAPTERS, *CHECKLISTS, *scoped_guides]
+    documents.extend(ROOT / "docs" / name for name in (
+        "API_RECEIPTS.md", "ERROR_CONTRACTS.md", "SCENARIO_ERROR_CONTRACTS.md",
+        "ERROR_RECOVERY_CONTRACTS.md",
+    ))
+    check_recovery(ROOT)
     missing = [str(path.relative_to(ROOT)) for path in documents if not path.is_file()]
     assert not missing, "Missing engineering contract files: " + ", ".join(missing)
     broken = [(str(source.relative_to(ROOT)), str(target)) for source in documents for target in links(source)

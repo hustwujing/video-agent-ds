@@ -25,7 +25,7 @@
 - S06 验证上传未确认、搜索失败和迟到响应。S10 验证队满、未知和受理后内容拒绝。使用隔离处理器及事件，未调用付费服务。
 - S12、S15 在事件入口注入执行失败并伴随发布失败、取消带双错、相同错误去重。S13 注入确认后导演失败，回放带 consumed 状态的确认记录。核对卡片原因、建议、各自编号、取消状态、私有字段不显示、无新增写请求。尚未覆盖真实 SSE 断连、跨页或重新登录。
 - 每条分支记录正常对照、故障点、原请求身份、受理与重试事实、持久化结果、事件、实时 DOM、刷新及重新登录后的 DOM。检查无重复付费、无敏感回显、迟到事件不覆盖新状态。隔离注入标明替代层。真机还需过程日志和实际工具路径。
-- 新增业务同步更新三份清单。全部分支具备上述证据后才能标为通过。运行 python -m unittest test_scenario_error_contracts 检查登记，浏览器用回环静态站运行 node tests/check_cross_layer_failures.cjs。
+- 新增业务同步更新四份清单，含[恢复矩阵](ERROR_RECOVERY_CONTRACTS.md)。全部分支具备上述证据后才能标为通过。运行 python -m unittest test_scenario_error_contracts 检查登记，浏览器用回环静态站运行 node tests/check_cross_layer_failures.cjs。
 
 ## S01 至 S05 的隔离证据
 
