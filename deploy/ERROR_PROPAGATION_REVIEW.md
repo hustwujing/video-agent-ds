@@ -54,3 +54,7 @@
 核对 [供应商清单](../docs/ERROR_CONTRACTS.md)。执行 test_provider_error_contracts、test_v6_generation_wire_observation 和隔离 MySQL 的 check_provider_outcomes、check_external_reconciliation 相关用例。核对同码拒绝与已受理失败、错配取消和超时释放。CLI 使用本机测试服务，禁止拿付费请求验证重放。
 
 本批修改的共享生成分类、进度、对账及生成 CLI 路径由统一 Media Worker 和其子进程消费。API 与导演继续读取原有结果字段，未改 SQL、配置、入口或索引。排空媒体在途后备份并同步共享文件与 CLI，恢复所有媒体实例，核对实际配置、任务、供应商与健康。回退需同时还原两部分代码，保留原账本。
+
+### Media Worker 发布错误
+
+本批仅更新统一 Media Worker。排空媒体与清理后备份、同步并恢复全部同类型实例，核对配置一致、服务健康及在途记录。回退同步恢复 main.py 和 result_payload.py。无数据库或前端迁移。使用 test_generation_worker_resume、test_sandbox_failure_semantics 注入连续失败、失租和旧修订，使用隔离 MySQL 的 check_media_workspace 核验冲突、取消和回滚。按 job_id 查看 job.publication_failed 和最终任务的 error、publication_error。

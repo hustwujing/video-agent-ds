@@ -19,7 +19,7 @@ def receipt(code, task=None):
 
 
 class Resume(unittest.TestCase):
-    def execute(self, rows, *, domain='image', phase='await_provider', pending=None, cancel=False, fault=None, terminal=None, timing=None):
+    def execute(self, rows, *, domain='image', phase='await_provider', pending=None, cancel=False, fault=None, terminal=None, timing=None, snapshot_fault=None):
         job = dict(id='a'*32, conversation_id='b'*32, lease='c'*32, generation_domain=domain,
                    kind='run_generation', payload='{}', phase=phase, draft_workspace={}, run_id=None,
                    collection_retries=0, cancel_requested=cancel)
@@ -27,6 +27,7 @@ class Resume(unittest.TestCase):
         value = {'ok':False, 'design_results' if domain=='image' else 'video_results':rows}
         store = Mock()
         store.snapshot.return_value = {}
+        store.snapshot.side_effect = snapshot_fault
         cursor = Mock()
         cursor.fetchone.return_value = {'workspace':{}}
         with ExitStack() as stack:
@@ -46,20 +47,37 @@ class Resume(unittest.TestCase):
             finish = stack.enter_context(patch.object(worker.media,'finish'))
             worker.execute_pinned_job(job)
             process.assert_called_once()
-            lookup.assert_called_once_with(job)
+            if snapshot_fault:
+                self.assertEqual(lookup.call_count, 2)
+            lookup.assert_called_with(job)
             if terminal:
                 paused.assert_not_called()
                 finish.assert_called_once()
                 self.assertTrue(finish.call_args.kwargs['failed'])
                 self.assertEqual(finish.call_args.kwargs['result']['code'],terminal)
                 return finish.call_args.kwargs['result']
-            if fault is None:
+            if fault is None and snapshot_fault is None:
                 store.snapshot.assert_called_once()
                 self.assertEqual(paused.call_args.args[3],{})
             finish.assert_not_called()
             paused.assert_called_once()
             self.assertIs(paused.call_args.args[0],job)
             return paused.call_args
+
+    def test_failed_snapshot_keeps_original_receipt_and_never_reopens_generation(self):
+        for domain in ('image', 'video'):
+            rows = [receipt('RATE_LIMITED', 'original')]
+            for pending, expected in [({}, 'provider_task_rate_limited'),
+                                      ({'unknown': 1}, 'provider_submission_unknown'),
+                                      ({'submitting': 1}, 'provider_submission_unknown')]:
+                result = self.execute(rows, domain=domain, pending=pending, terminal=expected,
+                                      snapshot_fault=FileNotFoundError('/private/path'))
+                self.assertEqual(result['error']['side_effect_state'], 'unknown' if pending else 'accepted')
+                self.assertEqual(result['publication_error']['code'], 'media_output_missing')
+                self.assertNotIn('/private', str(result))
+            paused = self.execute(rows, domain=domain, pending={'accepted': 1},
+                                  snapshot_fault=ValueError('private'))
+            self.assertEqual(paused.args[2], 'recover_provider')
 
     def test_preledger_only_requeues_known_running_original_inside_deadline(self):
         original = dict(receipt('PROVIDER_PENDING','original'), task_id='original', legacy_task_wait=True)

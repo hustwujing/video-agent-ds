@@ -48,3 +48,16 @@ runner.read_events 分流读取 activity（工具活动）、issue（脚本诊�
 | executor._classify_error | 已带原任务 ID、缺失回执或本地启动失败 | 停止重发，已有查询及回收按原身份继续 |
 
 测试见 test_provider_error_contracts、test_v6_generation_wire_observation、check_provider_outcomes、check_external_reconciliation。提交次数、原身份、终态、进度文案和迟到结果需同时检查。
+
+## Media Worker 执行与发布
+
+| 边界 | 证据与用户错误 | 恢复 |
+|---|---|---|
+| execute_pinned_job 收到空对象或非对象 | invalid_media_result，结果未确认 | 禁止以空回执宣告完成 |
+| 保存工作区 | 文件变更、符号链接、文件或变更数超限按发布错误分类 | 保留原任务和工作区，不引导用户修改输入参数 |
+| 归档交付物 | 缺文件标为 media_output_missing，拒绝访问和存储写入失败保留具体分类 | 已成功执行的沙箱仅在预算内回收原产物 |
+| 执行失败后再次发生发布异常 | result.error 保留原始失败，publication_error 记录后续异常，日志 job.publication_failed 带步骤和错误码 | 保留原副作用状态与缺失项，不能因归档故障重做任务 |
+| 生成账本有在途请求 | 已受理先 recover_provider，未知或提交中优先展示 provider_submission_unknown | 不开新路由 |
+| 提交终态 | media.finish 事务中校验租约和沙箱修订 | 失租停止写入，旧修订转 revision_pending，继续原任务 |
+
+验证见 test_generation_worker_resume、test_sandbox_failure_semantics、test_workspace_snapshot_bounds 和 check_media_workspace。发布错误使用固定文案，不回显文件路径。

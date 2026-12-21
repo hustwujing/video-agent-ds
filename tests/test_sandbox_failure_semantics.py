@@ -54,6 +54,74 @@ class SandboxFailureSemantics(unittest.TestCase):
                                  (code, reason['phase'], effect, retryable))
                 self.assertTrue(finish.call_args.kwargs['failed'])
 
+    def test_publication_cannot_replace_failure_or_finish_stale_revision(self):
+        for mode in ('unknown', 'blocked', 'limit', 'stale', 'lost', 'malformed', 'empty', 'archive', 'retry'):
+            with self.subTest(mode=mode), ExitStack() as stack:
+                job = dict(id='a'*32, conversation_id='b'*32, lease='c'*32, kind='agent_edit',
+                           phase='executing', draft_workspace={}, payload={}, run_id=None,
+                           cancel_requested=None, collection_retries=0, sandbox_retries=0)
+                store = Mock()
+                store.snapshot.side_effect = ValueError('Workspace snapshot file limit exceeded')
+                value = dict(ok=True, revision=3, artifacts=[])
+                if mode in ('unknown','blocked','stale'):
+                    reason = sandbox_issues.public({'code':'model_outcome_unknown'})
+                    value.update(ok=False, failure_reason=reason, task_status='blocked', missing_inputs=['source'])
+                if mode == 'lost':
+                    store.snapshot.side_effect = worker.db.LeaseLost()
+                if mode in ('archive','retry'):
+                    store.snapshot.side_effect = worker.OperationError(worker.Failure(
+                        'storage_write_failed','文件归档失败','storage_write',retryable=True))
+                    if mode == 'archive':
+                        job['collection_retries'] = worker.configured('MEDIA_COLLECTION_RETRIES')
+                if mode in ('malformed','empty'):
+                    value = None if mode == 'malformed' else {}
+                    store.snapshot.side_effect = None
+                    store.snapshot.return_value = {}
+                cursor = Mock()
+                cursor.fetchone.return_value = {'workspace':{}}
+                stack.enter_context(patch.object(worker,'heartbeat',return_value=nullcontext(lambda:None)))
+                stack.enter_context(patch('shared.library_paths.pinned_task',return_value=nullcontext()))
+                stack.enter_context(patch.object(worker.db,'tx',return_value=nullcontext(cursor)))
+                stack.enter_context(patch.object(worker.media,'owned',return_value=job))
+                stack.enter_context(patch.object(worker.media,'progress'))
+                stack.enter_context(patch.object(worker,'ObjectStore',return_value=store))
+                process=stack.enter_context(patch.object(worker,'process',return_value=value))
+                finish=stack.enter_context(patch.object(worker.media,'finish',
+                    return_value='revision_pending' if mode=='stale' else 'failed'))
+                pause=stack.enter_context(patch.object(worker.media,'pause'))
+                worker.execute_pinned_job(job)
+                process.assert_called_once()
+                if mode=='retry':
+                    finish.assert_not_called()
+                    pause.assert_called_once()
+                    self.assertTrue(pause.call_args.kwargs['collection_retry'])
+                    continue
+                if mode=='lost':
+                    finish.assert_not_called()
+                    continue
+                finish.assert_called_once()
+                result = finish.call_args.kwargs['result']
+                if mode in ('malformed','empty'):
+                    self.assertEqual(result['code'],'invalid_media_result')
+                    continue
+                self.assertEqual(finish.call_args.kwargs['revision'],3)
+                if mode=='stale':
+                    pause.assert_called_once_with(job,0)
+                    continue
+                pause.assert_not_called()
+                if mode=='archive':
+                    self.assertEqual(result['code'],'storage_write_failed')
+                    self.assertFalse(result['error']['retryable'])
+                    self.assertEqual(result['error']['side_effect_state'],'completed')
+                elif mode=='limit':
+                    self.assertEqual(result['code'],'media_snapshot_limit')
+                    self.assertEqual(result['error']['side_effect_state'],'completed')
+                else:
+                    self.assertEqual(result['code'],'model_outcome_unknown')
+                    self.assertEqual(result['error']['side_effect_state'],'unknown')
+                    self.assertEqual(result['publication_error']['code'],'media_snapshot_limit')
+                    self.assertEqual(result['missing_inputs'],['source'])
+
     def test_guidance_and_success_are_preserved(self):
         reason = {'code': 'model_outcome_unknown', 'message': '原结果待核查', 'phase': 'model',
                   'guidance': '核查原请求，不重新调用', 'side_effect_state': 'unknown', 'retryable': False}

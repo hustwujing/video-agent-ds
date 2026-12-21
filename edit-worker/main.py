@@ -17,7 +17,7 @@ from shared.lease import heartbeat
 from shared.runtime_config import validate, value as configured, allocation
 from shared.errors import Cancelled, Failure, OperationError, PROVIDER, from_exception, media_failure
 from shared.objects import ObjectStore
-from result_payload import completion_result
+from result_payload import completion_result, publication_failure
 from shared.settings import BUSINESS, DATA
 from shared.workspace import asset_filename, hydrate_named, metadata, read_state, references, require_file, video_names
 
@@ -297,6 +297,9 @@ def execute_pinned_job(job):
         workspace.mkdir()
         store = ObjectStore()
         prior = db.decode(job["draft_workspace"]) or {}
+        publication_step = None
+        failure = None
+        value = {}
         try:
             with db.tx() as cur:
                 cur.execute("SELECT workspace FROM conversations WHERE id=%s AND is_deleted=0", (job["conversation_id"],))
@@ -327,7 +330,10 @@ def execute_pinned_job(job):
             obs.capture("job", "input", db.decode(job["payload"]))
             value = process(job, workspace, store, prior, check)
             check()
-            failure = media_failure(value, job["kind"])
+            failure = media_failure(value or None, job["kind"])
+            if not isinstance(value, dict):
+                value = {}
+            publication_step = '整理执行结果'
             if job["kind"] == "agent_edit" and not failure:
                 expected = set(value.get("expected_artifacts", db.decode(job["payload"]).get("expected_artifacts", [])))
                 actual = {item["name"] for item in value.get("artifacts", [])}
@@ -352,6 +358,7 @@ def execute_pinned_job(job):
                 snapshot_options = {'max_changes':configured('MEDIA_WORKSPACE_WRITE_LIMIT'), 'check':check,
                     'change_base':media.media_workspace.original(
                         (db.decode(job['payload']) or {}).get('_workspace'),job['id'],job['conversation_id'])}
+            publication_step = '保存工作区'
             manifest = prior | store.snapshot(workspace, portable=True, previous=prior,progress=progress,**snapshot_options)
             if job["kind"] == "run_generation":
                 pending = generation_pending
@@ -374,6 +381,7 @@ def execute_pinned_job(job):
                 elif collect_retry:
                     failure = replace(failure, retryable=False,
                         guidance="自动回收次数已用完。请保留排查编号核对原任务，避免重复生成")
+            publication_step = '归档交付文件'
             outputs = []
             deliveries = ObjectStore.attachments()
             publication_base = visible
@@ -403,6 +411,7 @@ def execute_pinned_job(job):
                         if deliveries.profile and (workspace / name).is_file() and ref.get("storage") != deliveries.profile:
                             ref = manifest[name] = deliveries.put(workspace / name)
                         outputs.append((f"{job['id'][:8]}-{len(outputs)}-{path.name[:120]}", media_type, ref))
+            publication_step = '整理交付回执'
             result = completion_result(value, job['kind'], workspace, failure)
             if job['kind'] == 'agent_edit' and failure and value.get('task_status'):
                 result.update(task_status=value['task_status'], missing_inputs=value.get('missing_inputs', []))
@@ -416,6 +425,7 @@ def execute_pinned_job(job):
                 final_state=read_state(workspace,job['run_id'])
                 plan_metadata=(script_confirmation.prepare(final_state) if final_state.get('script_doc') else None,
                                generation_scope.prepare(final_state,manifest,workspace,retained=bool(job.get('recovery_only'))))
+            publication_step = '提交任务结果'
             status = media.finish(job, result=result, manifest=manifest, outputs=outputs, failed=bool(failure),
                                   revision=value.get("revision"),plan_metadata=plan_metadata,
                                   analysis_result=job.get('_analysis_result'))
@@ -434,7 +444,14 @@ def execute_pinned_job(job):
         except db.LeaseLost:
             return
         except Exception as error:
+            original = failure if publication_step else None
             failure = from_exception(error)
+            if publication_step:
+                failure = publication_failure(error, failure, publication_step,
+                    completed=original is None and value.get('ok') is True)
+                obs.event('job.publication_failed', error_code=failure.code, error_phase=failure.phase,
+                          original_error_code=original.code if original else None, step=publication_step,
+                          error_type=type(error).__name__, **exception_details(error))
             if (job.get('_analysis_result') or {}).get('artifact_ref') is not None and failure.side_effect_state=='none':
                 failure = replace(failure,side_effect_state='completed',retryable=False)
             if job['kind'] == 'reference_analyze':
@@ -457,7 +474,7 @@ def execute_pinned_job(job):
                     media.pause(job, delay, 'discovery_wait_model', event_stage='reference_searching')
                     return
             obs.capture("job.failure", "output", {"detail": str(error), "error": failure.public()})
-            if job["kind"] == "agent_edit" and failure.phase in {"sandbox_collection", "storage_write"} and failure.retryable:
+            if not original and job["kind"] == "agent_edit" and failure.phase in {"sandbox_collection", "storage_write"} and failure.retryable:
                 with db.tx() as cur:
                     current = media.owned(cur, job, lock=True)
                 if current["collection_retries"] < configured("MEDIA_COLLECTION_RETRIES") and not current["cancel_requested"]:
@@ -465,7 +482,7 @@ def execute_pinned_job(job):
                     obs.event("job.deferred", phase="sandbox_collection", error_code=failure.code)
                     return
             cause = error.__cause__ if isinstance(error, OperationError) else error
-            if job["kind"] == "agent_edit" and agent_job.retryable_observation(cause):
+            if not publication_step and job["kind"] == "agent_edit" and agent_job.retryable_observation(cause):
                 if media.retry_remote(job, "sandbox_observation_retry"):
                     obs.event("job.deferred", phase="sandbox_observation", error_type=type(cause).__name__,
                               error_code=failure.code, error_phase=failure.phase, **exception_details(error))
@@ -476,10 +493,11 @@ def execute_pinned_job(job):
                     return
                 failure = Failure("sandbox_allocation_unconfirmed", "阿里云沙箱创建状态未能确认",
                                   "sandbox_allocation", "使用排查编号核对沙箱状态", False, "unknown")
-            if recover_failed_preparation(job, failure):
+            if not publication_step and recover_failed_preparation(job, failure):
                 obs.event("job.deferred", phase="sandbox_preparation_retry", error_code=failure.code,
                           error_phase=failure.phase)
                 return
+            primary = original
             if job["kind"] == "run_generation":
                 pending = provider.pending_attempts(job)
                 if pending.get("accepted"):
@@ -489,16 +507,28 @@ def execute_pinned_job(job):
                               error_phase=failure.phase, error_type=type(error).__name__, **exception_details(error))
                     return
                 if pending.get("unknown") or pending.get("submitting"):
-                    failure = PROVIDER["SUBMISSION_UNKNOWN"]
+                    primary = PROVIDER["SUBMISSION_UNKNOWN"]
                 elif (failure.code == "provider_capacity" and failure.side_effect_state == "none"
                       and not job.get("recovery_only") and not job.get("cancel_requested")):
                     # An exception carries no per-item results. Only a clean capacity wait may resume.
                     media.pause(job, configured("QUEUE_RETRY_SECONDS"), "await_provider")
                     return
+            secondary = replace(failure, retryable=False) if publication_step and primary else None
+            failure = primary or failure
+            if publication_step:
+                failure = replace(failure, retryable=False)
             terminal = {"code": failure.code, "message": failure.message, "error": failure.public()}
-            if failure.code == 'sandbox_input_missing':
+            if secondary:
+                terminal['publication_error'] = secondary.public()
+            if publication_step and job['kind'] == 'agent_edit' and value.get('task_status'):
+                terminal.update(task_status=value['task_status'], missing_inputs=value.get('missing_inputs', []))
+            if not publication_step and failure.code == 'sandbox_input_missing':
                 terminal.update(task_status='blocked', missing_inputs=getattr(error, 'missing_inputs', []))
-            status = media.finish(job, result=terminal, failed=True,analysis_result=job.get('_analysis_result'))
+            status = media.finish(job, result=terminal, failed=True, analysis_result=job.get('_analysis_result'),
+                                  revision=value.get('revision') if publication_step else None)
+            if status == 'revision_pending':
+                media.pause(job, 0)
+                return
             obs.event("job.end", level=logging.WARNING, status=status, error_code=failure.code,
                       retryable=failure.retryable,side_effect_state=failure.side_effect_state,
                       error_phase=failure.phase, error_type=type(error).__name__, **exception_details(error))
