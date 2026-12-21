@@ -1,5 +1,8 @@
 """Bounded structural failure evidence, without exception messages or payloads."""
 import hashlib
+import logging
+from threading import Lock
+from time import monotonic
 import json
 import re
 
@@ -236,3 +239,29 @@ def safe_diagnostic(value):
             clean.append(entry)
         out['exception_chain'] = clean
     return out
+
+
+_infra_lock = Lock()
+_infra_samples = {}
+
+
+def infrastructure_warning(phase, error):
+    """Internal constant phase names only. Never key the sampler by request or user."""
+    now = monotonic()
+    with _infra_lock:
+        last, suppressed = _infra_samples.get(phase, (float('-inf'), 0))
+        if now - last < 30:
+            _infra_samples[phase] = last, suppressed + 1
+            return
+        _infra_samples[phase] = now, 0
+    name = 'priority.cache_update_failed' if phase == 'priority_publish' else 'infrastructure.operation_failed'
+    report(name, level=logging.WARNING, error_phase=phase,
+           error_type=type(error).__name__, suppressed=suppressed, **exception_details(error))
+
+
+def best_effort(phase, operation, *args):
+    """Only for derived hints or cleanup that must preserve a primary failure."""
+    try:
+        operation(*args)
+    except Exception as error:
+        infrastructure_warning(phase, error)

@@ -130,3 +130,12 @@ runner.read_events 分流读取 activity（工具活动）、issue（脚本诊�
 | 导演和媒体续租 | 事务异常保留错误链、数据库码与连续次数，提交成功才记录恢复。未续上、分配到期、队列投影不匹配分开。不得凭日志判定取消 | test_lease_diagnostics、check_director_claim、check_media_claim |
 | 导演交互过期扫描、领取与派发 | director.scheduler_failed 按阶段区分。已结束执行的异常独立收集，不能误称队列不可用 | test_lease_diagnostics、check_shared_runtime |
 | 媒体分池调度、沙箱清理与外部对账 | scheduler.execution_failed 区分执行类别与后台任务。领取或派发异常仍沿用类别退避。丢失执行结果不重发付费请求 | check_unified_media_worker、test_sandbox_recovery |
+
+## 第十批 · 基础设施
+
+| 边界 | 处理 | 回归 |
+|---|---|---|
+| MySQL 游标、回滚和连接退出 | 原异常优先，提交抛错不推断成功，不执行通知。确认提交后独立记录关闭错误 | test_infrastructure_errors、run_mysql_queue_checks |
+| Redis 优先级、导演、媒体、事件 | 提交后各通道独立，异常不改变受理，无自动重提。读取异常按普通级别且不查库 | check_priority_dispatch、test_infrastructure_errors |
+| 对象流 | 读取及完整性错误优先，关闭失败另记，单独关闭失败沿用存储错误处理 | test_infrastructure_errors |
+| HTTP 总期限与进程组 | 超时保留底层异常链，终止失败仍尝试强制回收。不得重放原外部调用 | check_external_http_deadlines、test_process_stream |

@@ -1,4 +1,4 @@
-from shared.error_diagnostics import exception_details
+from shared.error_diagnostics import best_effort, exception_details, report
 import hashlib
 import json
 import os
@@ -61,7 +61,7 @@ def storage_access(phase):
             failure = Failure("storage_write_failed", "文件归档失败", phase, "使用排查编号检查归档状态", True)
         metadata = error.response.get('ResponseMetadata', {}) if isinstance(error, ClientError) else {}
         status = metadata.get('HTTPStatusCode') if isinstance(metadata, dict) else None
-        obs.event("object.access_failed", storage_code=code if re.fullmatch(r'[A-Za-z0-9_.-]{1,80}', code) else None,
+        report("object.access_failed", storage_code=code if re.fullmatch(r'[A-Za-z0-9_.-]{1,80}', code) else None,
                   http_status=status if type(status) is int else None, error_code=failure.code, error_phase=phase, error_type=type(error).__name__, **exception_details(error))
         raise OperationError(failure) from error
 
@@ -284,7 +284,10 @@ class ObjectStore:
                         raise self.invalid_size()
                     remaining -= len(block)
                     yield block
-            finally:
+            except BaseException:
+                best_effort('object_stream_close',stream.close)
+                raise
+            else:
                 stream.close()
 
     def snapshot(self, root, *, portable=False, previous=None, progress=None, max_files=None,

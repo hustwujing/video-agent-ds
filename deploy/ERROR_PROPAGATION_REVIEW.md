@@ -86,3 +86,9 @@ API 与导演读取路径增加有界回执校验。没有新增查询、重试�
 影响导演和统一媒体 Worker。SQL、配置、租约间隔、分桶、执行池及 API 不变。发布前验证 test_lease_diagnostics、隔离 MySQL 队列、统一媒体隔离和十万到达准入。检查在途并备份，排空两类 Worker 后同步，同角色配置须一致。恢复后核对进程、入口、在途与租约日志。回退时停两类 Worker 并恢复原文件，移除本次新增且旧版本不存在的模块后启动。
 
 lease.renew_failed 可按资源与数据库原码定位。lease.renew_recovered 表示续租事务已恢复。lease.renew_stopped 的 not_renewed 只表示更新未命中，需结合终态与当前持有者判断。projection_mismatch 需检查投影，allocation_deadline 需检查沙箱分配期限。scheduler.execution_failed 不证明远端调用失败，按原请求身份对账。
+
+### 第十批基础设施错误隔离
+
+共享数据库、Redis 通知、对象流、进程与 HTTP 超时涉及 API、导演、媒体、索引和网关。无新增 SQL、表、配置、Redis 键、重试或前端变更。运行 test_infrastructure_errors、隔离队列与优先级故障、进程组、回环 HTTP 和容量恢复检查。HTTP 成功夹具使用非空模型输出。
+
+核对六类在途和配置备份，停后台应用实例，按原配置恢复，兼容轮换 API。核对每类配置、入口和网关健康、索引只读检索及 SQL 事务。回退恢复备份文件并重新启动相关进程和轮换 API。infrastructure.operation_failed 结合 error_phase、suppressed 与异常链排查。priority.cache_update_failed 保留旧事件名。sql_close_after_commit 代表提交已确认，不手动重发。

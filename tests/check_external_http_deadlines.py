@@ -25,7 +25,10 @@ class SlowResponse(BaseHTTPRequestHandler):
                 for part in (b'HTTP/1.1 200 OK\r\nX-Slow: ',*[b'x']*40,b'\r\nContent-Length: 2\r\n\r\n{}'):
                     self.wfile.write(part);self.wfile.flush();time.sleep(.02)
             else:
-                body=json.dumps({'choices':[{'message':{'content':'complete'}}],'output':[]}).encode()
+                reply = ({'status':'completed','output':[{'type':'message','content':[
+                    {'type':'output_text','text':'complete'}]}]} if self.path.endswith('/responses')
+                    else {'choices':[{'message':{'content':'complete'}}]})
+                body=json.dumps(reply).encode()
                 self.send_response(200);self.send_header('Content-Type','application/json')
                 self.send_header('Content-Length',str(len(body)));self.send_header('Connection','close');self.end_headers()
                 for part in ([body] if case=='success' else [body[i:i+1] for i in range(len(body))]):
@@ -73,7 +76,7 @@ class ExternalHTTPDeadlines(unittest.TestCase):
 
     def test_complete_responses_and_chat_preserve_original_result(self):
         self.server.case='success'
-        self.assertEqual(self.invoke('responses',1)['output'],[])
+        self.assertEqual(self.invoke('responses',1)['output'][0]['content'][0]['text'],'complete')
         self.assertEqual(self.invoke('chat',1),'complete')
         self.assertEqual(self.server.requests,2)
 

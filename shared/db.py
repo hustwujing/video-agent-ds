@@ -9,6 +9,7 @@ from threading import Lock
 import pymysql
 
 from .runtime_config import value
+from .error_diagnostics import best_effort, infrastructure_warning
 
 from .settings import setting
 from . import telemetry as obs, turn_ready, media_ready, admission, event_wakeup
@@ -79,7 +80,8 @@ def connect(*, autocommit=False):
             reject_if_blocked(connection)
             if not autocommit:connection.rollback()  # End the guard read before callers choose isolation.
         except BaseException:
-            connection.close();raise
+            best_effort('guard_connection_close',connection.close)
+            raise
         return connection
     except BaseException:
         release_all()
@@ -96,25 +98,49 @@ def tx():
     changed_conversations = set()
     priority_users = {}
     priority_activity = {}
-    with connect() as connection:
-        try:
-            with connection.cursor() as cursor:
-                cursor.ready_turns = ready_turns
-                cursor.ready_media = ready_media
-                cursor.changed_conversations = changed_conversations
-                cursor.priority_users = priority_users
-                cursor.priority_activity = priority_activity
-                cursor.priority_cleanup = set()
-                yield cursor
-            connection.commit()
-        except BaseException:
-            connection.rollback()
+    committed = False
+    primary = None
+    try:
+        with connect() as connection:
+            try:
+                with connection.cursor() as cursor:
+                    cursor.ready_turns = ready_turns
+                    cursor.ready_media = ready_media
+                    cursor.changed_conversations = changed_conversations
+                    cursor.priority_users = priority_users
+                    cursor.priority_activity = priority_activity
+                    cursor.priority_cleanup = set()
+                    try:
+                        yield cursor
+                    except BaseException as error:
+                        primary = error
+                        raise
+                connection.commit()
+                committed = True
+            except BaseException as error:
+                if primary is None:
+                    primary = error
+                elif primary is not error:
+                    infrastructure_warning('sql_cursor_close',error)
+                best_effort('sql_rollback',connection.rollback)
+                raise primary
+    except Exception as error:
+        if committed:
+            infrastructure_warning('sql_close_after_commit',error)
+        elif primary is not None and primary is not error:
+            infrastructure_warning('sql_connection_close',error)
+        else:
             raise
+    if not committed:
+        # Raise outside the cleanup handler to retain the original cause.
+        if primary is not None:
+            raise primary
+        raise RuntimeError('Transaction ended without commit')
     from .priority_cache import publish as publish_priority
-    publish_priority(priority_users, priority_activity)
-    turn_ready.publish(ready_turns)
-    media_ready.publish(ready_media)
-    event_wakeup.publish(changed_conversations)
+    best_effort('priority_publish',publish_priority,priority_users,priority_activity)
+    best_effort('turn_publish',turn_ready.publish,ready_turns)
+    best_effort('media_publish',media_ready.publish,ready_media)
+    best_effort('event_publish',event_wakeup.publish,changed_conversations)
 
 
 def wake_after_commit(cur, turn_id):

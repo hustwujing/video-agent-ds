@@ -21,8 +21,8 @@ def connection_deadline(client,deadline):
     try:
         try:
             yield response
-        except Exception:
-            if expired.is_set():raise TimeoutError('HTTP total deadline exceeded') from None
+        except Exception as error:
+            if expired.is_set():raise TimeoutError('HTTP total deadline exceeded') from error
             raise
         if expired.is_set():raise TimeoutError('HTTP total deadline exceeded')
     finally:

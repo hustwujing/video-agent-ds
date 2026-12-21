@@ -5,7 +5,7 @@ Only authenticated domain state changes and bounded background refreshes write
 hints. Cache failure always reduces scheduling preference, never permissions.
 """
 from __future__ import annotations
-from shared.error_diagnostics import exception_details
+from shared.error_diagnostics import exception_details, infrastructure_warning
 
 import json
 import os
@@ -108,8 +108,8 @@ def publish(users, activities):
                           payload['version'], json.dumps(payload), value('PRIORITY_ACTIVE_CACHE_SECONDS'),
                           int(payload['active']), member)
         pipeline.execute()
-    except (RedisError, OSError, ValueError):
-        obs.event('priority.cache_update_failed')
+    except (RedisError, OSError, ValueError) as error:
+        infrastructure_warning('priority_publish',error)
 
 
 def candidate(cookie, cid):
@@ -132,8 +132,8 @@ def candidate(cookie, cid):
             owner_id = member.split('|', 1)[0]
             if len(owner_id) == 32:
                 return owner_id, 1, 'active_conversation'
-    except (RedisError, OSError, ValueError, TypeError, AttributeError):
-        pass
+    except (RedisError, OSError, ValueError, TypeError, AttributeError) as error:
+        infrastructure_warning('priority_read',error)
     return None, 0, 'normal'
 
 

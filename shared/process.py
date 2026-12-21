@@ -5,6 +5,8 @@ import selectors
 import subprocess
 from time import monotonic
 
+from .error_diagnostics import best_effort, infrastructure_warning
+
 
 def kill_group(process, sig=signal.SIGTERM):
     try:
@@ -86,10 +88,12 @@ def run(argv, *, timeout, check=None,on_stderr=None,output_limit=None,channel=No
                         check()
                     return subprocess.CompletedProcess(argv, proc.returncode, output, stderr)
         except BaseException:
-            kill_group(proc)
+            best_effort('process_terminate',kill_group,proc)
             try:
                 proc.wait(timeout=1)
             except subprocess.TimeoutExpired:
                 pass
-            kill_group(proc, signal.SIGKILL)
+            except OSError as error:
+                infrastructure_warning('process_wait',error)
+            best_effort('process_kill',kill_group,proc,signal.SIGKILL)
             raise

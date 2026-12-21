@@ -10,6 +10,7 @@ from redis.exceptions import RedisError
 
 from . import telemetry as obs
 from .runtime_config import value
+from .error_diagnostics import exception_details, report
 
 last_warning = {}
 
@@ -18,7 +19,7 @@ def warning(operation, error):
     now = monotonic()
     if now - last_warning.get(operation, float("-inf")) >= 30:
         last_warning[operation] = now
-        obs.event("redis.media_ready." + operation, level=logging.WARNING, error_type=type(error).__name__)
+        report("redis.media_ready." + operation, level=logging.WARNING, error_type=type(error).__name__, **exception_details(error))
 
 
 def client(url, timeout):
