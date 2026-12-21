@@ -89,7 +89,12 @@ def finish(request_id, *, state, actual_tokens=None, error_code=None):
         budget=cur.fetchone()
         cur.execute('SELECT * FROM model_gateway_requests WHERE request_id=%s FOR UPDATE',(request_id,))
         row=cur.fetchone()
-        if row['state'] in {'completed','rejected'}:return
+        if row['state'] == 'rejected':
+            return
+        if row['state'] == 'completed':
+            # Only the original, previously unpriced completion can settle late.
+            if row['actual_tokens'] is not None or state != 'completed' or actual_tokens is None:
+                return
         if row['state']=='expired_unknown':
             if actual_tokens is not None:
                 cur.execute('UPDATE model_gateway_requests SET actual_tokens=COALESCE(actual_tokens,%s) WHERE id=%s',

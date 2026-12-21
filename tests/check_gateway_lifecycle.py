@@ -63,7 +63,11 @@ class GatewayLifecycle(unittest.TestCase):
 
     def test_known_usage_settles_once_across_new_execution_revision(self):
         scope=self.scope();attempt=self.reserve(scope)
-        with db.tx() as cur:cur.execute('UPDATE sandbox_agent_jobs SET execution_id=%s WHERE job_id=%s',(db.ident(),scope[0]))
+        model_requests.finish(attempt['request_id'],state='completed',actual_tokens=None)
+        with db.tx() as cur:
+            cur.execute('SELECT tokens_left FROM sandbox_agent_jobs WHERE job_id=%s',(scope[0],))
+            self.assertEqual(cur.fetchone()['tokens_left'],99890)
+            cur.execute('UPDATE sandbox_agent_jobs SET execution_id=%s WHERE job_id=%s',(db.ident(),scope[0]))
         model_requests.finish(attempt['request_id'],state='completed',actual_tokens=15)
         model_requests.finish(attempt['request_id'],state='completed',actual_tokens=15)
         with db.tx() as cur:

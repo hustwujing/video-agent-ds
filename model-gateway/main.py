@@ -16,6 +16,7 @@ from starlette.requests import ClientDisconnect
 from shared import db, model_requests, telemetry as obs
 from shared.runtime_config import validate, value as configured
 from shared.errors import exception_site
+from shared.model_calibration import Calibration
 from shared.error_diagnostics import ResponseProbe, exception_details, report as diagnostic_event
 
 validate()
@@ -23,6 +24,7 @@ app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 ROUTES = {"deepseek": {"messages", "messages/count_tokens"},
           "claude": {"messages", "messages/count_tokens"},
           "codex": {"responses"}}
+calibration = Calibration()
 BODY_LIMIT = configured("GATEWAY_MAX_REQUEST_BYTES")
 
 
@@ -94,7 +96,7 @@ class StreamUsage:
                 probe.phase = 'event_type'
                 self.note_failure(probe)
                 continue
-            if event.get('error') or kind == 'error':
+            if event.get('error') or kind in ('error', 'response.failed', 'response.incomplete', 'response.cancelled'):
                 probe.provider_error(event.get('error'))
                 self.note_failure(probe)
             self.terminal |= kind in {"message_stop", "response.completed"}
@@ -102,6 +104,40 @@ class StreamUsage:
             usage = event.get("usage") or (message.get("usage") if isinstance(message, dict) else None)
             if isinstance(usage, dict):
                 self.usage.update(usage)
+            elif usage is not None:
+                self.note_failure(probe)
+
+    def logical_input(self):
+        """Unweighted input only. Partial and ambiguous counters cannot seed a later call."""
+        if not self.terminal or self.parse_failures:
+            return None
+        usage = self.usage
+        def valid(n):
+            return type(n) is int and 0 <= n <= 64 * 1024**2
+
+        ordinary = usage.get('input_tokens')
+        output = usage.get('output_tokens')
+        if not valid(output):
+            return None
+        read = usage.get('cache_read_input_tokens', 0)
+        write = usage.get('cache_creation_input_tokens', 0)
+        if not valid(read) or not valid(write):
+            return None
+        if 'input_tokens_details' in usage:
+            details = usage['input_tokens_details']
+            if not isinstance(details, dict) or read or write or not valid(ordinary):
+                return None
+            cached = details.get('cached_tokens', 0)
+            return ordinary if valid(cached) and cached <= ordinary else None
+        if 'prompt_cache_hit_tokens' in usage or 'prompt_cache_miss_tokens' in usage:
+            hit = usage.get('prompt_cache_hit_tokens', 0)
+            miss = usage.get('prompt_cache_miss_tokens')
+            if not valid(hit) or read or write:
+                return None
+            if 'prompt_cache_miss_tokens' in usage:
+                return hit + miss if valid(miss) else None
+            return ordinary if valid(ordinary) and hit <= ordinary else None
+        return ordinary + read + write if valid(ordinary) else None
 
     def charged(self):
         if not self.terminal:
@@ -169,7 +205,8 @@ async def complete(upstream,client,request_id,*,state,actual=None,code=None):
 
 
 class ModelStream(StreamingResponse):
-    def __init__(self,upstream,client,request_id,deadline,**kwargs):
+    def __init__(self,upstream,client,request_id,deadline,*,estimate=None,**kwargs):
+        self.estimate = estimate
         self.upstream,self.client,self.request_id,self.deadline=upstream,client,request_id,deadline
         self.usage=StreamUsage();self.total=0;self.received=bytearray();self.done=False
         self.probe=ResponseProbe();self.probe.phase='read';self.probe.status=upstream.status_code
@@ -191,11 +228,15 @@ class ModelStream(StreamingResponse):
             # Hold only the SSE terminal suffix or the already bounded JSON body.
             # A native client may start its next request before reading HTTP EOF.
             self.received.extend(fragment)
+        if self.is_sse and self.usage.pending:
+            self.usage.feed(b"\n")
         if not self.is_sse:
             try:
                 body=self.probe.require(self.probe.decode(self.received),dict,'root')
                 usage=self.probe.require(body.get('usage'),dict,'usage')
                 self.usage.usage=usage;self.usage.terminal=True
+                if body.get('error') or body.get('status') in ('failed', 'incomplete', 'cancelled'):
+                    self.usage.note_failure(self.probe)
             except (ValueError,AttributeError,TypeError,RecursionError) as error:
                 self.usage.note_failure(self.probe,error)
         self.done = self.usage.terminal
@@ -206,10 +247,16 @@ class ModelStream(StreamingResponse):
 
     async def settle(self):
         self.settlement_started = True
-        return await complete(self.upstream, self.client, self.request_id,
+        settled = await complete(self.upstream, self.client, self.request_id,
                               state='completed' if self.done else 'unknown',
                               actual=self.usage.charged() if self.done else None,
                               code=None if self.done else 'model_outcome_unknown')
+        if self.estimate:
+            actual = self.usage.logical_input() if settled and self.done and self.upstream.is_success else None
+            calibration.finish(self.estimate, actual)
+            obs.event('sandbox.model_input_estimate', model_request_id=self.request_id,
+                      logical_input_tokens=actual, **self.estimate.metrics())
+        return settled
 
     async def __call__(self,scope,receive,send):
         code=None
@@ -262,8 +309,15 @@ async def forward(harness: str, route: str, request: Request):
     count_only = route.endswith("count_tokens")
     if harness == "deepseek":maximum = min(maximum, configured("GATEWAY_DEEPSEEK_OUTPUT_TOKENS"))
     request_hash=sha256((route+'\n'+json.dumps(payload,sort_keys=True,separators=(',',':'),ensure_ascii=False)).encode()).hexdigest()
+    estimate = None
+    if not count_only:
+        scope = (job_id, execution_id, digest, harness, model, base, route,
+                 request.headers.get("anthropic-version"), request.headers.get("anthropic-beta"),
+                 request.headers.get("accept"))
+        estimate = await calibration.begin(scope, payload, len(raw), f"{harness}/{model}")
+    input_tokens = estimate.candidate if estimate and estimate.applied else len(raw) // 2
     try:
-        reservation=await run_in_threadpool(model_requests.reserve,job_id,execution_id,digest,len(raw)//2,
+        reservation=await run_in_threadpool(model_requests.reserve,job_id,execution_id,digest,input_tokens,
                     min(maximum,configured('GATEWAY_MAX_OUTPUT_TOKENS')),harness=harness,
                     request_hash=request_hash,count_only=count_only)
     except model_requests.Rejected as error:
@@ -273,7 +327,8 @@ async def forward(harness: str, route: str, request: Request):
                       harness=harness, count_only=count_only, status=error.status,
                       error_code=error.code, error_phase='model_request', side_effect_state='none',
                       requests_left=error.requests_left, budget_left=error.budget_left,
-                      input_estimate=error.input_estimate, output_floor=error.output_floor)
+                      input_estimate=error.input_estimate, output_floor=error.output_floor,
+                      **(estimate.metrics() if estimate else {}))
         raise HTTPException(error.status,error.code,headers={'x-xiaobai-model-error':error.code}) from None
     request_id=reservation['request_id'];allowed_output=reservation['allowed_output']
     if not count_only and allowed_output != payload.get(key_name):
@@ -308,5 +363,5 @@ async def forward(harness: str, route: str, request: Request):
         obs.event('sandbox.model_transport_failed',job_id=job_id,model_request_id=request_id,error_type=type(error).__name__,**exception_details(error),exception_site=exception_site(error))
         if isinstance(error,asyncio.CancelledError):raise
         raise HTTPException(409,'model_outcome_unknown',headers={'x-xiaobai-model-error':'model_outcome_unknown'}) from None
-    return ModelStream(upstream,client,request_id,deadline,media_type=upstream.headers.get('content-type','application/json'),
+    return ModelStream(upstream,client,request_id,deadline,estimate=estimate,media_type=upstream.headers.get('content-type','application/json'),
                        headers={'Cache-Control':'no-cache','x-xiaobai-model-request-id':request_id or ''})

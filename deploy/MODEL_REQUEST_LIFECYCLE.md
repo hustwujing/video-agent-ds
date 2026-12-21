@@ -68,3 +68,11 @@
 - 两者均在本次发送前拒绝，HTTP 429 和错误头保持原样。桥接仍按永久预算错误停止自动重试。不得据此推断历史请求均未付费、给原任务补额或替用户重提。
 
 新建任务采用 XIAOBAI_SANDBOX_REQUEST_BUDGET=200、XIAOBAI_SANDBOX_TOKEN_BUDGET=3000000 的默认值。线上显式覆盖须同步调整。预算由导演执行提交工具时在原入队事务中写入。滚动更新所有导演实例并核对进程配置，验证新任务初值。网关仍从原任务行读余额，发布诊断时核对原在途模型请求和沙箱分配身份，验证健康、授权及终态。无需修改表结构或转换线上数据。回退恢复原代码、配置和受影响服务，既有账本在发布及回退时均不得重置。使用 `tests/check_gateway_transport.py` 在隔离 SQL 和回环 HTTP 下验证差一个单位拒绝、等额允许、次数耗尽拒绝、回执与结算。禁止在用户任务中主动制造超额。
+
+## 沙箱模型输入预估
+
+仅在 model-gateway 启用，不改变主导演、付费生成、模型请求身份或输出上限。默认 `XIAOBAI_GATEWAY_INPUT_CALIBRATION=shadow`，仍用原请求字节数整除 2 预留。观察 `sandbox.model_input_estimate` 和 `sandbox.model_budget_rejected`，按请求身份对照 full_input_estimate、image_adjusted_estimate、calibrated_input_estimate、logical_input_tokens、prefix_matched 和 calibration_applied。拒绝发生在上游之前，没有实际输入回执。估算差值不能算成实际费用节省。
+
+启动全部同类实例时用相同配置。确认对应模型的完整回执、峰值低估、预算拒绝及异常率后，才将已验证的 harness/model 精确名称写入 `XIAOBAI_GATEWAY_CALIBRATED_ROUTES`（逗号分隔），并将模式改为 `apply`。无匹配仍走原预留。回退时设为 `off` 并平滑重启网关。旧请求按原 request_id 在原账本结算。无需数据库迁移或恢复缓存。
+
+完整历史前缀、同一授权和相同选项才允许沿用基准。候选取图像调整后的全量估值与「上轮未加权输入乘 1.05 向上取整，加 512，再加全量增量」中的较小值。只对明确的内嵌图片块按 512 像素分块，每块 1024，至少 2048，且不增加旧估值。未知格式回退。实际预算仍按原有缓存折算。原生流结束后才提交结算，已完成但缺用量的预留允许原请求的可信完整回执补结算一次。过期未知请求仍只记录迟到证据，禁止重发。

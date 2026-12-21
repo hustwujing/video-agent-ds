@@ -252,3 +252,12 @@ charged，未知、失败和重复更换配置均不得抹掉已占用值。预�
 上线后以同一配置运行 tests/test_bili_pre_search.py 的显式真机测试及 V4 discovery 流程，检查
 reference.pre_search 的阶段与命中数。发现错误保留现场，禁止切换正式环境。恢复时停止新领取，
 还原备份的代码和配置成对重启，核对健康与在途任务，禁止重放模型调用。
+
+### 模型网关输入校准
+
+| 变量 | 默认 | 含义 |
+| --- | --- | --- |
+| `XIAOBAI_GATEWAY_INPUT_CALIBRATION` | `shadow` | `off` 禁用，`shadow` 只观测，`apply` 仅对指定模型调整预留。 |
+| `XIAOBAI_GATEWAY_CALIBRATED_ROUTES` | 空 | 逗号分隔的 harness/model 精确名称。空值不会启用调整。 |
+
+适用于所有同类网关实例。发布、回退和验收见[模型请求生命周期](MODEL_REQUEST_LIFECYCLE.md)。

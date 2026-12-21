@@ -7,7 +7,8 @@ import sys
 from background_case_capture import BackgroundProfile
 
 CREATE = 'SandboxCreate'
-COMMANDS = {'test_command_silent_launch_retains_unknown', 'test_command_keepalive_does_not_extend_deadline',
+REFUSALS = 'test_command_explicit_errors'
+COMMANDS = {REFUSALS, 'test_command_silent_launch_retains_unknown', 'test_command_keepalive_does_not_extend_deadline',
             'test_command_stream_receives_probe_output', 'test_command_background_receives_start',
             'test_command_expired_never_dispatches'}
 BLOCKED = {'test_command_silent_launch_retains_unknown', 'test_command_keepalive_does_not_extend_deadline'}
@@ -35,7 +36,7 @@ class SandboxProfile(BackgroundProfile):
 
     def child(self, frame):
         args = frame.f_locals.get('args')
-        if not isinstance(args, list) or len(self.children) >= 3:
+        if not isinstance(args, list) or len(self.children) >= (4 if self.selector == REFUSALS else 3):
             return
         if self.selector == PARENT and args == [sys.executable,'-c',PARENT_SCRIPT]:
             role = 'parent'
@@ -86,7 +87,9 @@ class SandboxProfile(BackgroundProfile):
     def sdk_calls(self):
         if self.selector in COMMANDS:
             expected = [] if self.selector == 'test_command_expired_never_dispatches' else ['do_POST']
-            return (self.operations['sandbox_commands.run'] == 1 and not self.endpoints
+            count = 4 if self.selector == REFUSALS else 1
+            expected *= count
+            return (self.operations['sandbox_commands.run'] == count and not self.endpoints
                     and [verb for verb, _ in self.requests] == expected)
         if self.selector == CONTROL:
             return (len({url for _,url in self.requests}) == 1
@@ -135,7 +138,7 @@ class SandboxProfile(BackgroundProfile):
                 or self.statuses or self.restore or self.admin_ops or self.spawned or not 0 < self.assertions <= 100000
                 or self.external != len(self.children) or not self.sdk_calls()):
             return False
-        if self.selector in COMMANDS - BLOCKED or self.selector in (PARENT, CONTROL, PAGER, PROBES):
+        if self.selector in COMMANDS - BLOCKED - {REFUSALS} or self.selector in (PARENT, CONTROL, PAGER, PROBES):
             if self.statements:
                 return False
         elif not 0 < self.statements <= 100000:
@@ -145,7 +148,7 @@ class SandboxProfile(BackgroundProfile):
         expected = {CONTROL:['control'], PROBES:['timeout','flood'], CRASH:['claim'], PARENT:['parent'], EXPIRED:[]}
         roles = expected.get(self.selector,['create'] * len(self.endpoints) if self.creates else [])
         if self.selector in COMMANDS:
-            roles = [] if self.selector == 'test_command_expired_never_dispatches' else ['command']
+            roles = [] if self.selector == 'test_command_expired_never_dispatches' else ['command'] * (4 if self.selector == REFUSALS else 1)
         if [role for role,_ in self.children] != roles or len({p.pid for _,p in self.children}) != len(roles):
             return False
         for role, proc in self.children:

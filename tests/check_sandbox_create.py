@@ -108,6 +108,8 @@ class SandboxCreate(fixtures.SandboxReconciliation):
         self.assertEqual(calls, [] if mode == 'expired' else [('/process.Process/Start', 'owned-stream')])
 
     def test_command_explicit_errors(self):
+        from shared import telemetry
+        self.enterContext(telemetry.bind(job_id=self.job()['id']))
         for mode in ('resource_exhausted', 'unauthenticated', 'invalid_argument', 'exit'):
             with self.subTest(mode=mode):
                 self.check_command(mode, background=mode != 'exit')

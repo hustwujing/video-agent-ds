@@ -237,6 +237,27 @@ class GatewayTransport(fixtures.GatewayLifecycle):
         self.assertEqual(self.submissions,0)
 
 
+    def test_shadow_then_enabled(self):
+        # A real HTTP stream and SQL ledger must keep the original reservation in shadow.
+        history = [{'role':'user','content':'x' * 6000}]
+        for mode in ('shadow', 'shadow', 'apply'):
+            with patch.dict(os.environ, XIAOBAI_GATEWAY_INPUT_CALIBRATION=mode,
+                            XIAOBAI_GATEWAY_CALIBRATED_ROUTES='deepseek/fixture'):
+                response = httpx.post(self.url, headers={'x-api-key':self.token},
+                                      json={'model':'fixture','max_tokens':100,'stream':True,'messages':history}, timeout=4, trust_env=False)
+            self.assertEqual(response.status_code, 200)
+            full = len(response.request.content) // 2
+            row = self.row()
+            self.assertEqual(row['state'], 'completed')
+            self.assertEqual(row['request_id'], self.identities[-1])
+            self.assertEqual(row['actual_tokens'], 15)
+            expected = full if mode == 'shadow' else 11 + 512 + full - previous
+            self.assertEqual(row['reserved_tokens'], expected + 100)
+            previous = full
+            history.append({'role':'assistant','content':'next'})
+        self.assertEqual(self.submissions, 3)
+
+
 # Do not duplicate inherited ledger selectors in this suite/catalog.
 for _name in tuple(fixtures.GatewayLifecycle.__dict__):
     if _name.startswith('test_'):setattr(GatewayTransport,_name,None)

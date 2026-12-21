@@ -160,7 +160,7 @@ class FaultObserver:
             if event != data.get('event') or any(k not in data or data[k] != v or type(data[k]) is not type(v)
                                                   for k, v in fields.items()):
                 return True
-            if (data.get('error') or data.get('exit_code') or data.get('isError')
+            if (data.get('error') or (data.get('exit_code') and 'exit_code' not in fields) or data.get('isError')
                     or data.get('level') in ('CRITICAL','FATAL')
                     or data.get('error_type') and 'error_type' not in fields):
                 self.invalid = True

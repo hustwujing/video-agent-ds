@@ -17,7 +17,8 @@ BURST = 'test_thousand_gateway_arrivals_respect_equal_share_before_sql'
 SPLITS = {'test_native_split_lf_terminal_frame_completes_and_checkpoints',
           'test_native_split_crlf_terminal_frame_completes_and_checkpoints'}
 NATIVE = SPLITS | {'test_native_sdk_receives_provider_rejection_detail_without_repost'}
-GATEWAY = {RACE, BURST, 'test_http_budget_rejections_keep_original_balance',
+CALIBRATION = 'test_shadow_then_enabled'
+GATEWAY = {CALIBRATION, RACE, BURST, 'test_http_budget_rejections_keep_original_balance',
            'test_http_complete_preserves_original_identity_and_settles',
            'test_http_slow_headers_total_deadline_blocks_changed_retry',
            'test_http_heartbeat_cannot_extend_total_deadline',
@@ -155,7 +156,7 @@ class RelayProfile(BackgroundProfile):
             return False
         if case == COUNT:
             return self.rows == [] and self.posted == [None] and self.operations['relay'] == 1
-        size = 3 if case == THREE else 2 if case in TWO else 1
+        size = 3 if case in (THREE, CALIBRATION) else 2 if case in TWO else 1
         expected = ['completed'] * size
         faults = (GATEWAY_FAULTS if self.gateway else RELAY_FAULTS).get(case,[])
         errors = [fields['status'] for event,_,_,fields in faults if event.endswith('.model_result')]

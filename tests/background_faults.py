@@ -170,6 +170,12 @@ CASES = {
     'check_gateway_transport': GATEWAY_FAULTS,
     'check_director_model_relay': RELAY_FAULTS,
     'check_sandbox_create': {
+        'test_command_explicit_errors': [
+            ('sandbox.command.rejected', 'sandbox_command_' + kind, 'sandbox_launch',
+             dict(background=True, command_step='launch', exit_code=None))
+            for kind in ('resource_exhausted', 'unauthenticated', 'invalid_argument')
+        ] + [('sandbox.command.rejected', 'sandbox_command_exit', 'sandbox_preparation',
+              dict(background=False, command_step='dependencies', exit_code=27))],
         'test_command_silent_launch_retains_unknown': [
             ('sandbox.command.interrupted', 'sandbox_command_deadline', 'sandbox_launch',
              dict(error_type='TimeoutExpired', background=True))],
