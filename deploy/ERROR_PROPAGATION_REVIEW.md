@@ -24,3 +24,5 @@
 同步部署 shared 到导演和媒体 Worker，核对检索、识别及审片的错误提示。无 SQL、配置或队列迁移。test_vision_stream 覆盖子任务失败、部分消息、两种响应模式拒答、错误结束和断流。check_v6_video_review_requests 使用隔离 HTTPS 和数据库验证错误结束时一次请求、无部分结果入库、重复读取保留原原因。未知终态继续对账，回滚代码不得删除回执或重发。校验复用原有界遍历、查询结果与响应预算。
 
 生成终态新增 TASK_SERVICE_UNAVAILABLE，沿用 provider_task_failed、accepted 和禁止重发。同步更新媒体 Worker 与对账调用者。使用隔离 check_external_reconciliation 和 check_provider_deletion 验证原任务身份、终态落库、重读及名额。无需改表，旧版本遇到新码可能显示未分类，回退保留原记录。
+
+历史图片与视频通过 active_task_id 回收时，随媒体 Worker 更新生成 CLI。用 test_generation_recovery 验证取消、服务不可用及内部错误各只查询一次，不新增供应商请求。回滚保留原任务编号。

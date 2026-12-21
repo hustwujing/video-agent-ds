@@ -74,6 +74,23 @@ class LegacyRecovery(unittest.TestCase):
             self.assertEqual(status,'halted')
             run.assert_called_once()
 
+    def test_original_status_and_failure_cause_survive_recovery(self):
+        from shared.errors import generation_error
+        for video in (False,True):
+            for status,code,expected in [
+                    ('cancelled',None,'provider_task_cancelled'),
+                    ('failed','SERVICE_UNAVAILABLE','provider_task_failed'),
+                    ('failed','INTERNAL_ERROR','provider_task_internal_error')]:
+                task=dict(id='original',status=status,error_code=code)
+                result=self.recover([dict(ok=True,data=dict(task=task))],video,repair=True)
+                error=result['error']
+                failure=generation_error(error)
+                self.assertEqual((failure.code,failure.retryable,failure.side_effect_state),(expected,False,'accepted'))
+                self.assertEqual(error['message'],failure.message)
+                if code:
+                    self.assertIn(code,failure.message)
+                self.assertEqual(self.commands,[['updream','task','get','original']])
+
     def test_terminal_failure_ends_invocation(self):
         for status in ('cancelled', 'failed'):
             result = self.recover([{'ok':True, 'data':{'status':status}}], repair=True)

@@ -464,7 +464,23 @@ def _try_recover_inflight_task(run_id, run_dir, media_kind, item, project_id, ru
                 rejected = stopped(video_policy.TERMINAL, terminal=True)
                 rejected['content_policy_blocked'] = True
                 return rejected
-            return stopped('TASK_FAILED', terminal=True)
+            from shared.errors import generation_error
+            from shared.provider import error_code, failed_video_code, terminal_generation_code
+            original = error_code(task.get('error')) or error_code({'code': task.get('error_code')})
+            if status in ('cancelled','canceled'):
+                code = 'TASK_CANCELLED'
+            elif video:
+                code = failed_video_code(task, {}, {'model': model}, original)
+            else:
+                code = terminal_generation_code(original)
+            failure = generation_error({'code':code, 'data':{'task_id':tid}})
+            # A submission-only rejection must never reauthorize a recovered task.
+            if not failure or failure.side_effect_state != 'accepted' or failure.retryable:
+                code = 'TASK_FAILED'
+                failure = generation_error({'code':code})
+            result = stopped(code, terminal=True)
+            result['error']['message'] = failure.message
+            return result
         if status in ('completed', 'succeeded', 'success', 'done') or (waiting and not status):
             break
         if waiting:
