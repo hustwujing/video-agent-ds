@@ -89,8 +89,10 @@ def validate_status(value):
             or value.get('status') not in ('completed', 'blocked', 'failed')):
         raise ValueError('任务回执格式无效')
     summary = value.get('summary', '')
-    if not isinstance(summary, str) or len(summary) > 3000:
-        raise ValueError('任务摘要格式无效')
+    if not isinstance(summary, str):
+        raise ValueError('summary 必须是字符串，请直接提交正文或摘要。')
+    if len(summary) > 3000:
+        raise ValueError(f'summary 共 {len(summary)} 字符，上限 3000。请保留必要结论和实测值，精简后重新提交回执。')
     for field in ('missing_inputs', 'deviations'):
         items = value.get(field, [])
         if (not isinstance(items, list) or len(items) > 32

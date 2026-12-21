@@ -26,6 +26,36 @@ class SandboxSecurityTests(unittest.TestCase):
             self.assertTrue(runner.run_harness({'harness':'deepseek'},'task','http://gateway',journal))
         self.assertEqual(stages,['agent_running']);harness.assert_called_once()
 
+    def test_native_end_reason_is_bounded_and_reset_between_attempts(self):
+        class Harness:
+            def __init__(self, **kwargs):
+                self.mode = kwargs['env']['EDIT_RESULT_MODE']
+            def start(self): pass
+            def start_session(self, identity): return self
+            def close(self): pass
+            def run(self, prompt, on_notification):
+                assert self.mode == 'text'
+                if prompt.endswith('first'):
+                    reason = {'kind': 'error', 'error': {'code': 'context_length_exceeded',
+                                                         'message': 'private-canary'}}
+                    on_notification({'payload': {'event': {'type': 'turn/end', 'data': {'reason': reason}}}})
+                    return types.SimpleNamespace(finish_reason='error')
+                return types.SimpleNamespace(finish_reason='private-canary')
+        modules = {'deepseek_harness': types.SimpleNamespace(DeepSeekHarness=Harness),
+                   'deepseek_harness_runtime': types.SimpleNamespace(resolve_bundled_launch_args=lambda: ())}
+        with tempfile.TemporaryDirectory() as folder, patch.object(runner, 'ROOT', Path(folder)), \
+             patch.dict(sys.modules, modules), patch.dict(os.environ, {'EDIT_RESULT_MODE': 'text'}):
+            journal = types.SimpleNamespace(saw_text=True)
+            spec = {'model': 'fixture', 'revision': 1}
+            self.assertFalse(runner.deepseek(spec, 'first', 'http://localhost', journal))
+            self.assertEqual(journal.harness_failure, {'finish_reason': 'error', 'native_reason': 'error',
+                                                       'native_error_code': 'context_length_exceeded'})
+            self.assertFalse(runner.deepseek(spec, 'next', 'http://localhost', journal))
+            self.assertEqual(journal.harness_failure, {'finish_reason': 'unclassified'})
+            self.assertEqual(runner.harness_failure({'finish_reason': [], 'message': 'private-canary',
+                                                    'native_error_code': 'private-canary'}),
+                             {'finish_reason': 'unclassified', 'native_error_code': 'unclassified'})
+
     def test_deepseek_gets_policy_on_every_revision(self):
         calls = []
         class Harness:

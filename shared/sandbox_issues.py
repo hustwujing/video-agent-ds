@@ -247,6 +247,26 @@ RUNNER_ERRORS = frozenset(PYTHON_FAILURES) | {
 }
 
 
+def harness_failure(value):
+    """Do not let a raw native reason, message or identifier leave the sandbox."""
+    if not isinstance(value, dict):
+        return {}
+    result = {}
+    for key, allowed in (
+        ('finish_reason', {'error', 'aborted', 'cancelled', 'interrupted', 'length', 'timeout',
+                           'max_tokens', 'max_steps', 'max_turns', 'context_limit', 'stop'}),
+        ('native_reason', {'error', 'aborted', 'cancelled', 'interrupted', 'timeout',
+                           'max_tokens', 'max_steps', 'max_turns', 'context_limit'}),
+        ('native_error_code', {'context_length_exceeded', 'max_tokens', 'max_steps', 'max_turns',
+                               'invalid_request_error', 'rate_limit_error', 'api_error',
+                               'model_context_over_budget', 'model_budget_exhausted', 'timeout'}),
+    ):
+        if key in value:
+            item = value[key]
+            result[key] = item if isinstance(item, str) and item in allowed else 'unclassified'
+    return result
+
+
 def runner_failure(value):
     if not isinstance(value, dict):
         return {}

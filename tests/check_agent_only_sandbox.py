@@ -301,9 +301,34 @@ print(json.dumps({'width':info['width'],'height':info['height'],'functions':len(
         self.assertGreaterEqual(result['functions'], 10)
 
     def test_agent_prompt_receives_current_environment_and_full_api(self):
-        result = self.child('''import edit_kit,remote_worker,runner,json
+        result = self.child('''import edit_kit,remote_worker,runner,json,os
+from pathlib import Path
+delivery=Path('delivery')
+delivery.mkdir()
+receipt=Path('receipt.json')
+os.environ.update(EDIT_ARTIFACT_DIR=str(delivery), XIAOBAI_TASK_RESULT_JSON=str(receipt),
+                  EDIT_RESULT_MODE='text', WORK_DIR=str(Path.cwd()))
 evidence={'inputs':[],'capabilities':remote_worker.capabilities(),'helper_api':edit_kit.api_reference()}
-prompt=runner.task_prompt({'instruction':'处理文档','expected_artifacts':[]},evidence)
+prompt=runner.task_prompt({'instruction':'核对航线','result_mode':'text','expected_artifacts':[]},evidence)
+assert '交付目录必须为空' in prompt and '3000' in prompt and '8192' in prompt
+assert 'deliver_file' not in evidence['helper_api']['examples']
+try: edit_kit.artifact_path('map.png')
+except ValueError as exc: assert 'work_dir' in str(exc)
+else: raise AssertionError('unexpected attachment allowed')
+stray=delivery/'route.tsv'
+stray.write_bytes(b'north')
+try: edit_kit.finish_task('completed',summary='已核对')
+except ValueError as exc: assert 'work_dir' in str(exc)
+else: raise AssertionError('unexpected attachment ignored')
+assert not receipt.exists() and stray.read_bytes()==b'north'
+stray.rename(edit_kit.work_dir()/'route.tsv')
+exec(evidence['helper_api']['examples']['deliver_text'])
+assert json.loads(receipt.read_text())['status']=='completed' and not list(delivery.iterdir())
+os.environ['EDIT_RESULT_MODE']='files'
+file_api=edit_kit.api_reference()
+assert 'deliver_text' not in file_api['examples']
+exec(file_api['examples']['deliver_file'])
+assert (delivery/'result.txt').is_file()
 assert 'render_text_png(' in prompt and 'width: int' in prompt and 'primary_hex' in prompt
 assert evidence['helper_api']['sha256'] in prompt
 assert evidence['capabilities']['source']=='current_sandbox'

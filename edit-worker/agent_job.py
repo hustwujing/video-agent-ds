@@ -332,6 +332,7 @@ def run(job, workspace, store, manifest):
                   error_type=kind if isinstance(kind,str) and kind in sandbox_issues.RUNNER_ERRORS else 'OtherError',
                   error_code=issue['code'] if issue else 'sandbox_agent_failed',
                   error_phase=issue['phase'] if issue else 'sandbox_execution', runner_failure=runner,
+                  harness_failure=sandbox_issues.harness_failure(receipt.get("harness_failure")),
                   diagnostic_sha256=diagnostic.get("stderr_tail_sha256"),
                   agent_retries=retries if type(retries) is int and 0 <= retries <= 1000 else None,
                   **{key:diagnostic[key] for key in ('transport_stage','transport_error_type','request_sent','response_bytes','http_status') if key in diagnostic})

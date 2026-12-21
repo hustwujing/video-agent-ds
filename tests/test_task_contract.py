@@ -308,6 +308,32 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(receipt['task_result']['status'],'blocked')
         callback.assert_not_called()
 
+    def test_text_mode_rejects_scratch_delivery_before_sealing_and_allows_correction(self):
+        def execute(spec, prompt, gateway, journal):
+            self.assertIn('本次仅交付正文', prompt)
+            self.assertNotIn('deliver_file', edit_kit.load_context()['helper_api']['examples'])
+            with self.assertRaisesRegex(ValueError, 'work_dir'):
+                edit_kit.artifact_path('temps.csv')
+            with self.assertRaisesRegex(ValueError, 'summary'):
+                edit_kit.finish_task('completed', '  ')
+            for body, expected in (('x' * 3001, '3001.*3000'), ('温度' * 1450, 'UTF-8.*8192'),
+                                   (['测量'], 'summary 必须是字符串')):
+                with self.assertRaisesRegex(ValueError, expected):
+                    edit_kit.finish_task('completed', body)
+            extra = Path(os.environ['EDIT_ARTIFACT_DIR']) / 'scratch.bin'
+            extra.write_bytes(b'x')
+            with self.assertRaisesRegex(ValueError, 'work_dir'):
+                edit_kit.finish_task('completed', '测量完成')
+            self.assertFalse(Path(os.environ['XIAOBAI_TASK_RESULT_JSON']).exists())
+            self.assertTrue(extra.exists())
+            extra.rename(edit_kit.work_dir() / 'scratch.bin')
+            edit_kit.finish_task('completed', '测量完成')
+            return True
+        spec, receipt = self.run_task(execute, text=True)
+        self.assertEqual(receipt['artifacts'], [])
+        self.assertEqual(receipt['task_result']['summary'], '测量完成')
+        self.assertIsNone(contract.delivery_error(spec, receipt['task_result'], []))
+
     def test_text_delivery_has_explicit_body(self):
         def execute(*args):
             edit_kit.finish_task('completed','输入已核对')

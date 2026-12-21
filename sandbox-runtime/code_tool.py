@@ -16,7 +16,7 @@ from activity import begin,finish
 TOOL_LANGUAGES = {"execute_python": "python", "execute_bash": "bash"}
 TOOLS = [{
     "name": name,
-    "description": f"Run a complete {language} script in the sandbox. Pass only {{\"code\": \"your script\"}}; the tool name selects the interpreter. Every call starts a fresh process: imports and variables do not persist; files in the working directory do. Send a self-contained script with all required imports. Read context.json input paths and write final files to /workspace/edit/deliverables.",
+    "description": f"Run a complete {language} script in the sandbox. Pass only {{\"code\": \"your script\"}}; the tool name selects the interpreter. Every call starts a fresh process: imports and variables do not persist; files in the working directory do. Send a self-contained script with all required imports. Read context.json input paths and use work_dir() for temporary files. Only files-mode tasks deliver files. In text mode submit a concise summary with finish_task().",
     "inputSchema": {"type": "object", "properties": {
         "code": {"type": "string", "minLength": 1, "maxLength": 100000}},
         "required": ["code"], "additionalProperties": False}
@@ -64,7 +64,7 @@ def _execute(language, code):
                     "syntax_line": error.lineno}
     executable = [sys.executable, "-"] if language == "python" else ["/bin/bash", "-e", "-o", "pipefail"]
     env = {key: os.environ[key] for key in ("PATH", "LANG", "PYTHONPATH", "WORK_DIR", "EDIT_ARTIFACT_DIR",
-            "EDIT_CONTEXT_JSON", "XIAOBAI_TASK_RESULT_JSON", "XIAOBAI_TASK_REPORT") if key in os.environ}
+            "EDIT_CONTEXT_JSON", "EDIT_RESULT_MODE", "XIAOBAI_TASK_RESULT_JSON", "XIAOBAI_TASK_REPORT") if key in os.environ}
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err, tempfile.TemporaryFile() as source:
         source.write(code.encode())
         source.seek(0)

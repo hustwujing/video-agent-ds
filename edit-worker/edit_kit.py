@@ -109,7 +109,9 @@ def work_dir() -> Path:
 
 
 def artifact_path(name: str) -> Path:
-    """Declare an additional delivery file by writing it inside the artifact directory."""
+    """Return a declared file delivery path. For scratch files use work_dir()."""
+    if os.environ.get("EDIT_RESULT_MODE") == "text":
+        raise ValueError("本次仅交付正文。临时文件请写入 work_dir()，最终正文用 finish_task 的 summary 提交。")
     root = os.environ.get("EDIT_ARTIFACT_DIR")
     if not root:
         raise RuntimeError("This editing runtime does not provide an artifact directory")
@@ -122,7 +124,7 @@ def artifact_path(name: str) -> Path:
 def _write_json(target: Path, value: dict[str, Any], limit: int) -> None:
     data = json.dumps(value, ensure_ascii=False, allow_nan=False, default=os.fspath).encode()
     if len(data) > limit:
-        raise ValueError("Editing report exceeds size limit")
+        raise ValueError(f"回执编码后共 {len(data)} 个 UTF-8 字节，上限 {limit}。请精简内容后重新提交回执。")
     with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as handle:
         name = Path(handle.name)
         handle.write(data)
@@ -137,6 +139,14 @@ def finish_task(status: str, summary: str = "", *, missing_inputs=None, deviatio
     from task_contract import validate_status
     value = validate_status({'status': status, 'summary': summary,
                              'missing_inputs': missing_inputs or [], 'deviations': deviations or []})
+    if status == 'completed' and os.environ.get("EDIT_RESULT_MODE") == "text":
+        if not summary.strip():
+            raise ValueError("正文交付需要非空 summary，请提交实际结论。")
+        root = os.environ.get("EDIT_ARTIFACT_DIR")
+        if root:
+            with os.scandir(root) as entries:
+                if next(entries, None) is not None:
+                    raise ValueError("正文交付目录必须为空。将本次生成的中间文件移至 work_dir()，再提交正文。")
     target = os.environ.get('XIAOBAI_TASK_RESULT_JSON')
     if not target:
         raise RuntimeError('This runtime has no structured task result channel')
@@ -696,8 +706,8 @@ def api_reference() -> dict[str, Any]:
             "先用 load_context() 读取本任务 inputs、capabilities 和 helper_api；只处理已选输入，不能猜测路径或依赖。",
             "inputs 中的 input_ref/ref 是素材身份，local_path 是实际文件路径；require_input 返回 pathlib.Path。Path.replace 是移动文件，字符串替换须先 str(path)。",
             "任意类型附件都保留原字节；根据实际格式选处理方法，不能把所有输入当作图片或视频。",
-            "中间文件写 work_dir()，交付文件写 artifact_path(约定文件名)，不存在隐含 OUTPUT_PATH。",
-            "finish_task 的状态仅为 completed/blocked/failed，summary 须引用实测；缺依赖报告 blocked，不能伪造占位结果。",
+            "中间文件写 work_dir()。仅 files 模式用 artifact_path(约定文件名)，text 模式交付目录必须为空。",
+            "finish_task 的状态仅为 completed/blocked/failed，summary 引用实测，最多 3000 字符，完整回执最多 8192 个 UTF-8 字节。缺依赖或存在未授权偏离时报告 blocked。",
             "FFmpeg 调用显式传 timeout；render_text_batch 最多 32 张，每张最多 8388608 像素及 4096 字符，批次总计最多 67108864 像素及 16384 字符，30 秒期限。",
         ],
         "examples": {
@@ -710,6 +720,11 @@ def api_reference() -> dict[str, Any]:
             "deliver_file": "target = edit_kit.artifact_path('result.txt'); target.write_text('已验证的处理结果', encoding='utf-8'); edit_kit.finish_task('completed', summary='已读回并核验 result.txt')",
         },
     }
+    mode = os.environ.get("EDIT_RESULT_MODE")
+    if mode == "text":
+        reference["examples"].pop("deliver_file")
+    elif mode == "files":
+        reference["examples"].pop("deliver_text")
     if len(functions) > 32 or len(json.dumps(reference, ensure_ascii=False).encode()) > 24576:
         raise RuntimeError("Sandbox helper reference exceeds its bounded budget")
     return reference
