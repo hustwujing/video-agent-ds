@@ -4,6 +4,7 @@ from contextlib import contextmanager
 import atexit
 import fcntl
 import json
+from itertools import islice
 import logging
 import os
 from pathlib import Path
@@ -157,6 +158,9 @@ def process_start(pid):
 def _referenced_packages(root):
     refs=[]
     for marker in (root/'packages').glob('*/*/.package.json'):
+        if len(refs) >= 512:
+            obs.event('library.abandoned_package_limit',level=logging.WARNING,limit=512)
+            return None
         try:
             data=json.loads(marker.read_text());refs.append((int(data['item_id']),int(data['item_version']),marker.parent))
         except (OSError,ValueError,KeyError):return None
@@ -171,9 +175,70 @@ def retire_cache_status(node):
         return cur.rowcount<128
 
 
+# One bounded directory cursor per synchronizer process. An interrupted scan
+# starts over safely because every candidate must pass the full checks again.
+_scan = None
+_scan_base = None
+
+
+def _page(base):
+    global _scan, _scan_base
+    if _scan is None or _scan_base != base:
+        if _scan is not None:
+            _scan.close()
+        _scan = os.scandir(base)
+        _scan_base = base
+    try:
+        entries = list(islice(_scan, 64))
+    except OSError:
+        _scan.close()
+        _scan = None
+        raise
+    if len(entries) < 64:
+        _scan.close()
+        _scan = None
+    return [base / e.name for e in entries if e.name.startswith('process-')]
+
+
 def collect_abandoned():
-    """Collect only dead process caches with no active task reference or reader."""
-    for root in cache_base().glob('process-*'):
+    """Coordinate cleanup only. Active package directories remain process-private."""
+    base = cache_base()
+    with (base / '.abandoned.lock').open('a+b') as gate:
+        try:
+            fcntl.flock(gate, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return
+        state = os.fstat(gate.fileno())
+        age = time.time() - state.st_mtime
+        if state.st_size and 0 <= age < value('LIBRARY_CACHE_CLEANUP_SECONDS'):
+            return
+        gate.truncate(0)
+        gate.write(b'1')
+        gate.flush()
+        _collect_page(_page(base))
+
+
+def _in_use(packages):
+    keys = sorted({(item, version) for item, version, _ in packages})
+    if not keys:
+        return False
+    with db.tx() as cur:
+        if len(keys) == 1:
+            return materials.has_active_reference(cur, *keys[0])
+        for offset in range(0, len(keys), 64):
+            batch = keys[offset:offset + 64]
+            probe = ('EXISTS(SELECT 1 FROM material_task_refs FORCE INDEX(idx_material_task_item) '
+                     'WHERE item_id=%s AND item_version=%s AND active=1 AND is_deleted=0 LIMIT 1)')
+            cur.execute('SELECT ' + ' OR '.join([probe] * len(batch)) + ' AS active',
+                        tuple(n for pair in batch for n in pair))
+            if cur.fetchone()['active']:
+                return True
+    return False
+
+
+def _collect_page(roots):
+    from .library_paths import same_lease_file
+    for root in roots:
         if root==cache_root() or root.is_symlink():continue
         handles=[]
         try:
@@ -183,9 +248,13 @@ def collect_abandoned():
             packages=_referenced_packages(root)
             if packages is None:continue
             for item_id,item_version,path in packages:
-                with db.tx() as cur:
-                    if materials.has_active_reference(cur,item_id,item_version):raise BlockingIOError()
-                lease=os.open(path/'.lease',os.O_RDONLY);handles.append(lease);fcntl.flock(lease,fcntl.LOCK_EX|fcntl.LOCK_NB)
+                lease = os.open(path/'.lease', os.O_RDONLY | os.O_NOFOLLOW)
+                handles.append(lease)
+                fcntl.flock(lease, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                if not same_lease_file(path, lease):
+                    raise BlockingIOError()
+            if _in_use(packages):
+                continue
             if owner.get('node'):
                 if not retire_cache_status(owner['node']):continue
                 with db.tx() as cur:

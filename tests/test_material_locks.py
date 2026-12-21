@@ -51,8 +51,44 @@ class MaterialLocks(unittest.TestCase):
         (package/'.package.json').write_text('{"item_id":8,"item_version":9}');(dead/'.sync.lock').touch()
         (dead/'.owner.json').write_text(json.dumps({'hostname':socket.gethostname(),'pid':99999999,'start':'gone','node':'dead-node'}))
         with patch('shared.materials.has_active_reference',return_value=True) as active:material_sync.collect_abandoned();self.assertTrue(dead.exists());active.assert_called_once_with(ANY,8,9)
-        with patch('shared.materials.has_active_reference',return_value=False):material_sync.collect_abandoned()
+        with patch('shared.materials.has_active_reference',return_value=False) as check:
+            material_sync.collect_abandoned()
+            check.assert_not_called()
+            os.utime(self.base/'.abandoned.lock', (1,1))
+            material_sync.collect_abandoned()
         self.assertFalse(dead.exists())
+
+    def test_host_sweep_contention_and_progress(self):
+        for n in range(145):
+            (self.base / f'process-{n}').mkdir()
+        with (self.base / '.abandoned.lock').open('ab') as gate:
+            fcntl.flock(gate, fcntl.LOCK_EX)
+            with patch.object(material_sync, '_collect_page') as collect:
+                material_sync.collect_abandoned()
+                collect.assert_not_called()
+        with patch.object(material_sync, '_collect_page') as collect:
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                list(pool.map(lambda _: material_sync.collect_abandoned(), range(16)))
+            self.assertEqual(collect.call_count, 1)
+            for _ in range(2):
+                os.utime(self.base/'.abandoned.lock', (1,1))
+                material_sync.collect_abandoned()
+            pages = [call.args[0] for call in collect.call_args_list]
+            self.assertTrue(all(len(page) <= 64 for page in pages))
+            self.assertEqual(set().union(*pages), set(self.base.glob('process-*')))
+
+    def test_abandoned_busy_lease_blocks_before_database(self):
+        dead = self.base / 'process-busy'
+        package = dead / 'packages/10/5'
+        package.mkdir(parents=True)
+        (dead / '.owner.json').write_text(json.dumps(dict(hostname=socket.gethostname(),pid=99999999,start='gone')))
+        (package / '.package.json').write_text('{"item_id":10,"item_version":5}')
+        with (package / '.lease').open('ab') as reader:
+            fcntl.flock(reader, fcntl.LOCK_SH)
+            with patch.object(material_sync, '_in_use') as check:
+                material_sync.collect_abandoned()
+                check.assert_not_called()
+            self.assertTrue(dead.exists())
 
     def test_recreated_lease_never_inherits_old_fd(self):
         root=self.package();fd=os.open(root/'.lease',os.O_RDONLY);os.replace(root/'.lease',root/'.old-lease');(root/'.lease').touch()

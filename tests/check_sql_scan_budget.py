@@ -156,6 +156,28 @@ class SQLScanBudget(lab.RealMySQL):
 
     def test_dead_cache_retirement_is_bounded_resumable_and_node_scoped(self):
         from shared import material_sync
+        base = 2000000
+        packages = [(base+i, i+1, None) for i in range(65)]
+        with db.tx() as cur:
+            cur.executemany("INSERT INTO material_task_refs(ref_type,task_id,conversation_id,item_id,item_version,active) VALUES('turn',%s,%s,%s,%s,%s)",
+                            [(db.ident(),self.uid,base,1,0) for _ in range(1000)] +
+                            [(db.ident(),self.uid,base,2,1),(db.ident(),self.uid,base+64,65,1)])
+        with self.capture() as calls:
+            self.assertFalse(material_sync._in_use(packages[:64]))
+            self.assertTrue(material_sync._in_use(packages))
+        probes = [(sql,args) for sql,args in calls if 'FROM material_task_refs' in sql]
+        self.assertEqual([len(args) for _,args in probes],[128,128,2])
+        with db.tx() as cur:
+            for sql,args in probes:
+                cur.execute('EXPLAIN FORMAT=JSON '+sql,args)
+                plan=json.loads(cur.fetchone()['EXPLAIN'])['query_block']
+                parts=plan.get('select_list_subqueries',plan.get('optimized_away_subqueries',[]))
+                self.assertEqual(len(parts),len(args)//2)
+                for part in parts:
+                    table=part['query_block']['table']
+                    self.assertEqual(table['key'],'idx_material_task_item')
+                    self.assertEqual(table['access_type'],'ref')
+                    self.assertEqual(table['used_key_parts'],['item_id','item_version','active','is_deleted'])
         node,other=db.ident(),db.ident()
         with db.tx() as cur:
             cur.executemany("INSERT INTO material_process_cache_status(node,service,pid,item_id,item_version,state,is_deleted) VALUES(%s,'fixture',1,%s,1,'ready',%s)",[(node,i,int(i<1000)) for i in range(1300)]+[(other,1,0)])
