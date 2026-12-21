@@ -75,7 +75,9 @@ for status in (500,502):
           events={'video_review.request_failed':{'used':1,'limit':1},'tool.end':{'failed_attempt':1}}),
     fault('video_review_unknown','video_review','unknown_replay',2,
           events={'video_review.request_rejected':{'used':1,'limit':1},'tool.end':{'failed_attempt':1}})]
-for name in ('test_actual_https_rubric_invalid_choice_is_not_pass','test_actual_https_rubric_missing_answer_is_not_pass'):
+for name in ('test_actual_https_rubric_invalid_choice_is_not_pass','test_actual_https_rubric_missing_answer_is_not_pass',
+             'test_rubric_overlapping_answers_rejected','test_rubric_grouped_missing_rejected',
+             'test_rubric_grouped_boolean_rejected','test_rubric_score_beyond_four_rejected'):
  EXPECTED_ERRORS[name]=[fault('video_review_result_invalid','result_validation','invalid_rubric_answer',4,
           events={'video_review.result_invalid':{'model_completed':True,'result_count':0},'tool.end':{'failed_attempt':1}})]
 EXPECTED_ERRORS['test_actual_https_valid_rubric_preserves_actual_answers']=[]
@@ -92,3 +94,5 @@ EXPECTED_ERRORS['test_actual_https_truncated_output_preserves_completed_failure'
  fault('video_review_output_truncated','video_review','truncated_original_response',2,
        events={'video_review.request_failed':{'used':1,'limit':1},'tool.end':{'failed_attempt':1}}),
  fault('video_review_output_truncated','video_review','truncated_original_repeat',1,data={'failed_attempt':1})]
+
+EXPECTED_ERRORS['test_rubric_grouped_probabilities_reuse_receipt']=[]

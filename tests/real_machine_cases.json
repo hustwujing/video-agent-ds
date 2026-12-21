@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1353,
-  "total_cases": 1414,
+  "new_cases": 1358,
+  "total_cases": 1419,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -69008,6 +69008,319 @@
           "execution"
         ],
         "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-027",
+      "title": "rubric grouped boolean rejected",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_rubric_grouped_boolean_rejected",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "video_review_result_invalid",
+            "phase": "result_validation",
+            "injection_point": "invalid_rubric_answer",
+            "min_count": 4,
+            "max_count": 4,
+            "expected_data_by_event": {
+              "video_review.result_invalid": {
+                "model_completed": true,
+                "result_count": 0
+              },
+              "tool.end": {
+                "failed_attempt": 1
+              }
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-028",
+      "title": "rubric grouped missing rejected",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_rubric_grouped_missing_rejected",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "video_review_result_invalid",
+            "phase": "result_validation",
+            "injection_point": "invalid_rubric_answer",
+            "min_count": 4,
+            "max_count": 4,
+            "expected_data_by_event": {
+              "video_review.result_invalid": {
+                "model_completed": true,
+                "result_count": 0
+              },
+              "tool.end": {
+                "failed_attempt": 1
+              }
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-029",
+      "title": "rubric grouped probabilities reuse receipt",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_rubric_grouped_probabilities_reuse_receipt",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-030",
+      "title": "rubric overlapping answers rejected",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_rubric_overlapping_answers_rejected",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "video_review_result_invalid",
+            "phase": "result_validation",
+            "injection_point": "invalid_rubric_answer",
+            "min_count": 4,
+            "max_count": 4,
+            "expected_data_by_event": {
+              "video_review.result_invalid": {
+                "model_completed": true,
+                "result_count": 0
+              },
+              "tool.end": {
+                "failed_attempt": 1
+              }
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-031",
+      "title": "rubric score beyond four rejected",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_rubric_score_beyond_four_rejected",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "video_review_result_invalid",
+            "phase": "result_validation",
+            "injection_point": "invalid_rubric_answer",
+            "min_count": 4,
+            "max_count": 4,
+            "expected_data_by_event": {
+              "video_review.result_invalid": {
+                "model_completed": true,
+                "result_count": 0
+              },
+              "tool.end": {
+                "failed_attempt": 1
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

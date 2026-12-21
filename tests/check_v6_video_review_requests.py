@@ -45,8 +45,23 @@ class ReviewGateway(BaseHTTPRequestHandler):
             {'verdict':'pass','summary':'owned HTTPS fixture','issues':[]})
         if self.server.behavior.startswith('rubric'):
             questions=json.loads(payload['messages'][0]['content'][-1]['text'].rsplit('\n',1)[-1])
+            self.server.scales = [
+                ([item.split('分', 1)[0] for item in q['criteria']],
+                 '从 0 分' in q['instructions'] and '到 4 分' in q['instructions'])
+                for q in questions.values() if q['type'] == 'score'
+            ]
             answers={key:{'noul':.1 if key.startswith('has_') else .9} for key in questions}
             answers.update(verdict={'choice':'pass','confidence':.9},visual_score={'score':4},motion_score={'score':4})
+            if self.server.behavior.startswith('rubric_group'):
+                answers['noul']={k:answers.pop(k)['noul'] for k,q in questions.items() if q['type']=='noul'}
+                if self.server.behavior=='rubric_group_overlap':
+                    answers['character_match']=.5
+                if self.server.behavior=='rubric_group_missing':
+                    answers['noul'].pop('style_consistent')
+                if self.server.behavior=='rubric_group_invalid':
+                    answers['noul']['character_match']=True
+            if self.server.behavior=='rubric_overflow':
+                answers['motion_score']=5
             if self.server.behavior=='rubric_bad_choice':answers['verdict']['choice']='banana'
             if self.server.behavior=='rubric_missing_answer':answers.pop('visual_score')
             content=json.dumps({'answers':answers})
@@ -228,9 +243,17 @@ class VideoReviewRequests(unittest.TestCase):
                     with self.assertRaises(OperationError) as raised:
                         self.call('video_review.read_video',invoke,point='invalid_rubric_answer')
                     self.assertEqual(raised.exception.failure.code,'video_review_result_invalid')
+                    if behavior in ('rubric_overflow', 'rubric_missing_answer'):
+                        self.assertIn('0–4', raised.exception.failure.message)
+                    self.assertIn('人工审片', raised.exception.failure.guidance)
+                    self.assertFalse(raised.exception.failure.retryable)
                     self.assertEqual(raised.exception.failure.side_effect_state,'completed')
             self.assertEqual(self.rows()[0]['state'],'completed')
+            self.assertEqual(self.server.scales, [(list('01234'), True)] * 2)
             raw=json.loads(db.decode(self.rows()[0]['response']))
+            if behavior=='rubric_group':
+                self.assertEqual(raw['answers']['noul']['character_match'],.9)
+                self.assertNotIn('character_match',raw['answers'])
             if behavior=='rubric_bad_choice':self.assertEqual(raw['answers']['verdict']['choice'],'banana')
             if behavior=='rubric_missing_answer':self.assertNotIn('visual_score',raw['answers'])
             self.expected_rows=self.expected_posts=1
@@ -240,6 +263,21 @@ class VideoReviewRequests(unittest.TestCase):
     def test_actual_https_rubric_missing_answer_is_not_pass(self):self.rubric_response('rubric_missing_answer')
 
     def test_actual_https_valid_rubric_preserves_actual_answers(self):self.rubric_response('rubric',valid=True)
+
+    def test_rubric_grouped_probabilities_reuse_receipt(self):
+        self.rubric_response('rubric_group',valid=True)
+
+    def test_rubric_overlapping_answers_rejected(self):
+        self.rubric_response('rubric_group_overlap')
+
+    def test_rubric_grouped_missing_rejected(self):
+        self.rubric_response('rubric_group_missing')
+
+    def test_rubric_grouped_boolean_rejected(self):
+        self.rubric_response('rubric_group_invalid')
+
+    def test_rubric_score_beyond_four_rejected(self):
+        self.rubric_response('rubric_overflow')
 
     def test_lease_expiry_during_https_preserves_complete_original_receipt(self):
         self.server.behavior='blocked'

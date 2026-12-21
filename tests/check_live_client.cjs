@@ -81,6 +81,37 @@ const {chromium} = require('playwright');
     await page.reload();
     await page.waitForFunction(()=>activeTab()?.cursor===4 && !activeTab().historyPending);
     assert.equal(streams,3,'refresh of completed task opened SSE');
+    // Server rotation and completion must not consume the client handover.
+    assert.equal(await page.evaluate(()=>sessionStorage.getItem(streamCloseKey)), null);
+    const closedAt = await page.evaluate(()=>{
+      sessionStorage.setItem(streamCloseKey, 'invalid');
+      const first = streamDrainUntil(true);
+      const second = streamDrainUntil(true);
+      return [first, second, Date.now()];
+    });
+    assert.deepEqual(closedAt, [0, closedAt[2]+30000, closedAt[2]]);
+    await page.reload();
+    await page.waitForFunction(()=>activeTab()?.cursor===4 && !activeTab().historyPending);
+    assert.equal(await page.evaluate(()=>streamDrainUntil()),closedAt[1]);
+    await page.clock.setFixedTime(closedAt[1]);
+    assert.equal(await page.evaluate(()=>streamDrainUntil()),0);
+    assert.deepEqual(await page.evaluate(()=>{
+      sessionStorage.setItem(streamCloseKey, JSON.stringify([Date.now()+60000, false]));
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = ()=>{ throw new DOMException('disabled', 'SecurityError'); };
+      try { return [streamDrainUntil(true), streamDrainUntil(true) - Date.now()]; }
+      finally { Storage.prototype.setItem = set; }
+    }), [0, 30000]);
+    await page.clock.setFixedTime(Date.now());
+    const beforeOnline = activityReads;
+    await page.evaluate(()=>{
+      window.dispatchEvent(new Event('offline'));
+      window.dispatchEvent(new Event('online'));
+    });
+    await page.waitForFunction(()=>!S.foregroundRefresh && !activeTab().historyPending);
+    await page.waitForTimeout(150);
+    assert(activityReads > beforeOnline, 'returning online did not resume the activity watcher');
+    assert.equal(streams, 3, 'resuming an idle page opened a stream');
     const beforeList=listReads,beforeHistory=historyReads;
     await page.evaluate(()=>{
       Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});

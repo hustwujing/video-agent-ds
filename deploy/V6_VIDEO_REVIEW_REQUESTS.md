@@ -66,3 +66,11 @@ V5 已部署的原请求对账迁移把 `unconfirmed_until` 追加在 `mtime` �
 - 私有证据目录为`.data/source-migration/v6-video-review-sql/`：`process-v1.json`、`process-v2.json`、`process-final-summary.json`、`actual-plans.json`、`bounds-before.json`、`bounds-plans.json`和`final-review.json`。原初次失败日志不覆盖。所有SQL均在随机自有库；TLS为本地受控服务，不代表付费供应商或自主Agent验收。
 
 复现业务专项：加载私有MySQL凭证后显式设置`XIAOBAI_DB_HOST=127.0.0.1 XIAOBAI_DB_PORT=13307 XIAOBAI_REDIS_URL=''`及自有`XIAOBAI_DATA/TMPDIR`，以`PYTHONPATH=.:tests:dsh-worker .venv/bin/python -m unittest check_v6_video_review_requests`执行。统一过程使用最终manifest中`VideoReviewRequests`的26个selector和`tests/v6_video_review_policy.py`，由`run_unit`独立采集；不能只把上述unittest成功当过程门通过。
+
+## 2026-12-21 评分和题号协议
+
+画面与动作题干、五档标准、输出指令和数值校验统一为 0 到 4 分，4 为最高分。模型应按题号给出一层 answers。对于 score、noul 分组，每个成员必须能按本次原始题表唯一定位，题型一致，且与直接答案没有重复。归一化后仍执行完整性、有限数值、置信度、概率和原判定校验。重复 JSON 键、空组、未知组成员、错型、缺项和越界都不能补成通过。原始回执和用量不变。
+
+分数缺失或越界时沿用 video_review_result_invalid、result_validation、completed 和原排查编号，提示评分要求及人工核查路径。无效回执不自动重发、不改分或切模型。发送内容参与原请求摘要，部署或回滚后恢复旧任务若摘要不同仍由原围栏拒绝。历史任务不重判。
+
+只替换两台媒体 Worker 共用的审片 CLI 模块，新子进程读新版本，已启动的子进程继续完成。发布前检查在途审片及请求，发布后核对一次原请求、报告、回调与清理。原模块可原子恢复。无迁移、配置或准入变化，不修改服务端并发与模型调用预算。

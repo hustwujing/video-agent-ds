@@ -2573,7 +2573,39 @@ function appendStreamingDelta(kind, delta) {
   if (chat && nearBottom) chat.scrollTop = chat.scrollHeight;
 }
 
-function closeLiveSse() {
+// A proxy may still hold the upstream lease after a client closes its stream.
+// Allow one immediate replacement. Keep only close times across same-tab reloads.
+const streamCloseKey = 'studio.streamCloses:' + location.pathname;
+let recentStreamCloses = [];
+let streamStorageAvailable = true;
+function streamDrainUntil(recordClose = false) {
+  const now = Date.now(), windowMs = S.browser.sse_retry_ms || 30000;
+  let times = recentStreamCloses;
+  try {
+    const raw = streamStorageAvailable && sessionStorage.getItem(streamCloseKey);
+    if (raw && raw.length <= 64) {
+      const saved = JSON.parse(raw);
+      if (Array.isArray(saved) && saved.length <= 2) times = saved;
+    }
+  } catch { /* Storage may be disabled. */ }
+  times = times.filter(t => Number.isSafeInteger(t) && t <= now && t > now - windowMs);
+  if (recordClose) times.push(now);
+  recentStreamCloses = times.slice(-2);
+  if (recordClose) {
+    try { sessionStorage.setItem(streamCloseKey, JSON.stringify(recentStreamCloses)); }
+    catch { streamStorageAvailable = false; }
+  }
+  return recentStreamCloses.length === 2 ? Math.min(...recentStreamCloses) + windowMs : 0;
+}
+
+function suspendLiveSse() {
+  ++S.liveWatchGeneration;
+  clearTimeout(S.liveWatchTimer);
+  closeLiveSse({clientClosed: true});
+}
+
+function closeLiveSse({clientClosed = false} = {}) {
+  if (clientClosed && S.eventSource) streamDrainUntil(true);
   const tab = S.eventSource && S.tabs.find(item => item.id === S.openStreamId);
   if (tab) tab.sseRetryAt=Math.max(tab.sseRetryAt || 0,Date.now()+(S.browser.sse_reconnect_ms || 1000));
   S.eventSource?.close();
@@ -2723,14 +2755,14 @@ function connectLiveSse() {
   const tab = activeTab();
   const generation = S.liveWatchGeneration = (S.liveWatchGeneration || 0) + 1;
   clearTimeout(S.liveWatchTimer);
-  if (S.openStreamId !== tab?.id) closeLiveSse();
+  if (S.openStreamId !== tab?.id) closeLiveSse({clientClosed: true});
   if (!tab) return;
   const current = () => S.liveWatchGeneration === generation && activeTab() === tab;
   const check = async () => {
     let delay = S.browser.idle_poll_ms || 60000;
     try {
       if (!current()) return;
-      if (document.hidden || navigator.onLine===false || !$("#studio")?.open) { closeLiveSse(); return; }
+      if (document.hidden || navigator.onLine===false || !$("#studio")?.open) { suspendLiveSse(); return; }
       if (S.eventSource) return;
       if (Date.now()<(tab.refreshRetryAt || 0)) { delay=0; return; }
       if (tab.historyPending) await syncLiveHistory(tab);
@@ -2747,8 +2779,13 @@ function connectLiveSse() {
       if (wasUnsynced) renderChatStream(true);
       if (state.cursor > tab.cursor) await syncLiveHistory(tab);
       if (!current() || document.hidden) return;
-      if (state.running && Date.now() >= (tab.sseRetryAt || 0)) openLiveSse();
-      if (state.running && !S.eventSource) delay = Math.max(1000,(tab.sseRetryAt || Date.now())-Date.now());
+      if (state.running) {
+        const now = Date.now(), retryAt = tab.sseRetryAt || 0;
+        const drainUntil = streamDrainUntil();
+        if (now >= Math.max(retryAt, drainUntil)) openLiveSse();
+        else if (retryAt >= drainUntil) delay = Math.max(1000, retryAt - now);
+        else delay = Math.min(S.browser.queue_poll_ms || 15000, Math.max(1000, drainUntil - now));
+      }
       if (state.queued) delay = S.browser.queue_poll_ms || 15000;
     } catch (error) {
       if (current()) {
@@ -4808,11 +4845,10 @@ function bindEvents() {
 
   // Studio header actions
   $("#exit-studio")?.addEventListener("click", () => studioDialog?.close());
-  studioDialog?.addEventListener("close", () => {
-    ++S.liveWatchGeneration;
-    clearTimeout(S.liveWatchTimer);
-    closeLiveSse();
-  });
+  studioDialog?.addEventListener("close", suspendLiveSse);
+  window.addEventListener('pagehide', suspendLiveSse);
+  window.addEventListener('offline', suspendLiveSse);
+  window.addEventListener('online', () => void refreshForeground());
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) connectLiveSse();
     else void refreshForeground();

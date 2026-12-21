@@ -1060,12 +1060,18 @@ def _shared_vision(messages: list[dict[str,Any]],model: str=VIDEO_MODEL, *, requ
         {'request_sha256':digest.hexdigest(),'model':model,'max_tokens':tokens}, send)
 
 
+class _InvalidRubricScore(ValueError):
+    """A missing or invalid score prevents a calibrated review."""
+
+
 def _review_result(decode):
     try:
         result = decode()
         if not isinstance(result, dict):
             raise ValueError('Review response is not an object')
         return result
+    except _InvalidRubricScore as error:
+        raise _invalid_review_result('InvalidRubricScore') from error
     except (ValueError, TypeError, KeyError, IndexError, RuntimeError, OverflowError) as error:
         raise _invalid_review_result(type(error).__name__) from error
 
@@ -1077,14 +1083,16 @@ def _invalid_review_result(error_type):
         request_key=original[2] if original else None,error_code='video_review_result_invalid',
         error_phase='result_validation',reason='completed_response_validation_failed',
         error_type=error_type,side_effect_state='completed',model_completed=True,result_count=0)
-    return OperationError(Failure('video_review_result_invalid', '原审片模型已返回，但结果无法解析',
-        'result_validation', '保留原回执供核查，不自动重发或切换模型', False, 'completed'))
+    message = ('审片模型返回的画面或动作评分缺失，或未按 0–4 分给出有效数值'
+               if error_type == 'InvalidRubricScore' else '原审片模型已返回，但结果无法解析')
+    return OperationError(Failure('video_review_result_invalid', message,
+        'result_validation', '原回执已保留，不会自动重发或切换模型。可先人工审片，或提供排查编号核查', False, 'completed'))
 
 
-def _parse_review_json(answer):
+def _parse_review_json(answer, *, object_pairs_hook=None):
     # A truncated/free-text response is an invalid completed result. Recovering
     # a regex verdict from it would manufacture semantic review evidence.
-    result=json.loads(_strip_json_fence(answer))
+    result=json.loads(_strip_json_fence(answer), object_pairs_hook=object_pairs_hook)
     if not isinstance(result,dict):raise ValueError('Review response must be a JSON object')
     return result
 
@@ -1280,24 +1288,24 @@ def _build_decision_questions(
         },
         "visual_score": {
             "type": "score",
-            "instructions": "综合评估画面一致性、人物/道具还原度与画风统一性（从 1 分严重崩坏到 5 分优秀）。",
+            "instructions": "综合评估画面一致性、人物/道具还原度与画风统一性（从 0 分严重崩坏到 4 分优秀）。",
             "criteria": [
-                "1分：严重串脸、畸变或画面损坏",
-                "2分：存在明显画风冲突、旧场景穿帮或特征偏差",
-                "3分：基本可辨认，但有明显细节瑕疵",
-                "4分：角色、道具与画风整体一致，仅轻微瑕疵",
-                "5分：角色、道具、画风与光影高度统一干净，无穿帮乱码",
+                "0分：严重串脸、畸变或画面损坏",
+                "1分：存在明显画风冲突、旧场景穿帮或特征偏差",
+                "2分：基本可辨认，但有明显细节瑕疵",
+                "3分：角色、道具与画风整体一致，仅轻微瑕疵",
+                "4分：角色、道具、画风与光影高度统一干净，无穿帮乱码",
             ],
         },
         "motion_score": {
             "type": "score",
-            "instructions": "评估视频动作连贯性、物理自然度与运镜流畅度（从 1 分严重卡顿崩坏到 5 分自然流畅）。",
+            "instructions": "评估视频动作连贯性、物理自然度与运镜流畅度（从 0 分严重卡顿崩坏到 4 分自然流畅）。",
             "criteria": [
-                "1分：严重闪烁、画面融化、长时间定格或肢体断裂",
-                "2分：动作僵硬突兀或存在明显穿模跳帧",
-                "3分：基本连贯，局部动作略不自然",
-                "4分：动作流畅自然，节奏与运镜良好",
-                "5分：动作丝滑连贯，表情/肢体与镜位切换高度自然",
+                "0分：严重闪烁、画面融化、长时间定格或肢体断裂",
+                "1分：动作僵硬突兀或存在明显穿模跳帧",
+                "2分：基本连贯，局部动作略不自然",
+                "3分：动作流畅自然，节奏与运镜良好",
+                "4分：动作丝滑连贯，表情/肢体与镜位切换高度自然",
             ],
         },
         "character_match": {
@@ -1443,17 +1451,42 @@ def _call_gemini_decision_audit(
         if item['type']=='text':content.append({'type':'text','text':item['text']})
         elif item['type']=='image':content.append({'type':'image_url','image_url':{'url':'data:'+item['mime_type']+';base64,'+item['data']}})
         elif item['type']=='video':content.append({'type':'video_url','video_url':{'url':'data:'+item['mime_type']+';base64,'+item['data']}})
-    content.append({'type':'text','text':'请逐项回答以下验收问题，只输出 JSON：{"answers":{...}}。noul 为0~1概率，score为0~4，verdict包含 choice(pass/warn/fail)、confidence 与 probabilities。\n'+json.dumps(questions,ensure_ascii=False)})
+    content.append({'type':'text','text':'请只输出 JSON 对象 {"answers":{...}}。answers 的键逐一使用下列原始题号，每题恰好一次，不按类型分组。noul 题直接填 0 到 1 的概率，score 题直接填 0 到 4 的分数（4 为最高分），verdict 填含 choice(pass/warn/fail)、confidence 与 probabilities 的对象。\n'+json.dumps(questions,ensure_ascii=False)})
     answer = _shared_vision([{'role':'user','content':content}],model=VIDEO_MODEL)
     return _review_result(lambda: _decision_analysis(answer, questions, q_meta))
 
 
-def _decision_analysis(answer, questions, q_meta):
-    raw = _parse_review_json(answer)
+def _unique_review_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ValueError("Duplicate review field")
+    return fields
 
-    answers = raw.get("answers") or {}
-    if not isinstance(answers,dict) or not answers:
-        raise RuntimeError(f"{VIDEO_MODEL} 未返回 answers 字段")
+
+def _rubric_answers(raw, questions):
+    submitted = raw.get("answers")
+    if not isinstance(submitted, dict) or not submitted:
+        raise ValueError("Missing review answers")
+
+    # A typed group is lossless only if each member names a requested
+    # question of that type and has no competing answer at the top level.
+    answers = submitted.copy()
+    for field in ("score", "noul"):
+        if field not in answers or field in questions:
+            continue
+        group = answers.pop(field)
+        if not isinstance(group, dict) or not group:
+            raise ValueError("Invalid review answer group")
+        for qid, value in group.items():
+            if qid in answers or questions.get(qid, {}).get("type") != field:
+                raise ValueError("Ambiguous or unknown grouped review answer")
+            answers[qid] = value
+    return answers
+
+
+def _decision_analysis(answer, questions, q_meta):
+    raw = _parse_review_json(answer, object_pairs_hook=_unique_review_fields)
+    answers = _rubric_answers(raw, questions)
 
     # Every requested rubric item must carry actual evidence. Missing answers,
     # boolean/string scores and out-of-range values cannot become default passes.
@@ -1474,6 +1507,8 @@ def _decision_analysis(answer, questions, q_meta):
         elif field in {'score','noul'}:
             value=item.get(field)
             if type(value) not in (int,float) or not math.isfinite(value) or not 0 <= value <= (4 if field=='score' else 1):
+                if field == 'score':
+                    raise _InvalidRubricScore()
                 raise ValueError('Missing or invalid review answer')
         else:
             raise ValueError('Unsupported review question')

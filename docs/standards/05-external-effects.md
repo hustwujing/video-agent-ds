@@ -172,7 +172,7 @@ provider receipt 只存引用。对象上传在事务外；上传前后均通过
 
 用户明确触发的 `video_read` 复用 `discovery_model_attempts(kind=video_review)`，准确原 job/lease/取消围栏及全局发现模型名额/速率必须在发送前生效。单 job 最多一个原模型请求；相同输入 completed 只读取原文本，unknown/started/expired_unknown、改输入和切模型均不能发起新请求。期限从原 job.started_at 计算，不因预处理或恢复重置。完整文本先落账再解析；无效 JSON 不能拼成语义 pass/warn，也不能触发模型回退。完整响应落库失败最多一次按同 request_key/同文本重落 SQL，仍失败保留原围栏和明确诊断，不重发网络。参考分析共享 transport 只继承其活跃原 request_key，不凭字符串参数跳账。取消后回执仅保存原外部事实。详见[定向审片原请求保护](../../deploy/V6_VIDEO_REVIEW_REQUESTS.md)。
 
-审片 rubric 必须校验原响应中每个实际请求问题与有限范围数值；原 verdict 仅允许 pass/warn/fail，缺失项不得用默认分数制造通过。POST前进度检查失败按明确 none 保存；POST已尝试后的进度失败须记录原身份与原因并继续回收原请求结果，旧 lease 不得发布父产物。未知HTTP状态保留unknown；输出截断保留completed副作用与失败原因，不认作完整可用结果。
+审片 rubric 的画面与动作评分题干、档位、输出与解析统一为 0 到 4 分。按题号输出，兼容分组时只允许原题表中题型一致、唯一且无冲突的题号。重复键和越界值不得覆盖或改写。必须校验原响应中每个实际请求问题与有限范围数值；原 verdict 仅允许 pass/warn/fail，缺失项不得用默认分数制造通过。POST前进度检查失败按明确 none 保存；POST已尝试后的进度失败须记录原身份与原因并继续回收原请求结果，旧 lease 不得发布父产物。未知HTTP状态保留unknown；输出截断保留completed副作用与失败原因，不认作完整可用结果。
 
 ## 参考候选的只读详情富化
 
