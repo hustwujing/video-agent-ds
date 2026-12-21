@@ -222,10 +222,10 @@ class DiscoveryModels(unittest.TestCase):
             self.assertNotIn(request_key, self.requests_seen)
             self.requests_seen[request_key] = job['id']
             sent.append(request_key)
-            return {'ok': True}
+            return {'output_text': 'valid'}
         payload = {'model': 'test', 'max_output_tokens': 200}
-        self.assertEqual(self.invoke(payload, send), {'ok': True})
-        self.assertEqual(self.invoke(payload, send), {'ok': True})
+        self.assertEqual(self.invoke(payload, send), {'output_text': 'valid'})
+        self.assertEqual(self.invoke(payload, send), {'output_text': 'valid'})
         self.assertEqual(len(sent), 1)
         for i in (1, 2):
             self.invoke({**payload, 'input': str(i)}, send)

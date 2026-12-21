@@ -190,6 +190,8 @@ class Streaming(unittest.TestCase):
                     failure,_,logs=self.call({'status':status,'parts':[b'PRIVATE_UPSTREAM_RESPONSE']},responses=responses)
                     effect='none' if status in {401,403,404,429} else 'unknown'
                     self.assertIn(f'HTTP {status}',failure.message)
+                    if status in (401,403,404):
+                        self.assertIn({401:'认证',403:'权限',404:'未找到'}[status],failure.message)
                     self.assertNotIn('PRIVATE_UPSTREAM_RESPONSE',failure.message)
                     self.assertEqual(failure.side_effect_state,effect)
                     if effect=='unknown':self.assertFalse(failure.retryable)
@@ -231,6 +233,17 @@ class Streaming(unittest.TestCase):
                 failure,_,logs=self.call({'parts':[json.dumps(payload).encode()]},responses=True)
                 self.assertEqual((failure.code,failure.side_effect_state,failure.retryable),(code,effect,False))
                 self.assertNotIn('PRIVATE',str(logs))
+                self.assertEqual(self.server.requests,1)
+        for item,code in [
+                ({},'vision_response_invalid'),
+                ({'type':'message','content':[None]},'vision_response_invalid'),
+                ({'type':'web_search_call','action':{'type':'search','sources':[None]}},'vision_response_invalid'),
+                ({'type':'message','content':[{'type':'refusal','refusal':'PRIVATE'}]},'vision_response_refused')]:
+            with self.subTest(item=item):
+                raw=json.dumps(dict(status='completed',output=[item])).encode()
+                failure,_,logs=self.call({'parts':[raw]},responses=True)
+                self.assertEqual((failure.code,failure.side_effect_state,failure.retryable),(code,'completed',False))
+                self.assertNotIn('PRIVATE',str(logs)+str(failure))
                 self.assertEqual(self.server.requests,1)
         valid={'status':'completed','output':[{'type':'web_search_call','action':{'sources':[]}}]}
         self.assertEqual(self.call({'parts':[json.dumps(valid).encode()]},responses=True)[0],valid)

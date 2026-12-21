@@ -390,6 +390,12 @@ class Tools:
                 self.memory.publish(run_state.read(self.root / name), ref=changed[name])
         self.manifest = manifest
 
+    @staticmethod
+    def _input_rejection(failure):
+        return Failure('tool_same_input_rejected',
+            '相同参数已经校验失败：' + (safe_reason(failure.message) or '参数无效'),
+            'input_validation','根据原错误修改参数，不能原样重复调用')
+
     def call(self,name,args,*,user_script_edit=False):
         # A new tool attempt ends the prior correction interval. Only a fresh,
         # retryable side-effect-free failure may open another one.
@@ -417,7 +423,8 @@ class Tools:
             original = rejected[fingerprint]
             if original:
                 if isinstance(original, Failure):
-                    obs.event('tool.retry.blocked',operation=name,error_code=original.code,error_phase=original.phase,
+                    event = 'tool.correction.blocked' if original.phase == 'input_validation' else 'tool.retry.blocked'
+                    obs.event(event,operation=name,error_code=original.code,error_phase=original.phase,
                               reason='same_arguments',side_effect_state='none',retry_limit=0)
                     raise OperationError(original)
                 code, phase = original
@@ -446,13 +453,13 @@ class Tools:
             elif failure.code in TURN_BLOCKING_ERRORS:self.blocked_tools[name]=failure
             elif (failure.code in CORRECTABLE_TOOL_ERRORS and failure.phase=='input_validation'
                   and failure.side_effect_state=='none'):
-                self.failed_tool_calls.setdefault(name,{})[fingerprint] = None
+                self.failed_tool_calls.setdefault(name,{})[fingerprint] = self._input_rejection(failure)
                 count=self.tool_correction_failures.get(name,0)+1;self.tool_correction_failures[name]=count
                 limit=configured('DSH_TOOL_CORRECTION_RETRIES')
                 obs.event('tool.correction.allowed' if count<=limit else 'tool.correction.blocked',operation=name,
                           error_code=failure.code,failed_attempt=count,retry_limit=limit)
                 if count<=limit:self.suppress_assistant=True
-                else:self.blocked_tools[name]=Failure('tool_correction_exhausted','本轮参数修正次数已用完',
+                else:self.blocked_tools[name]=Failure('tool_correction_exhausted','本轮参数修正次数已用完：' + safe_reason(failure.message),
                     'input_validation','向用户说明仍缺少的参数，等待下一轮补充')
             elif failure.retryable and failure.code in TRANSIENT_TOOL_ERRORS:
                 count=self.tool_transient_failures.get(name,0)+1;self.tool_transient_failures[name]=count
@@ -464,7 +471,7 @@ class Tools:
                     failure.phase,'稍后继续原任务，不要创建新的外部任务')
             elif not failure.retryable:
                 # Keep bounded public context only for validated machine identifiers.
-                original = None
+                original = self._input_rejection(failure)
                 if failure.phase != 'input_validation':
                     fields = (failure.code, failure.phase)
                     if all(isinstance(s,str) and re.fullmatch(r'[a-z][a-z0-9_]{0,63}',s) for s in fields):

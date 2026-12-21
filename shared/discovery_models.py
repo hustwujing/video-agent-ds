@@ -231,6 +231,9 @@ def _invoke(kind: str, payload: dict, send: Callable[[str | None], Any]):
     request_key, cached = reserve(job, kind, payload)
     if request_key is None:
         _completed_identity.set((job_id,kind,job['_original_request_key']))
+        if kind == 'responses':
+            from .vision import validate_response
+            validate_response(cached)
         return cached
     deadline_token = _request_deadline.set(job['_model_deadline'])
     identity_token = _request_identity.set((kind, request_key))
@@ -276,7 +279,8 @@ def _invoke(kind: str, payload: dict, send: Callable[[str | None], Any]):
             guidance = '已保留原请求编号，停止自动重试；请先核对原请求'
             status = getattr(error, 'http_status', None)
             if type(status) is int and 100 <= status <= 599:
-                message = f'{message}（HTTP {status}）'
+                from .vision import gateway_reason
+                message = f'{gateway_reason(status) or message}（HTTP {status}）'
                 guidance = '请提供排查编号以核对原请求，未自动重发或切换模型'
             failure=Failure(failure.code.replace('vision_','video_review_',1),
                 message,'video_review',guidance,False,failure.side_effect_state)

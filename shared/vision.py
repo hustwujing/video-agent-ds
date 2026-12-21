@@ -33,17 +33,70 @@ def _number(raw):
     return result if 0<=result<=10**16 else None
 
 
+def gateway_reason(status):
+    return {401:'模型网关认证失败',403:'模型访问权限不足',404:'未找到请求的接口或模型',
+            429:'模型网关请求受限'}.get(status)
+
+
 def _http_error(failure, status):
     """Only the response status crosses this boundary. Never consume the error body."""
     if type(status) is not int or not 100 <= status <= 599:
         return OperationError(failure)
+    reason = gateway_reason(status)
+    if reason:
+        failure = replace(failure, message=reason,
+            guidance='请联系管理员检查网关凭据、授权或模型配置' if status != 429 else failure.guidance)
     error = OperationError(replace(failure, message=f'{failure.message}（HTTP {status}）'))
     error.http_status = status
     return error
 
 
-def _response_contract(decoded, probe):
+def _valid_output(items, text):
+    # Validate the nested values consumed by web_research, including empty searches.
+    usable = isinstance(text, str) and bool(text.strip())
+    if items is None:
+        return usable
+    if not isinstance(items, list):
+        return False
+    for item in items:
+        if not isinstance(item, dict) or not isinstance(item.get('type'), str):
+            return False
+        kind = item['type']
+        if kind == 'message':
+            content = item.get('content')
+            if not isinstance(content, list):
+                return False
+            for part in content:
+                if not isinstance(part, dict):
+                    return False
+                if part.get('type') == 'refusal':
+                    raise OperationError(Failure('vision_response_refused','检索模型明确拒绝了本次请求',
+                        'reference_research','请核对请求内容，不自动重发',False,'completed'))
+                if part.get('type') == 'output_text':
+                    if not isinstance(part.get('text'), str):
+                        return False
+                    usable = usable or bool(part['text'].strip())
+        elif kind == 'web_search_call':
+            action = item.get('action')
+            if not isinstance(action, dict):
+                return False
+            sources = action.get('sources', [])
+            queries = action.get('queries', [])
+            if (not isinstance(sources, list) or not isinstance(queries, list)
+                    or any(not isinstance(source, dict) or not isinstance(source.get('url'), str)
+                           for source in sources)):
+                return False
+            usable = usable or 'sources' in action or bool(action.get('url'))
+    return usable
+
+
+def validate_response(decoded, probe=None):
     """A valid HTTP envelope is not a model completion receipt."""
+    if probe is None:
+        probe = ResponseProbe()
+    if not isinstance(decoded, dict):
+        raise OperationError(Failure('vision_response_invalid','检索模型回执不是有效对象',
+            'result_validation','核对原结果，不自动重发',False,'completed'))
     status = decoded.get('status')
     if decoded.get('error') is not None or status in ('failed', 'cancelled'):
         probe.phase = 'provider_error'
@@ -59,8 +112,7 @@ def _response_contract(decoded, probe):
     output = decoded.get('output')
     text = decoded.get('output_text')
     if (status not in (None, 'completed')
-            or output is not None and (not isinstance(output,list) or any(not isinstance(i,dict) for i in output))
-            or not output and not (isinstance(text,str) and text.strip())):
+            or not _valid_output(output, text)):
         reason = '检索模型尚未返回终态' if status not in (None,'completed') else '检索模型回执缺少有效输出'
         raise OperationError(Failure('vision_response_invalid',reason,'result_validation',
             '请核对原请求，不自动重发',False,'completed' if status == 'completed' else 'unknown'))
@@ -284,7 +336,7 @@ def responses(body,*,timeout=None,request_id=None):
                     probe.phase='read'
                     result=_read_bounded(response,client,deadline,probe)
             decoded=probe.require(probe.decode(result),dict,'root')
-            _response_contract(decoded,probe)
+            validate_response(decoded,probe)
             obs.event('vision.responses.end',outcome='completed',duration_ms=round((monotonic()-started)*1000),response_bytes=len(result))
             return decoded
         except OperationError as error:

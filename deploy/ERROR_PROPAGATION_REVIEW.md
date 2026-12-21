@@ -14,3 +14,7 @@
 发布前在隔离库运行数据库用例和十万到达测试。检查活跃任务、租约、未决请求、版本和 Nginx，备份配置及变更文件。无需改表或新增配置。更新导演和媒体 Worker，滚动 API。复核服务、版本、健康及新增失败。排查 discovery.request_failed 和 discovery.receipt_unconfirmed 时按 job_id、request_key 关联，不输出请求正文。回滚恢复备份代码并重复服务检查，保留任务、回执和对账记录。
 
 历史裸 ValueError 仍可能表达参数校验，新增模型和存储边界必须在来源处生成结构化错误。隔离测试不能证明所有供应商线上返回格式。
+
+## 检索与参数纠错补充检查
+
+同步更新导演、媒体 Worker 及其 CLI。无新增配置、数据库访问或外部调用。新校验仅遍历已有字节上限内的回执，不另存正文。回滚时恢复相同版本的 shared 和导演工具，保留原台账。用 test_vision_stream 验证空来源、错误嵌套、拒答和 HTTP 状态，用 test_failure_propagation 验证恢复不重发，用 test_sandbox_recovery 验证重复输入保留首次原因及纠错次数上限。

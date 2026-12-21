@@ -173,6 +173,7 @@ class SandboxRecovery(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'input_mode'): runtime.call('run_sandbox_task', args)
             with self.assertRaises(OperationError) as same: runtime.call('run_sandbox_task', args)
             self.assertEqual(same.exception.failure.code, 'tool_same_input_rejected')
+            self.assertIn('input_mode',same.exception.failure.message)
             with self.assertRaises(ValueError): runtime.call('run_sandbox_task', {**args, 'title': 'changed'})
             with self.assertRaises(OperationError) as exhausted:
                 runtime.call('run_sandbox_task', {**args, 'input_mode': 'none'})

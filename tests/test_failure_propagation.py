@@ -129,3 +129,17 @@ class Faults(unittest.TestCase):
             failure=media_failure(dict(ok=False,failure_reason=reason),'agent_edit')
             self.assertEqual((failure.code,failure.side_effect_state),('invalid_media_result','unknown'))
             self.assertFalse(failure.retryable)
+
+    def test_corrupt_saved_response_is_not_an_empty_search_or_resent(self):
+        def reserve(job,*args):
+            job['_original_request_key']='3'*32
+            return None, dict(status='completed',output=[{}])
+        send=Mock()
+        cur=Mock()
+        cur.fetchone.return_value={'kind':'image_search'}
+        with patch.dict(os.environ,XIAOBAI_MEDIA_JOB_ID='1'*32,XIAOBAI_MEDIA_JOB_LEASE='2'*32), \
+             patch.object(models.db,'tx',return_value=nullcontext(cur)), \
+             patch.object(models,'reserve',reserve), self.assertRaises(OperationError) as caught:
+            models.invoke('responses',{},send)
+        self.assertEqual(caught.exception.failure.code,'vision_response_invalid')
+        send.assert_not_called()
