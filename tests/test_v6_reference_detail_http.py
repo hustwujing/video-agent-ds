@@ -149,6 +149,50 @@ class ReferenceDetailHTTP(unittest.TestCase):
         self.assertEqual(error['reason'], 'bilibili_detail_http_non200')
         self.assertNotIn('PRIVATE_REMOTE_BODY', json.dumps(observed))
 
+    def direct(self, url, fetch):
+        with patch.object(web, 'validate_public_http_url', side_effect=lambda target:target):
+            return web.discover_reference(url=url, http_fetcher=fetch, responses_invoker=self.responses)
+
+    def test_direct_link_http_errors_keep_source_and_action(self):
+        for status, reason in ((412,'拒绝'),(429,'频率'),(503,'无法提供服务')):
+            self.status = status
+            for identity in (BV,'av456789'):
+                with self.subTest(status=status,identity=identity):
+                    result = self.direct('https://www.bilibili.com/video/' + identity, self.fetch)
+                    self.assertEqual((result['status'], result['warning_count']), ('fetch_error',1))
+                    self.assertEqual(result['warnings'][0]['data'],{'http_status':status})
+                    self.assertIn(reason,result['user_message'])
+                    self.assertIn('上传',result['user_message'])
+                    self.assertEqual(result['video_candidates'],[])
+                    self.assertNotIn('PRIVATE_REMOTE_BODY',str(result))
+        self.assertEqual(self.counts['/x/web-interface/view/detail'],6)
+        self.assertEqual(self.counts['/responses'],0)
+
+    def test_direct_api_rejection_and_malformed_body_do_not_leak(self):
+        for code, expected in ((-403,'fetch_error'),(-352,'fetch_error'),(-404,'not_found'),(None,'fetch_error')):
+            def fetch(url,*args):
+                return 200,{},json.dumps({'code':code,'message':'PRIVATE_REMOTE_BODY'}).encode(),url
+            result = self.direct('https://www.bilibili.com/video/' + BV,fetch)
+            self.assertEqual(result['status'],expected)
+            self.assertNotIn('PRIVATE_REMOTE_BODY',str(result))
+            if code in (-403,-352):
+                self.assertEqual(result['warnings'][0]['data'],{'api_code':code})
+            self.assertFalse(result['video_candidates'])
+        self.assertEqual(self.counts['/responses'],0)
+
+    def test_short_link_and_web_transport_errors_can_record_warnings(self):
+        def fail(*args):
+            raise OSError('PRIVATE_REMOTE_BODY')
+        short = self.direct('https://b23.tv/quiet-hill',fail)
+        self.assertTrue(short['partial_result'])
+        self.assertEqual(short['status'],'search_incomplete')
+        self.assertEqual(self.counts['/responses'],0)
+        page = self.direct('https://example.org/quiet-hill',fail)
+        self.assertTrue(page['partial_result'])
+        self.assertEqual(page['status'],'knowledge_ready')
+        self.assertEqual(self.counts['/responses'],1)
+        self.assertNotIn('PRIVATE_REMOTE_BODY',str([short,page]))
+
     def test_other_actual_http_statuses_are_typed_and_never_retried(self):
         for status in (400, 401, 403, 404, 429, 500, 503):
             with self.subTest(status=status):

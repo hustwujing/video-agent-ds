@@ -197,7 +197,7 @@ _OCTAL_OR_INT_IP_RE = re.compile(r"^(?:0x[0-9a-f]+|[0-9]+)$", re.IGNORECASE)
 _DOTTED_NUM_HOST_RE = re.compile(r"^[0-9a-fx]+(?:\.[0-9a-fx]+){1,3}$", re.IGNORECASE)
 
 
-class _BilibiliNotFoundError(RuntimeError):
+class _BilibiliNotFoundError(ReferenceSourceError):
     """Raised when Bilibili view/detail returns an invalid/deleted/private video code."""
 
 
@@ -485,7 +485,7 @@ def _fetch_bilibili_view_detail(
     elif aid:
         api_url = f"https://api.bilibili.com/x/web-interface/view/detail?aid={urllib.parse.quote(str(aid))}"
     else:
-        raise _BilibiliNotFoundError("缺少 BV 号或 AV 号")
+        raise _BilibiliNotFoundError('detail', 'invalid_response')
     status, _hdrs, raw, _final = fetcher(
         api_url,
         {"Referer": "https://www.bilibili.com/"},
@@ -500,13 +500,17 @@ def _fetch_bilibili_view_detail(
                         retry_limit=0)
         raise _BilibiliDetailHTTPError(status)
     j = json.loads(raw.decode("utf-8"))
-    code = j.get("code")
+    code = j.get("code") if isinstance(j, dict) else None
+    if type(code) is not int or not -(2**31) <= code < 2**31:
+        raise ReferenceSourceError('detail', 'invalid_response')
+    if code in (-400, -404, 62002, 62004, 62012):
+        raise _BilibiliNotFoundError('detail', 'api_rejected', api_code=code)
     if code != 0:
-        if code in (-400, -403, -404, 62002, 62004, 62012):
-            raise _BilibiliNotFoundError(f"未找到该视频（code={code}: {j.get('message') or '稿件不存在或不可访问'}）")
-        raise RuntimeError(f"B站详情接口返回错误码 {code}: {j.get('message')}")
-    data = j.get("data") or {}
-    view = data.get("View") or {}
+        raise ReferenceSourceError('detail', 'api_rejected', api_code=code)
+    data = j.get("data")
+    view = data.get("View") if isinstance(data, dict) else None
+    if not isinstance(view, dict) or not view:
+        raise ReferenceSourceError('detail', 'invalid_response')
     tags = [str(t.get("tag_name") or "").strip() for t in (data.get("Tags") or []) if t.get("tag_name")][:10]
     pic = str(view.get("pic") or "").strip()
     if pic.startswith("//"):
@@ -811,7 +815,7 @@ def _discover_url_reference(
         )
         cover_rec = preview_images[0] if preview_images else None
         ref_id = f"ref_xhs_{re.sub(r'[^0-9A-Za-z_-]+', '_', note_id)[:24]}"
-        record = {
+        candidate_record = {
             "ref_id": ref_id,
             "kind": "video_candidate" if note_type == "video" else "image_gallery_post",
             "platform": "xiaohongshu",
@@ -831,34 +835,34 @@ def _discover_url_reference(
             "url": str(crawled.get("url") or safe_url),
             "created_at": _now_iso(),
         }
-        _save_research_record(ref_id, record)
+        _save_research_record(ref_id, candidate_record)
         relink = _relink_local_catalog([title, *tags[:4], desc[:60]])
-        can_analyze = bool(record["video_url"] or record["image_urls"])
+        can_analyze = bool(candidate_record["video_url"] or candidate_record["image_urls"])
         candidate_card: dict[str, Any] = {
             "ref_id": ref_id,
             "platform": "xiaohongshu",
             "note_id": note_id,
             "note_type": note_type,
             "title": title,
-            "duration_sec": record["duration_sec"],
-            "owner": record["owner"],
+            "duration_sec": candidate_record["duration_sec"],
+            "owner": candidate_record["owner"],
             "tags": tags[:6],
             "desc": desc[:120],
-            "url": record["url"],
+            "url": candidate_record["url"],
             "can_analyze_video": can_analyze,
         }
-        if record["cover_url"]:
-            candidate_card["cover_url"] = record["cover_url"]
+        if candidate_record["cover_url"]:
+            candidate_card["cover_url"] = candidate_record["cover_url"]
         if cover_rec:
             candidate_card["cover_ref_token"] = cover_rec["ref_token"]
-        kind_label = f"视频（{record['duration_sec']}s）" if note_type == "video" else f"图文笔记（{len(img_urls)} 图）"
+        kind_label = f"视频（{candidate_record['duration_sec']}s）" if note_type == "video" else f"图文笔记（{len(img_urls)} 图）"
         return {
             "stage": "discover",
             "mode": "url",
             "status": "matched_local_blueprint" if relink else "candidates_need_confirmation",
             "platform": "xiaohongshu",
             "canonical_title": title,
-            "summary": f"已抓取小红书{kind_label}《{title}》（作者：{record['owner'] or '未知'}，已缓存 {len(preview_images)} 张封面/参考图）。"
+            "summary": f"已抓取小红书{kind_label}《{title}》（作者：{candidate_record['owner'] or '未知'}，已缓存 {len(preview_images)} 张封面/参考图）。"
             + (f"正文摘要：{desc[:80]}" if desc else ""),
             "matched_local_blueprint": relink,
             "preview_images": preview_images,
@@ -977,20 +981,20 @@ def _discover_url_reference(
         page_num = _extract_bilibili_page_num(final_url)
         try:
             detail = _fetch_bilibili_view_detail(bvid or "", http_fetcher, page_num=page_num, aid=aid or "")
-        except _BilibiliNotFoundError as exc:
+        except _BilibiliNotFoundError:
             return {
                 "stage": "discover",
                 "mode": "url",
                 "status": "not_found",
                 "platform": "bilibili",
                 "source_url": safe_url,
-                "summary": f"未能读取到该 B 站视频（链接可能已失效、稿件已删除或受访问限制：{str(exc)[:80]}）。",
+                "summary": "未能读取到该 B 站视频，链接可能已失效、稿件已删除或受访问限制。",
                 "preview_images": [],
                 "video_candidates": [],
                 "requires_user_confirmation": False,
                 "next_action_rule": "请友好提醒用户核对链接是否有效（若是老 av 号可换 BV 链接），或直接上传本地参考视频片段。",
             }
-        except (_BilibiliDetailHTTPError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
+        except (ReferenceSourceError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as exc:
             record('discovery_source_unavailable', 'bilibili_detail', exc)
             return {
                 "stage": "discover",
@@ -998,7 +1002,7 @@ def _discover_url_reference(
                 "status": "fetch_error",
                 "platform": "bilibili",
                 "source_url": safe_url,
-                "summary": f"读取该 B 站视频元信息时出现网络或接口异常：{str(exc)[:80]}。",
+                "summary": (exc.public_message if isinstance(exc, ReferenceSourceError) else "暂时无法读取该 B 站视频信息") + "。",
                 "preview_images": [],
                 "video_candidates": [],
                 "requires_user_confirmation": False,
@@ -1019,7 +1023,7 @@ def _discover_url_reference(
                 cover_rec = preview_images[0]
 
         ref_id = f"ref_bv_{detail['bvid']}" + (f"_p{detail['page_num']}" if detail["page_num"] > 1 else "")
-        record = {
+        candidate_record = {
             "ref_id": ref_id,
             "kind": "video_candidate",
             "platform": "bilibili",
@@ -1027,7 +1031,7 @@ def _discover_url_reference(
             **detail,
             **({"cover_ref_token": cover_rec["ref_token"]} if cover_rec else {}),
         }
-        _save_research_record(ref_id, record)
+        _save_research_record(ref_id, candidate_record)
 
         relink = _relink_local_catalog([detail["title"], *detail["tags"][:4], detail["desc"][:60]])
         candidate_card = {
@@ -1217,7 +1221,7 @@ def _discover_url_reference(
             )
             cover_rec = preview_images[0] if preview_images else None
             ref_id = f"ref_dy_{aweme_id}"
-            record = {
+            candidate_record = {
                 "ref_id": ref_id,
                 "kind": "video_candidate" if note_type == "video" else "image_gallery_post",
                 "platform": "douyin",
@@ -1238,33 +1242,33 @@ def _discover_url_reference(
                 "url": str(dy_crawled.get("url") or safe_url),
                 "created_at": _now_iso(),
             }
-            _save_research_record(ref_id, record)
+            _save_research_record(ref_id, candidate_record)
             relink = _relink_local_catalog([title, music_hint, *tags[:4]])
-            can_analyze = bool(record["video_url"] or record["image_urls"])
+            can_analyze = bool(candidate_record["video_url"] or candidate_record["image_urls"])
             candidate_card = {
                 "ref_id": ref_id,
                 "platform": "douyin",
                 "aweme_id": aweme_id,
                 "note_type": note_type,
                 "title": title,
-                "duration_sec": record["duration_sec"],
-                "owner": record["owner"],
+                "duration_sec": candidate_record["duration_sec"],
+                "owner": candidate_record["owner"],
                 "tags": tags[:6],
-                "url": record["url"],
+                "url": candidate_record["url"],
                 "can_analyze_video": can_analyze,
             }
-            if record["cover_url"]:
-                candidate_card["cover_url"] = record["cover_url"]
+            if candidate_record["cover_url"]:
+                candidate_card["cover_url"] = candidate_record["cover_url"]
             if cover_rec:
                 candidate_card["cover_ref_token"] = cover_rec["ref_token"]
-            kind_label = f"视频（{record['duration_sec']}s）" if note_type == "video" else f"图文（{len(img_urls)} 图）"
+            kind_label = f"视频（{candidate_record['duration_sec']}s）" if note_type == "video" else f"图文（{len(img_urls)} 图）"
             return {
                 "stage": "discover",
                 "mode": "url",
                 "status": "matched_local_blueprint" if relink else "candidates_need_confirmation",
                 "platform": "douyin",
                 "canonical_title": title,
-                "summary": f"已抓取抖音{kind_label}《{title}》（作者：{record['owner'] or '未知'}）"
+                "summary": f"已抓取抖音{kind_label}《{title}》（作者：{candidate_record['owner'] or '未知'}）"
                 + (f"，配乐：{music_hint}" if music_hint else "")
                 + ("，已抓取封面图。" if cover_rec else "。"),
                 "original_audio_hint": music_hint,
@@ -1788,7 +1792,7 @@ def _run_stage1_search_once(
         def _safe_bili(bv_id: str) -> dict[str, Any] | None:
             try:
                 return _fetch_bilibili_view_detail(bv_id, fetch_fn, timeout=5)
-            except (_BilibiliDetailHTTPError, OSError, ValueError, KeyError, TypeError) as error:
+            except (ReferenceSourceError, OSError, ValueError, KeyError, TypeError) as error:
                 record('discovery_source_unavailable', 'reference_source', error)
                 # Fall back to native WBI search metadata if view/detail throttled
                 return dict(native_by_bv[bv_id]) if bv_id in native_by_bv else None
@@ -2609,7 +2613,7 @@ def discover_reference(
             def _followup_detail(bvid: str) -> dict[str, Any] | None:
                 try:
                     return _fetch_bilibili_view_detail(bvid, fetch_fn)
-                except (_BilibiliDetailHTTPError, OSError, ValueError, KeyError, TypeError) as error:
+                except (ReferenceSourceError, OSError, ValueError, KeyError, TypeError) as error:
                     record('discovery_source_unavailable', 'reference_source', error)
                     return None
 
@@ -2770,8 +2774,8 @@ def discover_reference(
                     check_wave()
                     try:
                         det = _fetch_bilibili_view_detail(bv, fetch_fn, timeout=5)
-                    except (OSError, ValueError, KeyError, TypeError, HTTPException) as error:
-                        record("discovery_source_unavailable", "reference_source", error)
+                    except (ReferenceSourceError, OSError, ValueError, KeyError, TypeError, HTTPException) as error:
+                        record("discovery_source_unavailable", "bilibili_detail", error)
                         det = dict(h)
                     if det and det.get("title") and det.get("pic"):
                         rel = _candidate_relevance_score(fallback_kw, canonical_title, aliases, det, set())
