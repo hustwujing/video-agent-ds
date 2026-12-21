@@ -1451,7 +1451,7 @@ class Tools:
                   for item in items if isinstance(item,dict)}
         remaining=[shot['shot_id'] for shot in state.get('video_shots',[])
                    if shot.get('shot_state')=='generate' and not cls.compiled_script(shot) and shot.get('shot_id') not in incoming]
-        if prior_calls>=1 and len(items)==1 and remaining:
+        if batch_size > 1 and prior_calls >= 1 and len(items) == 1 and remaining:
             raise ValueError(f'本轮还有多个镜头缺少剧本，请按每批最多 {batch_size} 个镜头提交同一个 script items 列表；最后一批可为单镜：'+', '.join(remaining))
 
     @staticmethod

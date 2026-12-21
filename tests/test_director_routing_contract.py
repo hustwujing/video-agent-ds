@@ -27,6 +27,21 @@ class DirectorRouting(unittest.TestCase):
         self.assertNotIn('unsafe-user-input', reason)
         self.assertNotIn('private-value', reason)
 
+    def test_script_batch_policy_matches_guard(self):
+        state = {'video_shots': [{'shot_id': 'next', 'shot_state': 'generate'}]}
+        single = {'items': [{'shot_id': 'current'}]}
+        for limit in (1, 2, 7, 30):
+            with self.subTest(limit=limit), patch.dict(os.environ, XIAOBAI_DSH_SCRIPT_PATCH_BATCH_SIZE=str(limit)):
+                self.assertIn(f'每批最多 {limit} 个镜头', runtime.director_policy())
+                with self.assertRaisesRegex(ValueError, f'最多包含 {limit}'):
+                    tools.Tools.require_script_batch(state, {'items': [{}] * (limit + 1)}, 0, limit)
+                if limit == 1:
+                    tools.Tools.require_script_batch(state, single, 1, limit)
+                else:
+                    with self.assertRaisesRegex(ValueError, '多个镜头'):
+                        tools.Tools.require_script_batch(state, single, 1, limit)
+                tools.Tools.require_script_batch({}, single, 1, limit)
+
     def test_loaded_prompt_and_live_tool_contracts(self):
         with tempfile.TemporaryDirectory(dir='/tmp') as tmp:
             root = Path(tmp)
@@ -47,7 +62,7 @@ class DirectorRouting(unittest.TestCase):
                 with client.makefile('rb') as reader:
                     registered = json.loads(reader.readline(mcp.LIMIT))['result']['tools']
         guide = (ROOT / 'dsh-worker/director.md').read_text()
-        self.assertEqual(loaded, runtime.POLICY + '\n' + tools.template_original.policy() + '\n' + guide)
+        self.assertEqual(loaded, runtime.director_policy() + '\n' + tools.template_original.policy() + '\n' + guide)
         self.assertEqual('deliver_original' in tools.BY_NAME, tools.template_original.enabled())
         self.assertEqual('original_blueprint_id' in tools.BY_NAME['ask_user']['properties'], tools.template_original.enabled())
         self.assertIn('沿用 refresh_spec 的 gate_type、media_modality、selection_mode、run_id', loaded)

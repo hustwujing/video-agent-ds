@@ -129,7 +129,7 @@ class V3DistributedAdaptation(unittest.TestCase):
              patch('shared.provider.submit_and_wait',return_value={'ok':True}) as submit:
             result=executor._submit_media(command,'shot_01','primary',executor.default_updream_runner)
         self.assertTrue(result['ok']);submit.assert_called_once_with(
-            command,'shot_01','primary',executor.default_updream_runner,continuation=None,take_input=None,unchanged=False)
+            command,'shot_01','primary',executor.default_updream_runner,continuation=None,take_input=None,unchanged=False,duplicate=False)
         pending={'code':'PROVIDER_PENDING','data':{'task_id':'task-existing'}}
         collecting={'code':'COLLECTION_FAILED','data':{'task_id':'task-existing'}}
         self.assertEqual(executor._durable_pending_task(pending),'task-existing')
