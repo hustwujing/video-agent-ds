@@ -253,9 +253,14 @@ def _invoke(kind: str, payload: dict, send: Callable[[str | None], Any]):
             messages={'vision_timeout':'视频审片等待模型结果超时','vision_unavailable':'视频审片服务尚未配置',
                       'vision_access_denied':'视频审片服务拒绝访问','vision_model_unavailable':'视频审片模型暂不可用',
                       'vision_busy':'视频审片服务繁忙'}
+            message = messages.get(failure.code,'视频审片原请求未返回可确认的完整结果')
+            guidance = '已保留原请求编号，停止自动重试；请先核对原请求'
+            status = getattr(error, 'http_status', None)
+            if type(status) is int and 100 <= status <= 599:
+                message = f'{message}（HTTP {status}）'
+                guidance = '请提供排查编号以核对原请求，未自动重发或切换模型'
             failure=Failure(failure.code.replace('vision_','video_review_',1),
-                messages.get(failure.code,'视频审片原请求未返回可确认的完整结果'),'video_review',
-                '已保留原请求编号，停止自动重试；请先核对原请求',False,failure.side_effect_state)
+                message,'video_review',guidance,False,failure.side_effect_state)
         if kind=='video_review':
             obs.event('video_review.request_failed',level=logging.ERROR,job_id=job_id,request_key=request_key,
                       error_code=failure.code,error_phase=failure.phase,reason=failure.code,

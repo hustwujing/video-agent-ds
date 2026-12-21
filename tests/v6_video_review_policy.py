@@ -67,7 +67,7 @@ EXPECTED_ERRORS.update({
     fault('schema_drift','schema_validation','unknown_comment_drift',1,data={'failed_attempt':1})],
 })
 
-for status in (500,502):
+for status in (400,500,502):
  EXPECTED_ERRORS[f'test_actual_https_{status}_keeps_unknown_occupancy']=[
     fault('vision_request_failed','image_analysis','https_unknown_status',2,
           events={'vision.headers':{'status':status},'vision.end':{'response_bytes':0}}),

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1369,
-  "total_cases": 1430,
+  "new_cases": 1370,
+  "total_cases": 1431,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -46044,6 +46044,103 @@
           "execution"
         ],
         "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-032",
+      "title": "actual https 400 keeps unknown occupancy",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_actual_https_400_keeps_unknown_occupancy",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "vision_request_failed",
+            "phase": "image_analysis",
+            "injection_point": "https_unknown_status",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "vision.headers": {
+                "status": 400
+              },
+              "vision.end": {
+                "response_bytes": 0
+              }
+            }
+          },
+          {
+            "code": "video_review_request_failed",
+            "phase": "video_review",
+            "injection_point": "https_unknown_status",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "video_review.request_failed": {
+                "used": 1,
+                "limit": 1
+              },
+              "tool.end": {
+                "failed_attempt": 1
+              }
+            }
+          },
+          {
+            "code": "video_review_unknown",
+            "phase": "video_review",
+            "injection_point": "unknown_replay",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "video_review.request_rejected": {
+                "used": 1,
+                "limit": 1
+              },
+              "tool.end": {
+                "failed_attempt": 1
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

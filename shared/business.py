@@ -145,6 +145,10 @@ def _forward_child_line(raw,operation,job=None,*,progress=None):
         allowed={"item_id","media_kind","provider_job_id","sandbox_id","status","error_code","duration_ms","attempt_age_ms","reason","current","limit","vision_request_id","vision_model","phase","previous_phase","previous_phase_ms","phase_durations_ms","first_signal_ms","first_content_ms","response_bytes","reasoning_chars","output_chars","gateway_request_id","outcome","elapsed_ms","error_type","frames"}
         allowed.update({'request_key','provider_node_id','provider_project_id','tier','errno','timeout_seconds','exit_code','upstream_error_code',
                         'error_phase','side_effect_state'})
+        if entry['event'] in ('vision.headers','vision.end'):
+            for field in ('request_bytes','max_output_tokens'):
+                if type(entry.get(field)) is int and 0 <= entry[field] <= 2**63-1:
+                    allowed.add(field)
         if entry.get('finish_reason') in {'length','stop','content_filter','tool_calls'}:
             allowed.add('finish_reason')
         from .error_diagnostics import safe_diagnostic

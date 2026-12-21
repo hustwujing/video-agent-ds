@@ -1,5 +1,6 @@
 """Stream vision phase evidence without storing prompts, images or reasoning text."""
 import base64
+from dataclasses import replace
 from contextlib import closing
 from http.client import HTTPSConnection, HTTPException
 import json
@@ -30,6 +31,15 @@ def _number(raw):
     try:result=int(raw)
     except (TypeError,ValueError):return None
     return result if 0<=result<=10**16 else None
+
+
+def _http_error(failure, status):
+    """Only the response status crosses this boundary. Never consume the error body."""
+    if type(status) is not int or not 100 <= status <= 599:
+        return OperationError(failure)
+    error = OperationError(replace(failure, message=f'{failure.message}（HTTP {status}）'))
+    error.http_status = status
+    return error
 
 
 class Progress:
@@ -238,7 +248,7 @@ def responses(body,*,timeout=None,request_id=None):
                         obs.event('vision.headers',status=response.status,error_code=failure.code,error_phase=failure.phase,
                                   side_effect_state=failure.side_effect_state,reason=failure.code,
                                   elapsed_ms=round((monotonic()-started)*1000))
-                        raise OperationError(failure)
+                        raise _http_error(failure,response.status)
                     probe.phase='read'
                     result=_read_bounded(response,client,deadline,probe)
             decoded=probe.require(probe.decode(result),dict,'root')
@@ -303,6 +313,7 @@ def _complete(preview,question,*,messages=None,model=None,max_tokens=None,timeou
                         payload['thinking'] = thinking
                     for part in json.JSONEncoder(ensure_ascii=False).iterencode(payload):request.write(part.encode())
                 size=request.tell();request.seek(0)
+                tracker.meta.update(request_bytes=size, max_output_tokens=tokens)
                 client=None
                 for connect_attempt in range(value('VISION_CONNECT_RETRIES')+1):
                     candidate=HTTPSConnection(host,timeout=timeout)
@@ -343,7 +354,7 @@ def _complete(preview,question,*,messages=None,model=None,max_tokens=None,timeou
                         obs.event('vision.headers',status=response.status,elapsed_ms=round((monotonic()-tracker.start)*1000),
                                   **({'error_code':failure.code,'error_phase':failure.phase,'side_effect_state':failure.side_effect_state,
                                       'reason':failure.code} if failure else {}),**tracker.meta)
-                        if failure:raise OperationError(failure)
+                        if failure:raise _http_error(failure,response.status)
                         media=(response.getheader('Content-Type') or '').split(';',1)[0].strip().lower()
                         tracker.meta['response_mode']='sse' if media=='text/event-stream' else 'json'
                         if media=='text/event-stream':

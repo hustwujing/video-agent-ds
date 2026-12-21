@@ -203,8 +203,10 @@ class VideoReviewRequests(unittest.TestCase):
             with self.assertRaises(OperationError) as raised:
                 self.call('video_review.complete',self.send,point='https_unknown_status')
             self.assertEqual(raised.exception.failure.code,'video_review_request_failed')
+            self.assertIn(f'HTTP {status}',raised.exception.failure.message)
             self.assertEqual(raised.exception.failure.side_effect_state,'unknown')
             original=self.rows()[0];self.assertEqual(original['state'],'unknown')
+            self.assertIn(f'HTTP {status}',db.decode(original['error'])['message'])
             with self.assertRaises(OperationError):
                 self.call('video_review.complete',self.send,point='unknown_replay')
             self.assertEqual(self.rows()[0]['request_key'],original['request_key'])
@@ -212,6 +214,8 @@ class VideoReviewRequests(unittest.TestCase):
                 cur.execute("SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_pending) WHERE state='unknown' LIMIT 2")
                 self.assertEqual(len(cur.fetchall()),1)
             self.expected_rows=self.expected_posts=1
+
+    def test_actual_https_400_keeps_unknown_occupancy(self):self.http_unknown(400)
 
     def test_actual_https_500_keeps_unknown_occupancy(self):self.http_unknown(500)
 

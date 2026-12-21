@@ -189,6 +189,8 @@ class Streaming(unittest.TestCase):
                 with self.subTest(responses=responses,status=status):
                     failure,_,logs=self.call({'status':status,'parts':[b'PRIVATE_UPSTREAM_RESPONSE']},responses=responses)
                     effect='none' if status in {401,403,404,429} else 'unknown'
+                    self.assertIn(f'HTTP {status}',failure.message)
+                    self.assertNotIn('PRIVATE_UPSTREAM_RESPONSE',failure.message)
                     self.assertEqual(failure.side_effect_state,effect)
                     if effect=='unknown':self.assertFalse(failure.retryable)
                     self.assertEqual(self.server.requests,1)
@@ -201,6 +203,22 @@ class Streaming(unittest.TestCase):
                         self.assertEqual(row['side_effect_state'],effect)
                         self.assertEqual(row['reason'],failure.code)
                     self.assertNotIn('PRIVATE_UPSTREAM_RESPONSE',json.dumps(logs))
+
+    def test_http_error_forwards_only_bounded_request_sizes(self):
+        from shared import business
+        _, _, logs = self.call({'status':400,'parts':[b'private']},chat={'max_tokens':512})
+        for row in (item for item in logs if item['event'] in ('vision.headers','vision.end')):
+            row = dict(row,service='edit-cli')
+            self.assertGreater(row['request_bytes'],0)
+            self.assertEqual(row['max_output_tokens'],512)
+            with patch.object(business.obs,'event') as emit:
+                business._forward_child_line(json.dumps(row),'video-read')
+                self.assertEqual(emit.call_args.kwargs['request_bytes'],row['request_bytes'])
+                self.assertEqual(emit.call_args.kwargs['max_output_tokens'],512)
+                bad = dict(row,request_bytes='private',max_output_tokens=True)
+                business._forward_child_line(json.dumps(bad),'video-read')
+                self.assertNotIn('request_bytes',emit.call_args.kwargs)
+                self.assertNotIn('max_output_tokens',emit.call_args.kwargs)
 
     def test_known_rejection_is_not_lost_to_slow_error_body(self):
         for responses in (False,True):
