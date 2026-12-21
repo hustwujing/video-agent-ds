@@ -68,32 +68,73 @@ def connection(url, deadline):
         raise transfer_error("transfer_connection_failed", "远端文件传输连接失败", True) from error
 
 
-def download(url, dest, limit):
+def public_peer(address):
+    """Only canonical public socket addresses may cross the logging boundary."""
+    if not isinstance(address, str) or len(address) > 45 or '%' in address:
+        return None
+    try:
+        ip = ipaddress.ip_address(address)
+    except ValueError:
+        return None
+    if not ip.is_global or ip.is_multicast or ip.is_reserved or ip.is_loopback:
+        return None
+    return str(ip)
+
+
+def download(url, dest, limit, *, progress=None):
+    """Optional per-call timings and public peer address for the latest hop."""
     deadline = monotonic() + TRANSFER_SECONDS
-    for _ in range(value("TRANSFER_MAX_REDIRECTS") + 1):
+    if progress is None:
+        progress = {}
+    for redirect in range(value("TRANSFER_MAX_REDIRECTS") + 1):
+        hop = monotonic()
+        progress.clear()
+        progress.update(phase='resolve', redirects=redirect, received_bytes=0)
         with connection(url, deadline) as (client, path), connection_deadline(client, deadline) as observed:
+            progress.update(phase='connect_send', resolve_ms=round((monotonic() - hop) * 1000))
             client.request("GET", path, headers={"Accept-Encoding": "identity"})
+            progress.update(phase='headers', sent_ms=round((monotonic() - hop) * 1000))
+            try:
+                peer = public_peer(client.sock.getpeername()[0])
+            except (AttributeError, OSError, IndexError, TypeError):
+                peer = None
+            if peer:
+                progress['peer_ip'] = peer
             with client.getresponse() as response:
                 observed[0] = response
+                # A deadline shutdown can look like end-of-headers or EOF.
+                # Keep the blocking phase until the read is confirmed in time.
+                remaining(deadline)
+                progress.update(phase='response', http_status=response.status,
+                                headers_ms=round((monotonic() - hop) * 1000))
                 if response.status in (301, 302, 303, 307, 308) and response.getheader("Location"):
                     url = urljoin(url, response.getheader("Location"))
                     continue
                 if response.status != 200:
                     raise transfer_error("transfer_source_rejected", f"远端下载返回 HTTP {response.status}")
                 length = response.length
+                if length is not None:
+                    progress['expected_bytes'] = length
                 if length is not None and length > limit:
                     raise transfer_error("transfer_too_large", "远端文件超出上传大小限制")
                 size = 0
+                progress['phase'] = 'file'
                 with dest.open("wb") as out:
                     while True:
+                        progress['phase'] = 'body'
                         remaining(deadline)
                         block = response.read1(CHUNK)
                         if not block:
+                            remaining(deadline)
                             break
+                        if not size:
+                            progress['first_byte_ms'] = round((monotonic() - hop) * 1000)
                         size += len(block)
+                        progress.update(phase='file', received_bytes=size)
                         if size > limit:
                             raise transfer_error("transfer_too_large", "远端文件超出上传大小限制")
                         out.write(block)
+                progress['phase'] = 'verify'
                 if length is not None and size != length:
                     raise transfer_error("transfer_incomplete", "远端下载提前结束", True)
                 return size

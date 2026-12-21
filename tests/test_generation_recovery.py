@@ -155,6 +155,88 @@ class ArtifactDownload(unittest.TestCase):
             executor._download_url(self.dest.as_uri(), self.dest)
         self.assertEqual(self.dest.read_bytes(), b'old')
 
+    def test_invalid_download_child_emits_safe_event_at_info(self):
+        import json
+        import os
+        import subprocess
+        root = Path(__file__).resolve().parents[1]
+        env = dict(os.environ, XIAOBAI_SERVICE='edit-cli', XIAOBAI_LOG_LEVEL='INFO',
+                   PYTHONPATH=str(root) + os.pathsep + str(root / 'experiments/video-agent'))
+        child = """
+from pathlib import Path
+from core import executor
+try:
+    executor._download_url('http://fixture.invalid/private?token=SECRET', Path('test.png'))
+except executor.ArtifactDownloadError:
+    pass
+else:
+    raise AssertionError('insecure transfer unexpectedly accepted')
+"""
+        result = subprocess.run([sys.executable, '-c', child], cwd=self.root, env=env,
+                                timeout=15, check=True, capture_output=True, text=True)
+        rows = [json.loads(line) for line in result.stderr.splitlines() if line.startswith('{')]
+        event, = [row for row in rows if row.get('event') == 'generation.download_failed']
+        self.assertEqual(event['service'], 'edit-cli')
+        self.assertEqual(event['error_code'], 'invalid_transfer_url')
+        self.assertEqual(event['received_bytes'], 0)
+        self.assertNotIn('SECRET', result.stderr)
+        self.assertEqual(list(self.root.iterdir()), [self.dest])
+
+    def test_download_completed_reports_rate_and_only_public_peers(self):
+        import json
+        from generation_download_fixture import artifact
+        from shared import business, telemetry, transfers
+        with artifact(b'new') as url, patch.object(telemetry, 'event') as event:
+            executor._download_url(url, self.dest)
+            name, = event.call_args.args
+            self.assertEqual(name, 'generation.download_completed')
+            entry = dict(event.call_args.kwargs, event=name, service='edit-cli')
+            self.assertNotIn('peer_ip', entry)
+            self.assertNotIn('fixture-private', str(entry))
+            self.assertEqual(entry['bytes_per_second'], 3000 // entry['duration_ms'])
+            timings = [entry[key] for key in ('resolve_ms', 'sent_ms', 'headers_ms', 'first_byte_ms')]
+            self.assertEqual(timings, sorted(timings))
+            self.assertEqual(entry['expected_bytes'], entry['received_bytes'])
+            for ip in ('127.0.0.1', '10.1.1.2', 'fe80::1%private', 'private.invalid', ['bad'], '8.8.8.8'):
+                event.reset_mock()
+                row = dict(entry, peer_ip=ip, collection_retries=99, url='PRIVATE')
+                business._forward_child_line(json.dumps(row), 'run-generation', {'collection_retries': 2})
+                event.assert_called_once()
+                fields = event.call_args.kwargs
+                self.assertEqual(fields.get('peer_ip'), ip if ip == '8.8.8.8' else None)
+                self.assertEqual(fields['collection_retries'], 2)
+                self.assertNotIn('PRIVATE', str(fields))
+                self.assertNotIn('error_code', fields)
+            self.assertIsNone(transfers.public_peer('::1'))
+
+    def test_download_diagnostics_survive_child_boundary_without_urls(self):
+        from generation_download_fixture import artifact
+        from shared import business, telemetry, transfers
+        import json
+        for mode, phase in [('headers', 'headers'), ('slow', 'body'), ('short', 'verify')]:
+            with self.subTest(mode=mode), artifact(b'x' * 100, mode=mode) as url, \
+                    patch.object(transfers, 'TRANSFER_SECONDS', .2), patch.object(telemetry, 'event') as event:
+                with self.assertRaises(executor.ArtifactDownloadError):
+                    executor._download_url(url, self.dest)
+                name, = event.call_args.args
+                entry = dict(event.call_args.kwargs, service='edit-cli', event=name)
+                self.assertNotIn('fixture-private', str(entry))
+                entry.update(url=url, job_id='untrusted', redirects=True, duration_ms=-1)
+                event.reset_mock()
+                business._forward_child_line(json.dumps(entry), 'run-generation')
+                event.assert_called_once()
+                fields = event.call_args.kwargs
+                self.assertEqual(fields['transport_phase'], phase)
+                self.assertNotIn('fixture-private', str(fields))
+                self.assertFalse({'job_id', 'duration_ms', 'redirects'} & fields.keys())
+                if mode == 'slow':
+                    self.assertEqual(fields['http_status'], 200)
+                    self.assertEqual(fields['expected_bytes'], 100)
+                    self.assertTrue(0 < fields['received_bytes'] < 100)
+                if mode == 'headers':
+                    self.assertEqual(fields['received_bytes'], 0)
+                self.assertEqual(self.dest.read_bytes(), b'old')
+
     def test_bounded_download_and_atomic_replacement(self):
         import time
         from shared import transfers

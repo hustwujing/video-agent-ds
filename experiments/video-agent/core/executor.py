@@ -343,15 +343,30 @@ def _download_url(url: str, dst: Path) -> Path:
     dst.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=dst.parent, prefix='.generation-', suffix='.part', delete=False) as file:
         tmp = Path(file.name)
+    from shared.error_diagnostics import report
+    from time import monotonic
+    started = monotonic()
+    progress = {}
+
+    def record_download(code=None):
+        elapsed = max(1, round((monotonic() - started) * 1000))
+        rate = progress.get('received_bytes', 0) * 1000 // elapsed
+        report('generation.download_failed' if code else 'generation.download_completed',
+               level=40 if code else 20, duration_ms=elapsed, bytes_per_second=rate,
+               **({'error_code': code} if code else {}), **progress)
+
     try:
-        if not transfers.download(url, tmp, configured('MAX_UPLOAD_BYTES')):
+        if not transfers.download(url, tmp, configured('MAX_UPLOAD_BYTES'), progress=progress):
             raise ValueError('生成产物为空')
+        progress['phase'] = 'publish'
         os.replace(tmp, dst)
+        record_download()
         return dst
     except Exception as error:
         code = error.failure.code if isinstance(error, OperationError) else 'artifact_unavailable'
         if isinstance(error, TimeoutError):
             code = 'transfer_timeout'
+        record_download(code)
         raise ArtifactDownloadError(code) from None
     finally:
         tmp.unlink(missing_ok=True)

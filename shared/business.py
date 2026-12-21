@@ -41,6 +41,31 @@ def _forward_child_line(raw,operation,job=None,*,progress=None):
         return
     if not isinstance(entry, dict) or entry.get("service") != "edit-cli":
         return
+    if entry.get('event') in ('generation.download_failed', 'generation.download_completed'):
+        from .transfers import public_peer
+        from .errors import artifact_download_error
+        phase = entry.get('phase')
+        if phase not in ('resolve', 'connect_send', 'headers', 'response', 'body', 'file', 'verify', 'publish'):
+            return
+        metrics = ('duration_ms', 'received_bytes', 'expected_bytes', 'redirects', 'bytes_per_second',
+                   'resolve_ms', 'sent_ms', 'headers_ms', 'first_byte_ms')
+        numbers = {key: entry[key] for key in metrics
+                   if type(entry.get(key)) is int and 0 <= entry[key] <= 2**63-1}
+        if type(entry.get('http_status')) is int and 100 <= entry['http_status'] <= 599:
+            numbers['http_status'] = entry['http_status']
+        peer = public_peer(entry.get('peer_ip'))
+        fields = dict(numbers, transport_phase=phase)
+        if peer:
+            fields['peer_ip'] = peer
+        if job and type(job.get('collection_retries')) is int:
+            fields['collection_retries'] = job['collection_retries']
+        if entry['event'] == 'generation.download_failed':
+            code = artifact_download_error(None, entry.get('error_code'))['data']['cause']
+            obs.event('generation.download_failed', level=logging.ERROR, error_phase='collection',
+                      error_code=code, **fields)
+        elif phase == 'publish' and numbers.get('http_status') == 200 and numbers.get('received_bytes'):
+            obs.event('generation.download_completed', **fields)
+        return
     if entry.get('event') == 'generation.image_worker_failed':
         # The child already restricts exception chains to three exceptions and
         # eight stack sites, with credentials and URLs removed. Keep the safe

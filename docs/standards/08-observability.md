@@ -286,3 +286,7 @@ director.append.unknown 记录子输入和父轮次、错误码、阶段、零�
 进入对话事件前，导演消息统一排除控制字段、内部观察标签和授权校验旁注。保留用户要做的选择、范围、费用、实际结果、可操作的提示和受保护的交付链接。不能按具体会话、单句回复或题材拦截，也不能屏蔽用户正常讨论技术主题。消息格式化不改动已提交的历史、审批记录、供应商任务或调用次数。
 
 沙箱 DeepSeek 未成功退出时，执行器与宿主两端按有限集合过滤 finish_reason、native_reason 和 native_error_code。逐次执行清空前次诊断，禁止记录原生错误正文、自由标识或凭证，未知类别统一为 unclassified。诊断仅供排障，不改变既有任务状态与自动重试判定。见[执行诊断](../../deploy/SANDBOX_AGENT_ONLY.md)。
+
+### 生成产物下载诊断
+
+生成 CLI 每次下载只上报一条结果。文件原子替换后发出 generation.download_completed，下载异常发出 generation.download_failed。Media Worker 按白名单转发。采集阶段限定为 resolve、connect_send、headers、response、body、file、verify、publish。每次重定向清除上一跳状态。仅记录经验证的公网对端 IP、阶段、错误码、耗时、速率、重定向次数、HTTP 状态和字节数。回收次数只取自宿主任务。缺失长度表示远端未提供可用长度。禁止转发签名链接、正文、异常文本或子进程指定的任务身份。一次下载失败不能推断生成失败，任务终态以原任务回执和媒体发布结果为准。

@@ -73,3 +73,11 @@
 原沙箱观察曾发生两次 HTTP/2 写请求头时 TLS EOF。任务随后交付，脚本错误数为零，RM-SANDBOX-TOOLS-002 此次严格失败。日志仍保留 WriteError 与阶段，摘要原先只消费显式 boundary。本版从原始结构化日志提取允许的异常类型与数字信息。未确认具体断连方，不能据此宣称上游故障或连接池根因。
 
 上线前清空在途任务、备份配置，校验 schema 和 Nginx，同时更新两台 Media Worker。SANDBOX_SDK_KEEPALIVE_SECONDS 默认 3 秒，旧版 SDK 默认 300 秒。核对两进程 E2B_KEEPALIVE_EXPIRY、服务健康、连接活跃与空闲后的实际复用、原任务重入和全流程验收。空闲连接减少可能增加新 TLS 握手，SDK 连接数上限、调度槽、超时、重试及创建账本不变。回退可在两进程统一设置 XIAOBAI_SANDBOX_SDK_KEEPALIVE_SECONDS=300 后重启，或整体恢复旧版本与配置。无需数据库或前端变更。
+
+## 生成文件下载
+
+生成 CLI 与两端共享模块同版本发布，滚动更新 Media Worker。API 链接下载继续使用原三参数接口。无配置、SQL、索引或队列迁移。回滚时保留原供应商任务与回收计数，恢复前一版本文件并滚动更新受影响服务。
+
+在隔离环境验证响应头等待、慢响应体、文件短读、无效链接、原文件原子替换和只回收原任务。检查 generation.download_failed 的 transport_phase、received_bytes、expected_bytes、http_status 及 duration_ms，敏感字段必须缺席。connect_send 包括建立连接、TLS 和发送请求，仅凭该阶段无法断言故障归属。总期限中断可能导致套接字读到 EOF，记录阶段前须核对期限。线上禁止主动重发付费任务验证。
+
+成功下载按 generation.download_completed 检查。peer_ip 取自实际连接，仅接受公网地址。resolve_ms、sent_ms、headers_ms、first_byte_ms 为最后一跳从开始至完成地址解析、发出请求、收到响应头和读到第一块正文的累计毫秒，缺失表示该步骤未完成或无法取值。duration_ms 包含重定向及落盘耗时，bytes_per_second 为本次收到的最终响应体字节数除以总耗时，按至少 1 毫秒计算。collection_retries 对应媒体任务已使用的回收次数。下载成功只确认文件落盘，最终交付仍需检查任务发布结果。不得根据日志重新生成。
