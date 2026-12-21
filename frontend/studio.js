@@ -3041,6 +3041,12 @@ function applyStudioEvent(tab, event, batch = null) {
         }
         if (row.source === "approval" && row.status === "approved") {
           const submission = tab.generationSubmissions.get(row.id);
+          // A restored receipt can precede the terminal event by a page.
+          // Keep the link without creating a waiting card or restarting work.
+          if (!submission) {
+            const receipt = tab.history.find(item => item.kind === "receipt" && item.approvalId === row.id && item.confirmed);
+            if (receipt) tab.generationReceipts.set(event.turn_id, {id: row.id, receiptId: receipt.id, restored: true});
+          }
           if (submission) {
             tab.generationReceipts.set(event.turn_id, submission);
             submission.message = "已确认，等待提交";
@@ -3096,9 +3102,14 @@ function applyStudioEvent(tab, event, batch = null) {
       tab.pendingTurns.delete(event.turn_id);
       tab.followupWaits.delete(event.turn_id);
       const submission = tab.generationReceipts.get(event.turn_id);
+      if (submission?.restored && event.kind !== "turn.completed") {
+        submission.title = "提交生成任务";
+        tab.generationSubmissions.set(submission.id, submission);
+      }
       if (submission && tab.generationSubmissions.has(submission.id)) {
         submission.finished = true;
-        submission.message = event.kind === "turn.completed" ? "尚未创建生成任务" : "生成任务未能提交";
+        submission.message = event.kind === "turn.completed" ? "尚未创建生成任务" :
+          describeFailure(row.error, row.text || (event.kind === "turn.cancelled" ? "提交已取消" : "生成任务未能提交"));
       }
       if (tab.runningTurn === event.turn_id) tab.runningTurn = null;
       if (!tab.runningTurn) { tab.turnStage=null; tab.turnStageAt=null; tab.turnStageKey=null; tab.turnStageDone=false; }
@@ -3141,7 +3152,7 @@ function applyStudioEvent(tab, event, batch = null) {
     case "approval.required":
       if(row._approval_status && row._approval_status!=='pending') {
         clearMediaGateSettings(tab, row.id);
-        tab.history.push({kind:'receipt',id,title:row.summary,confirmed:['approved','consumed'].includes(row._approval_status),summary:['invalidated','declined'].includes(row._approval_status)?'这份确认已结束':'这份确认已处理'});break;
+        tab.history.push({kind:'receipt',id,approvalId:row.id,title:row.summary,confirmed:['approved','consumed'].includes(row._approval_status),summary:['invalidated','declined'].includes(row._approval_status)?'这份确认已结束':'这份确认已处理'});break;
       }
       if (tab.pendingGates.some((gate) => gate.id === row.id)) break;
       tab.approvalOrigins.set(row.id, originMessageId(tab, event.turn_id));
@@ -3178,7 +3189,10 @@ function applyStudioEvent(tab, event, batch = null) {
     }
     case "job.queued": {
       const submission = row.kind === "run_generation" && tab.generationReceipts.get(event.turn_id);
-      if (submission) tab.generationSubmissions.delete(submission.id);
+      if (submission) {
+        tab.generationSubmissions.delete(submission.id);
+        tab.generationReceipts.delete(event.turn_id);
+      }
       tab.jobOrigins.set(row.job_id, originMessageId(tab, event.turn_id));
       tab.jobs.set(row.job_id, {job_id: row.job_id, status: "queued",queued_at:row.queued_at, phase: submission?.title === "生成参考图"
                                 ? submission.title : row.title || mediaLabel(row.kind),
@@ -3293,8 +3307,13 @@ function applyStudioEvent(tab, event, batch = null) {
     case "job.failed": {
       const liveJob = tab.jobs.get(row.job_id);
       tab.jobs.delete(row.job_id);
-      const failure = event.kind === "job.failed"
-        ? describeFailure(row.result?.error, row.result?.message || "任务未完成") : null;
+      const failed = event.kind === "job.failed";
+      const cancelled = event.kind === "job.cancelled";
+      const primary = failed || cancelled ? row.result?.error : null;
+      const publication = failed || cancelled ? row.result?.publication_error : null;
+      const reason = primary || failed ? describeFailure(primary, row.result?.message || "任务未完成") : null;
+      const extra = publication && describeFailure(publication, "");
+      const failure = [reason, extra && extra !== reason ? "产物发布异常 · " + extra : null].filter(Boolean).join(" · ");
       if (row.kind === "video_read" && row.result?.verdict) {
         const review = JSON.stringify([row.run_id, row.result.source, row.result.shot_id, row.result.mode]);
         tab.completedReviews.set(row.job_id, review);
@@ -3310,7 +3329,7 @@ function applyStudioEvent(tab, event, batch = null) {
       if (items.length || failure || row.result?.execution_report || !(row.kind === "video_read" && row.result?.verdict)) {
         const trial = row.kind === "run_generation" && row.result?.phase === "smoke";
         const needsInput = event.kind === 'job.completed' && row.kind === 'reference_analyze' && row.result?.a2a_state === 'input-required';
-        const status = failure ? "任务失败" : event.kind === "job.cancelled" ? "已取消" : needsInput ? '需要补充素材' : "已完成";
+        const status = failed ? "任务失败" : cancelled ? "已取消" : needsInput ? '需要补充素材' : "已完成";
         const discoveryNotice = event.kind === "job.completed" && ['reference_discover','image_search'].includes(row.kind)
           && row.result?.partial_result === true && typeof row.result.user_message === 'string'
           ? row.result.user_message.slice(0,1200) : null;

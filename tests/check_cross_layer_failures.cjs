@@ -38,6 +38,40 @@ const {chromium}=require('playwright');
    }
   }
   assert.deepEqual(writes,[]);
+  const primary={message:'处理环境创建失败',guidance:'请核对原任务',reference:'primary-ref',raw:'PRIVATE'};
+  const secondary={message:'产物归档冲突',guidance:'请核对工作区',reference:'publish-ref'};
+  const scenario=[
+   ['job.failed',{job_id:'dual',kind:'agent_edit',result:{error:primary,publication_error:secondary}}],
+   ['job.cancelled',{job_id:'stop',kind:'agent_edit',result:{message:'任务已取消',error:primary,publication_error:secondary}}],
+   ['job.failed',{job_id:'single',kind:'agent_edit',result:{error:secondary,publication_error:secondary}}],
+   ['approval.required',{id:'gate',phase:'smoke',summary:'确认试拍'}],
+   ['approval.decided',{id:'gate',status:'approved'}],
+   ['turn.queued',{id:'gate',source:'approval',status:'approved'}],
+   ['turn.failed',{error:primary}],
+  ].map(([kind,payload],i)=>({kind,payload,seq:events.length+i+1,turn_id:i>=5?'approved':'original'}));
+  await page.evaluate(rows=>{
+   for(const row of rows)applyStudioEvent(activeTab(),row);
+   renderChatStream();
+  },scenario);
+  for(const replay of [false,true]){
+   if(replay){
+    scenario[3].payload._approval_status='consumed';
+    scenario[5].payload._turn_status='failed';
+    events.push(...scenario);
+    await page.reload();
+   }
+   for(const id of ['dual','stop','single']){
+    const text=await page.locator('[data-job-card="'+id+'"]').innerText();
+    assert.equal(text.split(secondary.reference).length,2,text);
+    for(const error of id==='single'?[secondary]:[primary,secondary]){
+     for(const field of [error.message,error.guidance,error.reference])assert(text.includes(field),text);
+    }
+    if(id==='stop')assert(text.includes('已取消')&&!text.includes('任务失败'),text);
+    assert(!text.includes('PRIVATE'));
+   }
+   const receipt=await page.locator('[data-generation-submission="gate"]').innerText();
+   for(const field of [primary.message,primary.guidance,primary.reference])assert(receipt.includes(field),receipt);
+  }
   await page.goto(new URL('library.html',base).href);
   await page.waitForFunction(()=>document.querySelector('#revision').textContent==='版本 1');
   await page.fill('#search','broken');
@@ -66,6 +100,6 @@ const {chromium}=require('playwright');
   assert.deepEqual({late:race.late,invalid:race.invalid.includes('missing-counts'),record:text.includes('a'.repeat(32)),
    trace:text.includes('b'.repeat(32)),safe:!text.includes('PRIVATE')},
    {late:'',invalid:true,record:true,trace:true,safe:true});
-  console.log('PASS: three media faults across reload, search failure, stale response, invalid page, one upload, no replay');
+  console.log('PASS: dual errors, cancellation, approval failure, three provider faults across reload, search failure, stale response, invalid page, one upload, no replay');
  } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

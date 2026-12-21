@@ -79,3 +79,5 @@
 素材馆 /api/library/items 与 /api/studio/catalog 对异常检索回执返回 HTTP 503、Retry-After 5 和 material_search_receipt_invalid。展示具体原因，禁止将失败页转为空列表。正常零命中仍返回 200。
 
 素材馆列表在渲染前核验版本、分类计数、素材 ID、标签和续页游标。旧查询的成功、失败及等待后的重试均受当前查询序号保护。上传失败若收到合法 X-Upload-Id，显示上传记录编号和排查编号，先按记录核对，不提供未受理批次续传。见 [跨层复审](ERROR_CONTRACTS.md)。
+
+业务场景按[用户场景错误审计](SCENARIO_ERROR_CONTRACTS.md)核对，接口或内部单点通过不代表整条链路通过。

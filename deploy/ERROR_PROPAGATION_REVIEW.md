@@ -96,3 +96,7 @@ lease.renew_failed 可按资源与数据库原码定位。lease.renew_recovered 
 ### 跨层复审与素材馆前端
 
 仅素材馆静态资源改变。发布前运行 check_cross_layer_failures.cjs、check_api_receipts.cjs、check_library_upload_wait.cjs、check_submission_errors.cjs 和隔离 check_provider_outcomes.py。跨层脚本使用项目 Python、Playwright 和仅回环 TEST_BASE，所有 API 请求由夹具接管。通过 publish_frontend.py 新建不可变目录后切换入口，检查 Nginx、页面缓存策略、CSP 与实际脚本字节，复跑浏览器验证。回退恢复旧入口根目录和配置，检查后重载，无需服务重启或迁移。
+
+### 场景 S12、S13、S15
+
+执行 test_scenario_error_contracts、test_api_receipts 和 check_cross_layer_failures.cjs。检查取消附带异常、双错去重、审批后的导演失败和已处理审批回放。仅静态展示，无表、服务配置、请求或重试变更。核对在途任务，备份配置后发布新不可变目录，检查并重载 Nginx，比较入口与脚本并复跑拦截 API 的浏览器测试。回退恢复旧 root 和配置片段，检查重载，再核对原任务。
