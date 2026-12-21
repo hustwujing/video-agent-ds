@@ -231,3 +231,24 @@ charged，未知、失败和重复更换配置均不得抹掉已占用值。预�
 初次升级停写执行 `scripts/migrate_source_todos.py`，先启动 Indexer，待新基线、配置指纹和公共
 位置全部核对通过再放行业务。停止远程能力时将预算设为 0 并重建本地基线，保留请求账本。
 相关测试为 RM-TODOS-INDEX 系列，见[恢复矩阵](SOURCE_TODOS_SEARCH.md)。
+
+## B 站内部搜索（统一 Media Worker，可选）
+
+仅在公司包源安装锁定的底层 Discovery SDK，执行
+`PIP_CONFIG_FILE=/dev/null .venv/bin/python -m pip install --no-deps --require-hashes -r requirements-bili-search.txt`。
+两台实例共用权限 0600 的 `.data/media-worker.env`。下表前五项必须成组配置，全部未配置时保留独立部署的公网检索。凭证使用接入方获批的值，禁止写入仓库、参数、日志或客户端。
+
+|配置|用途|
+|---|---|
+|XIAOBAI_BILI_SEARCH_ENV|只允许 pre，独立于宿主 DEPLOY_ENV|
+|XIAOBAI_BILI_SEARCH_SERVICE|仅放行 search.router.router-main，通过 Discovery 解析，路径 /main/search|
+|XIAOBAI_BILI_SEARCH_SOURCE|分配的 from_source，本次为 updream_search|
+|XIAOBAI_BILI_SEARCH_APPKEY|搜索调用方标识|
+|XIAOBAI_BILI_SEARCH_SECRET|对应签名密钥，仅由搜索适配器使用|
+|XIAOBAI_BILI_SEARCH_TIMEOUT_SECONDS|默认 6，范围 2 至 15 秒，HTTP 预算扣除发现耗时|
+|REGION、ZONE|宿主注入的机房区域和可用区，启用时必需|
+
+上线前备份配置，核对所有实例继承的地域、SDK 和任务状态，重启两台 Media Worker。
+上线后以同一配置运行 tests/test_bili_pre_search.py 的显式真机测试及 V4 discovery 流程，检查
+reference.pre_search 的阶段与命中数。发现错误保留现场，禁止切换正式环境。恢复时停止新领取，
+还原备份的代码和配置成对重启，核对健康与在途任务，禁止重放模型调用。

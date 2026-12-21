@@ -238,6 +238,7 @@ CLUSTER_DISCOVERY_CONCURRENCY|MySQL 原子限制的发现任务全局运行数�
 QUEUE_DISCOVERY_LIMIT|集群已受理素材发现任务总上限，包含排队和运行，与剪辑队列分离。
 DISCOVERY_MODEL_INFLIGHT_LIMIT|集群素材发现模型未决请求总数，started/unknown 及归档请求继续计入；完成回执释放在途，不因任务失败或租约接管清零。
 DISCOVERY_MODEL_REQUESTS_PER_MINUTE|集群最近一分钟素材发现模型提交上限，由 MySQL 互斥记录和实际请求账本约束；归档不返还速率额度。
+BILI_SEARCH_TIMEOUT_SECONDS|B 站单次搜索 HTTP 期限，扣除服务发现已用秒数，受素材发现任务总期限限制。
 DISCOVERY_TIMEOUT_SECONDS|单个素材发现任务自首次执行起的总墙钟秒数，包含容量等待；超时终止原 CLI 进程组，模型未决调用按原任务对账，不自动重放。
 QUEUE_DISCOVERY_MAX_WAIT_SECONDS|素材发现任务排队期限秒数；到期明确失败并释放准入计数。
 LIVE_CACHE_SECONDS|会话活动状态的 Redis 缓存最长有效秒数；事件提交后立即失效，不等待 TTL。

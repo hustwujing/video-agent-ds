@@ -27,7 +27,7 @@ class ReferenceSourceError(RuntimeError):
     """Fixed, public read-only source failure; never carries upstream text."""
     STAGES = frozenset({'bootstrap', 'nav', 'video_search', 'article_search', 'detail'})
     REASONS = frozenset({'http_non200', 'api_rejected', 'invalid_response', 'transport_error', 'missing_keys',
-                         'verification_required'})
+                         'verification_required', 'discovery_unavailable'})
 
     def __init__(self, stage, reason, *, status=None, api_code=None, diagnostic=None):
         if stage not in self.STAGES or reason not in self.REASONS:
@@ -47,6 +47,10 @@ class ReferenceSourceError(RuntimeError):
                     or proof.get('result_type') != 'missing' or not proof.get('response_sha256')):
                 raise ValueError('Invalid reference search challenge')
             self.public_message = 'B 站要求额外验证，部分搜索请求未能返回结果'
+        elif reason == 'discovery_unavailable':
+            self.public_message = 'B 站搜索服务发现失败，暂时无法获取搜索节点'
+        elif api_code == -3:
+            self.public_message = 'B 站搜索签名校验失败'
         elif status == 429:
             self.public_message = '参考网站暂时限制了访问频率'
         elif status in (401, 403, 412) or reason == 'api_rejected':

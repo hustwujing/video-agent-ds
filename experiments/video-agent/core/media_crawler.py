@@ -535,7 +535,8 @@ def _bilibili_source_failure(stage, reason, *, status=None, api_code=None, diagn
                     response_diagnostic=error.diagnostic, **error.data)
 
 
-def _bilibili_search_json(fetch, url, headers, stage):
+def _bilibili_search_json(fetch, url, headers, stage, *, router=False):
+    from shared.bili_search import DiscoveryError, bvid
     diagnostic = ResponseDiagnostic()
     try:
         status, _headers, raw, _url = fetch(url, headers, 6, 2 * 1024 * 1024)
@@ -558,10 +559,22 @@ def _bilibili_search_json(fetch, url, headers, stage):
             # A verification challenge is neither an empty page nor a retry grant.
             _bilibili_source_failure(stage, 'verification_required', diagnostic=diagnostic)
             return []
-        items = data['data']['result']
+        items = data['result'] if router else data['data']['result']
         if not isinstance(items, list):
             raise ValueError('Invalid API result list')
+        if router:
+            for item in items:
+                if not isinstance(item, dict) or item.get('type') != stage.removesuffix('_search'):
+                    raise ValueError('Unexpected Bilibili search hit')
+                if stage == 'video_search':
+                    item['bvid'] = bvid(item['aid'])
+                elif not str(item.get('id', '')).isdigit():
+                    raise ValueError('Missing article id')
+            from shared import telemetry
+            telemetry.event('reference.pre_search', stage=stage, hits=len(items))
         return items
+    except DiscoveryError as error:
+        _bilibili_source_failure(stage, 'discovery_unavailable', diagnostic=diagnostic, cause=error)
     except (OSError, EOFError, zlib.error, ValueError, KeyError, TypeError, AttributeError, RecursionError) as error:
         reason = 'transport_error' if isinstance(error, OSError) and diagnostic.fields['parse_phase'] == 'transport' else 'invalid_response'
         _bilibili_source_failure(stage, reason, diagnostic=diagnostic, cause=error)
@@ -675,6 +688,30 @@ def _bilibili_cookie_header(buvid3: str) -> str:
     return f"{cookie_env}; buvid3={buvid3}" if cookie_env else f"buvid3={buvid3}"
 
 
+def _search_hits(kind, kw, page, limit, http_fetcher):
+    from shared import bili_search
+    stage = kind + '_search'
+    size = 12 if kind == 'video' else 10
+    if bili_search.environment():
+        def fetch_router(*_):
+            return bili_search.fetch(kind, kw, page, min(size, limit))
+        return _bilibili_search_json(fetch_router, '', {}, stage, router=True)
+    fetch = http_fetcher or (lambda u, h, t, m: http_get_bytes(u, h, t, m, allow_trusted_cdn=True))
+    buvid3, img_key, sub_key = _get_bilibili_wbi_context(http_fetcher=http_fetcher, use_cache=(http_fetcher is None))
+    if not img_key or not sub_key:
+        return []
+    qs = sign_bilibili_wbi(
+        {"search_type": kind, "keyword": kw, "page": max(1, int(page)), "page_size": max(3, min(size, limit))},
+        img_key,
+        sub_key,
+    )
+    api_url = f"https://api.bilibili.com/x/web-interface/wbi/search/type?{qs}"
+    return _bilibili_search_json(fetch, api_url, {
+        "Referer": "https://search.bilibili.com/", "Origin": "https://search.bilibili.com",
+        "Cookie": _bilibili_cookie_header(buvid3),
+    }, stage)
+
+
 def search_bilibili_videos(
     keyword: str,
     *,
@@ -690,21 +727,7 @@ def search_bilibili_videos(
     kw = str(keyword or "").strip()
     if not kw or bilibili_search_blocked():
         return []
-    fetch = http_fetcher or (lambda u, h, t, m: http_get_bytes(u, h, t, m, allow_trusted_cdn=True))
-    buvid3, img_key, sub_key = _get_bilibili_wbi_context(http_fetcher=http_fetcher, use_cache=(http_fetcher is None))
-    if not img_key or not sub_key:
-        return []
-    qs = sign_bilibili_wbi(
-        {"search_type": "video", "keyword": kw, "page": max(1, int(page)), "page_size": max(3, min(12, limit))},
-        img_key,
-        sub_key,
-    )
-    api_url = f"https://api.bilibili.com/x/web-interface/wbi/search/type?{qs}"
-    items = _bilibili_search_json(fetch, api_url, {
-        "Referer": "https://search.bilibili.com/", "Origin": "https://search.bilibili.com",
-        "Cookie": _bilibili_cookie_header(buvid3),
-    }, 'video_search')
-
+    items = _search_hits('video', kw, page, limit, http_fetcher)
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
     for it in items:
@@ -758,21 +781,7 @@ def search_bilibili_articles(
     kw = str(keyword or "").strip()
     if not kw or bilibili_search_blocked():
         return []
-    fetch = http_fetcher or (lambda u, h, t, m: http_get_bytes(u, h, t, m, allow_trusted_cdn=True))
-    buvid3, img_key, sub_key = _get_bilibili_wbi_context(http_fetcher=http_fetcher, use_cache=(http_fetcher is None))
-    if not img_key or not sub_key:
-        return []
-    qs = sign_bilibili_wbi(
-        {"search_type": "article", "keyword": kw, "page": max(1, int(page)), "page_size": max(3, min(10, limit))},
-        img_key,
-        sub_key,
-    )
-    api_url = f"https://api.bilibili.com/x/web-interface/wbi/search/type?{qs}"
-    items = _bilibili_search_json(fetch, api_url, {
-        "Referer": "https://search.bilibili.com/", "Origin": "https://search.bilibili.com",
-        "Cookie": _bilibili_cookie_header(buvid3),
-    }, 'article_search')
-
+    items = _search_hits('article', kw, page, limit, http_fetcher)
     out: list[dict[str, Any]] = []
     for it in items:
         if not isinstance(it, dict):

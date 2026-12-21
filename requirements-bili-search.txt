@@ -1,0 +1,2 @@
+--index-url https://pypi.bilibili.co/repository/pypi-public/simple/
+discovery-py-client==0.0.8 --hash=sha256:1f6650d74eceb57ba6f4871f35b13f6bd134f1e85c6b610004c98ba02941816a

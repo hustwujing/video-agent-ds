@@ -505,6 +505,9 @@ def execute_pinned_job(job):
 
 
 def main():
+    from shared.bili_search import environment
+    if environment():
+        from discovery import client, config, log  # fail before claiming any work
     from shared.priority_schema import require_ready
     from shared.storage_budget import require_shared_object_store
     require_shared_object_store()

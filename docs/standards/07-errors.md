@@ -231,3 +231,7 @@ Media Worker 的检索 CLI 按原结果区分已有视频、仅有参考图与�
 original_unavailable（当前版本不可用）与 original_size_changed（文件大小变化）。
 说明可以改编或核对原方案。对象写入失败保留 storage_write_failed 和原副作用状态，
 不自动重发，不提示重新生成。见[模板交付](../../deploy/TEMPLATE_ORIGINAL.md)。
+
+预发搜索发现失败记 discovery_unavailable，签名拒绝保留 API -3 并明确提示签名校验失败。
+有效空列表与来源故障分开。成功只上报 reference.pre_search 的阶段和有界命中数。
+禁止记录签名 URL、凭证、原始搜索词和响应正文。详情读取与搜索独立诊断。

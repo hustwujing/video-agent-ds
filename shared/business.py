@@ -59,6 +59,11 @@ def _forward_child_line(raw,operation,job=None,*,progress=None):
             obs.event('reference.detail_unavailable', level=logging.ERROR, status=status,
                       error_code='reference_detail_http_error', error_phase='reference_metadata',
                       side_effect_state='none', reason='bilibili_detail_http_non200', retry_limit=0)
+    elif entry.get('event') == 'reference.pre_search':
+        stage, hits = entry.get('stage'), entry.get('hits')
+        if (operation in ('reference-discover', 'reference-analyze', 'image-search')
+                and stage in ('video_search', 'article_search') and type(hits) is int and 0 <= hits <= 20):
+            obs.event('reference.pre_search', stage=stage, hits=hits)
     elif entry.get('event') == 'reference.search_outcome':
         from .discovery_diagnostics import ReferenceSourceError
         if operation not in {'reference-discover', 'reference-analyze', 'image-search'}:
@@ -209,6 +214,9 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
                 env['XIAOBAI_'+name]=str(configured(name))
         env["XIAOBAI_MEDIA_JOB_ID"] = job["id"]
         env["XIAOBAI_MEDIA_JOB_LEASE"] = job["lease"]
+        if job['kind'] in {'reference_discover', 'reference_analyze', 'image_search'}:
+            from .bili_search import environment
+            env.update(environment())
         if job['kind'] in {'video_read','reference_discover','reference_analyze','image_search'}:
             env.update({key:val for key,val in os.environ.items() if key.startswith(('XIAOBAI_VISION_','XIAOBAI_VIDEO_REVIEW_','XIAOBAI_DISCOVERY_')) or key=='BILIBILI_LLM_GATEWAY_API_KEY'})
             if not env.get('BILIBILI_LLM_GATEWAY_API_KEY'):
