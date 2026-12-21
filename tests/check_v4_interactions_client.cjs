@@ -220,6 +220,25 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
     assert(await page.getByText('已根据你的回复处理所选设计图；视频生成仍需单独确认。',{exact:true}).isVisible());
     assert.equal(await page.getByRole('button',{name:'跳过验图，继续',exact:true}).count(),0);
     assert.equal(requests.length,sent,'receiving text confirmation sent another response');
+    for (const [key,width] of [['5',320],['6',1280]]) {
+      await page.setViewportSize({width,height:800});
+      const id=key.repeat(32);
+      const single={...review,id,options:[{...review.options[0],id:'lead',label:'主角造型'}]};
+      await page.evaluate(card=>applyStudioEvent(activeTab(),{seq:2010+Number(card.id[0]),kind:'interaction.required',payload:card}),single);
+      const panel=page.locator('[data-interaction-id="'+id+'"]');
+      const pick=panel.locator('.interaction-pick');
+      const before=requests.length;
+      await panel.locator('img').click();
+      assert.equal(await pick.getAttribute('aria-pressed'),'true','image click did not select');
+      await pick.click();
+      assert.equal(await pick.getAttribute('aria-pressed'),'false');
+      assert.equal(requests.length,before,'selecting or deselecting sent a response');
+      await panel.getByRole('button',{name:'确认这张图',exact:true}).click();
+      await page.waitForFunction(id=>activeTab().interactions.get(id).status==='answered',id);
+      assert.equal(requests.length,before+1);
+      assert.equal(requests.at(-1).action,'select');
+      assert.deepEqual(requests.at(-1).selected_ids,['lead']);
+    }
     assert.deepEqual(errors,[]);
     console.log('PASS: media/focus preserved, unknown requests replayed, structural writer edits persist across reload, bounded pages preserve edits and original receipt at 320px, no page prefetch, local pages excluded from history, design-review skip differs from decline');
   } finally { await browser.close(); }

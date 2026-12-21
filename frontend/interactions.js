@@ -249,6 +249,11 @@ function renderInteractionScriptEditor(card, draft, disabled) {
     ${B('interactionCancelScript', '取消编辑', 'chip', card.id, '', disabled ? 'disabled' : '')}</section>`;
 }
 
+function singleDesignReview(card) {
+  return card.gate_type === 'design_review' && card.media_modality === 'image' &&
+    card.selection_mode === 'multi' && card.options.length === 1;
+}
+
 function renderInteractionCard(tab, card, readOnly = false) {
   if (!card) return '';
   const draft = interactionDraft(tab, card);
@@ -261,6 +266,9 @@ function renderInteractionCard(tab, card, readOnly = false) {
   const avatar = card.media_modality === 'image' && (card.options.some(option => /^(char|character):/.test(option.ref_token || '')) || /角色|人物/.test(card.title));
   const layout = card.media_modality === 'video' ? 'reference-list' : avatar ? 'avatar-grid' : card.media_modality === 'text' ? 'text-list' : 'image-grid';
   const options = card.options.map((option, index) => {
+    const target = card.id + '|' + index;
+    const imageAction = !disabled && card.media_modality === 'image' ?
+      'data-a="interactionPick" data-v="' + esc(target) + '"' : '';
     const media = (option.media || []).map((item, mediaIndex) => {
       const src = interactionMediaUrl(item.url);
       if (!src) return '';
@@ -273,11 +281,14 @@ function renderInteractionCard(tab, card, readOnly = false) {
       if (item.kind === 'audio') return `<label class="interaction-audition">试听${esc(option.label)}干声
         <audio controls preload="none" aria-label="试听${esc(option.label)}干声" src="${esc(url.href)}" ${data}></audio></label>`;
       return item.kind === 'video' ? `<video controls playsinline preload="metadata" src="${esc(url.href)}" ${data}></video>` :
-        `<img loading="lazy" src="${esc(url.href)}" alt="${esc(option.label)}" referrerpolicy="no-referrer" ${data}>`;
+        `<img loading="lazy" ${imageAction} src="${esc(url.href)}" alt="${esc(option.label)}" referrerpolicy="no-referrer" ${data}>`;
     }).join('');
     const chosen = (card.status === 'answered' ? card.response?.selected_ids || [] : draft.selected).includes(option.id);
+    const choice = chosen ? '✓ 已选' : card.media_modality === 'image' ? '选择这张图' : '选择';
+    const label = pending ? '<span class="interaction-pick-state">' + choice + '</span> ' + esc(option.label) :
+      esc(option.label) + (chosen ? ' ✓' : '');
     return `<section class="interaction-option${chosen ? ' selected' : ''}" data-render-key="option-${esc(option.id)}">${media}
-      ${B('interactionPick', esc(option.label) + (chosen ? ' ✓' : ''), 'interaction-pick', card.id + '|' + index, '',
+      ${B('interactionPick', label, 'interaction-pick', target, '',
         `aria-pressed="${chosen}" ${disabled ? 'disabled' : ''}`)}
       ${option.subtitle ? '<p>' + esc(option.subtitle) + '</p>' : ''}${option.badge ? '<small>' + esc(option.badge) + '</small>' : ''}
       ${pending && card.allow_refresh ? B('interactionRefreshOne', '换一个', 'chip', card.id + '|' + index, '', disabled ? 'disabled' : '') : ''}</section>`;
@@ -300,7 +311,7 @@ function renderInteractionCard(tab, card, readOnly = false) {
     <div class="interaction-options ${layout}">${options}</div>
     ${pending && card.allow_custom ? B('interactionEditRequirements', '修改要求', 'chip', card.id, '', disabled ? 'disabled' : '') : ''}${custom}
     ${card.status === 'answered' && card.response?.action === 'custom' ? `<div class="interaction-response"><p>${esc(card.response.text || '')}</p>${(card.response.attachments || []).map(item=>'<p>'+esc(item.name)+'</p>').join('')}</div>` : ''}
-    ${pending ? `<div class="interaction-actions">${B('interactionConfirm', card.selection_mode === 'confirm' ? '确认这版内容' : '就选这些', 'btn-primary', card.id, '', disabled || draft.editingScript ? 'disabled' : '')}
+    ${pending ? `<div class="interaction-actions">${B('interactionConfirm', card.selection_mode === 'confirm' ? '确认这版内容' : singleDesignReview(card) ? '确认这张图' : '就选这些', 'btn-primary', card.id, '', disabled || draft.editingScript ? 'disabled' : '')}
       ${card.allow_refresh ? B('interactionRefresh', '换一批', 'chip', card.id, '', disabled ? 'disabled' : '') : ''}${card.gate_type === 'design_review' ? B('interactionSkipReview', '跳过验图，继续', 'chip', card.id, '', disabled ? 'disabled' : '') : ''}${B('interactionDecline', card.gate_type === 'design_review' ? '暂不确认' : '先跳过', 'chip', card.id, '', disabled ? 'disabled' : '')}</div>` : ''}
     ${readOnly ? '<p class="micro">历史选择记录；操作请回到最新消息。</p>' : ''}
     ${!readOnly && draft.pending && !draft.sending ? B('interactionRetry', '核对并继续提交上次选择', 'chip', card.id) : ''}
@@ -370,6 +381,7 @@ async function interactionAction(action, value, tab) {
     }
     if (action === 'interactionPick') {
       const option = card.options[index]; if (!option) return;
+      draft.error = '';
       draft.selected = card.selection_mode === 'multi' ? draft.selected.includes(option.id) ?
         draft.selected.filter(key => key !== option.id) : [...draft.selected, option.id] : [option.id];
     } else if (action === 'interactionRemoveAsset') draft.assets.splice(index, 1);
@@ -398,7 +410,10 @@ async function interactionAction(action, value, tab) {
       else return sendInteraction(tab, card, 'edit');
     }
     else if (action === 'interactionConfirm') {
-      if (card.selection_mode !== 'confirm' && !draft.selected.length) { draft.error = '请先选择一个选项'; }
+      if (singleDesignReview(card)) return sendInteraction(tab, card, 'select', [card.options[0].id]);
+      if (card.selection_mode !== 'confirm' && !draft.selected.length) {
+        draft.error = card.media_modality === 'image' ? '请先点击图片或下方的选择按钮' : '请先点击选项上的选择按钮';
+      }
       else return sendInteraction(tab, card, card.selection_mode === 'confirm' ? 'confirm' : 'select', draft.selected);
     } else if (action === 'interactionRefreshOne') return sendInteraction(tab, card, 'refresh', [card.options[index].id]);
     else if (action === 'interactionRefresh') return sendInteraction(tab, card, 'refresh');

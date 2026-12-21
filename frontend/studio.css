@@ -5601,7 +5601,17 @@ body {background: #171717}
 .interaction-option { min-width: 0; padding: 12px; border: 1px solid #ffffff24; border-radius: 12px; background: #ffffff05; }
 .interaction-option.selected { border-color: #e2bb70; background: #e2bb7010; }
 .interaction-option img, .interaction-option video { width: 100%; max-height: 280px; object-fit: contain; border-radius: 8px; background: #0003; }
-.interaction-pick { display: block; width: 100%; padding: 10px 0; text-align: left; color: inherit; background: transparent; border: 0; font: inherit; cursor: pointer; }
+.interaction-option img[data-a="interactionPick"] { cursor: pointer; }
+.interaction-pick {
+  display: block; width: 100%; min-height: 44px; margin-top: 8px; padding: 10px 12px;
+  text-align: left; overflow-wrap: anywhere; color: inherit; font: inherit; cursor: pointer;
+  background: #ffffff0d; border: 1px solid #ffffff45; border-radius: 9px;
+}
+.interaction-pick-state { display: inline-block; color: #edc678; font-weight: 600; margin-right: 6px; }
+.interaction-pick:is(:hover, :focus-visible):enabled, .interaction-pick[aria-pressed="true"] {
+  background: #e2bb701a; border-color: #e2bb70;
+}
+.interaction-pick:focus-visible { outline: 2px solid #e2bb70; outline-offset: 2px; }
 .interaction-option p, .interaction-card > p { white-space: pre-wrap; overflow-wrap: anywhere; }
 .interaction-option small { display: block; opacity: .7; }
 .interaction-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 16px; }
