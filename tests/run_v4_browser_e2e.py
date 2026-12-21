@@ -70,7 +70,7 @@ def verify_traffic(work):
     # Inspect the original child logs after the final access check and API shutdown.
     unexpected = []
     rejected = []
-    views = replies = 0
+    views = replies = deletions = 0
     digests = {}
     for name in ('api.log', 'nginx/error.log', 'nginx.log', 'browser.log', 'redis.log'):
         path = work / name
@@ -94,13 +94,16 @@ def verify_traffic(work):
                 if route != '/api/conversations/{cid}/interactions/{gate_id}/media/{option_id}/{index}' or item['method'] != 'GET':
                     unexpected.append(name)
                 rejected.append(status)
+            if route == '/api/conversations/{cid}' and item['method'] == 'DELETE' and status == 200:
+                deletions += 1
             if route == '/api/conversations/{cid}/runs/{rid}/view' and status == 200:
                 views += 1
             if route == '/api/conversations/{cid}/interactions/{gate_id}/responses' and status == 202:
                 replies += 1
     assert not unexpected, ('Unexpected child errors', len(unexpected))
+    assert deletions == 1, deletions
     assert rejected == [409, 404] and views > 0 and replies == 5, (rejected, views, replies)
-    atomic(work/'traffic.json', {'sha256': digests, 'rejections': rejected, 'views': views, 'responses': replies})
+    atomic(work/'traffic.json', {'sha256': digests, 'rejections': rejected, 'deletions': deletions, 'views': views, 'responses': replies})
     return {'result_count': views, 'submit_count': replies}
 
 

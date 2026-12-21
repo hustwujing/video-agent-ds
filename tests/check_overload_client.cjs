@@ -1,4 +1,4 @@
-const contract=require('./browser_contract_trace.cjs').frontend(__filename,['conversations'],[]);
+const contract=require('./browser_contract_trace.cjs').frontend(__filename,['conversations'],['DELETE conversation','DELETE other']);
 const {chromium}=require('playwright');
 const assert=require('node:assert/strict');
 (async()=>{
@@ -43,7 +43,80 @@ const assert=require('node:assert/strict');
    return polls;
   });
   assert.equal(calls,2);
+  const isolation=await page.evaluate(async()=>{
+   const first=activeTab(), other=createTab({id:'other',title:'保留'});
+   S.tabs.push(other);
+   other.inputText='保留草稿';
+   document.querySelector('#text').value='删除草稿';
+   document.querySelector('#text').dispatchEvent(new Event('input',{bubbles:true}));
+   const {json,listRuns,listConversations,getRunView,createConversation}=BackendAdapter;
+   const draftKey='xiaobai:draft:'+first.id;
+   const result={};
+   try{
+    BackendAdapter.json=async(path,options)=>{
+     if(options?.method==='DELETE')throw Object.assign(Error('还有任务'),{status:409});
+     return json.call(BackendAdapter,path,options);
+    };
+    try{await BackendAdapter.deleteConversation(first.id);}
+    catch(error){result.refused=error.status===409&&activeTab()===first&&!first.viewReads.signal.aborted
+      &&S.inputText==='删除草稿'&&localStorage.getItem(draftKey)==='删除草稿';}
+    let deletes=0, deadline=false;
+    BackendAdapter.json=async(path,options)=>{
+     if(options?.method!=='DELETE')return json.call(BackendAdapter,path,options);
+     deletes++;deadline=options.signal instanceof AbortSignal;
+     throw new DOMException('timeout','TimeoutError');
+    };
+    await Promise.all([performAction('confirmDeleteTab',first.id),performAction('confirmDeleteTab',first.id)]);
+    result.unknown=deletes===1&&deadline&&!first.deleting&&activeTab()===first&&!first.viewReads.signal.aborted
+      &&document.querySelector('#toast').textContent.includes('请刷新核对')&&localStorage.getItem(draftKey)==='删除草稿';
+    BackendAdapter.json=json;
+    let finishRuns;
+    BackendAdapter.listRuns=()=>new Promise(resolve=>{finishRuns=resolve;});
+    const oldPage=loadRuns();
+    let finishView;
+    BackendAdapter.getRunView=()=>new Promise(resolve=>{finishView=resolve;});
+    const oldView=loadRunView('fixture',first);
+    await BackendAdapter.switchConversation(other.id);
+    await performAction('pickPreset','edit_mv_beat_sync');
+    finishView({run_id:'fixture',overview:{editing_preset_id:'edit_douyin_hook_frame'}});
+    await oldView;
+    result.preset=other.selectedPresetId==='edit_mv_beat_sync'&&first.selectedPresetId==='edit_douyin_hook_frame';
+    await BackendAdapter.switchConversation(first.id);
+    finishRuns({items:[{run_id:'obsolete'}],next_cursor:'obsolete'});
+    await oldPage;
+    result.roundTrip=!S.runs.length&&!S.runCursors[2]&&S.inputText==='删除草稿';
+    const lists=[],views=new Map();
+    BackendAdapter.listConversations=()=>new Promise((resolve,reject)=>lists.push({resolve,reject}));
+    BackendAdapter.getRunView=(id,cid,signal)=>new Promise((resolve,reject)=>views.set(id,{resolve,reject,signal}));
+    const before=first.view;
+    localStorage.setItem('xiaobai:draft:paged','翻页保留');
+    mergeConversationPage({page:2,items:[{id:'paged'},{id:other.id}]});
+    result.paged=S.tabs.find(tab=>tab.id==='paged').inputText==='翻页保留';
+    mergeConversationPage({page:1,items:[{id:first.id},{id:other.id}]});
+    const pending=[loadConversationPage(),refreshConversationActivity(),refreshConversationActivity(),
+      loadRuns(),loadRunView('late',first),loadRunView('gone',first)];
+    await BackendAdapter.deleteConversation(first.id);
+    result.aborted=views.get('late').signal.aborted&&views.get('gone').signal.aborted;
+    const stale={page:1,items:[{id:first.id},{id:other.id}]};
+    lists[0].resolve(stale);lists[1].resolve(stale);lists[2].reject(Error('旧列表错误'));
+    finishRuns({items:[{run_id:'late'}],next_cursor:'obsolete'});
+    views.get('late').resolve({run_id:'late'});
+    views.get('gone').reject(Object.assign(Error('已删除'),{status:409}));
+    await Promise.all(pending);
+    result.draft=activeTab()===other&&other.inputText==='保留草稿'&&document.querySelector('#text').value==='保留草稿'
+      &&localStorage.getItem(draftKey)===null;
+    result.list=!S.tabs.some(t=>t.id===first.id)&&!S.listSyncError&&!S.conversationPageIds?.includes(first.id);
+    result.runs=!S.runs.length&&!S.runCursors[2]&&!S.runPaging;
+    result.view=first.view===before&&!first.viewSyncError&&!other.viewSyncError;
+    BackendAdapter.createConversation=async()=>{throw Error('服务繁忙');};
+    const replacement=await BackendAdapter.deleteConversation(other.id);
+    result.empty=replacement?.creationError==='服务繁忙'&&!activeTab()&&!S.inputText&&!document.querySelector('#text')
+      &&!document.querySelector('#chat').childElementCount&&!new URL(location.href).searchParams.has('conversation');
+    return result;
+   }finally{Object.assign(BackendAdapter,{json,listRuns,listConversations,getRunView,createConversation});}
+  });
+  assert.deepEqual(isolation,{refused:true,unknown:true,roundTrip:true,preset:true,paged:true,aborted:true,draft:true,list:true,runs:true,view:true,empty:true});
   contract.verify();
-  console.log('PASS: failed list/plan refresh is visible, existing content remains, recovery clears hint, accepted action survives 503 polling');
+  console.log('PASS: failed list/plan refresh is visible, existing content remains, recovery clears hint, accepted action survives 503 polling, deletion isolates drafts and discards late reads');
  }finally{await browser.close();}
 })().catch(error=>{console.error(error);process.exitCode=1});

@@ -261,11 +261,6 @@ const S = {
   currentModel: "deepseek",
 
   presets: [...DEFAULT_PRESETS],
-  selectedPresetId: "edit_mv_beat_sync",
-  fallbackSource: true,
-  postRes: "480p",
-  hookTitle: "",
-
   runs: [],
   catalogLoaded: false,
   catalogCharacters: [],
@@ -311,6 +306,11 @@ function createTab(init = {}) {
     id: init.id || uid(),
     title: init.title || "新对话",
     runId: init.runId || null,
+    selectedPresetId: "edit_mv_beat_sync",
+    fallbackSource: true,
+    postRes: "480p",
+    hookTitle: "",
+
     phase: init.phase || "PLAN",
     busy: Boolean(init.busy),
     readyDot: Boolean(init.readyDot),
@@ -1029,15 +1029,15 @@ function renderPlanNotebook() {
     const presetsHtml = S.presets
       .map(
         (p) =>
-          `<button type="button" class="preset-card ${p.preset_id === S.selectedPresetId ? "on" : ""}" data-a="pickPreset" data-v="${esc(p.preset_id)}"><b>${esc(p.name)}${recSet.has(p.preset_id) ? " · 推荐" : ""}</b><small>${esc(p.desc || p.description || "✦0 随时重剪")}</small></button>`,
+          `<button type="button" class="preset-card ${p.preset_id === tab.selectedPresetId ? "on" : ""}" data-a="pickPreset" data-v="${esc(p.preset_id)}"><b>${esc(p.name)}${recSet.has(p.preset_id) ? " · 推荐" : ""}</b><small>${esc(p.desc || p.description || "✦0 随时重剪")}</small></button>`,
       )
       .join("");
     bodyHtml = `<div class="post-presets-panel">
       <div class="preset-grid">${presetsHtml}</div>${pageControls(S.presetPaging,"presetListPage")}
-      ${S.selectedPresetId === "edit_douyin_hook_frame" ? `<input class="post-hook-input" id="plan-hook-input" value="${esc(S.hookTitle || ov.hook_title || ov.title || "")}" placeholder="竖屏顶部大字钩子标题…">` : ""}
+      ${tab.selectedPresetId === "edit_douyin_hook_frame" ? `<input class="post-hook-input" id="plan-hook-input" value="${esc(tab.hookTitle || ov.hook_title || ov.title || "")}" placeholder="竖屏顶部大字钩子标题…">` : ""}
       <div class="post-opts-row">
-        <label><input type="checkbox" id="plan-fallback-chk" ${S.fallbackSource ? "checked" : ""}> 未拍镜用参考片占位</label>
-        <select id="plan-post-res"><option value="480p" ${S.postRes === "480p" ? "selected" : ""}>480p</option><option value="720p" ${S.postRes === "720p" ? "selected" : ""}>720p</option></select>
+        <label><input type="checkbox" id="plan-fallback-chk" ${tab.fallbackSource ? "checked" : ""}> 未拍镜用参考片占位</label>
+        <select id="plan-post-res"><option value="480p" ${tab.postRes === "480p" ? "selected" : ""}>480p</option><option value="720p" ${tab.postRes === "720p" ? "selected" : ""}>720p</option></select>
       </div>
       ${B("assembleNow", `${I("play")} 合成成片 · ✦0`, "primary wide")}
     </div>`;
@@ -1805,7 +1805,8 @@ function originMessageId(tab, turnId) {
 function renderChatStream(preserveScroll = false) {
   const chat = $("#chat");
   const tab = activeTab();
-  if (!chat || !tab) return;
+  if (!chat) return;
+  if (!tab) { chat.replaceChildren(); return; }
 
   const prevScroll = chat.scrollTop;
   const nearBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 64;
@@ -1976,7 +1977,8 @@ function patchRenderChildren(host, desired) {
 function renderComposer() {
   const host = $("#compose");
   const tab = activeTab();
-  if (!host || !tab) return;
+  if (!host) return;
+  if (!tab) { host.replaceChildren(); return; }
 
   const blocked = tab.uploading || tab.uploadQueue?.length;
 
@@ -2057,13 +2059,21 @@ function hasUploadDraft(tab) {
     [...tab.interactionDrafts.values()].some(draft => draft.uploadQueue?.length);
 }
 
+function conversationTab(row) {
+  const tab = createTab({id: row.id, title: row.title, runId: row.active_run_id,
+    historyPending: true, readyDot: Number(row.media_seq) > 0});
+  try { tab.inputText = localStorage.getItem("xiaobai:draft:" + tab.id) || ""; }
+  catch { /* local storage may be disabled */ }
+  return tab;
+}
+
 function mergeConversationPage(result) {
   const old = new Map(S.tabs.map(tab => [tab.id,tab])), current = activeTab();
   S.conversationPaging = result;
   if(result.page===1)S.conversationCursors={1:''};
   if(result.next_cursor)S.conversationCursors={...S.conversationCursors,[result.page+1]:result.next_cursor};
   S.conversationPageIds = result.items.map(row => row.id);
-  S.tabs = result.items.map(row => old.get(row.id) || createTab({id:row.id,title:row.title,runId:row.active_run_id,historyPending:true}));
+  S.tabs = result.items.map(row => old.get(row.id) || conversationTab(row));
   for(const tab of old.values())if((tab===current || hasUploadDraft(tab) || tab.history.some(item=>['sending','waiting'].includes(item.delivery)))&&!S.tabs.some(value=>value.id===tab.id))S.tabs.push(tab);
   for (const row of result.items) {
     const tab = S.tabs.find(tab => tab.id===row.id);
@@ -2079,7 +2089,10 @@ async function loadConversationPage(page=1) {
     mergeConversationPage(result);S.listSyncError=null;
     hydrateHomepageProjects();renderTopTabs();renderHeaderBar();
     if (S.modal?.type==='projects') renderLayer();
-  } catch(error) { S.listSyncError=error.message;showToast(error.message);renderHeaderBar(); }
+  } catch(error) {
+    if (S.conversationRequest !== request) return;
+    S.listSyncError=error.message;showToast(error.message);renderHeaderBar();
+  }
 }
 
 async function loadPresetPage(page=1) {
@@ -2306,7 +2319,7 @@ function renderLayer() {
 
   if (m.type === "projects") {
     const deleteId = m.remove || null;
-    const tabsList = S.tabs.filter(t => !S.conversationPageIds || S.conversationPageIds.includes(t.id))
+    const tabsList = S.tabs.filter(t => t.id === deleteId || !S.conversationPageIds || S.conversationPageIds.includes(t.id))
       .map((t) => {
         if (deleteId === t.id) {
           return `<div class="delete-line"><span>确认清空 / 移除「${esc(t.title)}」？</span>${B("cancelDeleteTab", "取消")}${B("confirmDeleteTab", "确认", "remove-chat", t.id)}</div>`;
@@ -2439,7 +2452,7 @@ function hydrateHomepageProjects() {
           coverLocal: r.cover_local || null,
         }));
 
-  if (!sourceCards.length) return;
+  if (!sourceCards.length) { grid.replaceChildren(); return; }
   if(!$('#browse-all-projects')) {
     const button=document.createElement('button');button.id='browse-all-projects';button.textContent='浏览全部项目';button.className='header-model-btn';
     button.onclick=()=>{openStudioDialog();void performAction('openProjects');};grid.after(button);
@@ -2480,23 +2493,28 @@ async function refreshHealth() {
 
 async function loadRuns(preferRunId = null, page = 1) {
   if (S.mode !== "live") return;
+  const tab = activeTab();
+  if (!tab) return;
+  const request = S.runListRequest = Symbol();
   try {
-    const result = await BackendAdapter.listRuns(activeTab()?.id,page);
+    const result = await BackendAdapter.listRuns(tab.id, page, S.runCursors?.[page]);
+    if (S.runListRequest !== request || activeTab() !== tab) return;
+    if (page === 1 || !S.runCursors) S.runCursors = {1: ""};
+    if (result.next_cursor) S.runCursors[page + 1] = result.next_cursor;
     S.runPaging=result;S.runs=result.items;
     hydrateHomepageProjects();
-    const tab = activeTab();
-    const target = preferRunId || tab?.runId || null;
+    const target = preferRunId || tab.runId || null;
     if (target && S.runs.some((r) => r.run_id === target)) {
-      await loadRunView(target);
+      await loadRunView(target, tab);
     }
-  } catch {
-    // ignore
+  } catch (error) {
+    if (S.runListRequest !== request || activeTab() !== tab) return;
+    showToast(error.name === "TimeoutError" ? "历史方案读取超时，请稍后刷新" : error.message);
   }
 }
 
 async function loadRunView(runId, tab = activeTab(), { activate = true } = {}) {
-  if (!runId) return;
-  if (!tab) return;
+  if (!runId || !tab || !S.tabs.includes(tab)) return;
   if (S.mode === "offline") {
     renderStudio();
     return;
@@ -2505,7 +2523,8 @@ async function loadRunView(runId, tab = activeTab(), { activate = true } = {}) {
   tab.runViewRequests.set(runId, request);
   if (activate) tab.viewRequest = request;
   try {
-    const view = await BackendAdapter.getRunView(runId, tab.id);
+    tab.viewReads ||= new AbortController();
+    const view = await BackendAdapter.getRunView(runId, tab.id, tab.viewReads.signal);
     if (tab.runViewRequests.get(runId) !== request) return;
     tab.viewSyncError = null;
     renderHeaderBar();
@@ -2521,7 +2540,7 @@ async function loadRunView(runId, tab = activeTab(), { activate = true } = {}) {
     if (view.phase) tab.phase = view.phase;
     tab.updreamProjectId = view.updream_project_id;
     tab.updreamProjectUrl = view.updream_project_url;
-    if (view.overview?.editing_preset_id) S.selectedPresetId = view.overview.editing_preset_id;
+    if (view.overview?.editing_preset_id) tab.selectedPresetId = view.overview.editing_preset_id;
     if (activeTab() !== tab) return;
     if (!hadView) S.planArrivedFlag = true;
     renderTopTabs();
@@ -2530,7 +2549,7 @@ async function loadRunView(runId, tab = activeTab(), { activate = true } = {}) {
     renderChatStream();
   } catch (error) {
     if (tab.runViewRequests.get(runId) !== request) return;
-    tab.viewSyncError = error.message;
+    tab.viewSyncError = error.name === "TimeoutError" ? "读取方案超时，请稍后刷新" : error.message;
     renderHeaderBar();
   }
 }
@@ -3384,12 +3403,16 @@ async function openNewConversation(payload) {
 async function refreshConversationActivity() {
   if (document.hidden) return;
   const page=S.conversationPaging?.page || 1;
+  const request = S.conversationRequest;
   try {
     const result=await BackendAdapter.listConversations(page);
-    if (page!==(S.conversationPaging?.page || 1)) return;
+    if (request !== S.conversationRequest || page !== (S.conversationPaging?.page || 1)) return;
     mergeConversationPage(result);S.listSyncError=null;
     renderTopTabs();renderHeaderBar();
-  } catch (error) {S.listSyncError=error.message;renderHeaderBar();}
+  } catch (error) {
+    if (request !== S.conversationRequest || page !== (S.conversationPaging?.page || 1)) return;
+    S.listSyncError=error.message;renderHeaderBar();
+  }
 }
 
 
@@ -3619,7 +3642,7 @@ function advanceOfflineAfterGate(tab, req, draft, metrics) {
       }
       tab.phase = "POST";
       view.phase = "POST";
-      view.post_outputs = [{ preset: S.selectedPresetId, local_path: HOME_ART.hero || HOME_ART.gold }];
+      view.post_outputs = [{ preset: tab.selectedPresetId, local_path: HOME_ART.hero || HOME_ART.gold }];
       view.artifacts.push({
         id: "post:0",
         folder: "outputs",
@@ -4220,13 +4243,22 @@ case "newChat": {
         showToast("已清空对话");
         return;
       }
+      const target = S.tabs.find(item => item.id === v);
+      if (!target || target.deleting) return;
+      target.deleting = true;
       try {
-        await BackendAdapter.deleteConversation(v);
+        const result = await BackendAdapter.deleteConversation(v);
         S.modal = null;
         renderStudio();
-        showToast("已移除对话");
+        showToast(result?.creationError
+          ? "对话已移除，新建失败，请点击“新建对话”重试：" + result.creationError
+          : "已移除对话");
       } catch (e) {
-        showToast(`移除失败：${e.message}`);
+        showToast(e.status && e.status < 500
+          ? "移除失败：" + e.message
+          : "暂时无法确认是否已移除，请刷新核对：" + e.message);
+      } finally {
+        target.deleting = false;
       }
       return;
     }
@@ -4396,25 +4428,26 @@ case "newChat": {
     }
 
     case "pickPreset":
-      S.selectedPresetId = v;
+      if (!tab) return;
+      tab.selectedPresetId = v;
       renderPlanNotebook();
       return;
 
     case "assembleNow": {
       if (!tab?.view) return;
       const hookVal = $("#plan-hook-input")?.value?.trim() || "";
-      S.hookTitle = hookVal;
-      S.fallbackSource = Boolean($("#plan-fallback-chk")?.checked);
-      S.postRes = $("#plan-post-res")?.value || "480p";
+      tab.hookTitle = hookVal;
+      tab.fallbackSource = Boolean($("#plan-fallback-chk")?.checked);
+      tab.postRes = $("#plan-post-res")?.value || "480p";
       if (S.mode === "offline") {
-        const pName = S.presets.find((p) => p.preset_id === S.selectedPresetId)?.name || S.selectedPresetId;
-        tab.view.post_outputs = [...(tab.view.post_outputs || []), { preset: S.selectedPresetId }];
+        const pName = S.presets.find((p) => p.preset_id === tab.selectedPresetId)?.name || tab.selectedPresetId;
+        tab.view.post_outputs = [...(tab.view.post_outputs || []), { preset: tab.selectedPresetId }];
         tab.planOpen = false;
         tab.history.push({
           kind: "media",
           id: uid(),
           title: `后期合片完成（${pName} · ✦0）`,
-          items: [{ type: "image", label: `${tab.view.overview.title} · ${pName} · ${S.postRes}`, local_path: HOME_ART.hero || HOME_ART.gold }],
+          items: [{ type: "image", label: `${tab.view.overview.title} · ${pName} · ${tab.postRes}`, local_path: HOME_ART.hero || HOME_ART.gold }],
         });
         S.pendingScrollBottom = true;
         renderStudio();
@@ -4424,10 +4457,10 @@ case "newChat": {
       try {
         showToast("正在合成成片…");
         const out = await BackendAdapter.assemble(tab.runId, {
-          editing_preset_id: S.selectedPresetId,
+          editing_preset_id: tab.selectedPresetId,
           hook_title: hookVal,
-          resolution: S.postRes,
-          fallback_source: S.fallbackSource,
+          resolution: tab.postRes,
+          fallback_source: tab.fallbackSource,
         });
         await loadRunView(tab.runId, tab);
         const items = [];
@@ -5091,11 +5124,9 @@ async function init() {
       try {const row=await BackendAdapter.json('conversations/'+encodeURIComponent(requested));if(row?.id)rows.push(row);}
       catch(error){showToast(error.message);}
     }
-    S.tabs = rows.map(row => createTab({id: row.id, title: row.title, runId: row.active_run_id,
-                                       historyPending: true, readyDot: Number(row.media_seq) > 0}));
+    S.tabs = rows.map(conversationTab);
     for (const tab of S.tabs) {
       try {
-        tab.inputText = localStorage.getItem("xiaobai:draft:" + tab.id) || "";
         const item = JSON.parse(localStorage.getItem("xiaobai:pending:" + tab.id) || "null");
         if (item) { tab.history.push(item); void deliverMessage(tab, item); }
       } catch { /* malformed local draft cannot prevent loading accepted tasks */ }

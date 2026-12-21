@@ -37,22 +37,41 @@ const BackendAdapter = {
     return this.json("limits");
   },
 
+  async conversationJson(path, options = {}) {
+    try {
+      return await this.json(path, {...options, signal: AbortSignal.timeout(S.browser.request_timeout_ms)});
+    } catch (error) {
+      if (error.name === "TimeoutError") throw new Error("对话请求超时");
+      throw error;
+    }
+  },
+
   async listConversations(page = 1) {
     const cursor=page===1 ? '' : S.conversationCursors?.[page];
-    const result = await this.json("conversations?paged=1" + (cursor!==undefined ? '&cursor='+encodeURIComponent(cursor) : ''));
+    const result = await this.conversationJson("conversations?paged=1" + (cursor!==undefined ? '&cursor='+encodeURIComponent(cursor) : ''));
     result.page=page;
     return Array.isArray(result) ? {items: result, page, has_more: false} : result;
   },
 
   createConversation(payload = {}) {
-    return this.json("conversations", {method: "POST", body: JSON.stringify(payload)});
+    return this.conversationJson("conversations", {method: "POST", body: JSON.stringify(payload)});
+  },
+
+  resetRunList() {
+    S.runListRequest = null;
+    S.runs = [];
+    S.runPaging = null;
+    S.runCursors = {1: ""};
   },
 
   async switchConversation(id) {
     const tab = S.tabs.find(item => item.id === id);
     if (!tab) return;
     if (S.activeTabId !== id || S.openStreamId !== id) {
-      if (activeTab()) activeTab().inputText = S.inputText;
+      // activeTab() falls back to another tab after a deletion.
+      const previous = S.tabs.find(item => item.id === S.activeTabId);
+      if (previous && previous !== tab) previous.inputText = S.inputText;
+      if (S.activeTabId !== id) this.resetRunList();
       S.stagedUploads = tab.stagedUploads;
       S.citedRefs = tab.citedRefs;
       S.inputText = tab.inputText;
@@ -69,15 +88,39 @@ const BackendAdapter = {
   },
 
   async deleteConversation(id) {
-    await this.json(this.conversation(id), {method: "DELETE"});
+    await this.conversationJson(this.conversation(id), {method: "DELETE"});
+    // Only the confirmed DELETE invalidates older page and activity snapshots.
+    S.conversationRequest = Symbol();
+    if (S.conversationPageIds) S.conversationPageIds = S.conversationPageIds.filter(value => value !== id);
+    if (S.conversationPaging?.items) {
+      S.conversationPaging.items = S.conversationPaging.items.filter(item => item.id !== id);
+    }
+    try { localStorage.removeItem("xiaobai:draft:" + id); } catch { /* storage may be unavailable */ }
     const removed = S.tabs.find(item => item.id === id);
     if (removed) {
+      removed.runViewRequests.clear();
+      removed.viewReads?.abort();
       for (const owner of [removed, ...removed.interactionDrafts.values()]) owner.uploadQueue?.[0]?.controller?.abort();
     }
     S.tabs = S.tabs.filter(item => item.id !== id);
-    if (id === S.activeTabId || !activeTab()) {
-      if (!S.tabs.length) await createLiveTab();
-      else await this.switchConversation(S.tabs[0].id);
+    if (!S.tabs.length) {
+      // The removal has committed even if the replacement cannot be created.
+      this.resetRunList();
+      S.activeTabId = null;
+      S.inputText = "";
+      S.stagedUploads = [];
+      S.citedRefs = [];
+      S.activeJobs = [];
+      const url = new URL(location.href);
+      url.searchParams.delete("conversation");
+      history.replaceState(null, "", url);
+      connectLiveSse();
+      hydrateHomepageProjects();
+      renderStudio();
+      try { await createLiveTab(); }
+      catch (error) { return {creationError: error.message}; }
+    } else if (id === S.activeTabId) {
+      await this.switchConversation(S.tabs[0].id);
     }
     hydrateHomepageProjects();
   },
@@ -166,10 +209,10 @@ const BackendAdapter = {
     throw new Error("任务已受理，处理尚未完成，可在对话中查看后续结果");
   },
 
-  async listRuns(cid, page = 1) {
-    S.runCursors ||= {};S.runCursors[cid] ||= {1:""};const cursor=S.runCursors[cid][page];
-    const result = await this.json(this.conversation(cid) + "/runs?paged=1"+(cursor?'&cursor='+encodeURIComponent(cursor):''));
-    result.page=page;if(result.next_cursor)S.runCursors[cid][page+1]=result.next_cursor;
+  async listRuns(cid, page = 1, cursor = "") {
+    const result = await this.json(this.conversation(cid) + "/runs?paged=1"+(cursor?'&cursor='+encodeURIComponent(cursor):''),
+      {signal: AbortSignal.timeout(S.browser.request_timeout_ms)});
+    result.page = page;
     return Array.isArray(result) ? {items: result, page, has_more: false} : result;
   },
 
@@ -188,8 +231,10 @@ const BackendAdapter = {
     });
   },
 
-  getRunView(runId, cid) {
-    return this.json(this.conversation(cid) + "/runs/" + encodeURIComponent(runId) + "/view");
+  getRunView(runId, cid, lifetime) {
+    const timeout = AbortSignal.timeout(S.browser.request_timeout_ms);
+    return this.json(this.conversation(cid) + "/runs/" + encodeURIComponent(runId) + "/view",
+      {signal: lifetime ? AbortSignal.any([lifetime, timeout]) : timeout});
   },
 
   patchRun(runId, stage, payload) {
@@ -201,10 +246,11 @@ const BackendAdapter = {
   },
 
   async assemble(runId, body) {
-    await this.action(activeTab()?.id, "post_assemble", {
+    const tab = activeTab();
+    await this.action(tab?.id, "post_assemble", {
       run_id: runId,
-      editing_preset: body.editing_preset_id || body.editing_preset || S.selectedPresetId,
-      resolution: body.profile_resolution || body.resolution || S.postRes,
+      editing_preset: body.editing_preset_id || body.editing_preset || tab?.selectedPresetId,
+      resolution: body.profile_resolution || body.resolution || tab?.postRes,
       hook_title: body.hook_title || "",
       fallback_source: Boolean(body.fallback_source),
     });
