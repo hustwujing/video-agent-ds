@@ -86,6 +86,7 @@ class Journal:
         self.tool_counts = {'started':0,'completed':0,'failed':0,'unknown':0,'cancelled':0}
         self.tool_records = 0
         self.tool_dropped = 0
+        self.event_gaps = {}
         self.tool_sealed = False
         self.tool_invocations = 0
 
@@ -472,6 +473,62 @@ def task_prompt(spec, evidence):
             "\n清单数据（JSON）：" + json.dumps(evidence, ensure_ascii=False))
 
 
+def read_events(journal, kind, path, offset, draining):
+    # Stop on an oversized record. Its tail must never be parsed as a new event.
+    if offset is None:
+        return None
+
+    def gap(reason):
+        with journal.lock:
+            journal.event_gaps.setdefault(kind, reason)
+            if kind == 'activity':
+                journal.tool_dropped += 1
+
+    limit = 8192 if kind == 'issue' else 4096
+    budget = 65536 if kind == 'report' else 16 * 1024**2
+    try:
+        with path.open('rb') as source:
+            source.seek(offset)
+            while line := source.readline(limit):
+                if source.tell() > budget or (len(line) == limit and not line.endswith(b'\n')):
+                    gap('oversized')
+                    return None
+                if not line.endswith(b'\n'):
+                    if draining:
+                        gap('truncated')
+                    break
+                offset = source.tell()
+                try:
+                    value = json.loads(line)
+                    if not isinstance(value, dict):
+                        raise ValueError
+                    if kind == 'issue':
+                        journal.emit('issue', issue=value)
+                    elif kind == 'report':
+                        journal.report(value.get('text'))
+                    elif value.get('audit_gap'):
+                        gap('writer_gap')
+                        return None
+                    else:
+                        journal.activity(value.get('id'), value.get('kind'), value.get('status'))
+                        journal.tool(value.get('id'), value.get('operation'), value.get('outcome'),
+                                     exit_code=value.get('exit_code'), native_call_id=value.get('native_call_id'),
+                                     failure=value.get('script_failure'))
+                except (ValueError, TypeError, RecursionError):
+                    gap('invalid')
+                except RuntimeError:
+                    gap('journal_full')
+                    return None
+    except FileNotFoundError:
+        if offset:
+            gap('missing')
+            return None
+    except OSError:
+        gap('io')
+        return None
+    return offset
+
+
 def main(revision):
     job_file = CONTROL / f"input-{revision}.json"
     spec = json.loads(job_file.read_bytes())
@@ -499,31 +556,13 @@ def main(revision):
     done = Event()
 
     def receive_issues():
-        offsets={'issue':0,'activity':0,'report':0}
+        offsets = {}
         while True:
-            draining=done.is_set()
-            for kind,path in (('issue',issue_file),('activity',activity_file),('report',report_file)):
-                if path.is_file():
-                    with path.open('rb') as source:
-                        source.seek(offsets[kind])
-                        while line:=source.readline(8192 if kind == 'issue' else 4096):
-                            if kind=='report' and source.tell()>65536:break
-                            if not line.endswith(b'\n'):break
-                            offsets[kind]=source.tell()
-                            try:
-                                value=json.loads(line)
-                                if kind=='issue':journal.emit('issue',issue=value)
-                                elif kind=='report' and isinstance(value,dict):journal.report(value.get('text'))
-                                elif isinstance(value,dict):
-                                    if value.get('audit_gap'):
-                                        with journal.lock:journal.tool_dropped += 1
-                                    else:
-                                        journal.activity(value.get('id'),value.get('kind'),value.get('status'))
-                                        journal.tool(value.get('id'),value.get('operation'),value.get('outcome'),
-                                            exit_code=value.get('exit_code'),native_call_id=value.get('native_call_id'),
-                                            failure=value.get('script_failure'))
-                            except (ValueError,RuntimeError,TypeError):continue
-            if draining:return
+            draining = done.is_set()
+            for kind, path in (('issue', issue_file), ('activity', activity_file), ('report', report_file)):
+                offsets[kind] = read_events(journal, kind, path, offsets.get(kind, 0), draining)
+            if draining:
+                return
             done.wait(.15)
 
     monitor = Thread(target=receive_issues, daemon=True)
@@ -598,6 +637,9 @@ def main(revision):
         if monitor.is_alive() or Path(str(activity_file) + '.gap').exists():
             with journal.lock:journal.tool_dropped += 1
         journal.tool_summary()
+        with journal.lock:
+            if journal.event_gaps:
+                receipt['event_gaps'] = dict(journal.event_gaps)
         if journal.last_issue:
             receipt["last_issue"] = journal.last_issue
         if failure := getattr(journal, "harness_failure", None):

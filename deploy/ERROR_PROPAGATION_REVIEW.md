@@ -42,3 +42,9 @@
 在项目虚拟环境运行 `PYTHONPATH=.:tests python -m unittest test_api_receipts`。以 127.0.0.1 静态服务提供待发前端，将 TEST_BASE 指向其根目录，配置 Playwright 和 CHROME_PATH 后运行 `node tests/check_api_receipts.cjs`。检查创建与复制、导入、链接上传、导出取消与下载的异常分支，确认没有重放、错改任务或错误导航。清单匹配不能替代行为测试。
 
 本次仅切换不可变前端目录。发布后核对入口和脚本摘要、健康与准入，再对发布目录隔离复测。回退时恢复备份的入口配置及旧目录引用，执行 nginx -t 后重载并复核。无需迁移数据或重启 Worker。
+
+### 沙箱命令
+
+核对 [命令清单](../docs/ERROR_CONTRACTS.md) 和 test_command_contracts。隔离数据库运行 check_sandbox_create，核验 SDK 单次 RPC、命令拒绝分类、准备退出码及超时保留原身份。只更新 Media Worker，父进程和按路径启动的命令子进程需同步切换。确认媒体任务和清理已排空后停止全部媒体实例，备份并同步文件，再恢复所有媒体实例，核对进程、配置、队列和健康。回退时同样停媒体实例，恢复原文件并复核。无数据库或前端变更。
+
+同批同步 sandbox-runtime/runner.py，由 Media Worker 为新沙箱下发。运行 test_v6_sandbox_tool_events，验证工具证据损坏显示 unknown，正常半行等待写完。排障按原任务与修订查看 sandbox.event_gap 的 stream 和 reason。无需重新运行历史任务。

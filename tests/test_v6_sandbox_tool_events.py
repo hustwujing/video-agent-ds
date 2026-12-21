@@ -219,4 +219,29 @@ class SandboxToolEvents(unittest.TestCase):
             self.assertEqual(summary['outcome'],'unknown')
 
 
+    def test_malformed_activity_cannot_certify_complete_execution(self):
+        for raw, reason in [(b'PRIVATE\n','invalid'), (b'[]\n','invalid'), (b'{','truncated'),
+                            (b'X'*4096+b'{}\n','oversized'), (b'{"audit_gap":true}\n','writer_gap')]:
+            with self.subTest(reason=reason), tempfile.TemporaryDirectory() as tmp:
+                path=Path(tmp)/'activity'
+                path.write_bytes(raw)
+                journal=runner.Journal(Path(tmp)/'journal',0,0,execution_id='execution')
+                runner.read_events(journal,'activity',path,0,True)
+                journal.tool_summary()
+                self.assertEqual(journal.event_gaps,{'activity':reason})
+                self.assertEqual(json.loads(journal.path.read_text())['outcome'],'unknown')
+                self.assertNotIn('PRIVATE',journal.path.read_text())
+
+    def test_incomplete_line_waits_for_writer_and_does_not_hide_next_report(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'report'
+            journal=runner.Journal(Path(tmp)/'journal',0,0,execution_id='execution')
+            path.write_bytes(b'{"text":')
+            self.assertEqual(runner.read_events(journal,'report',path,0,False),0)
+            self.assertFalse(journal.event_gaps)
+            path.write_bytes(b'{"text":"hello"}\n')
+            self.assertEqual(runner.read_events(journal,'report',path,0,True),path.stat().st_size)
+            self.assertFalse(journal.event_gaps)
+
+
 if __name__=='__main__':unittest.main(verbosity=2)

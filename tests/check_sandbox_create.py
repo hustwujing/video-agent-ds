@@ -48,6 +48,9 @@ class SandboxCreate(fixtures.SandboxReconciliation):
                     self.send_response(200)
                     self.send_header('Content-Type', 'application/connect+json')
                     self.end_headers()
+                    if mode in ('resource_exhausted', 'unauthenticated', 'invalid_argument'):
+                        self.wfile.write(envelope({'error': {'code': mode, 'message': 'owned-secret'}}, 2))
+                        return
                     self.wfile.write(envelope({'event': {'start': {'pid': 17}}}))
                     if mode == 'ping':
                         for _ in range(100):
@@ -55,7 +58,7 @@ class SandboxCreate(fixtures.SandboxReconciliation):
                             time.sleep(.05)
                         return
                     self.wfile.write(envelope({'event': {'data': {'stdout': 'b2s='}}}))
-                    self.wfile.write(envelope({'event': {'end': {'exitCode': 0, 'exited': True}}}))
+                    self.wfile.write(envelope({'event': {'end': {'exitCode': 27 if mode == 'exit' else 0, 'exited': True}}}))
                     self.wfile.write(envelope({}, 2))
                 except (ConnectionResetError, BrokenPipeError):
                     pass
@@ -80,6 +83,17 @@ class SandboxCreate(fixtures.SandboxReconciliation):
         if mode == 'ok':
             reply = command.run('printf ok', user='user', timeout=25, background=background)
             self.assertEqual(reply.stdout, '' if background else 'ok')
+        elif mode in ('resource_exhausted', 'unauthenticated', 'invalid_argument', 'exit'):
+            with self.assertRaises(OperationError) as caught:
+                command.run('true', user='user', timeout=25, background=background, step='launch' if background else 'dependencies')
+            failure = caught.exception.failure
+            self.assertEqual(failure.code, 'sandbox_command_' + mode)
+            self.assertEqual(failure.side_effect_state, 'none')
+            self.assertFalse(failure.retryable)
+            self.assertNotIn('owned-secret', str(failure.public()))
+            if mode == 'exit':
+                self.assertIn('27', failure.message)
+                self.assertIn('媒体依赖检查', failure.message)
         elif background:
             with self.assertRaises(OperationError) as caught:
                 command.run('true', user='user', timeout=490, background=True)
@@ -92,6 +106,11 @@ class SandboxCreate(fixtures.SandboxReconciliation):
         if mode != 'expired':
             self.assertTrue(closed.wait(1))
         self.assertEqual(calls, [] if mode == 'expired' else [('/process.Process/Start', 'owned-stream')])
+
+    def test_command_explicit_errors(self):
+        for mode in ('resource_exhausted', 'unauthenticated', 'invalid_argument', 'exit'):
+            with self.subTest(mode=mode):
+                self.check_command(mode, background=mode != 'exit')
 
     def test_command_silent_launch_retains_unknown(self):
         self.check_command('silent', background=True)

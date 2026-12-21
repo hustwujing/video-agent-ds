@@ -70,10 +70,10 @@ def stage_runtime(sandbox, harness, template, image_harness, commands):
                      "assert numpy.asarray(Image.new('RGB', (2, 2))).shape == (2, 2, 3); "
                      "assert cv2.cvtColor(numpy.zeros((2, 2, 3), dtype=numpy.uint8), cv2.COLOR_BGR2GRAY).shape == (2, 2)")
             commands.run("python3 -c " + quote(probe),
-                                 user=SANDBOX_USER, timeout=25)
+                                 step='dependencies', user=SANDBOX_USER, timeout=25)
             if image_harness:
                 command = "python3 -c 'import deepseek_harness'" if harness == "deepseek" else harness + " --version"
-                commands.run(command, user=SANDBOX_USER, timeout=18)
+                commands.run(command, step='harness', user=SANDBOX_USER, timeout=18)
     mkdir(sandbox, CONTROL)
     mkdir(sandbox, RUNTIME)
     mkdir(sandbox, BUNDLE)
@@ -92,7 +92,7 @@ def stage_runtime(sandbox, harness, template, image_harness, commands):
         for number, chunk in enumerate(iter(lambda: source.read(8 * 1024**2), b"")):
             put(sandbox, BUNDLE / f"part-{number:04}", chunk)
     commands.run("cat harness/part-* | tar -xzf - -C harness && rm -f harness/part-*",
-                         cwd=str(WORK_DIR), user=SANDBOX_USER, timeout=60)
+                         cwd=str(WORK_DIR), step='unpack', user=SANDBOX_USER, timeout=60)
 
 
 def prepare_inputs(sandbox, job, spec, store, manifest, *, previous=()):
@@ -224,7 +224,7 @@ def restrict_gateway(commands, host, port):
         f"iptables -C OUTPUT -d {host}/32 -j REJECT 2>/dev/null || "
         f"iptables -I OUTPUT 2 -d {host}/32 -j REJECT"
     )
-    commands.run("set -e; " + command, user="root", timeout=15)
+    commands.run("set -e; " + command, step='network', user="root", timeout=15)
 
 
 def prepare_execution(sandbox, job, spec, state, updates, store, manifest, gateway):
@@ -308,7 +308,7 @@ def run(job, workspace, store, manifest):
                        f"python3 runtime/runner.py {revision}; fi")
             commands = sandbox_commands.Commands(sandbox, row["execution_deadline"])
             with sandbox_step("launch"):
-                commands.run(command, background=True, cwd=str(WORK_DIR), user=SANDBOX_USER,
+                commands.run(command, background=True, cwd=str(WORK_DIR), step='launch', user=SANDBOX_USER,
                                      timeout=max(1, row["execution_deadline"] - int(time.time()) + 10))
         raise media.AwaitRemote("await_sandbox", configured("SANDBOX_POLL_SECONDS"))
 
@@ -316,6 +316,12 @@ def run(job, workspace, store, manifest):
     events(sandbox, job, revision)
     if receipt.get("execution_id") != state["execution_id"] or receipt.get("revision") != revision:
         raise OperationError(Failure("sandbox_receipt_invalid", "沙箱执行回执无法匹配原任务", "sandbox_receipt"))
+    gaps = receipt.get('event_gaps')
+    if isinstance(gaps, dict):
+        for stream in ('activity', 'issue', 'report'):
+            reason = gaps.get(stream)
+            if reason in ('oversized', 'truncated', 'writer_gap', 'invalid', 'journal_full', 'missing', 'io'):
+                obs.event('sandbox.event_gap', job_id=jid, revision=revision, stream=stream, reason=reason)
     if receipt["finished_at"] > row["execution_deadline"]:
         raise OperationError(Failure("sandbox_task_timeout", "沙箱任务超过执行时限", "sandbox_execution"))
     state, updates = revisions(job)
