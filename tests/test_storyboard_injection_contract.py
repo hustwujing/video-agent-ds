@@ -16,6 +16,41 @@ class AfterInjection(Exception):
 
 
 class StoryboardInjectionContract(unittest.TestCase):
+    def test_reference_images_declaration_matches_input_checks(self):
+        from shared import storyboards
+        import json
+        tool = next(x for x in tools.SCHEMAS if x['name'] == 'director_storyboard_a2a')
+        images = tool['inputSchema']['properties']['reference_images']
+        self.assertEqual(images['maxItems'], 4)
+        item = images['items']
+        self.assertEqual((item['minProperties'], item['maxProperties']), (1, 1))
+        self.assertFalse(item['additionalProperties'])
+        self.assertEqual(set(item['properties']), {'asset_id','path'})
+        for field in item['properties'].values():
+            self.assertEqual((field['type'], field['minLength']), ('string', 1))
+        for surface in (tool['description'], ROOT.joinpath('dsh-worker/director.md').read_text(),
+                        ROOT.joinpath('dsh-worker/runtime.py').read_text()):
+            for name in ('reference_images','asset_id','path'):
+                self.assertIn(name, surface)
+        cur = MagicMock()
+        ref = {'size': 144}
+        parent = {'id':'a'*32, 'workspace':json.dumps({'shots/sky.png':ref})}
+        asset = {'asset_id':'c'*32}
+        path = {'path':'shots/sky.png'}
+        for wrong in ({}, None, 'photo', {'path':''}, {'url':'private'},
+                      {**path, **asset}, {**asset,'name':'private'}, {'asset_id':7}):
+            with self.assertRaisesRegex(ValueError, r'reference_images\[1\].*asset_id.*path') as caught:
+                storyboards.reference_inputs(cur, parent, {'reference_images':[asset,wrong]})
+            self.assertNotIn('private', str(caught.exception))
+        with self.assertRaisesRegex(ValueError,'最多 4'):
+            storyboards.reference_inputs(cur, parent, {'reference_images':[asset]*5})
+        cur.execute.assert_not_called()
+        cur.fetchall.return_value = [dict(id=asset['asset_id'],name='forest.jpg',media_type='image/jpeg',
+                                          object_ref=json.dumps(ref))]
+        result = storyboards.reference_inputs(cur, parent, {'reference_images':[asset,path]})
+        self.assertEqual([r['name'] for r in result], ['forest.jpg','shots/sky.png'])
+        cur.execute.assert_called_once()
+
     def test_advertised_tools_and_actual_director_prompts_name_exact_exclusion(self):
         descriptions = {row['name']: row['description'] for row in tools.SCHEMAS}
         policy = next(ast.literal_eval(node.value) for node in ast.parse(

@@ -12,11 +12,13 @@ def reference_inputs(cur, parent, args):
     entries = args.get('reference_images', [])
     if not isinstance(entries, list) or len(entries) > 4:
         raise ValueError('分镜参考图最多 4 张')
-    for entry in entries:
+    for index, entry in enumerate(entries):
         if (not isinstance(entry, dict) or len(entry) != 1
                 or not set(entry) <= {'asset_id', 'path'}
-                or any(not isinstance(v, str) for v in entry.values())):
-            raise ValueError('分镜参考图须明确指定附件 ID 或工作区相对路径')
+                or any(not isinstance(v, str) or not v for v in entry.values())):
+            raise ValueError(f'分镜参考图 reference_images[{index}] 只填一个非空字符串字段，'
+                             '用 {"asset_id":"附件ID"} 或 {"path":"工作区相对路径"}。'
+                             '请从 asset_list 取 id 或从 workspace_list 取 path，去掉其他字段')
     ids = list(dict.fromkeys(e['asset_id'] for e in entries if 'asset_id' in e))
     rows = {}
     if ids:

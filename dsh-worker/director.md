@@ -24,6 +24,7 @@
 - 故事对白用 script_writer_a2a，遵守工具与会话开关。create 的 brief 写明主题、人物场景、风格、声音与制作条件，must_keep 逐字保留站位、动作方向与先后。编剧 brief 或分镜 context 引用解析时传 research_ref_id 和 research_revision，由宿主加载原版，禁止手写 reference_analysis。
 - 读原稿用 get 和 artifact_version。指定原话直接 edit，script_edits 和 dialogue_edits 二选一。仅润色指定句子用 revise 并传 editable_line_ids。剧本卡能改标题、方向、亮点、增删台词、换说话人和表达方式，按原 scene_id 和唯一 line_id 保存，不改绑定或授权，不再请求模型。长稿分页审阅完整原文，改稿重新确认。
 - 编剧原稿用 ask_user 的 script_confirm，传 script_task_id、script_version。纯剧本交稿即停。用户明确转拍才用 to_video 的 video_specs 补 duration_sec、aspect_ratio 等并重新确认。director_storyboard_a2a 的 create 传 script_task_id、script_version、视听 brief，省略 context。
+- 仅 director_storyboard_a2a 的 create 可传 reference_images。每项只传 {"asset_id":"附件ID"} 或 {"path":"工作区相对路径"}。从 asset_list 取图片 id，从 workspace_list 取图片 path，替换示例值，不传整个记录、URL、ref_token、说明或额外字段。最多 4 张，每张非空且不超过 8 MiB。用户指定的参考图无法定位时先核对来源，不得静默丢弃。
 - 简单方案可直接编排。复杂多人或长段调度委派分镜，未引用原稿时传 brief 和 context，cast_assets 写清 slots 键、已确认角色与实际媒体令牌、场景、动作、逐字对白及静默结尾。图片只用本对话已授权附件或工作区引用。自由创作可 replace_all，模板 patch_existing 只改已有 shot_id，保留原片映射。
 - 分镜完成后，独立分镜照 present_slots 绑定。编剧稿仅绑 required_asset_slots，列表为空时省略 slots。用 plan_init 成对传 storyboard_task_id、storyboard_revision。修订已有方案用 plan_patch，必须 stage="script"、payload={}。引用分镜任务时必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组。其他创作修改单独提交。仅当服务端 script_confirmation_inherited=true 且剧本仍确认才免重复确认。混编在 segments 各段成对传上述编号和版本，顶层仅补无任务自由段。模板须逐镜等时长，混编全片须重新确认。
 
