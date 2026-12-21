@@ -2617,6 +2617,49 @@ function streamDrainUntil(recordClose = false) {
   return recentStreamCloses.length === 2 ? Math.min(...recentStreamCloses) + windowMs : 0;
 }
 
+// Two short-lived hints for the normal stream and its handoff. Other tabs may
+// race or lack storage entirely. Only the server counts actual reservations.
+const streamHintKeys = [0, 1].map(i => 'studio.streamHint:' + location.pathname + ':' + i);
+let streamHint = null;
+
+function reserveStreamHint(now) {
+  const windowMs = S.browser.sse_retry_ms || 30000;
+  let earliest = Infinity;
+  try {
+    for (const key of streamHintKeys) {
+      const raw = localStorage.getItem(key);
+      let until;
+      if (raw && raw.length <= 96) {
+        try { until = JSON.parse(raw)?.until; } catch { /* Replace an invalid hint. */ }
+      }
+      if (Number.isSafeInteger(until) && until > now && until <= now + windowMs) {
+        earliest = Math.min(earliest, until);
+        continue;
+      }
+      const value = JSON.stringify({nonce:uid(), until:now + windowMs});
+      localStorage.setItem(key, value);
+      streamHint = {key, value};
+      return 0;
+    }
+    return earliest;
+  } catch { return 0; }
+}
+
+function updateStreamHint(retain) {
+  if (!streamHint) return;
+  const {key, value} = streamHint;
+  try {
+    if (localStorage.getItem(key) !== value) return;
+    if (!retain) {
+      localStorage.removeItem(key);
+      return;
+    }
+    const next = JSON.stringify({nonce:JSON.parse(value).nonce, until:Date.now() + (S.browser.sse_retry_ms || 30000)});
+    localStorage.setItem(key, next);
+    streamHint.value = next;
+  } catch { /* Fall back to same-tab protection. */ }
+}
+
 function suspendLiveSse() {
   ++S.liveWatchGeneration;
   clearTimeout(S.liveWatchTimer);
@@ -2625,6 +2668,8 @@ function suspendLiveSse() {
 
 function closeLiveSse({clientClosed = false} = {}) {
   if (clientClosed && S.eventSource) streamDrainUntil(true);
+  updateStreamHint(clientClosed);
+  streamHint = null;
   const tab = S.eventSource && S.tabs.find(item => item.id === S.openStreamId);
   if (tab) tab.sseRetryAt=Math.max(tab.sseRetryAt || 0,Date.now()+(S.browser.sse_reconnect_ms || 1000));
   S.eventSource?.close();
@@ -2800,8 +2845,12 @@ function connectLiveSse() {
       if (!current() || document.hidden) return;
       if (state.running) {
         const now = Date.now(), retryAt = tab.sseRetryAt || 0;
-        const drainUntil = streamDrainUntil();
-        if (now >= Math.max(retryAt, drainUntil)) openLiveSse();
+        let drainUntil = streamDrainUntil();
+        if (now >= Math.max(retryAt, drainUntil)) drainUntil = reserveStreamHint(now);
+        if (now >= Math.max(retryAt, drainUntil)) {
+          try { openLiveSse(); }
+          catch (error) { closeLiveSse(); throw error; }
+        }
         else if (retryAt >= drainUntil) delay = Math.max(1000, retryAt - now);
         else delay = Math.min(S.browser.queue_poll_ms || 15000, Math.max(1000, drainUntil - now));
       }
@@ -2862,6 +2911,7 @@ function openLiveSse() {
   };
   source.addEventListener("heartbeat", () => {
     if (source !== S.eventSource) return;
+    updateStreamHint(true);
     confirmLiveRefresh(tab);
     tab.lastSyncedAt = Date.now();
     if (!tab.historyPending) return;
