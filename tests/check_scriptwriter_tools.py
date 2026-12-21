@@ -191,6 +191,9 @@ class WriterTools(lab.RealMySQL):
             tool = self.tool('invalid-response')
             with self.assertRaises(OperationError) as caught:
                 tool.call('script_writer_a2a', CREATE)
+            self.assertEqual(caught.exception.failure.code, 'scriptwriter_response_invalid')
+            self.assertEqual(caught.exception.failure.phase, 'response_validation')
+            self.assertFalse(caught.exception.failure.retryable)
             self.assertEqual(caught.exception.failure.side_effect_state, 'completed')
             original = self.original()
             got = tool.call('script_writer_a2a', {'action': 'get', 'task_id': original['task_id']})

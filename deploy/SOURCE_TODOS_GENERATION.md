@@ -101,3 +101,9 @@ Take／版本／供应商任务／媒体任务身份、本运行目录生成文�
 图片和视频的下载失败使用现有 MEDIA_COLLECTION_RETRIES 和 MEDIA_COLLECTION_RETRY_SECONDS。进入 recover_provider 后只能按原请求查询。Worker 从作业回收计数派生内部的 XIAOBAI_MEDIA_COLLECTION_EXHAUSTED 标记，不能在部署环境中手工配置。上限耗尽时继续核对同批已受理请求，跳过同一任务的重复失败下载，保留已交付版本。缺失或冲突的原号、没有匹配账本的旧工作区需要核查。已终态历史任务不自动回放。
 
 上线检查实例配置一致、健康检查和在途任务接管，验证原任务号、生成提交数、回收计数、终态原因和产物版本。隔离回归见 tests/test_generation_worker_resume.py、tests/test_generation_recovery.py 及生成批次和取消用例。回滚时还原前版文件并依次排空重启这两台 Worker，保留账本与工作区，复核回收中的原请求，禁止重新发起付费生成。旧版可能回退到笼统的下载错误提示。
+
+## 编剧和分镜回执校验
+
+编剧整稿在 completed 时要求 artifact，局部润色要求 dialogue_edits。编剧和分镜模型返回后，apply 校验失败分别使用 `scriptwriter_response_invalid` 和 `storyboard_response_invalid`。保留原回执并停止自动重试，告知用户校验原因，等待用户决定。旧记录沿用原错误，不重写历史或重放请求。
+
+随业务 CLI 一起发布，滚动更新全部导演 Worker。无需修改数据库、配置、索引或媒体服务。检查在途任务、原模型请求身份、确认状态和清理结果。隔离回归覆盖错误码、response_validation、completed、查询原任务、重复调用只产生一次模型请求及本地编辑仍为输入校验。回滚时恢复同版本 CLI 和导演 Worker，保留原任务及回执。

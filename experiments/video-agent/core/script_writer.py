@@ -91,6 +91,8 @@ def prepare_messages(session, operation):
             raise ValueError('局部润色包含不存在的台词编号')
     instruction = {'create': '按已确认要求创作完整剧本。', 'reply': '按补充回答完成剧本。',
                    'revise': '按修改要求更新剧本，保留无关部分。'}[action]
+    instruction += (' 若返回 completed，必须提供 dialogue_edits 数组。' if editable is not None else
+                    ' 若返回 completed，必须将完整剧本放入 artifact 对象，不能只返回部分创作内容。')
     if session.get('clarification_rounds', 0) >= session['clarification_limit']:
         instruction += ' 已达反问上限，不能再次反问；无法完成时明确说明缺口。'
     content['context_bundle'] = {key: val for key, val in session['context_bundle'].items()
@@ -217,7 +219,14 @@ def protocol_file(action, path):
     if action == 'prepare':
         return {'messages': prepare_messages(data['session'], data['operation'])}
     if action == 'apply':
-        return apply_reply(data['session'], data['messages'], data['response'], data.get('operation'))
+        from shared.errors import Failure, OperationError, safe_reason
+        try:
+            return apply_reply(data['session'], data['messages'], data['response'], data.get('operation'))
+        except ValueError as error:
+            raise OperationError(Failure(
+                'scriptwriter_response_invalid', '编剧模型已返回，但结果未通过校验。' + safe_reason(str(error)),
+                'response_validation', '已保留原回执，请核对原任务，不要自动重发', False, 'completed',
+            )) from error
     if action == 'edit':
         return deterministic_edit(data['session'], data['operation'])
     if action == 'view':

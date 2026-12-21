@@ -40323,7 +40323,7 @@
         ],
         "expected_errors": [
           {
-            "code": "invalid_input",
+            "code": "storyboard_response_invalid",
             "phase": "response_validation",
             "injection_point": "invalid_storyboard_protocol",
             "min_count": 6,
@@ -57822,7 +57822,7 @@
         ],
         "expected_errors": [
           {
-            "code": "invalid_input",
+            "code": "scriptwriter_response_invalid",
             "phase": "response_validation",
             "injection_point": "test_invalid_completed_response_retains_original_error_without_replay",
             "min_count": 5,

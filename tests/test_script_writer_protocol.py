@@ -4,6 +4,8 @@ import json
 import os
 from pathlib import Path
 import sys
+import subprocess
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -34,6 +36,35 @@ class WriterProtocol(unittest.TestCase):
             payload = json.loads(messages[-1]['content'].split('\n', 1)[1])
             for key, expected in brief.items():
                 self.assertEqual(payload['context_bundle'][key], expected)
+
+    def test_completed_partial_payload_is_a_model_failure_in_real_cli(self):
+        root = Path(__file__).resolve().parents[1]
+        for payload in ({'outline': ['发布会开场']}, {'artifact': []}):
+            with self.subTest(keys=list(payload)), tempfile.TemporaryDirectory() as folder:
+                owner = 'a' * 32
+                path = Path(folder) / owner / 'input.json'
+                path.parent.mkdir()
+                path.write_text(json.dumps({'session': self.session, 'messages': [],
+                    'response': json.dumps({'a2a_state': 'completed', **payload})}))
+                env = dict(os.environ, VIDEO_AGENT_OWNER_ID=owner, VIDEO_AGENT_WORKSPACES_DIR=folder,
+                           PYTHONPATH=str(root) + os.pathsep + os.environ.get('PYTHONPATH', ''))
+                result = subprocess.run([sys.executable, '-m', 'core.cli', 'scriptwriter-protocol',
+                    '--action', 'apply', '--input', str(path)], cwd=root / 'experiments/video-agent',
+                    env=env, capture_output=True, timeout=20)
+                self.assertEqual(result.returncode, 1)
+                failure = json.loads(result.stdout)['error']
+                self.assertEqual(failure['code'], 'scriptwriter_response_invalid')
+                self.assertEqual(failure['phase'], 'response_validation')
+                self.assertEqual(failure['side_effect_state'], 'completed')
+                self.assertIn('artifact', failure['message'])
+                self.assertFalse(failure['retryable'])
+
+    def test_full_and_partial_draft_instructions_are_distinct(self):
+        full = writer.prepare_messages(self.session, {'action': 'create', 'brief': {'intent': '校园广播'}})
+        edit = writer.prepare_messages(self.completed(), {'action': 'revise', 'feedback': '精简',
+                                                          'editable_line_ids': ['l1']})
+        self.assertIn('artifact', full[-1]['content'].splitlines()[0])
+        self.assertIn('dialogue_edits', edit[-1]['content'].splitlines()[0])
 
     def completed(self):
         return writer.apply_reply(self.session, [], json.dumps({'a2a_state': 'completed', 'artifact': self.artifact}))

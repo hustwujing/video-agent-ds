@@ -28,7 +28,14 @@ def protocol_file(action: str, path: Path) -> dict:
         prompt = (EXPERIMENT_ROOT / "prompts/storyboard_director.md").read_text()
         return {"messages": prepare_messages(data["session"], data["operation"], prompt)}
     if action == "apply":
-        return apply_reply(data["session"], data["messages"], data["response"])
+        from shared.errors import Failure, OperationError, safe_reason
+        try:
+            return apply_reply(data["session"], data["messages"], data["response"])
+        except ValueError as error:
+            raise OperationError(Failure(
+                'storyboard_response_invalid', '分镜模型已返回，但结果未通过校验。' + safe_reason(str(error)),
+                'response_validation', '已保留原回执，请核对原任务，不要自动重发', False, 'completed',
+            )) from error
     if action == "view":
         return _build_a2a_response(data["session"])
     if action == 'handoff':

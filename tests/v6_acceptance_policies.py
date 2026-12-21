@@ -27,7 +27,7 @@ EXPECTED_ERRORS = {
 
 EXPECTED_ERRORS.update({
     'test_completed_model_with_invalid_json_is_not_replayed': [
-        {'code':'invalid_input','phase':'response_validation','injection_point':'invalid_storyboard_protocol',
+        {'code':'storyboard_response_invalid','phase':'response_validation','injection_point':'invalid_storyboard_protocol',
          'min_count':4,'max_count':4,'expected_data':{'model_completed':True}},
         {'code':'subprocess_nonzero_exit','phase':'execution','injection_point':'invalid_storyboard_protocol',
          'min_count':1,'max_count':1,'expected_data':{'exit_code':1}}],
@@ -316,7 +316,7 @@ def writer_cli_exit(selector, count):
 
 
 for selector, code, phase, count in (
-    ('test_invalid_completed_response_retains_original_error_without_replay','invalid_input','response_validation',5),
+    ('test_invalid_completed_response_retains_original_error_without_replay','scriptwriter_response_invalid','response_validation',5),
     ('test_model_capacity_rejection_records_no_send_and_no_automatic_retry','director_model_capacity','admission',3),
     ('test_storage_failure_recovers_original_response_in_same_tool_without_second_model',
      'scriptwriter_storage_timeout','result_storage',3),

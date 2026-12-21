@@ -184,6 +184,9 @@ class StoryboardTools(lab.RealMySQL):
         with self.model({'wrong_protocol': True}) as model:
             with self.assertRaises(OperationError) as error:
                 self.tool('invalid').call('director_storyboard_a2a', args)
+            self.assertEqual(error.exception.failure.code, 'storyboard_response_invalid')
+            self.assertEqual(error.exception.failure.phase, 'response_validation')
+            self.assertFalse(error.exception.failure.retryable)
             self.assertEqual(error.exception.failure.side_effect_state, 'completed')
             with self.assertRaises(OperationError) as repeated:
                 self.tool('invalid-repeat').call('director_storyboard_a2a', args)
