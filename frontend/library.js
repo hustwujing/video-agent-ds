@@ -15,14 +15,15 @@ const sleep=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 function toast(text){$('#toast').textContent=text;$('#toast').classList.add('visible');setTimeout(()=>$('#toast').classList.remove('visible'),3000)}
 async function api(path,options={},attempt=0){
  const r=await fetch('./api/library/'+path,{cache:'no-store',...options});
- if(r.status===401){
-  let v;try{v=await r.json()}catch{}
-  AuthNotice.redirect({code:v?.error?.code,reference:v?.error?.reference||r.headers.get('X-Trace-Id')});
-  throw Error(v?.error?.message||'需要登录后继续操作');
+ if(!r.ok){
+  const error=await responseError(r);
+  if(error.canWait && path.startsWith('items?') && attempt<2){
+   await sleep(error.retryAfter*1000+Math.random()*250);
+   return api(path,options,attempt+1);
+  }
+  throw error;
  }
- if(r.status===503&&path.startsWith('items?')&&attempt<2){const retry=Math.max(1,Number(r.headers.get('Retry-After'))||1);await sleep(retry*1000+Math.random()*250);return api(path,options,attempt+1)}
- if(!r.ok){let v;try{v=await r.json()}catch{}const e=v?.error;throw Object.assign(Error([e?.message||v?.detail||`请求未完成（HTTP ${r.status}）`,e?.guidance,e?.reference?'排查编号 '+e.reference:null].filter(Boolean).join(' · ')),{notAccepted:v?.waiting===true&&e?.phase==='admission'&&e?.side_effect_state==='none'})}
- return r.json();
+ return readReceipt(r,body=>body && typeof body==='object','素材馆返回的数据无法确认，请刷新后核对');
 }
 async function load(){
  const sequence=++generation;$('#notice').textContent='';

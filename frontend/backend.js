@@ -12,15 +12,14 @@ const BackendAdapter = {
       cache: "no-store",
     });
     if (!res.ok) throw await responseError(res);
-    try {
-      const result = await res.json();
-      if (options.method === "POST" && path.startsWith("conversations/") && typeof connectLiveSse === "function") {
-        setTimeout(connectLiveSse, 0);
-      }
-      return result;
-    } catch {
-      throw new Error(describeFailure({reference: res.headers.get("X-Trace-Id")}, "服务返回了无法解析的数据"));
+    const message = options.method === "POST" && path.endsWith("/messages");
+    const result = await readReceipt(res, message ? body =>
+      res.status === 202 && typeof body?.turn_id === "string" && !!body.turn_id.trim() : null,
+      message ? "消息受理结果尚未确认，请先核对原对话" : undefined);
+    if (options.method === "POST" && path.startsWith("conversations/") && typeof connectLiveSse === "function") {
+      setTimeout(connectLiveSse, 0);
     }
+    return result;
   },
 
   conversation(id = activeTab()?.id) {
@@ -134,7 +133,7 @@ const BackendAdapter = {
       headers:{"X-Client-Message-Id":requestId},
       signal: AbortSignal.timeout(S.browser.request_timeout_ms),
       }); } catch (error) {
-        if (![429, 503].includes(error.status)) throw error;
+        if (!error.canWait) throw error;
         waiting();
         do {
           await new Promise(resolve => setTimeout(resolve, (error.retryAfter || 30) * 1000 * (1 + Math.random())));
@@ -173,12 +172,13 @@ const BackendAdapter = {
           signal: AbortSignal.timeout(S.browser.request_timeout_ms || 30000), cache: 'no-store',
         });
         if (!response.ok) throw await responseError(response);
-        if (response.status !== 202) throw new Error('选择尚未确认受理，内容已保留，请核对后继续');
-        const result = await response.json();
+        const result = await readReceipt(response, body =>
+          response.status === 202 && body?.id === gateId && typeof body.status === 'string' && !!body.status,
+          '选择尚未确认受理，内容已保留，请核对后继续');
         if (typeof connectLiveSse === 'function') setTimeout(connectLiveSse, 0);
         return result;
       } catch (error) {
-        if (![429, 503].includes(error.status)) throw error;
+        if (!error.canWait) throw error;
         await new Promise(resolve => setTimeout(resolve, Math.max(5, error.retryAfter || 30) * 1000 * (1 + Math.random())));
       }
     }
@@ -287,8 +287,7 @@ const BackendAdapter = {
       const url = "./api/" + this.conversation(cid) + "/assets?name=" + encodeURIComponent(file.name);
       const res = await transferAttachment(url, file, {"Content-Type": file.type || "application/octet-stream"}, false, progress, signal);
       if (!res.ok) throw await responseError(res);
-      const asset = await res.json();
-      if (!asset?.id) throw new Error("未收到文件编号");
+      const asset = await readReceipt(res, body => !!body?.id, "文件上传结果尚未确认，请核对原文件");
       return attachmentView(asset, cid, file.name, file.type);
     }
 
@@ -358,6 +357,15 @@ async function request(url, options) {
   }
 }
 
+async function readReceipt(res, valid, message = "服务返回了无法解析的数据") {
+  let body;
+  try { body = await res.json(); } catch { /* Never display fragments of the raw response. */ }
+  if (body !== undefined && (!valid || valid(body))) return body;
+  const reference = res.headers.get("X-Trace-Id");
+  throw Object.assign(new Error(describeFailure({reference}, message)),
+    {status: res.status, reference, code: "invalid_receipt", phase: "response_validation", sideEffectState: "unknown"});
+}
+
 async function responseError(res, {redirectUnauthorized = true} = {}) {
   const statusMessages = {
     401: "请先登录", 403: "没有权限执行此操作", 404: "请求的文件或页面不存在",
@@ -372,8 +380,15 @@ async function responseError(res, {redirectUnauthorized = true} = {}) {
   }
   const fallback = typeof data?.detail === "string" ? data.detail :
     (statusMessages[res.status] || "请求失败") + "（HTTP " + res.status + "）";
-  return Object.assign(new Error(describeFailure(data?.error || {reference: res.headers.get("X-Trace-Id")}, fallback)),
-    {status: res.status, code: data?.error?.code, phase: data?.error?.phase, reference: data?.error?.reference,
+  const error = data?.error;
+  const reference = error?.reference || res.headers.get("X-Trace-Id");
+  const notAccepted = error?.side_effect_state === "none" && error.retryable === true &&
+    ((data.waiting === true && error.phase === "admission") ||
+     (error.phase === "material_export" && error.code === "export_queue_full"));
+  const canWait = [429, 503].includes(res.status) && notAccepted;
+  return Object.assign(new Error(describeFailure({...error, reference}, fallback)),
+    {status: res.status, code: error?.code, phase: error?.phase, reference, canWait, notAccepted,
+      retryable: error?.retryable, sideEffectState: error?.side_effect_state,
       retryAfter: Math.max(5, Math.min(300, Number(res.headers.get("Retry-After")) || 30))});
 }
 

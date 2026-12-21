@@ -2,6 +2,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 
+const busy = {waiting:true,error:{phase:'admission',retryable:true,side_effect_state:'none',message:'controlled waiting'}};
 const {chromium} = require('playwright');
 
 async function chromiumRetry() {
@@ -21,7 +22,7 @@ async function chromiumRetry() {
       if (url.pathname === '/api/conversations') return route.fulfill({status:201,json:{id:'owned'}});
       const status = [201,503,202,429,202][calls.length-1];
       return route.fulfill({status, headers:{'Retry-After':'1'},
-        json:status===202 ? {turn_id:'accepted'} : {detail:'controlled waiting'}});
+        json:status===202 ? {turn_id:'accepted'} : busy});
     });
     await page.goto(new URL('waiting.html',base).href);
     await page.addScriptTag({url:new URL('backend.js',base).href});
@@ -62,7 +63,7 @@ async function check(status) {
       requests.push(JSON.parse(options.body));
       const code = attempts++ ? 202 : status;
       return {ok: code === 202, status: code, headers: {get: name => name==='Retry-After'?'1':null},
-              json: async () => code === 202 ? {turn_id: 'accepted-task'} : {detail: 'busy'}};
+              json: async () => code === 202 ? {turn_id: 'accepted-task'} : busy};
     },
   });
   vm.runInContext(fs.readFileSync('frontend/backend.js', 'utf8') + '\nglobalThis.adapter = BackendAdapter;', context);

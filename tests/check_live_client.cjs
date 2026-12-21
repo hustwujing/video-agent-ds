@@ -340,6 +340,19 @@ const {chromium} = require('playwright');
     assert.deepEqual(accepted,{delivery:'queued',acknowledged:true,id:'storage-accepted'},'local cleanup changed an accepted message into failure');
     assert.equal(submissions,1,'cache failure resubmitted a user message');
     assert.deepEqual(errors,[]);
+    const saved=await page.evaluate(async()=>{
+      const tab=activeTab(),key='xiaobai:pending:'+tab.id;
+      const item={kind:'user',id:'unconfirmed',requestId:'unconfirmed',text:'unconfirmed fixture',uploads:[],sentAt:Date.now(),delivery:'sending'};
+      const old=window.fetch;
+      window.fetch=async()=>new Response('invalid',{status:202,headers:{'X-Trace-Id':'receipt-test'}});
+      try {tab.history.push(item);await deliverMessage(tab,item);return JSON.parse(localStorage.getItem(key));}
+      finally {window.fetch=old;}
+    });
+    assert.equal(saved.delivery,'failed');
+    assert.match(saved.sendError,/receipt-test/);
+    await page.reload();
+    await page.waitForFunction(()=>S.tabs.some(t=>t.history.some(i=>i.requestId==='unconfirmed'&&i.delivery==='failed')));
+    assert.equal(submissions,1,'unconfirmed draft automatically resent on reload');
     contract.verify();
     console.log('PASS: SSE lifecycle, generic activity, snapshot reload, stable timers, stale revision/sequence rejection, terminal state, foreground refresh, same-conversation queue explanation and accepted-message cache failure');
   } finally { await browser.close(); }

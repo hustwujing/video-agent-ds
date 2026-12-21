@@ -26,3 +26,7 @@
 生成终态新增 TASK_SERVICE_UNAVAILABLE，沿用 provider_task_failed、accepted 和禁止重发。同步更新媒体 Worker 与对账调用者。使用隔离 check_external_reconciliation 和 check_provider_deletion 验证原任务身份、终态落库、重读及名额。无需改表，旧版本遇到新码可能显示未分类，回退保留原记录。
 
 历史图片与视频通过 active_task_id 回收时，随媒体 Worker 更新生成 CLI。用 test_generation_recovery 验证取消、服务不可用及内部错误各只查询一次，不新增供应商请求。回滚保留原任务编号。
+
+## 浏览器提交回执
+
+消息、交互、素材馆与导出共用 backend.js 的错误解析，素材馆必须先加载该脚本。用 check_submission_errors.cjs、check_waiting_client.cjs、check_material_exports_client.cjs、check_live_client.cjs 验证真实等待保留原编号、故障不自动提交、无效回执保留草稿、刷新不重发及追踪编号回退。使用隔离 Chromium 和本地静态服务。无需改表或重启业务服务。备份 runtime.env 和入口配置，用 publish_frontend.py 创建新目录，更新 XIAOBAI_INGRESS_FRONTEND_ROOT，render_ingress.py 渲染后检查并重载 Nginx。核对 HTML、脚本哈希及响应头。回滚切回旧目录与原入口配置，检查重载，保留本地草稿及服务器任务。

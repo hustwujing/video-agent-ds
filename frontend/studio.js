@@ -3788,7 +3788,13 @@ async function deliverMessage(tab, item) {
   } catch (error) {
     if (!item.acknowledged) {
       item.delivery = "failed";
-      item.sendError = error.name === "TimeoutError" ? "发送超时" : "发送失败：" + error.message;
+      item.sendError = error.name === "TimeoutError" ? "发送超时，请先核对原对话" : "发送未确认：" + error.message;
+      try {
+        const key = "xiaobai:pending:" + tab.id;
+        if (JSON.parse(localStorage.getItem(key) || "null")?.requestId === item.requestId) {
+          localStorage.setItem(key, JSON.stringify(item));
+        }
+      } catch { /* Keep the in-memory draft. */ }
     }
   } finally {
     if (activeTab() === tab) renderChatStream();
@@ -5178,7 +5184,10 @@ async function init() {
     for (const tab of S.tabs) {
       try {
         const item = JSON.parse(localStorage.getItem("xiaobai:pending:" + tab.id) || "null");
-        if (item) { tab.history.push(item); void deliverMessage(tab, item); }
+        if (item) {
+          tab.history.push(item);
+          if (item.delivery !== "failed") void deliverMessage(tab, item);
+        }
       } catch { /* malformed local draft cannot prevent loading accepted tasks */ }
     }
     hydrateHomepageProjects();

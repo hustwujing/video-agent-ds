@@ -26,13 +26,13 @@
   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);
   try{
    const response=await fetch('./api/library/exports'+path,{cache:'no-store',...options,signal:controller.signal});
-   let body;try{body=await response.json()}catch{}
-   if(response.status===401){
-    AuthNotice.redirect({code:body?.error?.code,reference:body?.error?.reference||response.headers.get('X-Trace-Id')});
-    throw Error(body?.error?.message||'需要登录后继续操作');
-   }
-   if(!response.ok){const error=Error(typeof body?.detail==='string'?body.detail:body?.error?.message||'导出请求暂未完成，请稍后重试');error.status=response.status;error.retry=Math.max(5,Number(response.headers.get('Retry-After'))||15);throw error}
-   return body;
+   if(!response.ok)throw await responseError(response);
+   const creating=path===''&&options.method==='POST';
+   return await readReceipt(response,body=>{
+    if(path.startsWith('?'))return Array.isArray(body?.items)&&!!body.owner_id;
+    return (!creating||response.status===202)&&typeof body?.id==='string'&&!!body.id.trim()&&
+      Object.hasOwn(labels,body.status);
+   },creating?'导出受理结果尚未确认，请在任务中心核对原请求':'导出回执无效，请刷新任务中心核对');
   }finally{clearTimeout(timeout)}
  }
  async function ensureOwner(){
@@ -97,13 +97,15 @@
   if(Date.now()<retryDue){armRetry();return}
   submitting=true;renderPending();
   try{
+   retryDue=0;clearTimeout(retryTimer);
    await request('',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(pending)});
    // Acknowledge acceptance before touching browser storage or refreshing UI.
    pending=null;clearTimeout(retryTimer);retryDue=0;selected.clear();persist();syncSelection();
    byId('export-center-notice').textContent='任务已创建，关闭页面也会继续导出。';page=1;cursors={1:''};await refresh(true);
   }catch(error){
    byId('export-center-notice').textContent=error.message;
-   if(!error.status||[429,503].includes(error.status)){retryPending(error.retry||15)}
+   if(error.canWait){retryPending(error.retryAfter)}
+   else if(error.sideEffectState!=='none'){persist()}
    else{pending=null;persist();await refresh(true)}
   }finally{submitting=false;renderPending()}
  }
@@ -154,7 +156,7 @@
   const progress=job.status==='completed'?100:Math.min(95,Math.round(job.processed/Math.max(1,job.total)*95));
   query('.export-progress').hidden=!['queued','running'].includes(job.status);query('.export-progress').setAttribute('aria-valuenow',String(progress));query('.export-progress>span').style.width=progress+'%';
   query('[data-progress]').textContent=job.status==='completed'?`已完成 ${job.total} 份素材 · 原包合计 ${bytes(job.byte_count)}${elapsed(job)}`:job.status==='queued'?'任务已受理，等待开始打包':job.status==='running'?`已打包 ${job.processed} / ${job.total} 份 · ${job.byte_count?bytes(job.byte_count):'准备读取素材'}`:job.status==='cancelled'?'任务已取消，素材原件保持完整':'';
-  query('[data-error]').hidden=!job.error;query('[data-error]').textContent=job.error?.message||'';
+  query('[data-error]').hidden=!job.error;query('[data-error]').textContent=describeFailure(job.error,'');
   const link=query('[data-download]');link.hidden=job.status!=='completed'||!!job.download_error;
   if(job.status==='completed'){link.href=job.download_url||'./api/library/exports/'+encodeURIComponent(job.id)+'/download';link.dataset.expires=job.download_expires_at||''}
   if(job.download_error){query('[data-error]').hidden=false;query('[data-error]').textContent=job.download_error}
@@ -186,7 +188,7 @@
    if(!result.items.length)host.innerHTML='<div class="export-empty"><span>⇩</span><strong>还没有导出任务</strong><p>回到素材库勾选需要的素材，或一次导出全库。<br>任务完成后，下载入口会显示在这里。</p></div>';
    byId('export-prev').disabled=page<=1||!Object.hasOwn(cursors,page-1);byId('export-next').disabled=!nextCursor;byId('export-page-label').textContent='第 '+page+' 页';
    schedule();
-  }catch(error){failures++;active=true;byId('export-center-notice').textContent='进度暂未同步：'+error.message;schedule(Math.max(error.retry||0,Math.min(120,Math.max(15,pollSeconds)*2**Math.min(failures,3))))}
+  }catch(error){failures++;active=true;byId('export-center-notice').textContent='进度暂未同步：'+error.message;schedule(Math.max(error.retryAfter||0,Math.min(120,Math.max(15,pollSeconds)*2**Math.min(failures,3))))}
   finally{loading=false;byId('export-refresh').disabled=false;if(refreshQueued){refreshQueued=false;void refresh(true)}}
  }
  function openCenter(){if(!center.open)center.showModal();void refresh(true)}
@@ -197,7 +199,7 @@
  let wake=null;
  function resume(){
   clearTimeout(wake);clearTimeout(timer);clearTimeout(retryTimer);if(!ready())return;
-  wake=setTimeout(()=>{if(center.open)void refresh();if(pending)void sendPending()},200);
+  wake=setTimeout(()=>{if(center.open)void refresh();if(pending&&retryDue)void sendPending()},200);
  }
  document.addEventListener('visibilitychange',resume);window.addEventListener('online',resume);window.addEventListener('offline',resume);window.addEventListener('focus',resume);window.addEventListener('pageshow',resume);
  // Restoring a draft is deferred until the authenticated owner is known.

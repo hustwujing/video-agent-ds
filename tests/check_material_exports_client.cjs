@@ -50,7 +50,7 @@ const {begin}=require('./browser_contract_trace.cjs');
    if(pathname==='/api/library/items')return route.fulfill({json:{items:url.searchParams.has('cursor')?[material(b,'shared','共享声音与平台资源')]:[material(a,'blueprint','雨夜的小故事')],counts:{blueprint:1,shared:1},revision:8,has_more:!url.searchParams.has('cursor'),next_cursor:url.searchParams.has('cursor')?null:'page2'}});
    if(pathname==='/api/library/exports'&&request.method()==='POST'){
     const body=request.postDataJSON();posts.push(body);submittedAt.push(Date.now());
-    if(rejectFirst){rejectFirst=false;return route.fulfill({status:429,headers:{'Retry-After':'5'},json:{detail:'导出任务较多，请稍后重试；你的选择会保留'}})}
+    if(rejectFirst){rejectFirst=false;return route.fulfill({status:429,headers:{'Retry-After':'5'},json:{error:{message:'导出任务较多，请稍后重试；你的选择会保留',code:'export_queue_full',phase:'material_export',side_effect_state:'none',retryable:true}}})}
     let job=jobs.find(job=>job.request===body.request_id);
     if(!job){job={id:String(jobs.length+1).padStart(32,'0'),request:body.request_id,scope:body.scope,total:body.scope==='all'?2:body.item_ids.length,processed:0,byte_count:0,status:'queued',phase:'queued',created_at:new Date().toISOString()};jobs.unshift(job)}
     return route.fulfill({status:202,json:job});
