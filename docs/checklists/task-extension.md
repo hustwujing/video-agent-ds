@@ -2,6 +2,8 @@
 
 适用于新增或改变任务类别、子 Agent、依赖图、模型步骤、供应商路由和结果回收；复用已有 Worker 或工具也不能豁免。先读[分布式协议](../standards/02-distributed-protocol.md)、[外部副作用](../standards/05-external-effects.md)、[错误模型](../standards/07-errors.md)和[测试发布](../standards/12-testing-release.md)。未完成项必须记录实际缺口，不能用设计文档替代实现和证据。
 
+涉及图片或视频生成时，按[多 Provider 规范](../standards/13-media-providers.md)补充[逐路线接入证据](provider-integration.md)和[模型探测记录](model-probing.md)。
+
 ## 错误路径设计前置
 
 - [ ] 画出正常、失败、恢复三条路径。逐边界列出成功证据、请求身份、错误归属、受理状态、重试依据、持久化位置与最终用户提示。

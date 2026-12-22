@@ -7,10 +7,11 @@ ROOT = Path(__file__).resolve().parents[1]
 CHAPTERS = [ROOT / "docs" / "standards" / f"{index:02d}-{name}.md" for index, name in enumerate((
     "architecture", "distributed-protocol", "database", "task-queue", "external-effects",
     "configuration-capacity", "errors", "observability", "api-frontend", "storage-materials",
-    "security", "testing-release",
+    "security", "testing-release", "media-providers",
 ), 1)]
 CHECKLISTS = [ROOT / "docs" / "checklists" / name for name in (
     "code-review.md", "database-change.md", "deployment.md", "task-extension.md",
+    "provider-integration.md", "model-probing.md",
 )]
 
 
@@ -72,7 +73,13 @@ def main():
     audit_link = "12-testing-release.md#追源数据库审计红线"
     for guide in (index, CHECKLISTS[0], CHECKLISTS[2]):
         assert audit_link in guide.read_text(), f"Missing source database review link: {guide}"
-    release = CHAPTERS[-1].read_text()
+    provider_docs = {ROOT / "docs" / "standards" / "13-media-providers.md",
+                     ROOT / "docs" / "checklists" / "provider-integration.md",
+                     ROOT / "docs" / "checklists" / "model-probing.md"}
+    for entry in (ROOT / "AGENTS.md", index, ROOT / "docs" / "checklists" / "task-extension.md"):
+        missing = provider_docs - set(links(entry))
+        assert not missing, f"Missing media provider contract links in {entry}: {missing}"
+    release = (ROOT / "docs" / "standards" / "12-testing-release.md").read_text()
     assert "## 追源数据库审计红线" in release and "database-change.md#追源数据库审计表" in release
     assert "## 追源数据库审计表" in CHECKLISTS[1].read_text()
     body = "\n".join(path.read_text() for path in [index, *CHAPTERS])

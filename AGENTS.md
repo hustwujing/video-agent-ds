@@ -9,6 +9,7 @@
 - 所有列表必须有服务端边界；所有远程调用必须有超时；所有可能产生副作用的重试必须先证明幂等或完成原任务对账。
 - 数据库变更使用 [数据库变更清单](docs/checklists/database-change.md)，发布使用 [部署清单](docs/checklists/deployment.md)，普通改动使用 [Code Review 清单](docs/checklists/code-review.md)。
 - 新任务、子 Agent、依赖图或供应商链路必须先完成[任务扩展检查清单](docs/checklists/task-extension.md)的设计与恢复矩阵；所有真机 Case 同时验收过程日志和实际工具路径，证据缺失不得算通过。
+- 新增、变更或下架图片／视频供应商、模型及路线（含纯配置）必须遵守[多 Provider 媒体生成规范](docs/standards/13-media-providers.md)，按[模型探测清单](docs/checklists/model-probing.md)和[供应商接入清单](docs/checklists/provider-integration.md)逐路线记录实测范围、恢复矩阵和启用证据。
 - 各服务与组件的补充约束见 [目录索引](docs/CODING_STANDARDS.md#服务与组件补充约束)。修改某目录前读取其中的 `AGENTS.md`；跨目录变更同时检查相关补充约束。补充文件只写领域差异，不复制或自行放宽公共红线。
 
 用户要求：本项目每次修改完成后，执行验证、提交并推送 GitHub，然后部署并验证线上结果；无需重复确认。
