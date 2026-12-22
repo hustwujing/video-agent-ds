@@ -85,6 +85,19 @@ class VisibilityEvidence(CreditEvidence):
                 if selector == 'test_online_raw_upload_rejected_before_body':
                     self.assertEqual(len(self.routes), 1)
                     self.assertRegex(self.routes[0], r'^/api/conversations/[0-9a-f]{32}/assets$')
+                elif selector == 'test_same_owner_relogin_after_sse_and_redis_loss':
+                    cid = self.recovered_conversation
+                    self.assertRegex(cid, r'^[0-9a-f]{32}$')
+                    conversation = 'GET /api/conversations/' + cid
+                    events = conversation + '/events'
+                    credits = 'GET /api/credits/'
+                    old = credits + 'orders/order'
+                    balance = credits + 'balance'
+                    self.assertEqual(self.routes, [
+                        'POST /api/login', balance, events, 'POST /api/logout', 'POST /api/login',
+                        events + '?after=1', balance, credits + 'transactions?page_size=4', old,
+                        credits + 'orders/second', conversation + '/history?after=1',
+                        events + '?after=1', balance, old])
                 elif self.asgi:
                     self.assertTrue(all(path.startswith('/api/credits/') for path in self.routes))
                 else:

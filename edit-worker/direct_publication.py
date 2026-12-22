@@ -65,9 +65,10 @@ def capture(cur, job, args, assets):
 
 
 def _apply(job, source, state, root):
-    if (state.get('run_id') != job['run_id'] or state.get('conversation_id', job['conversation_id']) != job['conversation_id']
-            or not generation_scope.matches(generation_scope.prepare(
-                state, source.workspace, retained=True), source.scope)):
+    # V6 templates may serialize an absent conversation as null. direct_takes
+    # rechecks the original batch, job, run and all authored owner IDs together.
+    if not generation_scope.matches(generation_scope.prepare(
+            state, source.workspace, retained=True), source.scope):
         raise ValueError('直连结果与原计划不一致')
     updated, manifest = direct_takes.apply(state, dict(source.workspace), root, job, source.assets)
     if (updated.get('plan_version') != source.scope['direct_plan_version']

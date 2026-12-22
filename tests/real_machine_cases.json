@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1693,
-  "total_cases": 1754,
+  "new_cases": 1697,
+  "total_cases": 1758,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -85812,6 +85812,247 @@
                 "http_status": 200,
                 "object_bytes": 43876
               }
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-DIRECT-LOSS-005",
+      "title": "提交意图已落库，首个 HTTP 字节写出前强杀并原单接管",
+      "origin": "new",
+      "source": "MySQL, two workers, TLS relay and controlled provider",
+      "selector": "test_worker_killed_before_first_http_byte",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_direct_network.py",
+      "impacts": [
+        "provider",
+        "mysql",
+        "media_scheduler",
+        "credit_ledger",
+        "provider_costs"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "-v"
+      ],
+      "evidence_scope": "Real MySQL, TLS handshake and SIGKILL before HTTP write. No relay or upstream POST. Original hold released once, cost unknown.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "prewrite_worker_killed",
+            "phase": "execution",
+            "injection_point": "test_worker_killed_before_first_http_byte",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "exit_code": -9,
+              "submit_count": 0,
+              "actual_bytes": 0
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-FAULT-VISIBILITY-064",
+      "title": "同账号断线后解冻再冻结，Redis 不可用时重登录查账并恢复原游标",
+      "origin": "new",
+      "source": "tests/visibility_fault_catalog.py",
+      "selector": "test_same_owner_relogin_after_sse_and_redis_loss",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_credit_views.py",
+      "impacts": [
+        "mysql",
+        "redis",
+        "credit_ledger",
+        "api",
+        "sse",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "CreditReconnect.test_same_owner_relogin_after_sse_and_redis_loss",
+        "-v"
+      ],
+      "requires_env": [
+        "MYSQL_ROOT_PASSWORD"
+      ],
+      "evidence_scope": "Isolated SQL and controlled faults. No live provider billing.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "state_cache_unavailable",
+            "phase": "state_read",
+            "injection_point": "test_same_owner_relogin_after_sse_and_redis_loss",
+            "min_count": 2,
+            "max_count": 2,
+            "required_sample_by_event": {
+              "http.server.end": {
+                "status": 503
+              },
+              "state.read.unavailable": {
+                "attempt": 1
+              }
+            },
+            "expected_data_by_event": {
+              "http.server.end": {
+                "status": 503
+              },
+              "state.read.unavailable": {
+                "attempt": 1
+              }
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-FAULT-VISIBILITY-065",
+      "title": "同账号新冻结后旧余额迟到不覆盖，分页复查新旧单据",
+      "origin": "new",
+      "source": "tests/visibility_fault_catalog.py",
+      "selector": "credit_ui_same_owner_refreeze_late_balance",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/run_credit_visibility_browser.py",
+      "impacts": [
+        "credit_ledger",
+        "api",
+        "frontend"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "--case",
+        "credit_ui_same_owner_refreeze_late_balance"
+      ],
+      "requires_env": [
+        "NODE_PATH",
+        "CHROME_PATH"
+      ],
+      "evidence_scope": "Chromium and controlled API responses.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-CREDIT-MYSQL-001",
+      "title": "stopped across deadline then late success",
+      "origin": "new",
+      "source": "Private MySQL restart and hold expiry",
+      "selector": "test_stopped_across_deadline_then_late_success",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_credit_mysql_restart.py",
+      "impacts": [
+        "mysql",
+        "credit_ledger",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "MySQLRestart.test_stopped_across_deadline_then_late_success",
+        "-v"
+      ],
+      "requires_env": [
+        "XIAOBAI_TEST_MYSQLD"
+      ],
+      "execution_class": "exclusive",
+      "evidence_scope": "Private server outage and restart, real transactions and expiry page, synthetic provider receipts.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "mysql_2003",
+            "phase": "admission",
+            "injection_point": "stopped_before_new_order",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "blocked_count": 1
+            }
+          },
+          {
+            "code": "mysql_2003",
+            "phase": "expiry",
+            "injection_point": "stopped_after_deadline",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "blocked_count": 1
             }
           }
         ],

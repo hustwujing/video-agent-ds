@@ -1,6 +1,6 @@
 # 直连传输故障真机设计
 
-每个故障独立一个 selector、一份批准快照、一套随机隔离表和一组真实工具路径证据。测试源为 `tests/check_transport_faults.py` 及 `tests/check_cancel_inflight.py`，登记源为 `tests/transport_fault_catalog.py`。既有 `check_direct_network.py` 负责转发前断线、转发后超时及两个窗口的进程强杀。既有输入历史检查负责原件消失、取件后取消及失租、并发确认。上述 selector 不重复登记。
+每个故障独立一个 selector、一份批准快照、一套随机隔离表和一组真实工具路径证据。测试源为 `tests/check_transport_faults.py` 及 `tests/check_cancel_inflight.py`，登记源为 `tests/transport_fault_catalog.py`。既有 `check_direct_network.py` 负责转发前断线、转发后超时及[首字节写出前、转发前和转发后强杀](../DIRECT_FAULT_COVERAGE.md#五种提交窗口)。既有输入历史检查负责原件消失、取件后取消及失租、并发确认。上述 selector 不重复登记。
 
 | 边界 | 真实依赖与注入位置 | 必须观测的恢复结果 |
 | --- | --- | --- |

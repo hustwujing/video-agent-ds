@@ -64,9 +64,18 @@ CASES = [
     ('tests/run_credit_visibility_browser.py', '', 'credit_ui_late_reply', '已关窗口的订单响应迟到'),
     ('tests/check_credit_migration.py', 'CreditMigration', 'test_video_policy_empty_upgrade_and_verify', '空直连绑定表增加视频审核拒绝索引并复核备份恢复'),
     ('tests/check_credit_views.py', 'AttachmentBoundary', 'test_online_raw_upload_rejected_before_body', '启用 BOSS 时拒绝原始附件中转且无发布副作用'),
+    ('tests/check_credit_views.py', 'CreditReconnect', 'test_same_owner_relogin_after_sse_and_redis_loss', '同账号断线后解冻再冻结，Redis 不可用时重登录查账并恢复原游标'),
+    ('tests/run_credit_visibility_browser.py', '', 'credit_ui_same_owner_refreeze_late_balance', '同账号新冻结后旧余额迟到不覆盖，分页复查新旧单据'),
 ]
 
 EXPECTED_ERRORS = {
+    'test_same_owner_relogin_after_sse_and_redis_loss': [
+        {'code': 'state_cache_unavailable', 'phase': 'state_read',
+         'injection_point': 'test_same_owner_relogin_after_sse_and_redis_loss',
+         'min_count': 2, 'max_count': 2,
+         'required_sample_by_event': {'http.server.end': {'status': 503}, 'state.read.unavailable': {'attempt': 1}},
+         'expected_data_by_event': {'http.server.end': {'status': 503}, 'state.read.unavailable': {'attempt': 1}}},
+    ],
     'test_online_raw_upload_rejected_before_body': [
         {'code': 'attachment_direct_required', 'phase': 'input_validation',
          'injection_point': 'test_online_raw_upload_rejected_before_body',

@@ -38,6 +38,31 @@ def update(data, job, items, files=None):
 
 
 class Takes(unittest.TestCase):
+    def test_publication_uses_original_batch_when_optional_template_identity_is_null(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'edit-worker'))
+        try:
+            import direct_publication as publication
+        finally:
+            sys.path.pop(0)
+        data = state()
+        job, assets = fixture(data, 'ark-video')
+        scope = dict(build(data, 'ark-video').frozen, direct_plan_version=data['plan_version'], direct_batch={})
+        source = publication.Source('runs/run/run_state.json', {}, scope, assets, {})
+        for optional in ({}, dict(conversation_id=None, owner_id=None), dict(conversation_id=''),
+                         dict(conversation_id=job['conversation_id'], owner_id=job['owner_id'])):
+            with self.subTest(optional=optional):
+                updated, files = publication._apply(job, source, dict(data, **optional), ROOT)
+                take, = updated['video_shots'][0]['takes']
+                self.assertEqual(take['asset_id'], assets['s']['id'])
+                self.assertEqual(len(files), 1)
+        for mismatch in (dict(owner_id='f'*32), dict(conversation_id='e'*32), dict(run_id='wrong'),
+                         dict(conversation_id=False), dict(plan_version=data['plan_version'] + 1)):
+            with self.subTest(mismatch=mismatch), self.assertRaises(ValueError):
+                publication._apply(job, source, dict(data, **mismatch), ROOT)
+        for mismatch in (dict(owner_id='e'*32), dict(conversation_id='e'*32), dict(run_id='wrong')):
+            with self.subTest(job=mismatch), self.assertRaises(ValueError):
+                publication._apply(dict(job, **mismatch), source, dict(data, conversation_id=None), ROOT)
+
     def test_no_partial_mutation_or_cross_scope(self):
         data = state()
         data['design_image_stage'].append(dict(data['design_image_stage'][0], design_id='e'))

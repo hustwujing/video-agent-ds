@@ -1,7 +1,7 @@
 """Real HTTPS loss and SIGKILL against loopback only, with disposable MySQL.
 
-The relay proves that the entire request left the caller, whether or not it
-reached the provider. Only the observer knows which branch the relay took.
+One case stops at the first HTTP write after TLS negotiation. In the others
+the relay gets a complete request. Only the observer knows which bytes arrived.
 """
 import asyncio
 from contextlib import contextmanager, closing
@@ -67,6 +67,19 @@ class _Provider(_Endpoint):
 
 
 class _Relay(_Endpoint):
+    def handle(self):
+        if not self.server.before_write:
+            return super().handle()
+        # Observe the TLS application stream independently of HTTP parsing.
+        self.connection.settimeout(10)
+        self.server.connected.set()
+        try:
+            first = self.rfile.read(1)
+        except (ConnectionResetError, ssl.SSLEOFError):
+            first = b''
+        self.server.first_bytes.append(first)
+        self.server.closed.set()
+
     def do_POST(self):
         relay = self.server
         data = self.body()
@@ -115,7 +128,43 @@ def claim():
         return media.claim('generation', admission=False)
 
 
-def worker(database, e, plan, directory, port, recovering, seconds, scope, delivered, log_path):
+@contextmanager
+def first_write_gate(port, recovering, gate):
+    """Child only. Never delegate the intercepted write, even on harness timeout."""
+    if gate is None:
+        yield
+        return
+    ready, entered = gate
+    send = HTTPS.send
+    attempts = 0
+
+    async def once(client, route, request):
+        nonlocal attempts
+        attempts += 1
+        if recovering or attempts != 1 or request.method != 'POST':
+            raise AssertionError('unexpected transport call')
+        return await send(client, route, request)
+
+    def stop(writer, data):
+        entered.value += 1
+        if (recovering or entered.value != 1 or writer.get_extra_info('peername') != ('127.0.0.1', port)
+                or not writer.get_extra_info('ssl_object')
+                or not data.startswith(b'POST /contents/generations/tasks HTTP/1.1\r\n')):
+            raise AssertionError('unexpected HTTP write')
+        telemetry.event('direct.before_first_http_byte', operation='direct.submit', request_sent=0)
+        ready.set()
+        # The parent verifies committed state on an independent SQL connection,
+        # then terminates this disposable worker. No wait in production code.
+        Event().wait(timeout=15)
+        raise AssertionError('missing SIGKILL before HTTP write')
+
+    with patch.object(HTTPS, 'send', once), patch.object(asyncio.StreamWriter, 'write', stop):
+        yield
+    if recovering and attempts:
+        raise AssertionError('recovery attempted a transport call')
+
+
+def worker(database, e, plan, directory, port, recovering, seconds, scope, delivered, log_path, gate):
     # Keep the original structured events and add the controlled relay boundary
     # at the time of failure. The runner independently collects stderr.
     def correlate(record):
@@ -132,7 +181,8 @@ def worker(database, e, plan, directory, port, recovering, seconds, scope, deliv
     telemetry.configure()
     telemetry.log.addFilter(correlate)
     telemetry.log.addHandler(logging.FileHandler(log_path, mode='x'))
-    run_worker(database, e, plan, directory, port, recovering, seconds)
+    with first_write_gate(port, recovering, gate):
+        run_worker(database, e, plan, directory, port, recovering, seconds)
 
 
 def run_worker(database, e, plan, directory, port, recovering, seconds):
@@ -183,7 +233,7 @@ class Loss(unittest.TestCase):
         child = multiprocessing.get_context('spawn').Process(
             target=worker, args=(check_credit_ledger.DATABASE, e, plan, self.root, relay.server_port,
                                  recovering, seconds, relay.scope, relay.delivered,
-                                 self.root / (e.job_id + str(recovering))))
+                                 self.root / (e.job_id + str(recovering)), relay.before_write))
         child.start()
 
         def cleanup():
@@ -195,7 +245,7 @@ class Loss(unittest.TestCase):
         self.addCleanup(cleanup)
         return child
 
-    def exercise(self, *, forward, kill):
+    def exercise(self, *, forward, kill, before_write=False):
         plan = fixture.Plan(owner_id=uuid4().hex, conversation_id=uuid4().hex, run_id='run1', target='one',
                             revision=1, route=replace(adapter('ark-video').route,
                                                       reconciliation=CANDIDATE_POLICIES['ark-video']),
@@ -225,23 +275,54 @@ class Loss(unittest.TestCase):
             with tx() as cur:
                 return direct_order.audit_item(cur, e.owner_id, e.order_key, e.target)
 
+        def reservation(cur):
+            cur.execute('SELECT pk_id,request_key,task_id,unconfirmed_until FROM provider_attempts '
+                        'WHERE job_id=%s LIMIT 2', (e.job_id,))
+            row, = cur.fetchall()
+            self.assertEqual(row['request_key'], e.request)
+            self.assertIsNone(row['task_id'])
+            self.assertIsNotNone(row['unconfirmed_until'])
+            return row
+
         with endpoint(_Provider) as vendor, endpoint(_Relay, self.tls) as relay:
             relay.scope = dict(case=self._testMethodName, **trace.identities)
-            relay.delivered = multiprocessing.get_context('spawn').Value('i', 0)
+            ctx = multiprocessing.get_context('spawn')
+            relay.delivered = ctx.Value('i', 0)
+            relay.before_write = (ctx.Event(), ctx.RawValue('i', 0)) if before_write else None
+            relay.first_bytes, relay.connected, relay.closed = [], Event(), Event()
             vendor.identity = uuid4().hex
             relay.origin = vendor.server_address
             relay.forward = forward
             relay.stall = kill or forward
             first = launch(False)
-            self.assertTrue(relay.ready.wait(timeout=6))
+            checkpoint = relay.before_write[0] if before_write else relay.ready
+            self.assertTrue(checkpoint.wait(timeout=6))
             before = audit()
             self.assertEqual(before['credits']['frozen_units'], 3_000_000)
+            if before_write:
+                self.assertTrue(relay.connected.wait(timeout=3))
+                self.assertEqual((before['provider'], before['attempt_state']), ('submitting', 'submitting'))
+                self.assertEqual(before['credits']['stage'], 'provider_submitting')
+                self.assertEqual(before['cost']['state'], 'unknown')
+                with tx() as cur:
+                    pending = host.pending_costs(cur, e.route.account_scope)
+                    slot = reservation(cur)
+                    original, = [r for r in pending if r['job_id'] == e.job_id]
+                self.assertEqual(original['target'], e.target)
+                self.assertTrue(original['submission_trace'])
             if kill:
                 self.assertEqual(before['provider'], 'submitting')
                 self.assertTrue(first.is_alive())
                 first.kill()
             first.join(timeout=6)
             self.assertEqual(first.exitcode, -signal.SIGKILL if kill else 0)
+            if before_write:
+                self.assertTrue(relay.closed.wait(timeout=4))
+                self.assertEqual(relay.first_bytes, [b''])
+                telemetry.event('direct.child_exit', operation='direct.submit', injection_point=self._testMethodName,
+                                error_code='prewrite_worker_killed', error_phase='execution',
+                                reason='prewrite_worker_killed', exit_code=first.exitcode,
+                                submit_count=len(relay.posts), actual_bytes=len(relay.first_bytes[0]))
             relay.release.set()
             state = 'submitting' if kill else 'unknown'
             stopped = audit()
@@ -261,7 +342,11 @@ class Loss(unittest.TestCase):
             self.assertIsNone(claim())
 
             def submissions():
-                self.assertEqual(len(relay.posts), 1)
+                if before_write:
+                    # One intercepted write across both workers, no second TLS request.
+                    self.assertEqual(relay.before_write[1].value, 1)
+                    self.assertEqual(relay.first_bytes, [b''])
+                self.assertEqual(len(relay.posts), 0 if before_write else 1)
                 self.assertEqual(vendor.posts, relay.posts if forward else [])
                 return dict(submit_count=len(relay.posts), matched_count=len(vendor.posts))
 
@@ -289,6 +374,11 @@ class Loss(unittest.TestCase):
                 current = host.intent(cur, next_e, authorize=None, recovery_only=True)
                 self.assertFalse(current.fresh)
                 self.assertIsNone(current.accepted)
+                if before_write:
+                    self.assertEqual(reservation(cur), slot)
+                    self.assertEqual(current.submission_trace, original['submission_trace'])
+                    self.assertEqual(current.state, 'unknown')
+                    self.assertFalse(current.settlement_due)
                 if not kill:
                     diagnostic = current.incident.for_agent(current.scope)
                     self.assertEqual(diagnostic['untrusted_diagnostic']['transport_issue'],
@@ -312,6 +402,10 @@ class Loss(unittest.TestCase):
             with tx() as cur:
                 pending = host.pending_costs(cur, e.route.account_scope)
                 self.assertEqual(e.job_id in {row['job_id'] for row in pending}, not forward)
+                if before_write:
+                    self.assertEqual(reservation(cur), slot)
+                    self.assertEqual([r for r in pending if r['job_id'] == e.job_id], [original])
+                    self.assertEqual((after['cost']['state'], after['cost']['net']), ('unknown', None))
             self.assertEqual(after['delivery'], 'not_delivered')
             # Only the credit hold expired. The original provider slot did not.
             final = 'completed' if forward else state
@@ -327,11 +421,18 @@ class Loss(unittest.TestCase):
                 with tx() as cur:
                     self.assertEqual(fixture.ledger.balance(cur, e.owner_id)['available_units'], 4_000_000)
                     self.assertFalse(host.settle(cur, next_e, evidence='expired').posted)
+                    if before_write:
+                        rows = fixture.ledger.history(cur, e.owner_id, limit=4)['items']
+                        self.assertEqual([(r['kind'], r['units']) for r in rows],
+                                         [('release', 3_000_000), ('freeze', 3_000_000), ('grant', 4_000_000)])
                 return dict(result_count=after['credits']['released_units'])
 
             trace.assertion('original_identity_preserved', identity)
             print(f'PASS kill={kill} gateway={len(relay.posts)} provider={len(vendor.posts)} '
                   f'recovered={state} user=0 released=300 cost={after["platform_cost"]}', flush=True)
+
+    def test_worker_killed_before_first_http_byte(self):
+        self.exercise(forward=False, kill=True, before_write=True)
 
     def test_connection_lost_before_receipt(self):
         self.exercise(forward=False, kill=False)

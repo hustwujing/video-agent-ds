@@ -105,6 +105,8 @@ def register_credit_faults(cases):
                 raise ValueError(f'Invalid command binding {key}')
             impacts = ['credit_ledger', 'api', 'frontend'] if browser else [
                 'mysql', 'credit_ledger', 'provider', 'media_scheduler']
+            if selector == 'test_same_owner_relogin_after_sse_and_redis_loss':
+                impacts = ['mysql', 'redis', 'credit_ledger', 'api', 'sse', 'user_visible']
             if selector == 'test_online_raw_upload_rejected_before_body':
                 impacts = ['api', 'uploads', 'storage', 'mysql', 'user_visible']
             add(cases, 'RM-FAULT-' + category.upper(), [selector], command, path, impacts, 'new')
@@ -1356,6 +1358,10 @@ def build():
     for case in cases[-len(names):]:
         case.update(suite_args=['-v'], fidelity='real_dependency_with_fault_injection',
                     evidence_scope='Real process loss and transport faults. Late receipts and costs are synthetic.')
+        if case['selector'] == 'test_worker_killed_before_first_http_byte':
+            case.update(title='提交意图已落库，首个 HTTP 字节写出前强杀并原单接管',
+                        evidence_scope='Real MySQL, TLS handshake and SIGKILL before HTTP write. '
+                                       'No relay or upstream POST. Original hold released once, cost unknown.')
     planning = 'test_two_transports_agree_and_leave_no_jobs'
     add(cases, 'RM-DIRECT-PLANNING', [planning], 'tests/check_media_planning.py',
         'Owned MySQL and five read-only APIs via HTTP TestClient and director MCP dispatcher',
@@ -1388,6 +1394,16 @@ def build():
     # Apply the same acceptance contract to every historical and new identity.
     source_todos_cases(cases)
     fault_policies = register_credit_faults(cases)
+    restart = 'tests/check_credit_mysql_restart.py'
+    names = methods(restart, 'MySQLRestart')
+    if names != ['test_stopped_across_deadline_then_late_success']:
+        raise ValueError('Unexpected server outage test inventory')
+    add(cases, 'RM-CREDIT-MYSQL', names, restart, 'Private MySQL restart and hold expiry',
+        ['mysql','credit_ledger','media_scheduler'], 'new')
+    cases[-1].update(suite_args=['MySQLRestart.' + names[0], '-v'], requires_env=['XIAOBAI_TEST_MYSQLD'],
+                     execution_class='exclusive', fidelity='real_dependency_with_fault_injection',
+                     evidence_scope='Private server outage and restart, real transactions and expiry page, synthetic provider receipts.')
+    fault_policies[(restart, names[0])] = literal_policy(restart, 'EXPECTED_ERRORS')
     # No fault-injection label grants a blanket exemption for errors.
     for case in cases:
         if case['suite_command'] == 'tests/check_video_moderation.py':
@@ -1433,6 +1449,11 @@ def build():
                 case['acceptance_policy']['expected_errors'] = [
                     dict(code='invalid_input', phase='validation', injection_point='invalid_target',
                          min_count=invalid, max_count=invalid, expected_data={'failed_attempt':1})]
+        if (case['suite_command'] == 'tests/check_direct_network.py'
+                and case['selector'] == 'test_worker_killed_before_first_http_byte'):
+            case['acceptance_policy']['expected_errors'] = [
+                dict(code='prewrite_worker_killed', phase='execution', injection_point=case['selector'],
+                     min_count=1, max_count=1, expected_data=dict(exit_code=-9, submit_count=0, actual_bytes=0))]
         if case['suite_command'] == 'tests/check_direct_network.py' and case['selector'] in {
                 'test_connection_lost_before_receipt', 'test_timeout_after_receipt'}:
             kind = 'TimeoutError' if case['selector'] == 'test_timeout_after_receipt' else 'OSError'

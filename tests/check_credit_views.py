@@ -1,5 +1,6 @@
 """ASGI and SQL regression using only synthetic sessions in a disposable schema."""
 import asyncio
+from contextlib import contextmanager
 from datetime import datetime
 import json
 import logging
@@ -7,7 +8,7 @@ import os
 import socket
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from time import perf_counter
+from time import perf_counter, sleep
 from unittest.mock import patch
 from uuid import uuid4
 import unittest
@@ -48,6 +49,7 @@ class RequestLog(logging.Handler):
 
 class IsolatedApp(VisibilityEvidence):
     asgi = True
+    real_sessions = False
 
     @classmethod
     def setUpClass(cls):
@@ -77,9 +79,10 @@ class IsolatedApp(VisibilityEvidence):
                         cur.execute(statement)
         self.enterContext(patch.object(db, 'tx', tx))
         self.enterContext(patch.object(db, 'connect', side_effect=AssertionError('non-fixture database')))
-        self.enterContext(patch('api.auth.live_state.cache_session'))
+        if not self.real_sessions:
+            self.enterContext(patch('api.auth.live_state.cache_session'))
         self.enterContext(patch('api.main.request_gate', Gate()))
-        self.enterContext(patch('api.observability.obs.debug_enabled', return_value=True))
+        self.enterContext(patch('api.observability.obs.debug_enabled', return_value=not self.real_sessions))
         self.capture = self.enterContext(patch.object(telemetry, 'capture', wraps=telemetry.capture))
         self.log = RequestLog()
         telemetry.log.addHandler(self.log)
@@ -457,6 +460,263 @@ class CreditViews(IsolatedApp, unittest.TestCase):
                 plan = cur.fetchone()['EXPLAIN']
                 self.assertNotIn('Table scan', plan)
                 self.assertNotIn('Sort:', plan)
+
+
+class CreditReconnect(IsolatedApp, unittest.TestCase):
+    """Real auth, in-process SSE, lost notification, and two orders on the same owner."""
+    real_sessions = True
+
+    def setUp(self):
+        # Bound the single explicit SSE reconnect delay. No rate or capacity override.
+        self.enterContext(patch.dict(os.environ, XIAOBAI_QUEUE_RETRY_SECONDS='5', XIAOBAI_COOKIE_PATH='/'))
+        super().setUp()
+
+        @contextmanager
+        def session_tx():
+            # Like tx(), intentionally skip all after-commit wakeups. Login also
+            # stages a priority hint on the cursor, never needed for authorization.
+            with tx() as cur:
+                cur.priority_users = {}
+                yield cur
+
+        self.enterContext(patch.object(db, 'tx', session_tx))
+        self.enterContext(patch.object(accounts, 'tx', session_tx))
+        self.cookie = None
+        self.next_request = {}
+
+    async def _cut_stream(self, request):
+        # httpx's in-memory transport buffers the entire stream. Drive the real
+        # middleware stack with a disconnect after the first durable SSE frame.
+        first, disconnected = True, asyncio.Event()
+        headers, chunks = [], []
+
+        async def receive():
+            nonlocal first
+            if first:
+                first = False
+                return {'type': 'http.request', 'body': b'', 'more_body': False}
+            await disconnected.wait()
+            return {'type': 'http.disconnect'}
+
+        async def send(message):
+            if message['type'] == 'http.response.start':
+                self.assertEqual(message['status'], 200)
+                headers.extend(message['headers'])
+            else:
+                self.assertEqual(message['type'], 'http.response.body')
+                self.assertLess(len(chunks), 32)
+                chunk = message.get('body', b'')
+                self.assertLessEqual(len(chunk), 16384)
+                chunks.append(chunk)
+                if chunk.startswith(b'id: '):
+                    disconnected.set()
+
+        path = request.url.path
+        scope = dict(type='http', asgi={'version': '3.0', 'spec_version': '2.3'}, http_version='1.1',
+                     method='GET', scheme='https', path=path, raw_path=path.encode(), root_path='',
+                     query_string=request.url.query, headers=[(k.lower(), v) for k, v in request.headers.raw],
+                     server=('test', 443), client=('127.0.0.1', 1))
+        await self.main.app(scope, receive, send)
+        self.assertTrue(disconnected.is_set())
+        self.assertTrue(headers)
+        return httpx.Response(200, headers=headers, content=b''.join(chunks), request=request)
+
+    def _request(self, method, path, *, credentials=None, disconnect=False, outage=False):
+        # Login and SSE each admit one immediate request by default.
+        gate = self.main.request_gate
+        bucket = gate.category(method, path.partition('?')[0])
+        if bucket in self.next_request:
+            sleep(max(0, self.next_request[bucket] - perf_counter()))
+        start = len(self.log.events)
+        category = 'auth' if method == 'POST' else 'statement' if path.startswith(BASE) else 'conversation'
+
+        async def send():
+            cookies = {'xiaobai_session': self.cookie} if self.cookie else {}
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=self.main.app),
+                                         base_url='https://test', cookies=cookies, trust_env=False) as client:
+                request = client.build_request(method, path, json=credentials)
+                with telemetry.bind(attempt=1 if outage else None, reason='state_cache_unavailable' if outage else None):
+                    return await asyncio.wait_for(self._cut_stream(request) if disconnect else
+                                                  client.send(request), timeout=15)
+
+        response = self.trace.call('asgi.' + category, lambda: asyncio.run(send()),
+                                   lambda r: dict(result_category='asgi_response', response_bytes=len(r.content)),
+                                   injection_point=self._testMethodName if outage else None)
+        self.next_request[bucket] = perf_counter() + 1 / gate.rates[bucket]
+        self.assertEqual(response.status_code, 503 if outage else 200)
+        self.assertEqual(response.request.url.raw_path.decode(), path)
+        self.assertEqual(response.request.method, method)
+        self.assertEqual(self.main.request_gate.inflight, 0)
+        self.capture.assert_not_called()
+        rows = self.log.events[start:]
+        self.assertEqual([r['event'] for r in rows], (['state.read.unavailable'] if outage else
+                         ['http.sse.open'] if '/events' in path else []) + ['http.server.end'])
+        for row in rows:
+            self.assertEqual(row['request_id'], response.headers['x-request-id'])
+            self.assertEqual(row['trace_id'], response.headers['x-trace-id'])
+            self.assertEqual(row['execution_id'], self.trace.identities['execution_id'])
+            self.assertEqual(row['call_id'], self.trace.calls[-1]['id'])
+        end = rows[-1]
+        self.assertEqual((end['method'], end['status']), (method, response.status_code))
+        # On a clean end httpx may also emit http.disconnect after the last byte.
+        if disconnect or '/events' not in path or outage:
+            self.assertEqual(end['client_disconnected'], disconnect)
+        self.assertTrue(end['response_complete'] or disconnect)
+        self.assertEqual(end['response_bytes'], len(response.content))
+        if path.startswith(BASE):
+            self.assertIn('no-store', response.headers['cache-control'])
+        if outage:
+            self.assertEqual(rows[0]['error_type'], 'ConnectionError')
+            for row in rows:
+                self.assertEqual((row['error_code'], row['error_phase']), ('state_cache_unavailable', 'state_read'))
+        self.routes.append(method + ' ' + path)
+        self.identities.append(end['request_id'])
+        return response
+
+    def _assert_closed(self, cid):
+        self.assertFalse(self.main.sse_limiter.active)
+        self.assertNotIn(cid, self.main.broker.waiters)
+        with tx() as cur:
+            args = (self.main.sse_limiter.namespace, cid)
+            cur.execute('SELECT pk_id FROM sse_connections WHERE namespace=%s AND conversation_id=%s LIMIT 1', args)
+            self.assertIsNone(cur.fetchone())
+            cur.execute("""SELECT active_count FROM sse_quota_usage
+                           WHERE namespace=%s AND scope_type='conversation' AND scope_key=%s""", args)
+            self.assertEqual(cur.fetchone(), {'active_count': 0})
+
+    def _frames(self, response):
+        self.assertTrue(response.headers['content-type'].startswith('text/event-stream'))
+        frames = []
+        for frame in response.text.split('\n\n'):
+            if frame.startswith('id: '):
+                seq, payload = frame.split('\n')
+                data = json.loads(payload.removeprefix('data: '))
+                self.assertEqual(seq, 'id: ' + str(data['seq']))
+                frames.append(data)
+        return frames
+
+    def _new_hold(self, cur, e, job, approval):
+        price = CreditPolicy(unit_weight=1, reference_weight=0, minimum=0)
+        return ledger.freeze(cur, e.owner_id, 'second', approval_id=approval, job_id=job, quote_digest='c'*64,
+                             items=[ledger.Item('two', 'video', price, 2, 0, 120)])
+
+    def _offline_postings(self, e, job, approval):
+        with tx() as cur:
+            cur.execute('SELECT owner_id FROM login_sessions WHERE owner_id=%s LIMIT 1', (e.owner_id,))
+            self.assertIsNone(cur.fetchone())
+            result = host.settle(cur, e, evidence='no-delivery', undeliverable=True)
+            self.assertTrue(result.posted)
+            self.assertEqual(result.reason, 'undeliverable')
+            self.assertTrue(host.settle(cur, e, evidence='no-delivery', undeliverable=True).replayed)
+            cur.execute("""UPDATE media_jobs SET status='failed',lease=NULL,lease_until=NULL,finished_at=NOW(6)
+                           WHERE id=%s AND lease=%s""", (e.job_id, e.lease))
+            self.assertEqual(cur.rowcount, 1)
+            cur.priority_activity, cur.priority_cleanup = {}, set()
+            db.event(cur, e.conversation_id, 'job.failed', dict(job_id=e.job_id, kind='run_generation'))
+        with tx() as cur:
+            released = ledger.balance(cur, e.owner_id)
+            self.assertEqual(released, dict(version=3, available_units=50000, frozen_units=0))
+            cur.execute("""INSERT INTO approvals
+                           (id,conversation_id,run_id,phase,consumed_job_id,dedupe_key,status,summary,scope)
+                           VALUES (%s,%s,'run2','video',%s,%s,'consumed','test',%s)""",
+                        (approval, e.conversation_id, job, approval,
+                         db.encode(dict(domain='video', shot_ids=['two'], quote_digest='c'*64))))
+            cur.execute("""INSERT INTO media_jobs
+                           (id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,generation_domain,payload)
+                           VALUES (%s,%s,%s,%s,'run2','run_generation',%s,'video',%s)""",
+                        (job, e.conversation_id, e.owner_id, db.ident(), job, db.encode(dict(approval_id=approval))))
+            self.assertTrue(self._new_hold(cur, e, job, approval).posted)
+            db.event(cur, e.conversation_id, 'job.queued', dict(job_id=job, kind='run_generation'))
+        with tx() as cur:
+            self.assertTrue(self._new_hold(cur, e, job, approval).replayed)
+        telemetry.event('credit.reconnect.after_release', **released)
+
+    def test_same_owner_relogin_after_sse_and_redis_loss(self):
+        from redis.exceptions import ConnectionError as RedisConnectionError
+        from shared import live_state
+        password, salt = db.ident(), os.urandom(16)
+        password_hash = salt.hex() + ':' + accounts.password_hash(password, salt)
+        with tx() as cur:
+            e = setup(cur)
+            cur.execute('UPDATE accounts SET password_hash=%s WHERE id=%s', (password_hash, e.owner_id))
+            db.event(cur, e.conversation_id, 'job.progress', dict(job_id=e.job_id, kind='run_generation'))
+        credentials = dict(username=e.owner_id, password=password)
+        self.recovered_conversation = e.conversation_id
+        path = '/api/conversations/' + e.conversation_id
+        login_response = self._request('POST', '/api/login', credentials=credentials)
+        original = self.cookie = login_response.cookies['xiaobai_session']
+        first = self._request('GET', BASE+'balance').json()
+        self.assertEqual((first['version'], first['available'], first['frozen']), ('2', '1.0000', '4.0000'))
+        telemetry.event('credit.reconnect.before_disconnect', revision=int(first['version']),
+                        available=first['available'], frozen=first['frozen'])
+        initial, = self._frames(self._request('GET', path+'/events', disconnect=True))
+        self.assertEqual((initial['seq'], initial['payload']['job_id']), (1, e.job_id))
+        self._assert_closed(e.conversation_id)
+        self.assertEqual(self._request('POST', '/api/logout').json(), {'ok': True})
+        self.cookie = None
+        job, approval = db.ident(), db.ident()
+        self._offline_postings(e, job, approval)
+        replay = path + '/events?after=1'
+        # Keep the port bound without listen(). Redis really gets ECONNREFUSED.
+        # Scope the partition to the live-state connection, not the admin path.
+        with socket.socket() as port:
+            port.bind(('127.0.0.1', 0))
+            down = 'redis://127.0.0.1:' + str(port.getsockname()[1]) + '/0'
+            with live_state.writer(down) as unavailable, patch.object(live_state, 'writer', return_value=unavailable):
+                with self.assertRaises(RedisConnectionError):
+                    live_state.client().ping()
+                second = self._request('POST', '/api/login', credentials=credentials)
+                self.cookie = second.cookies['xiaobai_session']
+                self.assertTrue(original != self.cookie)
+                refusal = self._request('GET', replay, outage=True)
+                delay = int(refusal.headers['retry-after'])
+                self.assertEqual(delay, 5)
+                retry_at = perf_counter() + delay
+                failure = refusal.json()['error']
+                self.assertEqual((failure['code'], failure['phase'], failure['side_effect_state'], failure['retryable']),
+                                 ('state_cache_unavailable', 'state_read', 'none', True))
+                self.assertEqual(failure['reference'], refusal.headers['x-trace-id'])
+                self._assert_closed(e.conversation_id)
+                recovered = self._request('GET', BASE+'balance').json()
+                history = self._request('GET', BASE+'transactions?page_size=4').json()
+                old = self._request('GET', BASE+'orders/order').json()
+                fresh = self._request('GET', BASE+'orders/second').json()
+                missed = self._request('GET', path+'/history?after=1').json()
+        for record in (recovered, history, old, fresh):
+            self.assertEqual(record['account_ref'], first['account_ref'])
+        self.assertEqual((recovered['version'], recovered['available'], recovered['frozen']), ('4', '3.0000', '2.0000'))
+        self.assertEqual((old['version'], fresh['version']), ('4', '4'))
+        self.assertFalse(history['has_more'])
+        self.assertEqual([(r['version'], r['kind'], r['order_key'], r['amount']) for r in history['items']],
+                         [('4','freeze','second','2.0000'), ('3','release','order','4.0000'),
+                          ('2','freeze','order','4.0000'), ('1','grant',None,'5.0000')])
+        self.assertEqual((old['order_key'], old['released'], old['frozen'], old['net']),
+                         ('order', '4.0000', '0.0000', '0.0000'))
+        self.assertEqual((fresh['order_key'], fresh['released'], fresh['frozen'], fresh['net']),
+                         ('second', '0.0000', '2.0000', '0.0000'))
+        former, = old['items']
+        current, = fresh['items']
+        self.assertEqual((former['state'], former['target'], former['bearer']), ('released', 'one', 'none'))
+        self.assertIn('已解冻', former['stage_message'])
+        self.assertEqual((current['state'], current['target'], current['bearer']), ('frozen', 'two', 'pending'))
+        self.assertFalse(missed['more'])
+        self.assertEqual([(r['seq'], r['kind'], r['payload']['job_id']) for r in missed['events']],
+                         [(2, 'job.failed', e.job_id), (3, 'job.queued', job)])
+        telemetry.event('credit.reconnect.sql_recovery', revision=int(recovered['version']),
+                        available=recovered['available'], frozen=recovered['frozen'], released=old['released'],
+                        new_hold=fresh['frozen'], result_count=len(history['items']), matched_count=len(missed['events']))
+        self.assertTrue(live_state.client().ping())
+        sleep(max(0, retry_at - perf_counter()))
+        self.assertEqual(self._frames(self._request('GET', replay)), missed['events'])
+        self._assert_closed(e.conversation_id)
+        self.assertEqual(self._request('GET', BASE+'balance').json(), recovered)
+        self.assertEqual(self._request('GET', BASE+'orders/order').json(), old)
+        with tx() as cur:
+            self.assertEqual(ledger.balance(cur, e.owner_id), dict(version=4, available_units=30000, frozen_units=20000))
+            cur.execute('SELECT pk_id FROM provider_attempts WHERE job_id IN (%s,%s) LIMIT 1', (e.job_id, job))
+            self.assertIsNone(cur.fetchone())
+            self.assertEqual(credit_views.transactions(cur, e.owner_id, limit=4),
+                             {key: val for key, val in history.items() if key != 'account_ref'})
 
 
 class AttachmentBoundary(IsolatedApp, unittest.TestCase):

@@ -133,6 +133,17 @@ class VisibilityContracts(unittest.TestCase):
         for incorrect in ([], logs[:1], logs[1:] * 2, logs + logs[1:]):
             self.assertNotEqual(self.check_policy(selector, incorrect), 'passed')
 
+    def test_reconnect_requires_one_redis_diagnostic_and_one_refusal(self):
+        selector = 'test_same_owner_relogin_after_sse_and_redis_loss'
+        data = dict(error_code='state_cache_unavailable', error_phase='state_read',
+                    reason='state_cache_unavailable', attempt=1)
+        cause = ('state.read.unavailable', dict(data, error_type='ConnectionError'))
+        refusal = ('http.server.end', dict(data, status=503))
+        self.assertEqual(self.check_policy(selector, [cause, refusal]), 'passed')
+        for incorrect in ([], [cause], [refusal], [cause, cause], [refusal, refusal],
+                          [cause, refusal, refusal], [cause, (refusal[0], dict(data, status=429))]):
+            self.assertNotEqual(self.check_policy(selector, incorrect), 'passed')
+
     def test_restore_error_exit_is_narrow(self):
         selector = 'test_restore_mismatch_does_not_create_source_tables'
         data = dict(error_code='backup_checksum_mismatch', error_phase='restore',

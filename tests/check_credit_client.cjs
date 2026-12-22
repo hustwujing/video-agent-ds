@@ -20,6 +20,8 @@ const order = {...amounts, account_ref, version:"3", order_key, created_at:stamp
 const selector = process.argv[2];
 const {begin} = require("./browser_contract_trace.cjs");
 const T = "transactions?page_size=1", B = "balance", O = "orders/" + order_key;
+const secondKey = "direct." + "2".repeat(32), secondOrder = "orders/" + secondKey;
+const refreeze = selector === "credit_ui_same_owner_refreeze_late_balance";
 const routes = {
   credit_ui_snapshot_conflict: [T,B,T+"&cursor=next",T,B,T,B],
   credit_ui_refund_detail_narrow: [T,B,O,O],
@@ -33,6 +35,7 @@ const routes = {
   credit_ui_history_account_changed: [T,B,T],
   credit_ui_order_account_changed: [T,B,O],
   credit_ui_late_reply: [T,B,O,T,B],
+  credit_ui_same_owner_refreeze_late_balance: [T,B,T,B,T,B,secondOrder,T+"&cursor=next",O,T,B],
 };
 assert(Object.hasOwn(routes, selector));
 
@@ -45,6 +48,11 @@ assert(Object.hasOwn(routes, selector));
     page.setDefaultTimeout(5000);
     page.on("pageerror", e => errors.push(e.message));
     let answer = order, history = page1, summary = balance;
+    let previous = page2;
+    if (refreeze) {
+      summary = {...balance,version:"2",available:"1.0000",frozen:"4.0000"};
+      history = {...page1,items:[{...page2.items[0],available_before:"5.0000",available_after:"1.0000"}]};
+    }
     await page.route("**/*", async route => {
       const request = route.request(), url = new URL(request.url()), path = url.pathname;
       if (url.origin !== base.origin) {
@@ -69,8 +77,9 @@ assert(Object.hasOwn(routes, selector));
         if (path.endsWith("/balance")) json = summary;
         else if (path.endsWith("/transactions")) {
           assert.equal(url.searchParams.get("page_size"), "1");
-          json = url.searchParams.get("cursor") === "next" ? page2 : history;
-        } else if (path.endsWith("/orders/" + order_key)) json = answer;
+          json = url.searchParams.get("cursor") === "next" ? previous : history;
+        } else if (path.endsWith("/orders/" + order_key) ||
+                   (refreeze && path.endsWith("/" + secondOrder))) json = answer;
         else throw new Error("unexpected credit request");
       }
       return route.fulfill({json,headers:{"X-Trace-Id":"trace-fixture"}});
@@ -88,7 +97,8 @@ assert(Object.hasOwn(routes, selector));
     const read = () => panel.innerText();
     assert.equal(calls.length, 0);
     await open();
-    assert.match(await read(), /1\.0001/);
+    if (refreeze) assert.deepEqual(await panel.locator(".credit-summary strong").allInnerTexts(), ["1","4"]);
+    else assert.match(await read(), /1\.0001/);
     const refund = {refunded:"1.5000",net:"2.5000"};
     const shared = {...order, ...refund, items:[{...item,...refund,difference:"1.5000",bearer:"shared",reason_message:"已部分退款"}]};
     const showOrder = async () => {
@@ -215,6 +225,73 @@ assert(Object.hasOwn(routes, selector));
         await control("order").click();
         await changed();
         break;
+      case "credit_ui_same_owner_refreeze_late_balance": {
+        // Stop only the already-validated response, leaving the application
+        // request, abort listener, account check and render path untouched.
+        await page.evaluate(() => {
+          const original = BackendAdapter.json.bind(BackendAdapter);
+          BackendAdapter.json = async (path,...args) => {
+            const result = await original(path,...args);
+            if (path === "credits/balance" && result.version === "2") {
+              await new Promise(resolve => { window.resumeBalance = resolve; });
+              window.oldBalanceReturned = true;
+            }
+            return result;
+          };
+        });
+        await control("refresh").click();
+        await page.waitForFunction(() => typeof window.resumeBalance === "function");
+        await close();
+        await panel.waitFor({state:"detached"});
+        previous = {...page1, next_cursor:"older", items:[{...movement,kind:"release",target:"one",
+          reason_message:"未能交付，积分已解冻",available_before:"1.0000",available_after:"5.0000"}]};
+        history = {...page1,items:[{...movement,version:"4",kind:"freeze",order_key:secondKey,target:null,
+          reason_message:"已按确认报价冻结，交付后结算",amount:"2.0000",available_before:"5.0000",
+          available_after:"3.0000",frozen_before:"0.0000",frozen_after:"2.0000"}]};
+        summary = {...balance,version:"4",available:"3.0000",frozen:"2.0000"};
+        await open();
+        const current = async () => {
+          assert.deepEqual(await panel.locator(".credit-summary strong").allInnerTexts(), ["3","2"]);
+          assert.equal(await panel.getByRole("status").innerText(), "");
+        };
+        await current();
+        await page.evaluate(() => window.resumeBalance());
+        await page.waitForFunction(() => window.oldBalanceReturned === true);
+        await current();
+        assert.match(await read(), /流水 4/);
+        assert.match(await read(), /冻结 · 2 积分/);
+        assert.equal(await control("order").getAttribute("data-id"), secondKey);
+        const pending = {...amounts,quoted:"2.0000",frozen:"2.0000",settled:"0.0000",net:"0.0000"};
+        answer = {...order,...pending,order_key:secondKey,version:"4",items:[{...item,...pending,
+          target:"two",state:"frozen",stage:"preparing",stage_message:"尚未发起生成请求",
+          reason_message:"尚未发起生成请求",difference:null,bearer:"pending"}]};
+        await showOrder();
+        const fields = () => panel.locator("article .credit-figures dd").allInnerTexts();
+        assert.deepEqual(await fields(), ["2","2","0","0","0","0"]);
+        assert.match(await read(), /视频 · two/);
+        assert.match(await read(), /待结算/);
+        await control("back").click();
+        await control("next").click();
+        await control("prev").waitFor();
+        await current();
+        assert.match(await read(), /流水 3/);
+        assert.match(await read(), /解冻 · 4 积分/);
+        assert.equal(await control("order").getAttribute("data-id"), order_key);
+        const freed = {...amounts,settled:"0.0000",released:"4.0000",net:"0.0000"};
+        answer = {...order,...freed,version:"4",items:[{...item,...freed,target:"one",state:"released",
+          stage:"failed",stage_message:"本项未能交付，积分已解冻",reason_message:"本项未能交付，积分已解冻",
+          difference:"4.0000",bearer:"none"}]};
+        await showOrder();
+        assert.deepEqual(await fields(), ["4","0","0","4","0","0"]);
+        assert.match(await read(), /视频 · one/);
+        assert.match(await read(), /本项未能交付，积分已解冻/);
+        assert.match(await read(), /无需承担/);
+        await control("back").click();
+        await control("prev").click();
+        await panel.getByText(/流水 4/).waitFor();
+        await current();
+        break;
+      }
       case "credit_ui_late_reply":
         // Hold the original validated browser response until the next dialog opens.
         await page.evaluate(() => {
@@ -253,7 +330,7 @@ assert(Object.hasOwn(routes, selector));
       return writes.length;
     },
     identity() {
-      assert.deepEqual(calls.filter(x => x.startsWith("orders/")), routes[selector].filter(x => x === O));
+      assert.deepEqual(calls.filter(x => x.startsWith("orders/")), routes[selector].filter(x => x === O || x === secondOrder));
       assert.equal(calls[0], T);
       assert.equal(calls[1], B);
       return calls.length;
