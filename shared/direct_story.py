@@ -2,14 +2,14 @@
 from dataclasses import dataclass
 import re
 
-from . import credit_ledger, direct_snapshot, generation_scope, generation_settings, run_state
+from . import credit_ledger, direct_design, direct_snapshot, generation_scope, generation_settings, run_state
 from .credit_pricing import CreditPolicy
 from .direct_media import DirectMediaAdapter, MediaIntent
 from .direct_plan import Plan
 from .media_capabilities import CANDIDATE_PROMPT_LIMIT
 from .media_errors import Scope
 from .media_routes import MediaRoute
-from .runtime_config import value
+from .runtime_config import OPTIONS, value
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -41,11 +41,11 @@ _REF_FIELDS = (
 )
 
 
-def _index(state):
+def _index(state, *, retained=False):
     if type(state) is not dict:
         raise ValueError('需要当前工作区的拍摄方案')
     generation_scope.require_run_protocol(state)
-    limit = value('GENERATION_SCOPE_TARGET_LIMIT')
+    limit = OPTIONS['GENERATION_SCOPE_TARGET_LIMIT'][2] if retained else value('GENERATION_SCOPE_TARGET_LIMIT')
     result = {}
     for role, group, key in (('image', 'design_image_stage', 'design_id'), ('video', 'video_shots', 'shot_id')):
         rows = state.get(group, [])
@@ -108,17 +108,17 @@ def _inputs(row, role):
         raise _unsupported()
     if not refs:
         return None
-    ref = refs[0]
-    if (type(ref) is not dict or set(ref) != {'asset_id'} or type(ref['asset_id']) is not str
-            or not _ID.fullmatch(ref['asset_id'])):
+    asset = direct_design.attachment(refs)
+    if not asset:
         raise _unsupported()
-    return ref['asset_id']
+    return asset
 
 
 def _prompt(row, asset_id, root):
     prompt = row.get('prompt')
     if (type(prompt) is not str or not 0 < len(prompt) <= CANDIDATE_PROMPT_LIMIT or not prompt.strip()
-            or '\x00' in prompt or direct_snapshot._PRIVATE.search(prompt) or str(root) + '/' in prompt):
+            or '\x00' in prompt or direct_snapshot._PRIVATE.search(prompt) or str(root) + '/' in prompt
+            or asset_id and (asset_id in prompt.lower() or '【当前实绑参考索引】' in prompt)):
         raise ValueError('请核对方案中的生成描述，移除私有信息和链接，并控制在适配器长度范围内')
     if re.search(r'@(img|video|audio)\{|(?:^|\s)(?:runs/uploads/|/(?:tmp|data[0-9]*|workspace)/)', prompt):
         raise _unsupported()
@@ -144,12 +144,13 @@ def _image(row, route, prompt, asset_id):
     return MediaIntent('edit_image' if asset_id else 'text_to_image', prompt, size, ratio, quality=quality)
 
 
-def _video(state, row, prompt):
+def _video(state, row, prompt, *, retained=False):
     spec, summary = row.get('shot_spec', {}), state.get('summary', {})
     if type(spec) is not dict or type(summary) is not dict:
         raise ValueError('请刷新视频分镜规格')
     missing = summary.get('missing_reference_video_shot_ids', [])
-    if (type(missing) is not list or len(missing) > value('GENERATION_SCOPE_TARGET_LIMIT')
+    limit = OPTIONS['GENERATION_SCOPE_TARGET_LIMIT'][2] if retained else value('GENERATION_SCOPE_TARGET_LIMIT')
+    if (type(missing) is not list or len(missing) > limit
             or row['shot_id'] in missing or row.get('generation_mode') != '文生视频'
             or spec.get('mode', '文生视频') != '文生视频' or any(spec.get(k) for k in _REF_FIELDS)
             or row.get('custom_prompt_override') and row.get('requires_source_video') is None and _SOURCE.search(prompt)

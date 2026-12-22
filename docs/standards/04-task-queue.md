@@ -192,3 +192,7 @@ asset: 编号。工作记忆无法无损展示编号时，经 run_get 读取原�
 ## 直连生成领取与续办
 
 只有宿主可写报价摘要与[私有计划快照](../../deploy/providers/direct-snapshot.md)。排队时限不得晚于冻结上限。同一批目标使用一致的冻结时长。沿用原类别准入与续办名额，一次领取推进一项目标的一步，按原持久游标轮换。未确认时禁止重投，已确认时仅查询原单。全部明细已闭合才能发终态，混合失败保留已交付资产。[恢复检查](../../deploy/providers/direct-dispatch.md)覆盖关闭、失租、重复和回滚。
+
+## 直连生成的方案写回
+
+全部明细终结后才写回。工作进程失租不得提交，接手后按原审批恢复。对象传输异常复用 MEDIA_COLLECTION_RETRIES 和 MEDIA_COLLECTION_RETRY_SECONDS，禁止重发生成。 恢复与验收见[交付写回](../../deploy/providers/direct-publication.md)。

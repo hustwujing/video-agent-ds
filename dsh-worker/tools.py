@@ -11,7 +11,7 @@ import template_original
 import media_tools
 from shared import db, edit_runtime, sandbox_agents, turns, telemetry as obs
 from shared.runtime_config import value as configured
-from shared import direct_channel
+from shared import direct_channel, direct_design
 from shared.business import MEDIA, checked_id, options, run_cli, run_id
 from shared.errors import Failure, OperationError, MediaPlanBusy, WorkspaceChanged, from_exception, safe_reason
 from shared.documents import DOCUMENT_TYPES, parse
@@ -180,7 +180,7 @@ SCHEMAS = [
             'script_edits': OBJECT, 'video_specs': WRITER_VIDEO_SPECS}, ['action']),
     schema("plan_init", "topic 立项，asset_ids 选附件。独立分镜照 present_slots 绑定。编剧稿仅绑 required_asset_slots，列表为空时省略 slots。手写 script_doc 概要、script_shots 分镜，禁止自确认。定稿传 storyboard_task_id、storyboard_revision，必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组。其他修改单独提交。混编分段引用，顶层仅补无任务自由段，全片重确认。",
            PLAN),
-    schema("plan_patch", '定妆 stage=add_ref_image，payload={design_id,title,role_tag:角色名,prompt,bind_to_shots:[镜头ID]}。char: 造型须已选。视频按模型（paiwo-v7 支持 21:9）。保留画风不免多外角定妆。勿自行启用 allow_raw_research_characters。分镜修订传 storyboard_task_id、storyboard_revision，stage="script"、payload={}，必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组。其他修改单独提交。其余 stage 见导演规则。',
+    schema("plan_patch", '定妆 stage=add_ref_image，payload={design_id,title,role_tag:角色名,prompt,bind_to_shots:[镜头ID]}。直连设计图单张 PNG 参考在 payload 中传 source_refs=[{asset_id:本对话附件ID}]，禁用链接及上传编号。char: 造型须已选。视频按模型（paiwo-v7 支持 21:9）。保留画风不免多外角定妆。勿自行启用 allow_raw_research_characters。分镜修订传 storyboard_task_id、storyboard_revision，stage="script"、payload={}，必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组。其他修改单独提交。其余 stage 见导演规则。',
            {**RUN, "stage": STRING, "payload": OBJECT, "script_version": STRING,
             "storyboard_task_id": STRING, "storyboard_revision": INTEGER}, ["run_id", "stage", "payload"]),
     schema("run_list", "列出本对话计划。", {}),
@@ -961,6 +961,7 @@ class Tools:
         script_snapshot = None
         script_equivalent = False
         frozen_generation = None
+        attachments = direct_design.declared(args) if name == 'plan_patch' else []
         if bool(args.get('storyboard_task_id')) != ('storyboard_revision' in args):
             raise ValueError('分镜任务编号与修订版本必须同时提供')
         with db.tx() as cur:
@@ -972,6 +973,11 @@ class Tools:
             receipt = cur.fetchone()
             if receipt:
                 return db.decode(receipt["result"])
+            if attachments:
+                if direct_channel.current() is None:
+                    raise ValueError('当前未开放直连设计图，不能使用平台原件生成')
+                from shared.direct_references import sources
+                sources(cur, current['owner_id'], self.cid, attachments)
             if args.get('storyboard_task_id'):
                 if name == 'plan_init':
                     if any(field in args for field in ('script_shots', 'script_doc', 'staging_bible')):
@@ -1160,6 +1166,8 @@ class Tools:
                 raise MediaPlanBusy("请等当前媒体任务结束后再修改计划")
             if approval_id:
                 self.editable_approval(cur, selected, approval_id)
+            if attachments:
+                sources(cur, current['owner_id'], self.cid, attachments)
             if model_settings:
                 from shared.generation_settings import resolve
                 if resolve(cur, current) != frozen_generation:
@@ -1309,6 +1317,7 @@ class Tools:
         with tempfile.TemporaryDirectory(dir=self.root.parent) as temp:
             copied = Path(temp) / self.root.name
             self.store.hydrate(metadata(self.manifest or {}), copied, portable=True)
+            direct_design.reject_legacy(read_state(copied, selected), args)
             state = self.cli(["run-get", "--run-id", run_id(selected)], copied)
             if args['phase'] == 'design':
                 known = {item['design_id'] for item in state['design_image_stage']}
@@ -1395,7 +1404,9 @@ class Tools:
         if args['phase'] == 'post' and args.get('shot_ids'):
             raise ValueError('后期合片只支持整片范围；请移除 shot_ids 后创建确认卡，无需修改方案或重复提交生成任务')
         selected = run_id(selected)
-        if args['phase'] != 'post':self.refresh_generation_settings(selected)
+        if args['phase'] != 'post':
+            direct_design.reject_legacy(read_state(self.root, selected), args)
+            self.refresh_generation_settings(selected)
         state=self.cli(["run-get","--run-id",selected],self.root)
         quote=({'estimated_credits':0,'items':[{'id':'post','name':'后期合片','credits':0}],
                 'phase':'post','resolution':state.get('resolution')} if args['phase']=='post' else self.quote(selected,args))

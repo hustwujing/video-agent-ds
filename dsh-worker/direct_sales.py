@@ -1,12 +1,11 @@
 """Bridge director tools to server-owned direct generation. Never accept routes from tool JSON."""
 import asyncio
-from contextlib import ExitStack
 from dataclasses import replace
 from threading import BoundedSemaphore
 from time import monotonic
 
-from shared import (db, direct_admission, direct_channel, direct_inputs, direct_references,
-                    direct_story, generation_scope, run_state, turns)
+from shared import (db, direct_admission, direct_channel, direct_references,
+                    direct_story, direct_takes, direct_workspace, generation_scope, turns)
 from shared.business import checked_id, run_id
 from shared.direct_local import CapacityBusy, admitted_step, run_local, run_sql
 from shared.errors import Failure, OperationError
@@ -53,29 +52,6 @@ def _sources(host, owner, story):
         return direct_references.sources(cur, owner, host.cid, sorted(set(story.asset_ids.values())))
 
 
-async def _state(ref, store, deadline):
-    if (type(ref) is not dict or type(ref.get('size')) is not int or not 0 < ref['size'] <= run_state.HARD_BYTES
-            or not direct_inputs._digest(ref.get('sha256')) or ref.get('storage') is not None):
-        raise OperationError(Failure('direct_input_invalid', '当前方案文件缺失或版本无效',
-                                     'input_validation', '请重新读取已保存的方案后重试'))
-    stack = ExitStack()
-    try:
-        path = await run_local(direct_inputs._temporary_path, stack, ref['size'])
-        await direct_inputs._fetch_input(store, ref, path, deadline)
-        _, _, data, _ = await run_local(direct_inputs._read_input, stack, path, ref, ref['sha256'])
-        return await run_local(run_state.decode, data)
-    except (CapacityBusy, TimeoutError):
-        raise
-    except OSError as error:
-        raise OperationError(Failure('direct_input_read', '当前方案文件暂不可读',
-                                     'input_validation', '请稍后重试，未提交新任务')) from error
-    except (ValueError, RecursionError) as error:
-        raise OperationError(Failure('direct_input_invalid', '方案文件格式无效',
-                                     'input_validation', '请核对原方案版本后重新确认')) from error
-    finally:
-        await run_local(stack.close)
-
-
 def _sale(plans, registry, choice, manifest, frozen):
     sale = direct_admission.Sale.from_plans(plans, registry, choice)
     return replace(sale, workspace_digest=db.fingerprint(manifest), expected_scope=db.fingerprint(frozen))
@@ -87,7 +63,8 @@ async def _compile(host, parent, selected, args, offers, deadline):
     if type(manifest) is not dict or len(manifest) > value('CONVERSATION_WORKSPACE_MAX_FILES'):
         raise direct_admission._changed()
     owner = parent['owner_id']
-    state = await _state(manifest.get(f'runs/{selected}/run_state.json'), host.store, deadline)
+    state = await direct_workspace.read_state(host.store, manifest.get(f'runs/{selected}/run_state.json'),
+                                              deadline=deadline)
     phase, ids = args['phase'], args.get('shot_ids')
     role, targets = direct_story.select(state, phase, ids)
     if role == 'video':
@@ -100,6 +77,7 @@ async def _compile(host, parent, selected, args, offers, deadline):
     story = await run_local(direct_story.build, state, manifest, host.root, run_id=selected, phase=phase,
                             shot_ids=ids, owner_id=owner, conversation_id=host.cid, route=offer.route,
                             policy_for=offer.policy_for, ttl_seconds=offer.ttl_seconds)
+    await run_local(direct_takes.reserve, state, manifest, targets)
     plans = story.plans
     if story.asset_ids:
         scope, bound = await run_sql(_sources, host, owner, story)

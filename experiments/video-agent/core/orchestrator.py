@@ -25,7 +25,7 @@ import math
 import os
 import re
 import shutil
-from shared import run_state as state_io
+from shared import direct_design, run_state as state_io
 from shared.generation_settings import shot_sound_mode
 import time
 import uuid
@@ -802,6 +802,9 @@ def _validate_prompt_audio_tags(body: str, auds: list[dict[str, Any]]) -> None:
 
 def _sync_design_prompt_refs(prompt_txt: str, refs: list[dict[str, Any]]) -> str:
     """Validate [参考图N] tags in a design image prompt and attach only a neutral binding header without mutating prose."""
+    if direct_design.attachment(refs or []):
+        # The host will load the selected PNG. Never interpolate its internal ID into the prompt.
+        return _align_named_image_tags(_BINDING_HEADER.sub("", str(prompt_txt or "")).strip(), refs)
     concrete = [r for r in (refs or []) if _is_concrete_ref(r)]
     body = _align_named_image_tags(_BINDING_HEADER.sub("", str(prompt_txt or "")).strip(), concrete)
     if concrete:
@@ -6379,7 +6382,8 @@ def _resolve_source_ref_specs(state: dict[str, Any], specs: list[Any]) -> list[d
 def _set_design_edit_refs(state, design, specs):
     """Compile an explicit self edit as an immutable input, never as a DAG edge."""
     specs = [raw if isinstance(raw, dict) else str(raw) for raw in specs if isinstance(raw, dict) or str(raw or '').strip()]
-    refs = _resolve_source_ref_specs(state, specs)
+    asset = direct_design.attachment(specs)
+    refs = [{'asset_id':asset}] if asset else _resolve_source_ref_specs(state, specs)
     did = design['design_id']
     for index, ref in enumerate(refs):
         if ref.get('stage_ref') != 'design:' + did:
@@ -7499,7 +7503,8 @@ def _apply_patch_stage_in_memory(
         title = str(payload.get("title") or raw_did)[:80]
         role_tag = str(payload.get("role_tag") or "参考图")[:32]
         src_specs = list(payload.get("source_refs") or payload.get("ref_images") or [])
-        resolved_refs = _resolve_source_ref_specs(state, src_specs)
+        asset = direct_design.attachment(src_specs)
+        resolved_refs = [{'asset_id':asset}] if asset else _resolve_source_ref_specs(state, src_specs)
         require_refs = bool(payload.get("require_source_refs", bool(src_specs)))
 
         # Preserve LLM's explicit prompt verbatim; only validate [参考图N] tags and attach neutral index header

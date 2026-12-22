@@ -125,3 +125,7 @@
 ## 可售规格与确认
 
 五个规划工具、会话选择与真实下单使用同一份可售组合。禁止根据多个成功样例拼新规格。能力、管理员授权与正式价格独立检查。无授权禁止切换到其他生成服务。见[方案编译](../../deploy/providers/direct-story.md)和[下单](../../deploy/providers/direct-director.md)。
+
+## 直连生成的方案写回
+
+[设计图附件](../../deploy/providers/direct-story.md)只在已验证模式允许单张本会话 PNG，以 source_refs 中的 asset_id 绑定原件。上传索引和外链不得替代原件。未支持的素材组合在报价前拒绝。 恢复与验收见[交付写回](../../deploy/providers/direct-publication.md)。

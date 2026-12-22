@@ -267,3 +267,7 @@ API 速率拒绝沿用 503、waiting、Retry-After 与原追踪编号，并返�
 ## 直连确认与用户流水
 
 确认卡仅显示服务器报价，展示模型、供应商、逐项规格、冻结、取消限制和有效期。改规格须重新确认。账户流水校验主体及版本，禁止把失败响应解释成零余额或已退。见[回执](../API_RECEIPTS.md)和[积分查询](../../deploy/providers/credit-views.md)。
+
+## 直连生成的方案写回
+
+结果按 phase 和每项 asset_id 关联已交付附件，部分失败时不显示未交付项。plan_update 为 unavailable 时须说明附件已保留、方案未同步、避免重复生成。严禁把内部对象引用发给用户。 恢复与验收见[交付写回](../../deploy/providers/direct-publication.md)。

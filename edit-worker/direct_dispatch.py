@@ -5,11 +5,13 @@ import time
 from shared import (agent_settings, credit_ledger, db, direct_execution, direct_snapshot,
                     generation_scope, materials, media, media_errors, media_queue, telemetry)
 from shared.direct_local import CapacityBusy, run_sql
+from shared.direct_takes import asset_id as _asset_id
 from shared.errors import Failure, OperationError
 from shared.error_diagnostics import exception_details, report
 from shared.media_routes import RouteChoice
 from shared.runtime_config import value
 from direct_generation import advance_original
+import direct_publication as publication
 
 
 def _batch(job, args):
@@ -42,10 +44,6 @@ def _authority(cur, execution):
     return RouteChoice(role=role,selection_revision=settings['selection_revision'],explicit=e.route.ref),e.approved.quote
 
 
-def _asset_id(job_id, target):
-    return db.fingerprint(['direct-asset-v1',job_id,target])[:32]
-
-
 def _asset(cur, execution, ref, mime):
     ext = {'image/png':'png','image/jpeg':'jpg','video/mp4':'mp4'}[mime]
     aid = _asset_id(execution.job_id, execution.target)
@@ -74,17 +72,19 @@ def _rows(cur, job, args):
     return items
 
 
-def _assets(cur, job, settled):
+def _asset_rows(cur, job, settled):
     if not settled:
-        return []
+        return {}
     ids = [_asset_id(job['id'], target) for target in settled]
     marks = ','.join(['%s']*len(ids))
-    cur.execute(f"""SELECT id,name,media_type FROM assets WHERE conversation_id=%s AND is_deleted=0
+    cur.execute(f"""SELECT id,name,media_type,object_ref FROM assets FORCE INDEX(uk_asset_id)
+                    WHERE conversation_id=%s AND is_deleted=0 AND JSON_STORAGE_SIZE(object_ref)<=16384
                     AND id IN ({marks}) LIMIT %s""", (job['conversation_id'],*ids,len(ids)))
     rows = {row['id']:row for row in cur.fetchall()}
     if set(rows) != set(ids):
         raise credit_ledger.LedgerError()
-    return [dict(rows[aid],url=f"./api/conversations/{job['conversation_id']}/assets/{aid}") for aid in ids]
+    return {target:dict(rows[aid],object_ref=db.decode(rows[aid]['object_ref']))
+            for target,aid in zip(settled,ids,strict=True)}
 
 
 def _failure(cur, job, args, batch, released, releases):
@@ -122,17 +122,19 @@ def _failure(cur, job, args, batch, released, releases):
     return failure.public(job['id']), diagnostic
 
 
-def _finish(cur, job, args, batch, items):
+def _finish(cur, job, args, batch, items, delivered, plan):
     settled = [i['target'] for i in items if i['state']=='settled']
     released = [i['target'] for i in items if i['state']=='released']
     if len(settled) + len(released) != len(items):
         raise credit_ledger.LedgerError()
-    assets = _assets(cur,job,settled)
+    assets = [dict(id=a['id'], name=a['name'], media_type=a['media_type'],
+                   url=f"./api/conversations/{job['conversation_id']}/assets/{a['id']}") for a in delivered.values()]
     status = 'completed'
     diagnostic = None
-    result = dict(message='生成结果已交付',delivered=settled,released=released)
+    result = dict(message='生成结果已交付',delivered=settled,released=released,phase=args['phase'])
     field, key = ('design_results','design_id') if batch.domain == 'image' else ('video_results','shot_id')
-    result[field] = [{key:i['target'],'status':'completed' if i['state']=='settled' else 'failed'} for i in items]
+    result[field] = [{key:i['target'], 'status':'completed', 'asset_id':delivered[i['target']]['id']}
+                     if i['state']=='settled' else {key:i['target'], 'status':'failed'} for i in items]
     if released:
         keys = [i['decision_key'] for i in items if i['state']=='released']
         marks = ','.join(['%s']*len(keys))
@@ -155,6 +157,14 @@ def _finish(cur, job, args, batch, items):
             result['message'] = result['error']['message']
     elif job['cancel_requested']:
         result['message'] = '已受理的生成无法取消，结果已交付并按实际交付结算'
+    if isinstance(plan, publication.Unavailable):
+        result['plan_update'] = 'unavailable'
+        result['message'] += '。已交付的文件保存在对话附件中，未能同步到拍摄方案，请勿重复生成'
+        telemetry.event('media.direct.plan_unavailable', job_id=job['id'], error_code=plan.code)
+        if diagnostic is None:
+            diagnostic = dict(phase='plan_update',code=plan.code)
+    elif plan == 'attached':
+        result['plan_update'] = plan
     cur.execute("""UPDATE media_jobs SET status=%s,phase='done',result=%s,lease=NULL,lease_until=NULL,
                    finished_at=NOW(6) WHERE id=%s AND lease=%s AND lease_until>NOW(6) AND is_deleted=0""",
                 (status,db.encode(result),job['id'],job['lease']))
@@ -166,7 +176,7 @@ def _finish(cur, job, args, batch, items):
     return status
 
 
-def _select(job, args, batch, *, after=None, delay=None):
+def _select(job, args, batch, *, after=None, delay=None, prepared=None):
     with db.tx() as cur:
         cur.execute('SELECT id FROM conversations WHERE id=%s AND owner_id=%s AND is_deleted=0 FOR UPDATE',
                     (job['conversation_id'],job['owner_id']))
@@ -176,7 +186,16 @@ def _select(job, args, batch, *, after=None, delay=None):
         items = _rows(cur,row,args)
         pending = [i['target'] for i in items if i['state']=='frozen']
         if not pending:
-            status = _finish(cur,row,args,batch,items)
+            delivered = _asset_rows(cur,row,[i['target'] for i in items if i['state']=='settled'])
+            plan = None
+            if delivered:
+                source = publication.capture(cur,row,args,delivered)
+                if prepared is None and isinstance(source, publication.Source):
+                    return source
+                plan = publication.commit(cur,row,source,prepared)
+                if plan == 'waiting':
+                    return None
+            status = _finish(cur,row,args,batch,items,delivered,plan)
             telemetry.event('media.direct.finishing',job_id=job['id'],status=status)
             return None
         if after is None:
@@ -196,10 +215,17 @@ def _start(job):
     return args,batch,_select(job,args,batch)
 
 
+async def _publish(job, args, batch, source, runtime):
+    prepared = await publication.prepare(job, source, runtime)
+    await run_sql(_select, job, args, batch, prepared=prepared)
+
+
 async def _step(job, runtime):
     args,batch,target = await run_sql(_start,job)
     if target is None:
         return
+    if isinstance(target, publication.Source):
+        return await _publish(job, args, batch, target, runtime)
     e = _execution(job,args,batch,target)
     delay = value('GENERATION_POLL_SECONDS')
     if runtime is None or runtime.routes.get(e.route.ref) != e.route:
@@ -220,7 +246,9 @@ async def _step(job, runtime):
                 or (step.attempt and (step.attempt.state in ('failed','rejected','cancelled')
                     or (step.attempt.state=='completed' and step.attempt.result_ref)))):
             delay = 0
-    await run_sql(_select,job,args,batch,after=target,delay=delay)
+    source = await run_sql(_select,job,args,batch,after=target,delay=delay)
+    if isinstance(source, publication.Source):
+        await _publish(job, args, batch, source, runtime)
 
 
 async def execute(job,runtime):

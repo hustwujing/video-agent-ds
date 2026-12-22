@@ -3415,13 +3415,15 @@ function applyStudioEvent(tab, event, batch = null) {
         const partialSearch = event.kind === "job.completed" && ['reference_discover','image_search'].includes(row.kind)
           && row.result?.partial_result === true;
         const discoveryNotice = partialSearch ? searchNotice(row.result) : null;
+        const planNotice = row.kind === "run_generation" && row.result?.plan_update === "unavailable"
+          ? "已交付的文件保存在对话附件中，未能同步到拍摄方案，请勿重复生成。" : null;
         const status = failed ? (retained ? "任务失败 · 部分产物已保留" : "任务失败") :
           cancelled ? "已取消" : needsInput ? "需要补充素材" : partialSearch ? "已完成 · 检索不完整" : "已完成";
         tab.history.push({kind: "media", id, jobId: row.job_id,
                           jobStatus:status,queueWaitMs:row.queue_wait_ms,processingElapsedMs:row.processing_elapsed_ms,rootTurnId:row.root_turn_id,
                           title: trial ? "试拍结果" : row.result?.title || liveJob?.phase || mediaLabel(row.kind), items,
                           text: event.kind === "job.completed" ? liveJob?.text : null, issues: failure ? liveJob?.issues : null, error: failure,
-                          note: event.kind === "job.cancelled" ? row.result?.message : needsInput ? '尚未取得可观看的原片，请补充视频文件或有效分享链接后继续解析。' : discoveryNotice,
+                          note: event.kind === "job.cancelled" ? row.result?.message : planNotice || (needsInput ? '尚未取得可观看的原片，请补充视频文件或有效分享链接后继续解析。' : discoveryNotice),
                           report: row.result?.execution_report, execution: row.result?.execution});
         if (trial && items.some((item) => item.type === "video")) tab.latestTrialResult = id;
       }
@@ -3469,6 +3471,11 @@ function generationOutputAssets(row, assets) {
   if (row.kind !== "run_generation") return {outputs: assets, retained: false};
   const result = row.result || {};
   const rows = [result.video_results, result.design_results].filter(Array.isArray).flat();
+  const exact = new Set(rows.filter(item => item?.status === "completed" && item.asset_id).map(item => item.asset_id));
+  if (result.plan_update && exact.size) {
+    const delivered = assets.filter(asset => exact.has(asset.id));
+    return {outputs: delivered, retained: delivered.length > 0};
+  }
   const filename = item => typeof item?.local_path === "string" ? item.local_path.split("/").at(-1)?.slice(0,120) : "";
   const outputs = new Set(rows.map(filename).filter(Boolean));
   const generated = assets.filter((asset) => outputs.has(displayAssetName(asset.name)));

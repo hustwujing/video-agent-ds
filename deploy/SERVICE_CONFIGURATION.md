@@ -286,3 +286,7 @@ reference.pre_search 的阶段与命中数。发现错误保留现场，禁止�
 ## 直连报价和账户查询
 
 参照[配置文件](providers/direct-offers.md)、[计划与恢复](providers/direct-director.md)、[积分查询](providers/credit-views.md)。全 unpriced 目录仅探测。正式条款在 API、导演、媒体三类服务同步加载，同类实例完全一致。未定价、停发或未授权的规格禁止发起直连。无新 DDL 和 Redis 键，核验原账本迁移及索引。先发布 API 和后台，再发布不可变前端并重渲染入口。回滚前暂停新发与核查冻结原单，禁止撤销仍需恢复的配置。
+
+## 直连生成的方案写回
+
+[交付写回](providers/direct-publication.md)复用 TRANSFER_SECONDS、MEDIA_COLLECTION_RETRIES、MEDIA_COLLECTION_RETRY_SECONDS 及现有网络、本地与数据库预算。无新增配置和迁移。按部署清单同步更新服务及不可变前端，验证工作区、审看与未同步提示。

@@ -230,3 +230,7 @@ provider_cost_conflict 表示原请求、账户、凭证、金额或可冲正余
 ## 直连报价与账单查询
 
 无精确授权时用 generation_route_unavailable，更换模型或规格后重新报价。模型、原件、范围或价格漂移用 generation_reconfirmation_required 或 direct_input_changed，过期用 generation_quote_expired。容量不足和读取超时分别为 direct_input_busy 和 direct_input_timeout。读取失败不宣称原单取消或已退。积分查询的 credit_query_invalid、credit_order_missing、credit_read_conflict、credit_read_unavailable 分别对应回首页、查原单、凭编号核查、退避重试。原始诊断仅供受控日志与内部处理，不放入客户订单、浏览器或确认摘要。
+
+## 直连生成的方案写回
+
+plan_update 为 attached 表示已同步。unavailable 表示已交付的附件仍可用，方案未同步。用户仅见结果与操作提示，内部按任务号查看 media.direct.plan_unavailable，禁止为此重复生成。

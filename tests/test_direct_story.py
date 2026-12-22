@@ -6,7 +6,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import Mock, patch
 
-from shared import agent_policy, direct_story, generation_scope
+from shared import agent_policy, direct_design, direct_story, generation_scope
 from shared.credit_pricing import CreditPolicy
 from shared.direct_batch import compile_batch
 from test_direct_media_adapters import adapter, PROMPT, URL
@@ -174,6 +174,68 @@ class Story(unittest.TestCase):
             _apply_patch_stage_in_memory(data, {}, stage='add_ref_image', payload=dict(
                 prompt='圆球',aspect_ratio='1:1',image_resolution='2K'))
             self.assertEqual(build(data).plans[0].intent.resolution, '2048x2048')
+
+    def test_design_asset_protocol(self):
+        for specs in (None, [], ['upload:upl_deadbeef'], [{'stage_ref':'design:d'}]):
+            self.assertIsNone(direct_design.attachment(specs))
+        for specs in (1, False, 'foo', {'asset_id':'a'*32}, [None,{'asset_id':'a'*32}], [1]*65):
+            with self.assertRaises(ValueError):
+                direct_design.attachment(specs)
+        for args in (None, [], {'stage':'add_ref_image','payload':None}, {'stage':'batch','payload':{'ops':[None]}}):
+            with self.assertRaises(ValueError):
+                direct_design.declared(args)
+        source = [{'asset_id':'a'*32}]
+        operation = dict(stage='add_ref_image',payload=dict(source_refs=source))
+        self.assertEqual(direct_design.declared(operation), ['a'*32])
+        batch = dict(stage='batch',payload={'operations':[operation,operation]})
+        self.assertEqual(direct_design.declared(batch), ['a'*32])
+        for data in (dict(source_refs=source*2), dict(source_refs=source+['upload:upl_deadbeef']),
+                     dict(source_refs=[{'asset_id':'a'*32,'url':URL}]), dict(source_refs=[{'asset_id':False}]),
+                     dict(ref_images=source),dict(source_refs=source,ref_images=[]),
+                     dict(source_refs=source,require_source_refs=False)):
+            with self.assertRaises(ValueError):
+                direct_design.declared(dict(operation,payload=data))
+        with self.assertRaises(ValueError):
+            direct_design.declared(dict(operation,stage='shot_refs'))
+        with self.assertRaises(ValueError):
+            direct_design.declared(dict(stage='batch',payload={'operations':[operation]*65}))
+        data = state()
+        data['design_image_stage'][0].update(ref_images=source,prompt='原图'+'a'*32)
+        with self.assertRaises(ValueError):
+            build(data)
+
+    def test_v6_design_asset_resolves_without_index(self):
+        with patch.object(sys, 'path', [str(Path(__file__).resolve().parents[1]/'experiments/video-agent'), *sys.path]):
+            from core.orchestrator import init_run_plan, _apply_patch_stage_in_memory
+            data = init_run_plan(blueprint_id='free_create', max_shots=1, _persist=False, resolution='480p',
+                                 run_id='run', aspect_ratio='16:9', enable_audio=False, conversation_id='b'*32,
+                                 generation_settings=state()['generation_settings'],
+                                 script_shots=[dict(duration_sec=4,visual_action='圆球滚动',dialogue_mode='none')])
+            with patch('core.orchestrator._resolve_source_ref_specs',side_effect=AssertionError):
+                for stage, aid in (('add_ref_image','a'*32),('update_ref_image','d'*32),('qc_repair','e'*32)):
+                    _apply_patch_stage_in_memory(data, {}, stage=stage, payload=dict(
+                        design_id='d',issue='变更',prompt='[参考图1] 圆球',aspect_ratio='1:1',image_resolution='2K',
+                        source_refs=[{'asset_id':aid}]))
+                    story = build(data)
+                    self.assertEqual(story.asset_ids, {'d':aid})
+                    self.assertEqual(story.plans[0].intent.prompt, '[参考图1] 圆球')
+                    self.assertNotIn(aid, story.plans[0].intent.prompt)
+                with self.assertRaises(ValueError):
+                    _apply_patch_stage_in_memory(data, {}, stage='update_ref_image', payload=dict(
+                        design_id='d',prompt='[参考图2] 圆球',source_refs=[{'asset_id':'e'*32}]))
+
+    def test_retained_projection_survives_reduced_limit(self):
+        data = state()
+        data['design_image_stage'].append(dict(data['design_image_stage'][0],design_id='b'))
+        with patch.dict(os.environ, XIAOBAI_GENERATION_SCOPE_TARGET_LIMIT='1'):
+            with self.assertRaises(ValueError):
+                direct_story._index(data)
+            self.assertEqual(set(direct_story._index(data, retained=True)), {'b','d','s'})
+            data['summary'] = {'missing_reference_video_shot_ids':['other','older']}
+            row = data['video_shots'][0]
+            with self.assertRaises(ValueError):
+                direct_story._video(data,row,PROMPT)
+            self.assertEqual(direct_story._video(data,row,PROMPT,retained=True).duration_sec, 4)
 
     def test_phase_scope(self):
         data = state()

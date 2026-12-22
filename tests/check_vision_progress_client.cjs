@@ -52,8 +52,13 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  assert.match(await card.innerText(),/第2镜/);assert.match(await card.innerText(),/已生成 1 个镜头/);
  await page.evaluate(()=>applyStudioEvent(activeTab(),{seq:11,kind:'job.progress',turn_id:'review',payload:{job_id:'generation',at:Date.now(),stage:'publishing',display_phase:'publishing'}}));
  const currentStep=card.locator(':scope > p').first();assert.match(await currentStep.innerText(),/正在保存并准备交付/);assert.doesNotMatch(await currentStep.innerText(),/正在生成画面/);
- await page.evaluate(()=>applyStudioEvent(activeTab(),{seq:12,kind:'job.completed',turn_id:'review',payload:{job_id:'generation',kind:'run_generation',queue_wait_ms:4000,processing_elapsed_ms:90000,result:{ok:true,title:'结果已保存'},assets:[]}}));
+ await page.evaluate(()=>applyStudioEvent(activeTab(),{seq:12,kind:'job.completed',turn_id:'review',payload:{job_id:'generation',kind:'run_generation',queue_wait_ms:4000,processing_elapsed_ms:90000,result:{ok:true,title:'结果已保存',plan_update:'unavailable'},assets:[]}}));
  const completed=page.locator('[data-job-card="generation"]');assert.match(await completed.innerText(),/处理用时 01:30/);
+ assert.match(await completed.innerText(),/未能同步到拍摄方案，请勿重复生成/);
+ const retained = await page.evaluate(()=>generationOutputAssets({kind:'run_generation',
+  result:{plan_update:'attached',design_results:[{status:'completed',asset_id:'delivered'},{status:'failed',asset_id:'other'}]}},
+  [{id:'other'},{id:'delivered'}]));
+ assert.deepEqual(retained,{outputs:[{id:'delivered'}],retained:true});
  const at=Date.now();
  const counts={video:{completed:0,pending:2,failed:2,reasons:['生成积分不足']}};
  historyEvents=[

@@ -97,3 +97,7 @@ PYTHONPATH=.:tests:experiments/video-agent .venv/bin/python -B -m unittest check
 ## 可售目录与导演确认
 
 [售价清单](providers/direct-offers.md)与当前角色授权求交集，供应商随模型显示。同模型仅允许一个可售绑定。切换后先按当前设置重新编译，再按[方案规范](providers/direct-story.md)取原料，重新确认。对已消费原单返回原回执。[恢复矩阵](providers/direct-director.md)涵盖只读预览、确认和入队。
+
+## 直连生成的方案写回
+
+单张 PNG 的绑定方法及限制见[方案编译](providers/direct-story.md)。启用前验证原件归属、容量预留和[方案写回](providers/direct-publication.md)。生成图片可供审看，JPEG 不自动成为新的 PNG 编辑输入。

@@ -2,6 +2,7 @@
 
 Only the private catalog, provider HTTP and remote storage are replaced.
 """
+import asyncio
 import base64
 import hashlib
 import json
@@ -121,13 +122,23 @@ class Director(unittest.TestCase):
             self.assertEqual([(x['kind'],x['units']) for x in cur.fetchall()],[('freeze',units),('settle',units)])
             cur.execute('SELECT item_id,state FROM provider_attempts WHERE job_id=%s LIMIT 2',(self.jid,))
             self.assertEqual(list(cur.fetchall()),[dict(item_id=self.target,state='completed')])
-            cur.execute('SELECT media_type,object_ref FROM assets WHERE conversation_id=%s AND media_type=%s '
+            cur.execute('SELECT id,media_type,object_ref FROM assets WHERE conversation_id=%s AND media_type=%s '
                         'AND is_deleted=0 LIMIT 2',(self.cid,mime))
             asset, = cur.fetchall()
             self.assertEqual(asset['media_type'],mime)
             ref = db.decode(asset['object_ref'])
             self.assertEqual(ref['sha256'],hashlib.sha256(raw).hexdigest())
             self.assertEqual(ref['size'],len(raw))
+            cur.execute('SELECT workspace FROM conversations WHERE id=%s AND owner_id=%s',(self.cid,self.uid))
+            manifest = db.decode(cur.fetchone()['workspace'])
+        committed = run_state.read(self.store.local/self.store.key(manifest['runs/run/run_state.json']))
+        group = 'video_shots' if self.phase == 'batch' else 'design_image_stage'
+        record = committed[group][0]
+        take = record['takes'][record['active_take_index']]
+        self.assertEqual(record['status'],'completed')
+        self.assertEqual((take['asset_id'],take['media_job_id'],take['sha256']),
+                         (asset['id'],self.jid,ref['sha256']))
+        self.assertIsNone(take['result_url'])
         self.cli.assert_not_called()
 
     def not_enqueued(self):
@@ -225,12 +236,80 @@ class Director(unittest.TestCase):
                 load.assert_not_awaited()
         self.not_enqueued()
 
-    def test_approved_edit(self):
+    def patch_asset(self, aid):
+        from core.orchestrator import init_run_plan
+        self.data = init_run_plan(blueprint_id='free_create', max_shots=1, _persist=False, resolution='480p',
+                                  run_id='run', aspect_ratio='16:9', enable_audio=False, conversation_id=self.cid,
+                                  generation_settings=self.data['generation_settings'],
+                                  script_shots=[dict(duration_sec=4,visual_action='圆球滚动',dialogue_mode='none')])
+        self.publish()
+        args = dict(stage='add_ref_image', run_id='run', payload=dict(
+            design_id='d',prompt='[参考图1] 圆球',aspect_ratio='1:1',image_resolution='2K',
+            source_refs=[{'asset_id':aid}]))
+        director = self.tools()
+        def local_plan_only(command, root, **kwargs):
+            self.assertEqual(command[:6],['plan-patch','--run-id','run','--stage','add_ref_image','--payload-json'])
+            self.assertEqual(json.loads(command[6]),args['payload'])
+            return business.run_cli(command,root,**kwargs)
+        with patch.object(Tools,'cli',side_effect=local_plan_only) as cli:
+            result = director.call('plan_patch',args)
+            self.assertEqual(result,director.call('plan_patch',args))
+            cli.assert_called_once()
+        self.assertFalse((director.root/'runs/uploads/index.json').exists())
+        self.assertFalse(any(name.startswith('runs/uploads/') for name in director.manifest))
+        record = run_state.read(director.root/'runs/run/run_state.json')['design_image_stage'][0]
+        self.assertEqual(record['ref_images'],args['payload']['source_refs'])
+        self.assertEqual(record['source_ref_specs'],record['ref_images'])
+        self.assertNotIn('object_ref',str(result))
+        self.assertNotIn('upload_id',str(result))
+
+    def test_denied_foreign_asset_before_plan(self):
         self.arrange()
         aid = db.ident()
-        image = self.add_png(aid)
-        self.data['design_image_stage'][0].update(ref_images=[{'asset_id':aid}], require_source_refs=True)
-        self.publish()
+        self.add_png(aid)
+        with db.tx() as cur:
+            sibling = db.ident()
+            cur.execute("""INSERT INTO conversations(id,owner_id,title,session_id,workspace)
+                           VALUES (%s,%s,'foreign',%s,'{}')""",(sibling,self.uid,sibling))
+            cur.execute("UPDATE assets SET conversation_id=%s WHERE conversation_id=%s AND id=%s",
+                        (sibling,self.cid,aid))
+        args = dict(stage='add_ref_image', run_id='run', payload=dict(
+            design_id='new',prompt='圆球',source_refs=[{'asset_id':aid}]))
+        with self.assertRaises(OperationError) as error:
+            self.tools().call('plan_patch',args)
+        self.assertEqual(error.exception.failure.code,'direct_input_changed')
+        self.assertNotIn(aid,str(error.exception))
+        with patch.object(direct_channel,'current',return_value=None):
+            with self.assertRaisesRegex(ValueError,'直连'):
+                self.tools().call('plan_patch',args)
+        self.not_enqueued()
+
+    def test_approved_edit(self):
+        self.arrange()
+        image = generated('png')
+        async def receive():
+            return {'type':'http.request','body':image,'more_body':False}
+        request = main.Request({'type':'http','method':'POST','path':'/'},receive)
+        with patch.object(ObjectStore,'attachments',return_value=self.store), patch.object(main,'MAX_UPLOAD',len(image)):
+            uploaded = asyncio.run(main.upload(self.cid,request,'reference.png',uid=self.uid))
+        aid = uploaded['id']
+        self.patch_asset(aid)
+        with patch('shared.direct_takes.reserve',side_effect=ValueError('capacity')), patch(
+                'shared.direct_inputs.InputScope.async_load') as load:
+            with self.assertRaisesRegex(ValueError,'capacity'):
+                self.tools().call('request_approval',dict(self.selection,summary='静物'))
+            load.assert_not_awaited()
+            self.not_enqueued()
+        with patch.object(direct_channel,'current',return_value=None):
+            with self.assertRaisesRegex(ValueError,'直连'):
+                self.tools().call('run_generation',dict(self.selection,dry_run=True))
+            with self.assertRaisesRegex(ValueError,'直连'):
+                self.tools().call('request_approval',dict(self.selection,summary='静物'))
+            self.not_enqueued()
+        preview = self.tools().call('run_generation',dict(self.selection,dry_run=True))
+        self.assertEqual(preview['items'][0]['reference_asset_id'],aid)
+        self.assertNotIn('object_ref',str(preview))
+        self.assertNotIn('sha256',str(preview))
         self.approve()
         self.enqueue(10_000, originals=1)
         self.transport = fake(dict(data=[dict(url=URL,size='2048x2048',output_format='jpeg')]))
@@ -241,6 +320,8 @@ class Director(unittest.TestCase):
         self.transport.send.assert_awaited_once()
         params = json.loads(self.transport.send.await_args.args[1].body)
         self.assertEqual(params['image'],'data:image/png;base64,'+base64.b64encode(image).decode())
+        self.assertEqual(params['prompt'],'[参考图1] 圆球')
+        self.assertNotIn(aid,str(params))
 
     def test_missing_or_deleted_reference(self):
         self.arrange()
@@ -309,9 +390,9 @@ class Director(unittest.TestCase):
     def test_source_read_faults(self):
         self.arrange()
         for name,cause,code in (
-                ('shared.direct_inputs._fetch_input',TimeoutError,'direct_input_timeout'),
-                ('shared.direct_inputs._fetch_input',OSError('private-source'),'direct_input_read'),
-                ('shared.run_state.decode',ValueError('private-source'),'direct_input_invalid')):
+                ('shared.direct_workspace._exchange',TimeoutError,'direct_input_timeout'),
+                ('shared.direct_workspace._exchange',OSError('private-source'),'direct_input_read'),
+                ('shared.direct_workspace._verify',ValueError('private-source'),'direct_input_invalid')):
             with self.subTest(code=code), patch(name,side_effect=cause):
                 with self.assertRaises(OperationError) as error:
                     self.tools().call('request_approval',dict(self.selection,summary='示例'))
