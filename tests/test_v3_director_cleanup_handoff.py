@@ -27,6 +27,25 @@ class DirectorCleanupHandoff(unittest.TestCase):
         self.case={'uid':'a'*32,'cid':'b'*32,'tid':'c'*32,'lease':'d'*32,'username':'real-material-'+'a'*12}
         self.case['_handoff']=entry.SeedHandoff(self.case)
 
+    def test_exact_reference_fixture_uses_a_distinct_selected_take(self):
+        from shared.objects import digest
+        from shared.workspace import video_names
+        root = Path(self.temp.name)
+        source = root / 'source.mp4'
+        source.write_bytes(b'bounded original bytes')
+        shot = dict(shot_id='shot_03', source_clip_local=str(source), shot_state='generate', status='pending')
+        state = dict(run_id='original', video_shots=[shot])
+        name = entry.seed_review_take(root, state, shot)
+        self.assertEqual(name, 'runs/original/generated/shot_03_v1.mp4')
+        self.assertEqual((root / name).read_bytes(), source.read_bytes())
+        manifest = {name: digest(source)}
+        self.assertEqual(video_names(root, manifest, state, 'shot_03'), {name})
+        with self.assertRaises(RuntimeError):
+            entry.seed_review_take(root, state, shot)
+        manifest[name]['sha256'] = '0' * 64
+        with self.assertRaises(ValueError):
+            video_names(root, manifest, state, 'shot_03')
+
     def test_direct_audit_requires_original_receipts_and_handoff(self):
         journal=director_seed_journal.SeedJournal()
         case=dict(journal.original,_seed=journal)

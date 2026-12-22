@@ -101,6 +101,32 @@ def prepare_huaqiang_case(case):
         lambda:_prepare_huaqiang_case(case),lambda value:{'run_id':value[1]})
 
 
+def seed_review_take(workspace, state, shot):
+    """Stage the immutable shot as a review fixture, without creating a provider receipt."""
+    import shutil
+    from shared import direct_takes
+    from shared.business import checked_id
+    from shared.objects import digest
+
+    source = Path(shot['source_clip_local'])
+    if (shot.get('shot_id') != 'shot_03' or shot.get('takes') or not source.is_file()
+            or source.suffix.lower() != '.mp4' or not 0 < source.stat().st_size <= 50_000_000):
+        raise RuntimeError('Expected the bounded original third clip without any Takes')
+    ref = digest(source)
+    key, take = direct_takes._record(checked_id(state['run_id']), 'shot_03', 1, 'mp4', db.ident(),
+                                     'fixture', 'fixture', '原片审片测试样本', ref)
+    path = workspace / key
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with source.open('rb') as src, path.open('xb') as dst:
+        shutil.copyfileobj(src, dst, 1024 * 1024)
+    if digest(path) != ref:
+        raise RuntimeError('The fixture changed during staging')
+    # Portable snapshotting rewrites this path in both the selected Take and the shot.
+    take['local_path'] = str(path)
+    direct_takes._activate(shot, 'video', take)
+    return key
+
+
 def _prepare_huaqiang_case(case):
     store=ObjectStore()
     with tempfile.TemporaryDirectory(dir=DATA/'tmp') as folder,library_paths.pinned_task('turn',case['tid'],case['cid']):
@@ -111,11 +137,12 @@ def _prepare_huaqiang_case(case):
         state_path=workspace/'runs'/plan['run_id']/'run_state.json';state=json.loads(state_path.read_text())
         shot=next(item for item in state['video_shots'] if item['shot_id']=='shot_03')
         if not shot.get('source_clip_local') or not Path(shot['source_clip_local']).is_file():raise RuntimeError('shot_03 source is unavailable')
-        # Use the immutable source clip as a deterministic generated-take fixture.
-        # This tests exact references and orchestration without paid generation.
-        shot['generated_local_path']=shot['source_clip_local'];shot['status']='completed'
+        key = seed_review_take(workspace, state, shot)
         state_path.write_text(json.dumps(state,ensure_ascii=False,indent=2)+'\n')
         manifest=store.snapshot(workspace,portable=True)
+        from shared.workspace import video_names
+        if video_names(workspace, manifest, state, 'shot_03') != {key}:
+            raise RuntimeError('Review Take failed workspace verification')
     with db.tx() as cur:
         parent=db.fence(cur,case['cid'],case['lease'])
         if (parent['owner_id']!=case['uid'] or parent.get('director_turn_id')!=case['tid']
@@ -413,10 +440,10 @@ def exact_reference_video_audit(*,capture=None):
         case=preallocate_seed_case();create_seed_case(case);case,run_id=prepare_huaqiang_case(case)
         result=submit_seed_video(case,run_id)
         recorded_handoff(case);row=wait_seed_job(case,result['job_id'])
-        if row['status']!='completed':raise RuntimeError('Original video audit terminal status: '+str(row['status']))
         # video_read always schedules a director receipt. Wait for that receipt
         # before deleting the owned test conversation and its queue projection.
         turns,jobs=wait_conversation(case)
+        if row['status']!='completed':raise RuntimeError('Original video audit terminal status: '+str(row['status']))
         report=row['result'] or {};errors=report.get('engine_errors') or []
         if (not isinstance(errors,list) or len(errors)>64 or any(not isinstance(item,str) or len(item)>2048 for item in errors)
                 or not isinstance(report.get('engine'),str) or len(report['engine'])>128):
