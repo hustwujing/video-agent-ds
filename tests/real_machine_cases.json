@@ -80881,7 +80881,7 @@
     },
     {
       "id": "RM-FAULT-TRANSPORT-028",
-      "title": "视频产物时长不足",
+      "title": "视频连续两次时长不足，验证原单接管和退避",
       "origin": "new",
       "source": "tests/transport_fault_catalog.py",
       "selector": "test_verify_short_video",
@@ -80921,8 +80921,8 @@
             "code": "artifact_collection_failed",
             "phase": "collection",
             "injection_point": "test_verify_short_video",
-            "min_count": 2,
-            "max_count": 2,
+            "min_count": 4,
+            "max_count": 4,
             "expected_data": {
               "result_count": 0
             }

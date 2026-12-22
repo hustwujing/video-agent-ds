@@ -73,7 +73,7 @@ def source_clip_boundary():
     available(dict(aspect_ratio='16:9', enable_audio=True))
 
 
-def reshoot_boundary():
+def reshoot_boundary(*, consent_original_audio=False):
     # Validate the selector grammar before creating or uploading any test data.
     try:
         direct_video_refs.request(dict(shot_ids=['shot_01'], video_reference_asset_id='1'*32,
@@ -90,6 +90,9 @@ def reshoot_boundary():
         offer = None
     if not offer or not any(all(row.get(k) == v for k, v in RESHOOT.items()) for row in offer.samples):
         raise Unsupported('direct_combined_visual_unavailable', '未开放原角色图与五秒手势原片同传的报价，未下单', RESHOOT)
+    if consent_original_audio is not True:
+        raise Unsupported('original_audio_consent_required', '原片含声音，须明确允许完整原片送模', RESHOOT)
+    return reshoot_authorization()
 
 
 RESHOOT = dict(case='H1-D4', mode='dual_reference_to_video', duration_sec=5, resolution='480p',
@@ -107,6 +110,22 @@ ORIGINALS = {
     'video': dict(media_type='video/mp4', size=1442005,
                   sha256='1323f3fe17c3d99aad998845270dc6887306f8b71b49316c46ab7ea3e79ccc71'),
 }
+
+
+def reshoot_authorization():
+    return dict(case=RESHOOT['case'], provider='dashscope', model='happywan', original_audio_consent=True,
+                credits=300, originals={kind:dict(row) for kind,row in ORIGINALS.items()})
+
+
+def check_reshoot_authorization(budget, case, plan, targets):
+    fixture = budget.fixture(case)
+    uploads = fixture['uploads']
+    shot, = plan['video_shots']
+    if (budget.report.get('original_audio_authorization') != reshoot_authorization()
+            or fixture.get('original_audio_consent') is not True
+            or targets != [shot['shot_id']]
+            or direct_video_refs.attachments(shot) != (uploads['image_id'], uploads['video_id'])):
+        raise ValueError('Missing authorization for the original H1-D4 attachments')
 
 
 def settings(case, *, model='sed2', provider='ark'):
@@ -145,7 +164,9 @@ def validate_quote(quote, plan, targets):
         if template or intent.mode == RESHOOT['mode']:
             expected_profile = GESTURE if template else RESHOOT
             image_id, video_id = direct_video_refs.attachments(row)
-            if (route.ref.route_id != 'happywan' or route.provider != 'dashscope'
+            if (item.get('original_audio_sent') is not True or item.get('preserve_original') is not False
+                    or not template and 'template_id' in item
+                    or route.ref.route_id != 'happywan' or route.provider != 'dashscope'
                     or spec != {key:expected_profile[key] for key in CONTROL}
                     or credit_units(item['credits']) != credit_units(600 if template else 300)
                     or item.get('references') != [dict(kind='image',asset_id=image_id),dict(kind='video',asset_id=video_id)]):

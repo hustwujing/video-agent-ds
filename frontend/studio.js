@@ -1179,6 +1179,12 @@ const INVALID_QUOTE_REFERENCES = "参考素材信息不完整，请重新报价"
 function directReferenceLabel(item) {
   // Keep attachment IDs out of the DOM. A missing reference for a paid edit must stay visible.
   const refs = item.references;
+  const dual = item.mode === "dual_reference_to_video";
+  const template = item.mode === "template_to_video";
+  const sendsOriginalAudio = template || (dual && item.duration_sec === 5);
+  if (!template && item.template_id !== undefined) return null;
+  if (sendsOriginalAudio ? item.original_audio_sent !== true || item.preserve_original !== false :
+      item.original_audio_sent !== undefined || item.preserve_original !== undefined) return null;
   if (item.mode === "batch_edit_image") {
     const parent = item.parent_design_id;
     return refs === undefined && item.reference_asset_id === undefined && typeof parent === "string" &&
@@ -1187,10 +1193,7 @@ function directReferenceLabel(item) {
   }
   if (item.parent_design_id !== undefined) return null;
   const design = item.mode === "design_to_video";
-  const dual = item.mode === "dual_reference_to_video";
   const continuation = item.mode === "continuation_to_video";
-  const template = item.mode === "template_to_video";
-  if (!template && (item.template_id !== undefined || item.original_audio_sent !== undefined)) return null;
   const video = template || item.mode === "reference_to_video" || item.mode === "image_to_video" || design || dual || continuation;
   const validId = id => typeof id === "string" && /^[a-f0-9]{32}$/.test(id);
   if (refs === undefined) {
@@ -1202,7 +1205,6 @@ function directReferenceLabel(item) {
       typeof item.enable_audio !== "boolean" || refs.length !== (item.enable_audio || dual || template ? 2 : 1)) return null;
   if (template) {
     return item.template_id === "bp_gesture_control_dance" && item.id === "shot_01" &&
-      item.original_audio_sent === true && item.preserve_original === false &&
       item.enable_audio === false && item.duration_sec === 5 && item.resolution === "720p" &&
       item.aspect_ratio === "9:16" && refs[0]?.kind === "image" && refs[1]?.kind === "video" &&
       validId(refs[0].asset_id) && validId(refs[1].asset_id) && refs[0].asset_id !== refs[1].asset_id
@@ -1214,6 +1216,7 @@ function directReferenceLabel(item) {
   }
   if (dual) {
     if (item.enable_audio || ![2, 5].includes(item.duration_sec) ||
+        item.resolution !== "480p" || item.aspect_ratio !== "16:9" ||
         refs[0]?.kind !== "image" || refs[1]?.kind !== "video" ||
         !refs.every(r => validId(r.asset_id)) || refs[0].asset_id === refs[1].asset_id) return null;
     return item.duration_sec === 5
@@ -1239,7 +1242,7 @@ function quoteItemHtml(item, reference) {
   const seconds = item.seconds ?? item.duration_sec;
   if (seconds) {
     details.push(seconds + " 秒");
-    if (typeof item.enable_audio === "boolean") details.push(item.enable_audio ? "有声" : "无声");
+    if (typeof item.enable_audio === "boolean" && item.original_audio_sent !== true) details.push(item.enable_audio ? "有声" : "无声");
   }
   if (item.image_settings) {
     const settings = item.image_settings;

@@ -90,6 +90,8 @@ def main():
     parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path)
     parser.add_argument('--max-credits',type=credit_limit,required=True)
     parser.add_argument('--total-timeout',type=total_timeout)
+    parser.add_argument('--consent-original-audio',action='store_true',
+                        help='Authorize the bundled H1-D4 original MP4 including its audio stream for HappyWan')
     parser.add_argument('--process-log',action='append',type=Path,default=[])
     parser.add_argument('--timeout',type=bounded_timeout,default=os.getenv('XIAOBAI_REAL_PROVIDER_TIMEOUT','2400'))
     args=parser.parse_args();require_enabled();budget=PaidInvocation(args.output,args.max_credits)
@@ -100,7 +102,9 @@ def main():
                                ('character','char_doubao')))
             case=budget.create_case(items);video_id,image_id=upload_fixture_assets(case,items)
             # Upload IDs and original exact package versions precede plan/paid submission.
-            budget.fixture(case)['uploads']={'video_id':video_id,'image_id':image_id};budget.save()
+            budget.fixture(case).update(uploads=dict(video_id=video_id, image_id=image_id),
+                                        original_audio_consent=args.consent_original_audio)
+            budget.save()
             plan,manifest,shot_id,user_refs=compile_user_reshoot(case,items,video_id,image_id)
             jid=submit(case,plan,manifest,shot_id,budget=budget);result=wait_job(jid,args.timeout);evidence=verify(
                 case,jid,result,budget=budget,expected_entities=('char_doubao','bp_gesture_control_dance'),portrait=False)
@@ -114,7 +118,9 @@ def main():
         from legacy_shoot_capture import run_verified
         with budget.deadline(args.total_timeout or args.timeout+1800):
             budget.report['active_case']='paid_upload_reshoot'
-            reshoot_boundary()
+            budget.report['original_audio_authorization'] = reshoot_boundary(
+                consent_original_audio=args.consent_original_audio)
+            budget.save()
             run_verified(budget,'paid_upload_reshoot',args.process_log,shoot)
             budget.finish()
     except Unsupported as error:

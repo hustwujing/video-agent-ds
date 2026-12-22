@@ -153,7 +153,7 @@ class Canary:
         elif self.name == 'native_subtitles':
             shot.update(native_bgm=False, native_subtitles=True, dialogue='雨停了，天亮了。',
                         dialogue_mode='voiceover',
-                        voice_direction='自然轻声说话，画面下方显示与对白一致的字幕。')
+                        voice_direction=duration_cases.VOICE_DIRECTION)
         with self.workspace() as (root, previous):
             plan = run_cli(['plan-init', '--blueprint', 'free_create', '--max-shots', '1',
                             '--generation-settings-json', db.encode(frozen), '--resolution', '480p', '--aspect-ratio', '16:9',

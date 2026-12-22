@@ -7,6 +7,7 @@ import time
 from shared import (agent_settings, credit_ledger, db, direct_chain, direct_execution, direct_snapshot,
                     generation_scope, materials, media, media_errors, media_queue, telemetry)
 from shared.direct_local import CapacityBusy, run_sql
+from shared.direct_outputs import CollectionError
 from shared.direct_takes import asset_id as _asset_id
 from shared.errors import Failure, OperationError
 from shared.error_diagnostics import exception_details, report
@@ -351,6 +352,18 @@ def _finish(cur, job, args, batch, items, delivered, plan):
     return status, sum(item['status']=='failed' for item in result[field])
 
 
+def _retry_seconds(retry, after, pending):
+    base = value('MEDIA_RETRY_SECONDS')
+    if pending != [after] or retry.target != after:
+        return base
+    # Keep at least two renewal opportunities inside the active member TTL.
+    cap = (value('PRIORITY_ACTIVE_CACHE_SECONDS') - 1) // 2
+    delay = min(cap, base << min(retry.count - 1, cap.bit_length()))
+    left = retry.until_ns - time.monotonic_ns()
+    # Queue precision is seconds. Independent expiry uses the locked DB clock.
+    return min(delay, max(1, left // 1_000_000_000)) if left > 0 else 0
+
+
 def _select(job, args, batch, *, after=None, delay=None, prepared=None):
     with db.tx() as cur:
         cur.execute('SELECT id FROM conversations WHERE id=%s AND owner_id=%s AND is_deleted=0 FOR UPDATE',
@@ -378,6 +391,8 @@ def _select(job, args, batch, *, after=None, delay=None, prepared=None):
         else:
             cur.execute("""UPDATE media_jobs SET payload=JSON_SET(payload,'$._direct_cursor',%s)
                            WHERE id=%s AND lease=%s AND is_deleted=0""",(after,job['id'],job['lease']))
+            if isinstance(delay, direct_execution.CollectionRetry):
+                delay = _retry_seconds(delay, after, pending)
             media.pause_owned(cur,row,delay,'await_provider')
             return None
     # Announce a terminal job only after the publication transaction commits.
@@ -423,7 +438,9 @@ async def _step(job, runtime, *, check_lease=None):
         if overlap:
             report('media.direct.parallel', job_id=job['id'], request_key=keys[0],
                    peer_request=keys[1], overlap_ns=overlap)
-        target, delay = target[0], min(steps)
+        # Per-target validation must never hold up sibling work.
+        target, delay = target[0], min(value('MEDIA_RETRY_SECONDS')
+                                       if isinstance(s, direct_execution.CollectionRetry) else s for s in steps)
     else:
         delay = await _one(job, runtime, args, batch, target, check_lease=check_lease)
     source = await run_sql(_select,job,args,batch,after=target,delay=delay)
@@ -451,6 +468,8 @@ async def _one(job, runtime, args, batch, target, *, check_lease=None):
             # cannot monopolize all subsequent turns, including sibling polls.
             _step_failed(exc, target=target)
             delay = value('MEDIA_RETRY_SECONDS')
+            if isinstance(exc, CollectionError) and isinstance(exc.validation_retry, direct_execution.CollectionRetry):
+                delay = exc.validation_retry
     else:
         if (step.receipt and step.receipt.reason == 'cannot_cancel' and step.attempt
                 and step.attempt.state == 'accepted' and step.attempt.accepted):

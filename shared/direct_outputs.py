@@ -56,6 +56,7 @@ class CollectionError(OperationError):
     def __init__(self, issue, http_status=None):
         self.issue = issue
         self.http_status = http_status
+        self.validation_retry = None  # Host scheduling hint after a committed diagnostic only.
         identity = issue == "identity"
         super().__init__(Failure(
             "artifact_identity_unconfirmed" if identity else "artifact_collection_failed",

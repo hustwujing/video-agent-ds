@@ -1,7 +1,7 @@
 """Server-only direct approvals. No JSON path to opt in, no I/O outside caller SQL."""
 from dataclasses import dataclass
 
-from . import agent_settings, credit_ledger, db, direct_chain, direct_tail, direct_references, direct_snapshot, generation_scope, materials, turns
+from . import agent_settings, credit_ledger, db, direct_chain, direct_clips, direct_tail, direct_references, direct_snapshot, generation_scope, materials, turns
 from .credit_pricing import format_credits
 from .direct_batch import Batch, compile_batch
 from .direct_design import Original
@@ -150,6 +150,8 @@ def public_quote(sale, expires, phase):
         if intent['mode'] == 'template_to_video':
             from .direct_gesture import BLUEPRINT
             spec.update(template_id=BLUEPRINT, original_audio_sent=True, preserve_original=False)
+        elif direct_clips.dual_original_audio(batch.route.ref.route_id, spec):
+            spec.update(original_audio_sent=True, preserve_original=False)
         if item.target in refs:
             entry = refs[item.target]
             if direct_chain.symbolic(entry):
@@ -172,8 +174,12 @@ def approval_summary(quote):
     for item in quote['items']:
         if 'parent_design_id' in item:
             summary += f"「{item['id']}」将以本批「{item['parent_design_id']}」交付的原图为唯一编辑参考，原图未交付时不发送该编辑。"
-    if any(item.get('original_audio_sent') for item in quote['items']):
-        summary += "确认即同意手势控舞将角色图及含音轨的完整原片发送给 HappyWan，生成视频静音。"
+    sources = {item['mode'] for item in quote['items'] if item.get('original_audio_sent') is True}
+    if sources:
+        if sources == {'template_to_video'}:
+            summary += "确认即同意手势控舞将角色图及含音轨的完整原片发送给 HappyWan，生成视频静音。"
+        else:
+            summary += "确认即同意将下方标注的参考图及含音轨的完整原片发送给 HappyWan，相关镜头输出静音。"
     return summary
 
 

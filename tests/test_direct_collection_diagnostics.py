@@ -1,6 +1,6 @@
 """Offline receipt doubles only. No database, provider, storage service or credentials."""
 import asyncio
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from pathlib import Path
 import sys
@@ -265,6 +265,94 @@ class Diagnostics(unittest.TestCase):
         self.assertEqual(private['causes'][0]['reason_status'], 'filtered')
         self.assertNotIn('private.invalid', str(private))
         self.assertNotIn('secret=sample', str(private))
+
+    def resume_completed(self, *, deadline=201_000_000):
+        item = dict(id=7, state='frozen', deadline_us=deadline)
+        self.original[0].update(task_id=None)
+        self.link.update(credit_item_id=7, submission_trace='sample')
+        with patch.object(host, '_job', return_value=dict(cancel_requested=None)), patch.object(host, '_approval'), \
+                patch.object(host, '_hold', return_value=item), patch.object(host, '_original', return_value=self.original), \
+                patch.object(host, '_clock', return_value=1_000_000):
+            return host.intent(self.cur, self.e, authorize=None, recovery_only=True)
+
+    def failure(self, operation, issue, *, commit=True):
+        @contextmanager
+        def tx():
+            yield self.cur
+            if not commit:
+                raise OSError('commit failed')
+            self.link['diagnostics'] = self.cur.execute.call_args.args[1][0]
+
+        prior = self.resume_completed()
+        error = CollectionError(issue)
+        with patch.object(host, '_job', return_value=self.job), patch.object(host, '_original', return_value=self.original), \
+                patch.object(host, '_clock', return_value=2_000_000), patch.object(host, 'monotonic_ns', return_value=7), \
+                patch.object(worker, '_log'), patch.object(worker, 'report') as report:
+            asyncio.run(worker._collection_failure(tx, self.e, prior, operation, error))
+        self.assertEqual(report.call_count, int(not commit))
+        self.assertNotIn('validation_retry', str(error.failure.public()))
+        return error
+
+    def test_repeated_verify_uses_only_committed_original_count_and_frozen_deadline(self):
+        prior = self.resume_completed()
+        self.assertIsNone(prior.hold_until_ns)
+        self.assertIsNone(prior.lease_until_ns)
+        self.assertIsNone(self.resume_completed(deadline=1_000_000).collection_deadline_us)
+        self.assertIsNone(self.failure('verify', 'spec').validation_retry)
+        self.assertIsNone(self.failure('verify', 'spec', commit=False).validation_retry)
+        second = self.failure('verify', 'spec')
+        self.assertEqual(second.validation_retry, host.CollectionRetry(self.e.target, 2, 199_000_000_007))
+        meta = db.decode(self.link['diagnostics'])
+        self.assertEqual(meta['collection']['count'], 2)
+        self.assertEqual(meta['first']['reference'], self.first['reference'])
+        self.assertEqual(meta['provider_reported']['succeeded']['fields'], {'quantity': 1})
+        for op, issue in (('verify', 'format'), ('verify', 'timeout'), ('verify', 'storage'), ('download', 'network'),
+                          ('download', 'format'), ('download', 'format'), ('verify', 'format')):
+            self.assertIsNone(self.failure(op, issue).validation_retry)
+        error = self.failure('verify', 'format')
+        self.assertEqual(error.validation_retry.count, 10)
+        self.assertEqual(error.issue, 'format')
+
+    def test_last_item_rechecks_pending_and_charges_elapsed_time_without_plan_retry(self):
+        target, sibling = self.batch.targets[:2]
+        self.failure('verify', 'spec')
+        error = self.failure('verify', 'spec')
+        route = self.e.route
+        runtime = SimpleNamespace(routes={route.ref:route}, resources=lambda *a, **k:{})
+        base = dispatch.value('MEDIA_RETRY_SECONDS')
+        cap = (dispatch.value('PRIORITY_ACTIVE_CACHE_SECONDS') - 1) // 2
+        cases = (([target], 7, min(2 * base, cap)), ([target, sibling], 7, base), ([sibling], 7, base),
+                 ([target], 198_900_000_007, 1), ([target], 199_000_000_007, 0))
+        for pending, now, expected in cases:
+            items = [dict(target=t, state='frozen' if t in pending else 'settled') for t in self.batch.targets]
+            with patch.object(dispatch, '_start', return_value=(self.args, self.batch, target)), \
+                    patch.object(dispatch, 'advance_original', side_effect=error) as advance, \
+                    patch.object(dispatch.db, 'tx', return_value=nullcontext(self.cur)), \
+                    patch.object(dispatch.media, 'owned', return_value=self.job), \
+                    patch.object(dispatch, '_rows', return_value=items), patch.object(dispatch, 'report'), \
+                    patch.object(dispatch.time, 'monotonic_ns', return_value=now), \
+                    patch.object(dispatch.media, 'pause_owned') as pause:
+                asyncio.run(dispatch._step(self.job, runtime))
+            advance.assert_awaited_once()
+            pause.assert_called_once_with(self.cur, self.job, expected, 'await_provider')
+
+    def test_validation_backoff_is_bounded_and_parallel_turns_keep_earliest_wakeup(self):
+        target, sibling = self.batch.targets[:2]
+        retry = host.CollectionRetry(target, 10**6, 199_000_000_007)
+        config = dict(MEDIA_RETRY_SECONDS=6, PRIORITY_ACTIVE_CACHE_SECONDS=120)
+        with patch.object(dispatch, 'value', side_effect=config.__getitem__), \
+                patch.object(dispatch.time, 'monotonic_ns', return_value=7):
+            counts = (2, 3, 4, 5, 34, 10**6)
+            delays = [dispatch._retry_seconds(replace(retry, count=n), target, [target]) for n in counts]
+            self.assertEqual(delays, [12, 24, 48, 59, 59, 59])
+            config.update(MEDIA_RETRY_SECONDS=3, PRIORITY_ACTIVE_CACHE_SECONDS=45)
+            self.assertEqual(dispatch._retry_seconds(retry, target, [target]), 22)
+            self.assertEqual(dispatch._retry_seconds(replace(retry, until_ns=8_999_999_999), target, [target]), 8)
+        for peer, delay in ((0, 0), (replace(retry, target=sibling), dispatch.value('MEDIA_RETRY_SECONDS'))):
+            with patch.object(dispatch, '_start', return_value=(self.args, self.batch, (target, sibling))), \
+                    patch.object(dispatch, '_one', side_effect=[retry, peer]), patch.object(dispatch, '_select') as select:
+                asyncio.run(dispatch._step(self.job, None))
+            select.assert_called_once_with(self.job, self.args, self.batch, after=target, delay=delay)
 
     def test_original_output_collection_error_survives_diagnostic_write_failure(self):
         error = CollectionError('format')

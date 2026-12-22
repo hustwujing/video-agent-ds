@@ -251,7 +251,7 @@ class CleanupContracts(unittest.TestCase):
                     return {'job_id': 'owned-fixture-only'}
                 import legacy_paid_budget as budget
                 import run_real_material_shoot as shoot
-                with patch.multiple(entry, require_enabled=lambda: None, select_items=lambda *_: [], reshoot_boundary=lambda: None,
+                with patch.multiple(entry, require_enabled=lambda: None, select_items=lambda *_: [], reshoot_boundary=lambda **_: None,
                                     upload_fixture_assets=lambda *_: ('video','image'),
                                     compile_user_reshoot=lambda *_: ({},{},'shot',[]), submit=lambda *_,**kw: 'job',
                                     wait_job=lambda *_: {'status':'completed'}, verify=verify), \
@@ -259,7 +259,7 @@ class CleanupContracts(unittest.TestCase):
                      patch.object(shoot,'create_case',side_effect=lambda _,original_identity: original_identity), \
                      patch.object(budget.PaidInvocation,'settle'), \
                      patch.object(shoot, 'cleanup', side_effect=cleanup.CleanupIncomplete('cleanup refused')), \
-                     patch.object(sys, 'argv', ['run_real_upload_reshoot.py','--max-credits','1','--output',str(output)]):
+                     patch.object(sys, 'argv', ['run_real_upload_reshoot.py','--consent-original-audio','--max-credits','1','--output',str(output)]):
                     with self.assertRaisesRegex(ValueError if failed else cleanup.CleanupIncomplete,
                                                 'original verify failure' if failed else 'cleanup refused'):
                         entry.main()

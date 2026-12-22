@@ -200,6 +200,38 @@ def inspect_receipts(receipts, business, *, before_read=False):
 
 
 class WorkflowCapture(EditCapture):
+    def preflight(self):
+        super().preflight()
+        if self.selector != 'live_v6_recovery':
+            return
+        from shared.runtime_config import value
+        from shared.settings import DATA
+        from v6_video_acceptance import MediaPoolProof
+        try:
+            logs = {key:path.resolve() for key,path,*_ in self.capture.files if self.roles[key] == 'media'}
+            self.recovery_pool = MediaPoolProof(DATA, logs.values(), value('MEDIA_WORKER_COUNT'))
+            self.media_source, = [key for key,path in logs.items() if path == self.recovery_pool.log.resolve()]
+            _save(self.directory / 'media-pool-before.json', self.recovery_pool.before)
+        except BaseException:
+            self.capture.finish()
+            raise
+
+    def recovery_evidence(self, receipts, business):
+        from media_restart_wire import replacement_query, restart_inventory
+        if business['case'] != self.selector or receipts['kind'] != 'recovery':
+            raise ValueError('Unexpected workflow identity during restart')
+        stage, = [s for s in business['attempts'] if s['domain'] == 'video']
+        intent, jid = stage['restart_intent'], stage['job_id']
+        job, = [j for j in receipts['jobs'] if j['id'] == jid]
+        receipt, = [r for r in receipts['providers'] if r['job_id'] == jid]
+        inventory = restart_inventory(self.recovery_pool, intent)
+        _save(self.directory / 'media-pool.json', inventory)
+        proof = replacement_query(self.directory, self.collector, self.media_source, inventory, intent,
+                                  cid=receipts['conversation_id'], tid=job['turn_id'], jid=jid,
+                                  receipt=receipt, attempt_id=receipt['pk_id'])
+        _save(self.directory / 'restart-wire.json', proof)
+        return proof
+
     def finish(self, receipts, business, *, snapshot_error=None):
         if self.finished:
             raise RuntimeError('Process capture may be finalized only once')
@@ -292,6 +324,12 @@ class WorkflowCapture(EditCapture):
                 missing.add('missing_task_revision_model_call_binding')
             else:
                 bindings.append({**operation, 'call_id': matching[0]['id'], 'observation_refs': [r['sha256'] for r in found]})
+        restart_proof = None
+        if self.selector == 'live_v6_recovery':
+            try:
+                restart_proof = self.recovery_evidence(receipts, business)
+            except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError):
+                missing.add('missing_original_replacement_query')
         for job in receipts.get('jobs', []):
             found = [r for r in observations if r['event'] == 'job.enqueued' and r['identities'].get('job_id') == job['id']]
             allowed = {job['kind']}
@@ -305,7 +343,8 @@ class WorkflowCapture(EditCapture):
             if len(matching) != 1 or kind == 'reference' and len(found) != 1:
                 missing.add('missing_original_job_dispatch_call')
             elif kind in STAGES:
-                bind_stage(job, business, found, matching[0], calls, observations, self.roles, bindings, missing)
+                bind_stage(job, business, found, matching[0], calls, observations, self.roles, bindings, missing,
+                           restart_proof=restart_proof)
             elif kind in FOLLOWUP or kind == 'reference':
                 commands = [r for r in observations if r['event'] in ('cli.start','cli.end')
                             and r['identities'].get('job_id') == job['id']]

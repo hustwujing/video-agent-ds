@@ -79,6 +79,44 @@ class Dual(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.story(plan_data(n))
 
+    def test_audio_disclosure_does_not_override_strip_or_leak_to_silent_profiles(self):
+        from shared import media_quote
+        for delta in (dict(strip_source_audio=True),dict(preprocess_actions=dict(strip_source_audio=True)),
+                      dict(preprocess_actions='bad')):
+            data = plan_data(5)
+            data['video_shots'][0].update(delta)
+            with self.assertRaisesRegex(ValueError, '完整原片'):
+                self.story(data)
+        for seconds in (2,5):
+            row = dict(mode=MODE,duration_sec=seconds)
+            result = media_quote.preview('video','happywan',row,offer=self.offer)
+            self.assertTrue(result['available'])
+            combinations = direct_clips.profiles('happywan',self.offer.samples)[MODE]['combinations']
+            entry, = [c for c in combinations if c['duration_sec']==seconds]
+            for obj in (entry, result):
+                self.assertIs(obj.get('original_audio_consent_required'),True if seconds == 5 else None)
+            self.assertIs(result.get('original_audio_sent'),True if seconds == 5 else None)
+            self.assertIs(result.get('preserve_original'),False if seconds == 5 else None)
+        self.assertFalse(direct_clips.dual_original_audio('ark-video',row))
+        self.assertFalse(direct_clips.dual_original_audio('happywan',dict(row, resolution='720p',
+                         enable_audio=False,aspect_ratio='9:16')))
+
+    def test_reshoot_authorization_is_for_the_two_originals_only(self):
+        import material_shoot_direct as shoot
+        self.enterContext(patch.object(shoot.direct_channel,'current',return_value=self.offers))
+        authorization = shoot.reshoot_boundary(consent_original_audio=True)
+        budget = Mock(report=dict(original_audio_authorization=authorization))
+        fixture = dict(original_audio_consent=True, uploads=dict(image_id=IMAGE, video_id=VIDEO))
+        budget.fixture.return_value = fixture
+        def check():
+            shoot.check_reshoot_authorization(budget, {}, plan_data(5), ['s'])
+        check()
+        for changes in (dict(original_audio_consent=False),dict(uploads=dict(image_id=VIDEO,video_id=IMAGE))):
+            with patch.dict(fixture,changes), self.assertRaises(ValueError):
+                check()
+        with patch.dict(authorization['originals']['video'],sha256='0'*64), self.assertRaises(ValueError):
+            check()
+
     def test_ordered_profile_quote_and_recovery(self):
         api = adapter('happywan')
         for n in (2, 5):
@@ -96,6 +134,12 @@ class Dual(unittest.TestCase):
             item, = quote['items']
             self.assertEqual(item['references'], [dict(kind='image',asset_id=IMAGE), dict(kind='video',asset_id=VIDEO)])
             self.assertIs(item['enable_audio'], False)
+            self.assertIs(item.get('original_audio_sent'),True if n == 5 else None)
+            self.assertIs(item.get('preserve_original'),False if n == 5 else None)
+            self.assertNotIn('template_id',item)
+            summary = direct_admission.approval_summary(dict(quote,items=[item,item]))
+            self.assertEqual(summary.count('含音轨的完整原片发送给 HappyWan'),int(n == 5))
+            self.assertNotIn('手势控舞',summary)
             self.assertNotIn('sha256', str(quote))
             saved = db.decode(sale.snapshot)
             key = dict(target='s', expected_quote_digest=sale.batch.quote_digest)
@@ -144,7 +188,13 @@ class Dual(unittest.TestCase):
         from core.orchestrator import init_run_plan
         from plan_uploads import _bind_video_refs
         from tools import Tools, validate, validate_plan_data
-        shoot.reshoot_boundary()
+        for consent in (False, None, 1, 'yes'):
+            with self.assertRaises(shoot.Unsupported) as caught:
+                shoot.reshoot_boundary(consent_original_audio=consent)
+            self.assertEqual(caught.exception.record['code'], 'original_audio_consent_required')
+        approval = shoot.reshoot_boundary(consent_original_audio=True)
+        self.assertEqual(approval['originals'],shoot.ORIGINALS)
+        self.assertEqual((approval['case'],approval['credits']),('H1-D4',300))
         recipe = reshoot.recipe()
         validate('plan_init', recipe)
         validate_plan_data(recipe)
@@ -197,7 +247,8 @@ class Dual(unittest.TestCase):
         quote = direct_admission.public_quote(sale, None, 'smoke')
         shoot.validate_quote(quote, data, ['s'])
         item, = quote['items']
-        for change in (dict(references=item['references'][::-1]),dict(credits='120'),dict(references=[])):
+        for change in (dict(references=item['references'][::-1]),dict(credits='120'),dict(references=[]),
+                       dict(original_audio_sent=False),dict(preserve_original=True),dict(template_id='other')):
             with self.assertRaises(ValueError):
                 shoot.validate_quote(dict(quote,items=[item|change]), data, ['s'])
         cur = Mock()

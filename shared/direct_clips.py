@@ -18,6 +18,13 @@ MODES = {direct_gesture.MODE: 'video', 'continuation_to_video': 'tail', DUAL: 'v
 RATES = {'ark-video': 24000, 'happywan': 48000}
 
 
+def dual_original_audio(route, spec):
+    """The only dual-reference profile whose original MP4 must include AAC."""
+    return (route == 'happywan' and spec.get('mode') == DUAL and spec.get('duration_sec') == 5
+            and spec.get('resolution') == '480p' and spec.get('aspect_ratio') == '16:9'
+            and spec.get('enable_audio') is False)
+
+
 def profiles(route, samples):
     """Describe only the inputs of the caller's selected evidence or sale rows."""
     result = {}
@@ -42,6 +49,8 @@ def profiles(route, samples):
                 visual.update(width=540, height=960, duration_sec=5, fps=30, frames=150,
                               audio_streams=1, audio_codec='aac', channels=2, sample_rate_hz=44100,
                               original_audio_sent=True, preserve_original=False)
+            if dual_original_audio(route, row):
+                entry['original_audio_consent_required'] = True
             if mode == direct_gesture.MODE:
                 entry['image'].update(height=675)
                 entry.update(template_id=direct_gesture.BLUEPRINT, variant=direct_gesture.VARIANT,

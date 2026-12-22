@@ -127,13 +127,18 @@ async function ownedStatic(){
     const labels = await page.evaluate(() => {
       const prev = {kind:'video',asset_id:'c'.repeat(32)};
       const photo = {kind:'image',asset_id:'a'.repeat(32)};
-      const item = {mode:'dual_reference_to_video', duration_sec:5, enable_audio:false, references:[photo,prev]};
-      const tail = {...item,mode:'continuation_to_video', references:[prev]};
+      const plain = {mode:'dual_reference_to_video', duration_sec:5, enable_audio:false,
+                     resolution:'480p', aspect_ratio:'16:9', references:[photo,prev]};
+      const item = {...plain,original_audio_sent:true,preserve_original:false};
+      const tail = {...plain,mode:'continuation_to_video', references:[prev]};
       return [item,{...item,references:[prev,photo]},{...item,enable_audio:true},
-              tail,{...tail,references:[photo]}].map(directReferenceLabel);
+              tail,{...tail,references:[photo]},plain,{...item,preserve_original:true},
+              {...item,resolution:'720p'},{...item,duration_sec:2},
+              {...plain,duration_sec:2}].map(directReferenceLabel);
     });
     assert.deepEqual(labels,['画面参考（图片和原片，含音轨的原片将一并发送，输出静音）', null,
-                            null, '续拍首帧（来源镜头末帧）', null]);
+                            null, '续拍首帧（来源镜头末帧）', null, null, null, null, null,
+                            '画面参考（图片和原片）']);
     const directId='4'.repeat(32);
     await page.evaluate(({id,seq})=>{
       applyStudioEvent(activeTab(),{seq,kind:'approval.required',payload:{id,phase:'batch',summary:'生成视频',
@@ -199,6 +204,20 @@ async function ownedStatic(){
     assert(await malformed.getByRole('button',{name:'确认生成视频'}).isDisabled());
     assert(await malformed.getByRole('button',{name:'暂缓并修改'}).isEnabled());
     await page.evaluate(()=>confirmGateWithSchemeA('7'.repeat(32)));
+    const reshoot={...quiet,id:'s3',mode:'dual_reference_to_video',duration_sec:5,references:[old,visual]};
+    const outdated=await referencesCard('b',[reshoot]);
+    assert(await outdated.getByRole('button',{name:'确认生成视频'}).isDisabled());
+    assert(await outdated.getByRole('button',{name:'暂缓并修改'}).isEnabled());
+    await page.evaluate(()=>confirmGateWithSchemeA('b'.repeat(32)));
+    const transfer='确认即同意将下方标注的参考图及含音轨的完整原片发送给 HappyWan，相关镜头输出静音。';
+    const mixed=await referencesCard('c',[{...reshoot,original_audio_sent:true,preserve_original:false},
+        {...reshoot,id:'s4',duration_sec:2}],'video',transfer);
+    assert((await mixed.innerText()).includes(transfer));
+    const [aac,mute]=await mixed.locator('.gate-items li').allInnerTexts();
+    assert.match(aac,/含音轨的原片将一并发送，输出静音/);
+    assert.doesNotMatch(aac,/无声/);
+    assert.doesNotMatch(mute,/音轨/);
+    assert(await mixed.getByRole('button',{name:'同意发送原片音轨并生成'}).isEnabled());
     const template={...quiet,id:'shot_01',mode:'template_to_video',template_id:'bp_gesture_control_dance',
       original_audio_sent:true,preserve_original:false,duration_sec:5,aspect_ratio:'9:16',
       resolution:'720p',references:[old,visual]};

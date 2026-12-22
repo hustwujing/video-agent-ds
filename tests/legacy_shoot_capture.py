@@ -6,8 +6,9 @@ from pathlib import Path
 import neutral_paid
 from generation_domain_capture import verified_jobs
 from material_shoot_direct import settled
+from media_restart_wire import replacement_query, restart_inventory
 from shared import direct_takes
-from real_edit_acceptance import runner_claim
+from real_edit_acceptance import runner_claim, _save
 from scripts.real_machine_acceptance import REQUIRED_CHECKS
 from shared.runtime_config import value
 from shared.settings import DATA
@@ -27,16 +28,6 @@ def exact_generation(attempt, rows, *, cancelled=False):
         return verified_jobs([job], rows, attempt['cid'])
     except (ValueError, KeyError, TypeError):
         return False
-
-
-def restart_inventory(pool, intent):
-    from media_restart_proof import check_replacement
-    after = pool.snapshot()
-    check_replacement(intent['before'],intent['after'])
-    for key, snapshot in [('before',pool.before), ('after',after)]:
-        if {int(r['MainPID']) for r in intent[key].values()} != {r['supervisor_pid'] for r in snapshot['supervisors']}:
-            raise ValueError('Original media service inventory changed outside the restart')
-    return dict(before=pool.before,after=after,complete=True)
 
 
 class ShootCapture(VideoAudit):
@@ -148,7 +139,13 @@ class ShootCapture(VideoAudit):
         if (not intent.get('pending_after_restart') or intent['job_id']!=attempt['job_id']
                 or any(intent['original'][key]!=original[key] for key in ('request_key','task_id'))):
             raise ValueError('Restart did not preserve the original pending provider request')
-        return restart_inventory(self.pool,intent)
+        inventory = restart_inventory(self.pool, intent)
+        receipt, = attempt['direct_receipts']
+        proof = replacement_query(self.directory, self.collector, self.media_source, inventory, intent,
+                                  cid=attempt['cid'], tid=attempt['turn_id'], jid=attempt['job_id'],
+                                  receipt=receipt, attempt_id=receipt['attempt_id'])
+        _save(self.directory / 'restart-wire.json', proof)
+        return inventory
 
     def finish_result(self, result):
         self.finished = True
@@ -199,6 +196,8 @@ class ShootCapture(VideoAudit):
 def run_verified(budget, selector, logs, action):
     budget.report['active_case'] = selector
     if not logs:
+        if selector == 'paid_restart_after_acceptance':
+            raise ValueError('Restart verification requires the actual media process log')
         result = action()
         budget.result(result)
         print(json.dumps(result,ensure_ascii=False),flush=True)

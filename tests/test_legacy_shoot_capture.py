@@ -2,6 +2,7 @@
 from contextlib import redirect_stdout
 from io import StringIO
 import json
+from hashlib import sha256
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
@@ -58,7 +59,7 @@ class ShootProofTests(unittest.TestCase):
     def test_restart_proof_binds_supervisors_and_supplier_receipt(self):
         from legacy_shoot_capture import ShootCapture
         def inventory(pid):
-            return dict(supervisors=[dict(supervisor_pid=pid)])
+            return dict(supervisors=[dict(supervisor_pid=pid,pid=11*pid)])
         def service(pid):
             return dict(worker=dict(MainPID=str(pid),InvocationID=str(pid),NRestarts='0'))
         intent = dict(job_id='job',original=self.task,pending_after_restart=True,before=service(1),after=service(2))
@@ -68,12 +69,42 @@ class ShootProofTests(unittest.TestCase):
         capture.pool = Mock(before=inventory(1))
         capture.pool.snapshot.return_value = inventory(2)
         capture.budget = SimpleNamespace(report=dict(attempts=[dict(self.attempt,restart_intent=intent)]))
-        intent['original'] = dict(request_key=self.key,task_id='task')
+        intent['original'] = dict(request_key=self.key,task_id='task',state='accepted')
+        self.attempt['direct_receipts'][0]['attempt_id'] = 123
+        capture.directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        log = capture.directory/'worker.log'
+        log.touch()
+        capture.media_source = 'service_log_0'
+        capture.collector = ProcessCollector()
+        source = FileLogCapture([log],capture.collector)
+        with log.open('w') as stream:
+            for index,row in enumerate(self.events):
+                fields = (dict(route='ark-video', attempt='123',upstream_id_sha256=sha256(b'task').hexdigest())
+                          if index < 2 else dict(committed=True,asset_count=1))
+                stream.write(json.dumps(dict(row,turn_id='tid',pid=11 if index == 0 else 22,
+                                             service='media-worker',**fields))+'\n')
+        source.finish(directory=capture.directory)
         self.assertTrue(capture.pool_receipt()['complete'])
+        proof = json.loads((capture.directory/'restart-wire.json').read_bytes())
+        self.assertEqual([q['pid'] for q in proof['replacement_queries']], [22])
+        self.assertEqual(proof['submit_pid'],11)
         for field, value in [('job_id','another'),('pending_after_restart',False),('after',service(3)),
                              ('original',dict(request_key='other',task_id='task'))]:
             with patch.dict(intent,{field:value}), self.assertRaises(ValueError):
                 capture.pool_receipt()
+        capture.pool.snapshot.return_value = dict(supervisors=[dict(supervisor_pid=2, pid=23)])
+        with self.assertRaisesRegex(ValueError,'replacement'):
+            capture.pool_receipt()
+        capture.pool.snapshot.return_value = inventory(2)
+        (capture.directory/'service_log_0.raw.log').write_bytes(b'')
+        with self.assertRaisesRegex(ValueError,'snapshot changed'):
+            capture.pool_receipt()
+
+    def test_restart_requires_real_media_log_before_submission(self):
+        action = Mock()
+        with self.assertRaisesRegex(ValueError, 'actual media process log'):
+            run_verified(SimpleNamespace(report={}), 'paid_restart_after_acceptance', [], action)
+        action.assert_not_called()
 
     def test_two_collectors_and_original_delivery(self):
         selector = 'paid_v3_gesture_control'

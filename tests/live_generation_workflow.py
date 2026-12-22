@@ -505,7 +505,7 @@ def inspect_paid(receipts, report, turns, issues, missing):
         issues.add('paid_receipt_or_identity_mismatch')
 
 
-def bind_stage(job, business, found, call, calls, observations, roles, bindings, missing):
+def bind_stage(job, business, found, call, calls, observations, roles, bindings, missing, *, restart_proof=None):
     """Worker attempts can move between services. Check order per log, identity across logs."""
     jid = job['id']
     try:
@@ -559,7 +559,10 @@ def bind_stage(job, business, found, call, calls, observations, roles, bindings,
                 if row['source_id'] == terminal['source_id']:
                     require(row['line'] < terminal['line'], 'Post-terminal request')
             if stage['domain'] == 'video' and business['case'] == 'live_v6_recovery':
-                require(len(polls) >= 2, 'Missing polling after restart')
+                require(restart_proof and restart_proof['job_id'] == jid
+                        and restart_proof['observation_refs'] == [r['sha256'] for r in events]
+                        and restart_proof['replacement_queries'][-1]['observation_ref'] == polls[-1]['sha256'],
+                        'Missing original terminal query by the replacement worker')
         bindings.append({'job_id':jid, 'call_id':call['id'], 'quote_call_id':quote['id'],
                          'approval_id':stage['approval_id'], 'attempt_count':1,
                          'observation_refs':[r['sha256'] for r in [decision, *found, *events]]})

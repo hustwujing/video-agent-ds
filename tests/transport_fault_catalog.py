@@ -28,7 +28,7 @@ CASES = [
     ('tests/check_transport_faults.py', 'TransportFaults', 'test_download_wrong_mime', '下载返回非媒体内容类型'),
     ('tests/check_transport_faults.py', 'TransportFaults', 'test_verify_bad_image_container', '图片产物容器损坏'),
     ('tests/check_transport_faults.py', 'TransportFaults', 'test_verify_wrong_image_dimensions', '图片产物分辨率不符'),
-    ('tests/check_transport_faults.py', 'TransportFaults', 'test_verify_short_video', '视频产物时长不足'),
+    ('tests/check_transport_faults.py', 'TransportFaults', 'test_verify_short_video', '视频连续两次时长不足，验证原单接管和退避'),
     ('tests/check_transport_faults.py', 'TransportFaults', 'test_verify_unexpected_audio_track', '静音视频产物含音轨'),
     ('tests/check_transport_faults.py', 'TransportFaults', 'test_boss_receipt_put_interrupted', 'BOSS 原回执上传中断'),
     ('tests/check_transport_faults.py', 'TransportFaults', 'test_boss_receipt_readback_timeout', 'BOSS 原回执上传后回读超时'),
@@ -157,7 +157,7 @@ EXPECTED_ERRORS = {
         {'code': 'artifact_collection_failed', 'phase': 'collection', 'injection_point': 'test_verify_wrong_image_dimensions', 'min_count': 2, 'max_count': 2, 'expected_data': {'result_count': 0}},
     ],
     'test_verify_short_video': [
-        {'code': 'artifact_collection_failed', 'phase': 'collection', 'injection_point': 'test_verify_short_video', 'min_count': 2, 'max_count': 2, 'expected_data': {'result_count': 0}},
+        {'code': 'artifact_collection_failed', 'phase': 'collection', 'injection_point': 'test_verify_short_video', 'min_count': 4, 'max_count': 4, 'expected_data': {'result_count': 0}},
     ],
     'test_verify_unexpected_audio_track': [
         {'code': 'artifact_collection_failed', 'phase': 'collection', 'injection_point': 'test_verify_unexpected_audio_track', 'min_count': 2, 'max_count': 2, 'expected_data': {'result_count': 0}},

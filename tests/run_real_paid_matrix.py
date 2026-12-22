@@ -351,6 +351,8 @@ def main():
     if any(name in {'paid_restart_after_acceptance','paid_edit_restart_mid_execution'} for name,_ in cases) and not args.allow_service_restart:
         raise ValueError('Selected cases require an explicit exclusive service restart window')
     if any(name in {'paid_restart_after_acceptance','paid_edit_restart_mid_execution'} for name,_ in cases):
+        if any(name == 'paid_restart_after_acceptance' for name,_ in cases) and not args.process_log:
+            raise ValueError('Restart verification requires the actual media process log')
         worker_snapshot()
     PROVIDER_TIMEOUT=args.timeout
     budget=PaidInvocation(args.output,args.max_credits)

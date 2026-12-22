@@ -3,6 +3,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from copy import deepcopy
 from io import StringIO
 import json
+from hashlib import sha256
 import os
 from pathlib import Path
 import sys
@@ -100,9 +101,20 @@ def fixture(kind):
             if domain == 'video':
                 stage.update(reference_sha256='7'*64)
                 if kind == 'recovery':
+                    def service(pid):
+                        return dict(worker=dict(MainPID=str(pid),InvocationID=str(pid)*32,NRestarts='0'))
                     stage['restart_intent'] = dict(pending_after_restart=True, job_id=jid,
-                                                   original=dict(request_key=key,task_id=task))
-                    media('media.direct.observed', operation='query', request_key=key)
+                        original=dict(request_key=key,task_id=task,state='accepted'),
+                        before=service(1),after=service(2))
+                    data['providers'][-1]['pk_id'] = 123
+                    common = dict(service='media-worker', route='ark-video', attempt='123',
+                                  upstream_id_sha256=sha256(task.encode()).hexdigest())
+                    events['media'][-1].update(common, pid=11, state='accepted')
+                    media('media.direct.observed', operation='query', request_key=key,
+                          state='completed', pid=22, **common)
+                    media('media.direct.finishing', service='media-worker', pid=22, status='completed',
+                          committed=True, asset_count=1)
+                    continue
                 media('media.direct.observed', operation='query', request_key=key)
             media('media.direct.finishing', status='completed')
     qc, owner = 'a'*32, turns[3]['id']
@@ -136,7 +148,11 @@ class GenerationWorkflow(unittest.TestCase):
         for role, log in paths:
             log.touch()
         capture = WorkflowCapture(paths,path/'evidence', report['case'],emit_stdout=False)
-        capture.preflight()
+        with patch('v6_video_acceptance.MediaPoolProof') as pool:
+            pool.return_value.log = path/'media.log'
+            pool.return_value.before = dict(supervisors=[dict(supervisor_pid=1,pid=11)])
+            pool.return_value.snapshot.return_value = dict(supervisors=[dict(supervisor_pid=2,pid=22)])
+            capture.preflight()
         for role, log in paths:
             with log.open('a') as stream:
                 for event in events[role]:
@@ -149,6 +165,42 @@ class GenerationWorkflow(unittest.TestCase):
                 audit = self.process(kind)
                 self.assertEqual(audit['status'],'passed',audit['reasons'])
                 self.assertEqual(len(audit['task_call_bindings']),len(live.STAGES[kind])+1)
+
+    def test_recovery_requires_replacement_query_on_exact_task(self):
+        for change in (dict(pid=11), dict(pid=2), dict(pid=99), dict(attempt='122'),
+                       dict(upstream_id_sha256='a'*64), dict(route='happywan'), dict(service='dsh-worker'),
+                       dict(state='accepted'), dict(request_key='wrong'), dict(operation='submit'),
+                       dict(job_id='7'*32),dict(turn_id='foreign'),dict(conversation_id='a'*32)):
+            def alter(events):
+                row = next(r for r in events['media'] if r.get('operation') == 'query')
+                row.update(change)
+            with self.subTest(change=change):
+                self.assertIn('missing_original_replacement_query',self.process('recovery', alter)['reasons'])
+
+    def test_recovery_requires_old_submission_and_committed_new_delivery(self):
+        for submit, terminal in ((dict(pid=22),{}),({},dict(pid=11)),({},dict(committed=False)),
+                                 ({},dict(asset_count=0)),(dict(state='completed'),{})):
+            def alter(events):
+                rows = [r for r in events['media'] if r['job_id']=='8'*32]
+                rows[0].update(submit)
+                rows[-1].update(terminal)
+            with self.subTest(submit=submit, terminal=terminal):
+                self.assertIn('missing_original_replacement_query',self.process('recovery',alter)['reasons'])
+
+    def test_recovery_more_queries_cannot_substitute_for_a_new_worker(self):
+        def extra(events, previous):
+            rows = events['media']
+            row = next(r for r in rows if r.get('operation') == 'query')
+            rows.insert(rows.index(row),dict(row,pid=previous,state='accepted'))
+        for pid in (11,22):
+            audit = self.process('recovery',lambda events: extra(events, pid))
+            self.assertEqual(audit['status'],'passed',audit['reasons'])
+        def only_old(events):
+            extra(events,11)
+            for row in events['media']:
+                if row.get('operation')=='query':
+                    row['pid']=11
+        self.assertIn('missing_original_replacement_query',self.process('recovery',only_old)['reasons'])
 
     def test_design_inspection_requires_exact_non_generation_job(self):
         data, business, _ = fixture('design')

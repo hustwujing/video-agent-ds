@@ -36,7 +36,7 @@ def _rate(rate):
 
 
 def _direct(offer, role, model, requirements, count):
-    from . import direct_gesture
+    from . import direct_clips, direct_gesture
     from .direct_media import MediaIntent
     from .media_capabilities import REQUIREMENT_FIELDS
     from .media_validation import matching_samples
@@ -56,6 +56,8 @@ def _direct(offer, role, model, requirements, count):
             return dict(**identity, available=False, required=['mode'])
         identity.update(template_id=direct_gesture.BLUEPRINT, original_audio_sent=True,
                         original_audio_consent_required=True, preserve_original=False)
+    elif direct_clips.dual_original_audio(offer.route.ref.route_id, row):
+        identity.update(original_audio_sent=True, original_audio_consent_required=True, preserve_original=False)
     # Planning takes no prompt or private input bytes. The synthetic text is local to profile validation.
     intent = MediaIntent(row['mode'], '估算', row['resolution'], row['aspect_ratio'],
                          quality=row.get('quality'), duration_sec=row.get('duration_sec'),

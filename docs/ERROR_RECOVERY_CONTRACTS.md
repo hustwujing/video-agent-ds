@@ -31,6 +31,8 @@
 
 R05、R06、R10 的[首次发送边界](../tests/check_direct_send_fence.py)分别在 TLS 后触发独立解冻、真实队列接管和续租中止。受控日志 `media.direct.submit_fenced` 按原任务、目标、尝试和请求关联。`error_code=direct_send_fenced`、`error_phase=submission`、`side_effect_state=none`、`actual_bytes=0` 仅描述本次 HTTP 写入。原因分别为 `hold_limit`、`lease_limit`、`renewal_lost`，缺失时限为 `missing_send_limits`。已提交意图仍按可能在途处理，禁止重发。独立核对解冻流水、接管身份、待核成本和回环实收字节。
 
+R05、R06、R07、R08 的[重复校验退避](../deploy/providers/direct-dispatch.md#重复校验退避)须区分网络中断、格式与规格、同批未结项、失租和到期。受控 `RM-FAULT-TRANSPORT-028` 核实原件连续两次时长不符、接管、排期间隔计算和同单恢复，不能证明真实队列唤醒时间或供应商账单。
+
 R06、R07 的混合解冻收尾按原请求逐项核实。诊断缺失时仍按受理事实阻止重提，迟到已完成只修正原单判断。见[无库单测](../tests/test_direct_collection_diagnostics.py)，仅覆盖收尾投影，不能证明真实供应商状态、账单及并发接管。
 
 tests/check_cancel_inflight.py 的两项期满检查复核原错误、公开回执与解冻后无重复提交。tests/check_direct_network.py 注入网关收到或未转发时断开及强杀。tests/check_direct_occupancy.py 和 check_credit_expiry.py 验证占用、冻结分别到期。tests/test_direct_pool_limits.py、test_direct_storage.py、test_direct_outputs.py 核验并发边界、超时、取消、磁盘与续租隔离及进程回收。见[恢复矩阵](../deploy/providers/direct-dispatch.md)。隔离验证不能代替真实账单与容量验收。

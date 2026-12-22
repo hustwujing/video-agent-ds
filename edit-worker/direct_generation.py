@@ -66,11 +66,13 @@ async def _collection_failure(transaction, e, prior, operation, error):
     def save(incident):
         _log(e, incident)
         with transaction() as cur:
-            execution.note_collection(cur, e, prior, incident)
+            return execution.note_collection(cur, e, prior, incident)
 
     try:
         incident = _collection_incident(prior, operation, error)
-        await run_sql(save, incident)
+        retry = await run_sql(save, incident)
+        if isinstance(error, CollectionError):
+            error.validation_retry = retry
     except Exception as exc:
         report('media.direct.collection_diagnostic_failed', level=logging.ERROR, job_id=e.job_id,
                request_key=e.request, **exception_details(exc))

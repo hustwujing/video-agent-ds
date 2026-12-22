@@ -20,6 +20,7 @@ from check_direct_execution import expire, takeover
 from check_direct_generation import finalize
 import check_direct_network as network
 import check_generation_input_history as inputs
+import direct_dispatch
 from direct_generation import advance_original
 from shared import db, direct_archive, direct_inputs, direct_media_http as http, telemetry
 from shared.direct_outputs import CollectionError
@@ -376,7 +377,7 @@ class TransportFaults(DirectOutcomes):
         self.assertEqual((self.store.local/self.store.key(ref)).read_bytes(), self.output)
         self.assertFalse(list(self.root.glob('direct-collect-*')))
 
-    def rejected_download(self, issue, content=b'', *, operation='download', video=False, **fault):
+    def rejected_download(self, issue, content=b'', *, operation='download', video=False, repeat=False, **fault):
         e = self.ready(video)
         if callable(content):
             content = content()
@@ -390,19 +391,45 @@ class TransportFaults(DirectOutcomes):
             self.download.side_effect = download
             with self.assertRaises(CollectionError) as error:
                 self.advance(e, phase='collection')
-        self.assertEqual(server.posts, [('GET', _PATH, 0, 0, False)])
-        self.assertEqual(error.exception.issue, issue)
+            self.assertEqual(error.exception.issue, issue)
+            self.assertIsNone(error.exception.validation_retry)
+            if repeat:
+                self.original_credit(e, 'frozen')
+                initial = self.read(e)
+                self.assertEqual(initial['state'], 'completed')
+                self.assertEqual(initial['diagnostics']['collection']['count'], 1)
+                e = self.replace_worker(e)
+                with self.assertRaises(CollectionError) as again:
+                    self.advance(e, phase='collection')
+                self.assertEqual(again.exception.issue, issue)
+                retry = again.exception.validation_retry
+                self.assertEqual((retry.target, retry.count), (e.target, 2))
+                with tx() as cur:
+                    args = dict(_direct_order=e.order_key, shot_ids=[e.target])
+                    items = direct_dispatch._rows(cur, dict(owner_id=e.owner_id), args)
+                pending = [i['target'] for i in items if i['state'] == 'frozen']
+                self.assertEqual(pending, [e.target])
+                self.assertEqual(direct_dispatch._retry_seconds(retry, e.target, pending), 12)
+        self.assertEqual(server.posts, [('GET', _PATH, 0, 0, False)] * (2 if repeat else 1))
         self.original_credit(e, 'frozen')
         row = self.read(e)
         first = row['diagnostics']['collection']['first']
         self.assertEqual((first['collection_issue'], first['collection_operation']), (issue, operation))
         self.assertEqual(first['http_status'], server.status if server.status != 200 else None)
         self.assertEqual(row['state'], 'completed')
+        if repeat:
+            self.assertTrue(initial['result_ref'])
+            self.assertEqual(row['result_ref'], initial['result_ref'])
+            self.assertEqual(first, initial['diagnostics']['collection']['first'])
+            self.assertEqual(row['diagnostics']['collection']['count'], 2)
+            latest = row['diagnostics']['collection']['latest']
+            self.assertEqual((latest['collection_issue'], latest['collection_operation']), (issue, operation))
+            self.assertNotEqual(first['reference'], latest['reference'])
         self.assertNotIn(_PATH, str(row['diagnostics']))
         self.assertFalse(list(self.root.glob('direct-collect-*')))
         self.recover(e)
         self.assertEqual(self.read(e)['diagnostics']['collection']['first'], first)
-        self.assertEqual(self.download.await_count, 2)
+        self.assertEqual(self.download.await_count, 3 if repeat else 2)
 
     @observed(3)
     def test_download_untrusted_redirect(self):
@@ -436,9 +463,11 @@ class TransportFaults(DirectOutcomes):
     def test_verify_wrong_image_dimensions(self):
         self.rejected_download('spec', lambda: generated('mjpeg', '960x960'), operation='verify')
 
-    @observed(4, polls=1)
+    @observed(5, polls=1)
     def test_verify_short_video(self):
-        self.rejected_download('spec', lambda: generated('mp4','864x496',frames=48), operation='verify', video=True)
+        with patch.dict(os.environ, XIAOBAI_MEDIA_RETRY_SECONDS='6', XIAOBAI_PRIORITY_ACTIVE_CACHE_SECONDS='120'):
+            self.rejected_download('spec', lambda: generated('mp4','864x496',frames=48),
+                                   operation='verify', video=True, repeat=True)
 
     @observed(4, polls=1)
     def test_verify_unexpected_audio_track(self):

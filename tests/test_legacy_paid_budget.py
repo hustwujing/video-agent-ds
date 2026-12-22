@@ -280,6 +280,12 @@ class LegacyPaidBudget(unittest.TestCase):
         with patch.object(sys, 'argv', argv), patch.object(matrix, 'require_enabled'):
             with self.assertRaisesRegex(ValueError, 'exclusive'): matrix.main()
         self.assertFalse(self.output.exists())
+        with patch.object(sys, 'argv', argv+['--allow-service-restart']), patch.object(matrix, 'require_enabled'), \
+                patch.object(matrix, 'worker_snapshot') as snapshot:
+            with self.assertRaisesRegex(ValueError, 'actual media process log'):
+                matrix.main()
+            snapshot.assert_not_called()
+        self.assertFalse(self.output.exists())
 
     def test_success_requires_cleanup_and_cleanup_failure_preserves_original(self):
         flow = self.flow(); case = self.fixture(flow)
@@ -343,7 +349,12 @@ class LegacyPaidBudget(unittest.TestCase):
             stack.enter_context(patch.object(matrix,'require_enabled'))
             stack.enter_context(patch.object(matrix,'template_boundary'))
             stack.enter_context(patch.object(journal,'PaidInvocation',return_value=fake))
-            stack.enter_context(patch.object(sys,'argv',['entry','--max-credits','10','--allow-service-restart']))
+            stack.enter_context(patch.object(sys,'argv',['entry','--max-credits','10','--allow-service-restart',
+                                                          '--process-log',str(self.root/'media.log')]))
+            def audited(budget, selector, logs, action):
+                self.assertEqual(logs, [self.root/'media.log'])
+                return action()
+            stack.enter_context(patch('legacy_shoot_capture.run_verified', side_effect=audited))
             inspect = stack.enter_context(patch.object(matrix,'worker_snapshot'))
             matrix.main()
             inspect.assert_called_once_with()

@@ -19,6 +19,7 @@ from v6_video_acceptance import media_file, require
 
 
 AUDIO_DIRECTION = '只有柔和钢琴和窗外雨声，无人声。'
+VOICE_DIRECTION = '音频只保留旁白，人声以外保持安静。自然轻声说话，画面下方显示与对白一致的字幕。'
 
 
 @dataclass(frozen=True)
@@ -55,7 +56,7 @@ DURATIONS = {
     'duration_audio': Duration('happywan', 'happywan', 'dashscope', 22, True, (AUDIO_DIRECTION,)),
     'native_bgm': Duration('ark-video', 'sed2', 'ark', 5, True, (AUDIO_DIRECTION, '按本镜要求配乐。无画面字幕。')),
     'native_subtitles': Duration('ark-video', 'sed2', 'ark', 5, True,
-                                 ('自然轻声说话，画面下方显示与对白一致的字幕。', '旁白：“雨停了，天亮了。”无 BGM、无配乐。按本镜要求显示字幕。')),
+                                 (VOICE_DIRECTION, '旁白：“雨停了，天亮了。”无 BGM、无配乐。按本镜要求显示字幕。')),
     'duration45': Duration('happywan', 'happywan', 'dashscope', 45, False),
 }
 

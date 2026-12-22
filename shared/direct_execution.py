@@ -148,6 +148,15 @@ class Attempt:
     # Local to the transaction winner. Never persist or restore a send permit.
     lease_until_ns: int | None = None
     hold_until_ns: int | None = None
+    # Scheduling only, from the original frozen item. Never a send permit.
+    collection_deadline_us: int | None = None
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class CollectionRetry:
+    target: str
+    count: int
+    until_ns: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -309,7 +318,7 @@ def _original(cur, e, *, retained=False):
     return row, link
 
 
-def _resume(e, job, original, *, settlement_due=False):
+def _resume(e, job, original, *, settlement_due=False, collection_deadline_us=None):
     row, link = original
     scope = _scope(e, row['pk_id'])
     accepted = None
@@ -324,7 +333,8 @@ def _resume(e, job, original, *, settlement_due=False):
                error_type=type(exc).__name__)
         incident = None
     return Attempt(False, row['state'], scope, accepted, link['result_ref'],
-                   job['cancel_requested'] is not None, incident, settlement_due, link['submission_trace'])
+                   job['cancel_requested'] is not None, incident, settlement_due, link['submission_trace'],
+                   collection_deadline_us=collection_deadline_us)
 
 
 def intent(cur, execution, *, authorize, recovery_only=False, check_terms=None):
@@ -352,7 +362,9 @@ def intent(cur, execution, *, authorize, recovery_only=False, check_terms=None):
         now = _clock(cur, job)
         due = (item['state'] != 'frozen' or now >= item['deadline_us']
                or row['state'] in ('failed', 'rejected', 'cancelled'))
-        return _resume(e, job, existing, settlement_due=due)
+        collecting = not due and row['state'] == 'completed' and link['result_ref']
+        return _resume(e, job, existing, settlement_due=due,
+                       collection_deadline_us=item['deadline_us'] if collecting else None)
     if recovery_only is not False or os.getenv('XIAOBAI_MEDIA_RECOVERY_ONLY'):
         raise _conflict()
     _check(_KEY, e.route.account_scope)  # Must fit the original billing journal.
@@ -599,6 +611,7 @@ def note_collection(cur, e, prior, incident):
             or incident.scope != prior.scope or not incident.collection_issue):
         raise _conflict()
     meta = db.decode(link['diagnostics']) or {}
+    previous = meta.get('collection') or {}
     if not _add_collection(meta, incident):
         return
     encoded = db.encode(meta)
@@ -609,7 +622,17 @@ def note_collection(cur, e, prior, incident):
                 (encoded, link['id'], row['pk_id'], prior.result_ref))
     if cur.rowcount != 1:
         raise _conflict()
-    _clock(cur, job)
+    start = monotonic_ns()
+    now = _clock(cur, job)
+    # _add_collection authenticated the prior record. Count all original
+    # collection failures, but only slow down on a repeated verification issue.
+    last = previous.get('latest', previous.get('first'))
+    if (prior.collection_deadline_us is not None and incident.collection_operation == 'verify'
+            and incident.collection_issue in ('format', 'spec') and last
+            and last.get('collection_operation') == 'verify'
+            and last.get('collection_issue') == incident.collection_issue):
+        return CollectionRetry(e.target, meta['collection']['count'],
+                               start + (prior.collection_deadline_us - now) * 1000)
 
 
 def pending_costs(cur, account_scope, *, after=0, limit=50) -> list[dict]:

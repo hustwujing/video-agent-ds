@@ -71,6 +71,9 @@ class DurationContracts(unittest.TestCase):
             if name == 'native_bgm':
                 shot.update(native_bgm=True, native_subtitles=False)
             elif name == 'native_subtitles':
+                self.assertIn('音频只保留旁白', goal.cues[0])
+                self.assertIn('无 BGM、无配乐', goal.cues[1])
+                self.assertIn('画面下方显示与对白一致的字幕', goal.cues[0])
                 shot.update(native_bgm=False, native_subtitles=True, dialogue='雨停了，天亮了。',
                             dialogue_mode='voiceover', voice_direction=goal.cues[0])
             source = orchestrator.init_run_plan(blueprint_id='free_create', run_id=name,

@@ -57,6 +57,30 @@ class ControlCase(unittest.TestCase):
                 if selector:
                     self.assertEqual(report['case'],selector)
 
+    def test_reshoot_requires_own_consent_before_looking_up_any_material(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory(dir=Path(__file__).parents[1]/'.data')))
+        self.enterContext(patch.object(legacy_paid_budget, 'DATA', root))
+        self.enterContext(patch.object(direct.direct_channel, 'current', return_value=make_offers('happywan')))
+        self.enterContext(patch.object(reshoot, 'require_enabled'))
+        self.enterContext(patch.object(reshoot, 'select_items',side_effect=AssertionError('no lookup')))
+        self.enterContext(redirect_stdout(StringIO()))
+        output = root/'denied.json'
+        argv = ['case','--max-credits','300','--output',str(output)]
+        with patch.object(sys,'argv',argv), self.assertRaises(SystemExit):
+            reshoot.main()
+        denied = json.loads(output.read_bytes())
+        self.assertEqual(denied['blocker']['code'],'original_audio_consent_required')
+        self.assertEqual((denied['fixtures'],denied['attempts'],denied['frozen_units']),([],[],0))
+        output = root/'allowed.json'
+        with patch.object(sys,'argv',argv[:-1]+[str(output),'--consent-original-audio']), \
+                patch('legacy_shoot_capture.run_verified',side_effect=RuntimeError('controlled stop')), \
+                self.assertRaisesRegex(RuntimeError,'controlled stop'):
+            reshoot.main()
+        report = json.loads(output.read_bytes())
+        self.assertEqual(report['original_audio_authorization'],direct.reshoot_authorization())
+        self.assertEqual(report['credit_budget']['reserved_credits'],0)
+        self.assertFalse(report['passed'])
+
     def test_direct_quote_rechecks_profile_and_route(self):
         offer = direct.available(direct.CONTROL)
         data = state()

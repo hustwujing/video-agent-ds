@@ -267,6 +267,12 @@ def _video(state, row, prompt, *, retained=False, design=False):
         seconds = int(seconds)
     if type(seconds) is not int or not 0 < seconds < 2**31:
         raise ValueError('当前直连视频只支持准确的整秒时长，请修改分镜后重新确认')
+    if mode == direct_clips.DUAL and seconds == 5 and not retained:
+        for source in (row, spec):
+            actions = source.get('preprocess_actions', {})
+            if (type(actions) is not dict or actions.get('strip_source_audio', False) is not False
+                    or source.get('strip_source_audio', False) is not False):
+                raise ValueError('五秒双参考需要发送含音轨的完整原片，不能沿用要求去除原声的方案')
     audio = spec.get('audio_enabled', row.get('enable_audio', state.get('enable_audio')))
     if type(audio) is not bool or row.get('enable_audio', audio) is not audio:
         raise ValueError('请明确镜头声音设置并核对分镜')

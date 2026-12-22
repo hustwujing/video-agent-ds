@@ -177,6 +177,9 @@ def submit(case,plan,manifest,shot_id='shot_03',*,replay=False,budget):
     if not isinstance(budget,PaidInvocation):raise ValueError('A durable cumulative paid invocation is required')
     shot_ids=[shot_id] if isinstance(shot_id,str) else list(shot_id)
     phase='smoke' if len(shot_ids)==1 else 'batch'
+    if budget.report.get('active_case') == 'paid_upload_reshoot':
+        from material_shoot_direct import check_reshoot_authorization
+        check_reshoot_authorization(budget, case, plan, shot_ids)
     attempt=budget.begin(case,plan['run_id'],manifest,phase,shot_ids)
     confirm_fixture_script(case,plan,manifest)
     from neutral_paid import SCOPES, check_approval

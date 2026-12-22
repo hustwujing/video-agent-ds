@@ -110,6 +110,8 @@ run_generation 的 job.completed、job.failed、job.cancelled、媒体 turn.queu
 
 复用任务查询、资产读取、进度和终态事件，无新路由。按 design_results 或 video_results 返回有界的目标及状态。部分失败保留成功资产，未交付项的解冻提示来自已提交凭证。到期仍未确认结果时，error 保留仍适用的原 reference、phase 与 side_effect_state，区分已受理与受理未知。混合解冻时优先展示受理未知，其次是已受理未决，retryable 为 false，提示勿重提整批。该状态仅描述其中一项。私有诊断只附到受权内部接续，公开历史及 SSE 须过滤。见[直连任务](../deploy/providers/direct-dispatch.md)。
 
+[重复校验退避](../deploy/providers/direct-dispatch.md#重复校验退避)期间按原任务查询，仍为已生成待交付。无新状态或重提入口，内部调度参数、私有诊断及冻结时钟均不随 HTTP 或 SSE 返回。
+
 直连生成的首次 POST 被本地时限拦截时仍查原任务。已准备提交、等待响应等阶段均不能证明上游受理。接管后按原请求事实显示未确认，解冻只看原订单交易。内部 `direct_send_fenced` 和时限不进入 HTTP 响应或 SSE。
 
 [直连编辑](../deploy/providers/direct-reference.md)复用 processing_inputs 表示正在核验原件，此时未确认供应商受理。direct_input_unavailable 仅在核实对应目标未发且已解冻后返回。公开结果不携带原件标识、对象地址或内部诊断。
@@ -137,3 +139,5 @@ run_generation 的 job.completed、job.failed、job.cancelled、媒体 turn.queu
 脚本发起的下载前 HEAD 只在同源检查平台拒绝，不跟随 307，不把重定向当作字节到达证明。浏览器再从同源入口原生 GET。文本预览由脚本限量跟随 GET，BOSS 错误不进入平台登录或错误解析。素材导出详情必须返回原任务同源下载入口。详见[浏览器取件与异常恢复](../deploy/ATTACHMENT_UPLOAD.md#浏览器取件与异常恢复)。
 
 检索、参考分析与审片的任务查询和事件继续以原媒体任务状态为准。原请求过期后追加的模型响应只供内部核对，不新增 HTTP 字段、事件或成功交付。见[回执竞争](ERROR_RECOVERY_CONTRACTS.md#检索与解析的回执竞争)。
+
+[HappyWan H1-D4 双参考](../deploy/providers/dual-reference.md) 的五秒 480p 16:9 静音报价项使用 dual_reference_to_video，包含 original_audio_sent=true、preserve_original=false 和 enable_audio=false，无 template_id。角色图和含音轨的完整原片仅在确认后送模。能力和预估的 original_audio_consent_required=true 不代表授权。两秒无音轨的 H1-D3 无上述音轨声明。原审批请求体与幂等键不变。
