@@ -473,15 +473,42 @@ def load_research_analysis(research_ref_id: str) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+class _BilibiliIdentityError(ReferenceSourceError):
+    def __init__(self, message: str):
+        super().__init__("detail", "invalid_response")
+        self.public_message = message
+
+
 def _extract_bilibili_page_num(url: str) -> int:
+    query = urllib.parse.urlparse(url).query
+    pages = urllib.parse.parse_qs(query, keep_blank_values=True).get("p", ["1"])
+    if len(pages) != 1 or not re.fullmatch(r"0*[1-9][0-9]*", pages[0]):
+        raise _BilibiliIdentityError("链接中需要一个有效的正整数分集号")
     try:
-        qs = urllib.parse.parse_qs(urllib.parse.urlparse(url).query)
-        raw_p = (qs.get("p") or ["1"])[0]
-        p = int(str(raw_p).strip())
-        return p if p >= 1 else 1
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        record('discovery_source_unavailable', 'reference_source', error)
-        return 1
+        return int(pages[0])
+    except ValueError as error:
+        raise _BilibiliIdentityError("链接中的分集号过长") from error
+
+
+def _selected_part_cid(view: dict[str, Any], bvid: str, aid: str, page_num: int) -> int:
+    # Check the raw response before discovery defaults can substitute the first part.
+    actual = view.get("bvid")
+    if (not isinstance(actual, str) or not _BV_RE.fullmatch(actual)
+            or (bvid and actual != bvid) or (aid and str(view.get("aid")) != aid)):
+        raise _BilibiliIdentityError("无法核对所选视频与返回的稿件")
+    pages = view.get("pages", [])
+    if not isinstance(pages, list) or not 1 <= page_num <= max(1, len(pages)):
+        raise _BilibiliIdentityError("视频详情中找不到所选分集")
+    part = pages[page_num - 1] if pages else view
+    if (not isinstance(part, dict) or type(part.get("page", page_num)) is not int
+            or part.get("page", page_num) != page_num):
+        raise _BilibiliIdentityError("视频详情与所选分集不符")
+    cid = part.get("cid")
+    if type(cid) is not int or cid <= 0:
+        raise _BilibiliIdentityError("视频详情缺少有效的分集标识")
+    if page_num == 1 and "cid" in view and (type(view["cid"]) is not int or view["cid"] != cid):
+        raise _BilibiliIdentityError("视频详情中的首集标识不一致")
+    return cid
 
 
 def _fetch_bilibili_view_detail(
@@ -490,6 +517,8 @@ def _fetch_bilibili_view_detail(
     page_num: int = 1,
     aid: str = "",
     timeout: int = 10,
+    *,
+    require_identity: bool = False,
 ) -> dict[str, Any]:
     fetcher = http_fetcher or _default_http_fetch
     if bvid:
@@ -513,7 +542,12 @@ def _fetch_bilibili_view_detail(
                         side_effect_state='none', reason='bilibili_detail_http_non200',
                         retry_limit=0)
         raise _BilibiliDetailHTTPError(status, diagnostic)
-    j = json.loads(raw.decode("utf-8"))
+    try:
+        j = json.loads(raw.decode("utf-8"))
+    except (ValueError, RecursionError) as error:
+        if require_identity:
+            raise _BilibiliIdentityError("所选视频详情格式无效") from error
+        raise
     code = j.get("code") if isinstance(j, dict) else None
     if type(code) is not int or not -(2**31) <= code < 2**31:
         raise ReferenceSourceError('detail', 'invalid_response')
@@ -525,6 +559,8 @@ def _fetch_bilibili_view_detail(
     view = data.get("View") if isinstance(data, dict) else None
     if not isinstance(view, dict) or not view:
         raise ReferenceSourceError('detail', 'invalid_response')
+    if require_identity:
+        sel_cid = _selected_part_cid(view, bvid, aid, page_num)
     tags = [str(t.get("tag_name") or "").strip() for t in (data.get("Tags") or []) if t.get("tag_name")][:10]
     pic = str(view.get("pic") or "").strip()
     if pic.startswith("//"):
@@ -534,13 +570,15 @@ def _fetch_bilibili_view_detail(
     stat = view.get("stat") or {}
     pages = view.get("pages") or []
     eff_page = 1
-    sel_cid = int(view.get("cid") or (pages[0].get("cid") if pages else 0) or 0)
+    if not require_identity:
+        sel_cid = int(view.get("cid") or (pages[0].get("cid") if pages else 0) or 0)
     sel_dur = int(view.get("duration") or 0)
     sel_part = ""
     if pages and 1 <= page_num <= len(pages):
         eff_page = page_num
         p_obj = pages[page_num - 1]
-        sel_cid = int(p_obj.get("cid") or sel_cid)
+        if not require_identity:
+            sel_cid = int(p_obj.get("cid") or sel_cid)
         if p_obj.get("duration"):
             sel_dur = int(p_obj["duration"])
         if len(pages) > 1 and p_obj.get("part"):
@@ -992,9 +1030,11 @@ def _discover_url_reference(
                 "next_action_rule": "请向用户确认具体视频 BV/图文链接或直接上传参考素材。",
             }
 
-        page_num = _extract_bilibili_page_num(final_url)
         try:
-            detail = _fetch_bilibili_view_detail(bvid or "", http_fetcher, page_num=page_num, aid=aid or "")
+            page_num = _extract_bilibili_page_num(final_url)
+            detail = _fetch_bilibili_view_detail(
+                bvid or "", http_fetcher, page_num=page_num, aid=aid or "", require_identity=True,
+            )
         except _BilibiliNotFoundError:
             return {
                 "stage": "discover",
@@ -1020,7 +1060,9 @@ def _discover_url_reference(
                 "preview_images": [],
                 "video_candidates": [],
                 "requires_user_confirmation": False,
-                "next_action_rule": "请提醒用户网络/接口暂时异常，可稍后重试或直接上传本地参考视频片段。",
+                "next_action_rule": ("请用户核对稿件和分集链接，或直接上传本地参考视频片段。"
+                                     if isinstance(exc, _BilibiliIdentityError)
+                                     else "请提醒用户网络/接口暂时异常，可稍后重试或直接上传本地参考视频片段。"),
             }
 
         # Download Bilibili video cover as research_img:<id> in Stage 1
@@ -4160,22 +4202,28 @@ def prepare_reference_source(ref_id, *, start_sec=None, end_sec=None, http_fetch
             [x for x in [rec.get("desc") or "", "、".join((rec.get("tags") or [])[:5]), rec.get("music_hint") or ""] if x]
         )[:180]
 
-        if platform == "bilibili" and rec.get("bvid"):
-            bvid = str(rec["bvid"])
-            cid = int(rec.get("cid") or 0)
-            page_num = int(rec.get("page_num") or 1)
+        if platform == "bilibili":
+            bvid = rec.get("bvid")
+            cid = rec.get("cid", 0)
+            page_num = rec.get("page_num", 1)
             duration_sec = float(rec.get("duration_sec") or 0.0)
-            if not cid:
-                try:
-                    refreshed = _fetch_bilibili_view_detail(bvid, fetch_fn, page_num=page_num)
-                except ReferenceSourceError as error:
-                    raise OperationError(Failure(
-                        "reference_source_unavailable", error.public_message + "，未能读取所选原片",
-                        "reference_metadata", "请上传原视频文件，或提供可访问的原片链接。不要重复提交原任务。",
-                        False, "none")) from error
-                cid = int(refreshed.get("cid") or 0)
-                duration_sec = float(refreshed.get("duration_sec") or duration_sec)
-                title = refreshed.get("title") or title
+            try:
+                if (not isinstance(bvid, str) or not _BV_RE.fullmatch(bvid)
+                        or type(page_num) is not int or page_num < 1 or type(cid) is not int or cid < 0):
+                    raise _BilibiliIdentityError("所选视频或分集标识无效")
+                expected = f"ref_bv_{bvid}" + (f"_p{page_num}" if page_num > 1 else "")
+                if rec.get("ref_id", rid) != rid or (rid.startswith("ref_bv_") and rid != expected):
+                    raise _BilibiliIdentityError("原记录与所选视频或分集不符")
+                if not cid:
+                    refreshed = _fetch_bilibili_view_detail(bvid, fetch_fn, page_num=page_num, require_identity=True)
+                    cid = refreshed["cid"]
+                    duration_sec = float(refreshed.get("duration_sec") or duration_sec)
+                    title = refreshed.get("title") or title
+            except ReferenceSourceError as error:
+                raise OperationError(Failure(
+                    "reference_source_unavailable", error.public_message + "，未能读取所选原片",
+                    "reference_metadata", "请上传原视频文件，或提供可访问的原片链接。不要重复提交原任务。",
+                    False, "none")) from error
             original_duration_sec = duration_sec
             if page_num > 1 and f"_p{page_num}" not in analysis_id:
                 analysis_id = f"{analysis_id}_p{page_num}"
