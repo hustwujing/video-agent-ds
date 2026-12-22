@@ -249,6 +249,40 @@ class Streaming(unittest.TestCase):
                 self.assertNotIn('request_bytes',emit.call_args.kwargs)
                 self.assertNotIn('max_output_tokens',emit.call_args.kwargs)
 
+    def test_incomplete_response_reason_survives_bounded_child_forwarding(self):
+        from shared import business
+        from shared.error_diagnostics import safe_diagnostic
+        for raw, expected, hint in (
+            ('max_output_tokens', 'max_output_tokens', '输出额度'),
+            ('content_filter', 'content_filter', '内容策略'),
+            ('PRIVATE', 'other', '未识别'),
+            (['PRIVATE'], 'invalid', '格式'),
+            (None, 'missing', '未说明'),
+        ):
+            for nested in (True, False):
+                with self.subTest(reason=expected, nested=nested):
+                    item = dict(type='message', status='incomplete', output_text='PRIVATE')
+                    if raw is not None:
+                        item['incomplete_details'] = {'reason':raw}
+                    payload = dict(status='completed', output=[item]) if nested else item
+                    payload['usage'] = dict(output_tokens=2800, output_tokens_details={'reasoning_tokens':2600})
+                    failure, _, logs = self.call({'parts':[json.dumps(payload).encode()]}, responses=True)
+                    self.assertEqual((failure.code, failure.side_effect_state, failure.retryable),
+                                     ('vision_response_incomplete', 'completed', False))
+                    self.assertIn(hint, failure.message)
+                    self.assertEqual(self.server.requests, 1)
+                    row = dict(logs[-1], service='edit-cli')
+                    with patch.object(business.obs, 'event') as emit:
+                        business._forward_child_line(json.dumps(row), 'reference-discover')
+                        data = emit.call_args.kwargs['diagnostic']
+                    self.assertEqual(data['incomplete_reason'], expected)
+                    self.assertEqual(data['parse_phase'], 'output_incomplete' if nested else 'incomplete')
+                    self.assertEqual((data['output_tokens'], data['reasoning_tokens']), (2800, 2600))
+                    self.assertGreater(data['max_output_tokens'], 0)
+                    self.assertNotIn('PRIVATE', str(logs) + str(failure))
+        self.assertEqual(safe_diagnostic(dict(incomplete_reason='PRIVATE', output_tokens=True,
+                                               reasoning_tokens=-1, max_output_tokens=2**63)), {})
+
     def test_http_200_error_and_partial_output_never_become_success(self):
         for payload,code,effect in [
                 ({'status':'completed'},'vision_response_invalid','completed'),

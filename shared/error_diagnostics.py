@@ -183,6 +183,15 @@ class ResponseProbe:
         return result
 
 
+INCOMPLETE_REASONS = {
+    'max_output_tokens': '已达到输出额度上限',
+    'content_filter': '触发内容策略',
+    'missing': '上游未说明原因',
+    'invalid': '上游原因格式异常',
+    'other': '上游原因未识别',
+}
+
+
 def safe_diagnostic(value):
     """Revalidate child evidence. Identity and arbitrary keys/text cannot cross."""
     if not isinstance(value, dict):
@@ -192,7 +201,10 @@ def safe_diagnostic(value):
         item = value.get(key)
         if isinstance(item, str) and re.fullmatch(r'[a-z_0-9]{1,48}', item):
             out[key] = item
-    for key in ('http_status', 'payload_units', 'prefix_bytes'):
+    reason = value.get('incomplete_reason')
+    if isinstance(reason, str) and reason in INCOMPLETE_REASONS:
+        out['incomplete_reason'] = reason
+    for key in ('http_status', 'payload_units', 'prefix_bytes', 'max_output_tokens', 'output_tokens', 'reasoning_tokens'):
         item = value.get(key)
         if type(item) is int and 0 <= item <= 2**31:
             out[key] = item

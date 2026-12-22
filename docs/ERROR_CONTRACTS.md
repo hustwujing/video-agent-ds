@@ -149,3 +149,7 @@ runner.read_events 分流读取 activity（工具活动）、issue（脚本诊�
 编剧整稿改时长与逐句润色混用，在入场前返回 scriptwriter_fields_invalid。固定蓝图、禁用分镜或已有局改反问不能更改总时长，在模型调用前明确拒绝。完整回执时长冲突或越界改词沿用编剧回执校验错误，保留原操作与模型已调用事实。工具与历史读取均经 view 隐去模型名和配置摘要。
 
 独立问题组中候选交叠、刷新越界和非独立类型须明确指出冲突，整组事务回滚。失租、工作区变动与身份错误分别沿用原错误。进程退出或丢回执时按 request_id 核对，只有 DS 明确 closed 且身份一致或未提供身份才归还原队列。未确认的追加沿用 director_append_unknown，不能生成新的付费请求。
+
+### 参考检索模型的未完成回执
+
+`shared.vision.responses` 解析 HTTP 200 的顶层及子步骤 `incomplete`，保留 `vision_response_incomplete`、`result_validation` 及原外部执行状态。只有明确给出的 `max_output_tokens` 和 `content_filter` 对应具体用户提示，其他值仅显示固定分类。原检索账本、媒体任务失败和交付均不使用半成品，不自动重发。参见[诊断与恢复](../deploy/ERROR_BOUNDARY_DIAGNOSTICS.md#检索模型未完成回执)。

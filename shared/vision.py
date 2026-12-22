@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 from .settings import DATA
 
 from .errors import Failure,OperationError
-from .error_diagnostics import ResponseProbe
+from .error_diagnostics import INCOMPLETE_REASONS, ResponseProbe
 from .runtime_config import value
 from . import telemetry as obs
 
@@ -51,7 +51,31 @@ def _http_error(failure, status):
     return error
 
 
-def _valid_output(items, text, effect):
+def _incomplete(item, envelope, effect, probe):
+    nested = item is not envelope
+    probe.phase = 'output_incomplete' if nested else 'incomplete'
+    details = item.get('incomplete_details')
+    raw = details.get('reason') if isinstance(details, dict) else None
+    if details is None or isinstance(details, dict) and raw is None:
+        reason = 'missing'
+    elif not isinstance(raw, str):
+        reason = 'invalid'
+    else:
+        reason = raw if raw in ('max_output_tokens', 'content_filter') else 'other'
+    probe.shape['incomplete_reason'] = reason
+    usage = envelope.get('usage')
+    if isinstance(usage, dict):
+        breakdown = usage.get('output_tokens_details')
+        for key, source in (('output_tokens', usage), ('reasoning_tokens', breakdown)):
+            count = source.get(key) if isinstance(source, dict) else None
+            if type(count) is int and 0 <= count <= 2**31:
+                probe.shape[key] = count
+    label = '检索模型子步骤' if nested else '检索模型'
+    return OperationError(Failure('vision_response_incomplete', f'{label}输出不完整（{INCOMPLETE_REASONS[reason]}）',
+        'result_validation', '不使用部分结果，不自动重发', False, effect))
+
+
+def _valid_output(items, text, effect, envelope, probe):
     # Validate the nested values consumed by web_research, including empty searches.
     usable = isinstance(text, str) and bool(text.strip())
     if items is None:
@@ -68,6 +92,8 @@ def _valid_output(items, text, effect):
             raise OperationError(Failure('vision_search_failed' if search else 'vision_response_failed',
                 '检索模型的搜索子任务失败或被取消' if search else '检索模型的子步骤失败或被取消',
                 'reference_research','核对原请求，不使用部分结果，不自动重发',False,effect))
+        if state == 'incomplete':
+            raise _incomplete(item, envelope, effect, probe)
         if state not in (None, 'completed'):
             raise OperationError(Failure('vision_response_incomplete','检索模型子步骤未返回完整结果',
                 'result_validation','不使用部分结果，不自动重发',False,effect))
@@ -114,14 +140,12 @@ def validate_response(decoded, probe=None):
             'reference_research','请核对原请求，不自动重发',False,
             'accepted' if status in ('failed','cancelled') else 'unknown'))
     if status == 'incomplete':
-        probe.phase = 'incomplete'
-        raise OperationError(Failure('vision_response_incomplete','检索模型已结束，但输出不完整',
-            'result_validation','不使用部分结果，不自动重发',False,'completed'))
+        raise _incomplete(decoded, decoded, 'completed', probe)
     probe.phase = 'response_output'
     output = decoded.get('output')
     text = decoded.get('output_text')
     if (status not in (None, 'completed')
-            or not _valid_output(output, text, 'completed' if status == 'completed' else 'unknown')):
+            or not _valid_output(output, text, 'completed' if status == 'completed' else 'unknown', decoded, probe)):
         reason = '检索模型尚未返回终态' if status not in (None,'completed') else '检索模型回执缺少有效输出'
         raise OperationError(Failure('vision_response_invalid',reason,'result_validation',
             '请核对原请求，不自动重发',False,'completed' if status == 'completed' else 'unknown'))
@@ -370,6 +394,7 @@ def responses(body,*,timeout=None,request_id=None):
                     probe.phase='read'
                     result=_read_bounded(response,client,deadline,probe)
             decoded=probe.require(probe.decode(result),dict,'root')
+            probe.shape['max_output_tokens'] = tokens
             validate_response(decoded,probe)
             obs.event('vision.responses.end',outcome='completed',duration_ms=round((monotonic()-started)*1000),response_bytes=len(result))
             return decoded

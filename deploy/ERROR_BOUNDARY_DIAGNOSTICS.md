@@ -81,3 +81,9 @@
 在隔离环境验证响应头等待、慢响应体、文件短读、无效链接、原文件原子替换和只回收原任务。检查 generation.download_failed 的 transport_phase、received_bytes、expected_bytes、http_status 及 duration_ms，敏感字段必须缺席。connect_send 包括建立连接、TLS 和发送请求，仅凭该阶段无法断言故障归属。总期限中断可能导致套接字读到 EOF，记录阶段前须核对期限。线上禁止主动重发付费任务验证。
 
 成功下载按 generation.download_completed 检查。peer_ip 取自实际连接，仅接受公网地址。resolve_ms、sent_ms、headers_ms、first_byte_ms 为最后一跳从开始至完成地址解析、发出请求、收到响应头和读到第一块正文的累计毫秒，缺失表示该步骤未完成或无法取值。duration_ms 包含重定向及落盘耗时，bytes_per_second 为本次收到的最终响应体字节数除以总耗时，按至少 1 毫秒计算。collection_retries 对应媒体任务已使用的回收次数。下载成功只确认文件落盘，最终交付仍需检查任务发布结果。不得根据日志重新生成。
+
+## 检索模型未完成回执
+
+媒体 CLI 在 `vision.responses.end` 的 diagnostic 中区分 `incomplete`、`output_incomplete`，仅对明确给出的 `max_output_tokens`、`content_filter` 展示额度、内容策略原因。缺失、类型错误或未知原因分别归为 missing、invalid、other。完整输出与推理计数取自 usage 的固定路径，缺失不补零。原请求上限与回执用量分开记录，均拒绝布尔、负数或超界值。父 Worker 重新核验字段，诊断不记原始文本。由原错误对象向业务层交付，错误码、执行状态和禁止自动重发策略不变。
+
+部署共享模块后同步重启两个媒体 Worker，核对相同配置与原任务身份。运行 `test_vision_stream` 的本机 HTTP 回归和 `test_error_boundary_diagnostics`。覆盖顶层与嵌套失败、部分输出拒绝、单次请求、CLI 日志转发和敏感值隔离。只增加固定数量的失败分支字段解析，不增加 SQL、Redis、模型调用、队列、线程或重试。对外接口、入口限额和容量契约不变。历史仅有状态与摘要的记录无法追溯更细原因。
