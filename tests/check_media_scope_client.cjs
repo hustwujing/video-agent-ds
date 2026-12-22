@@ -159,7 +159,10 @@ async function ownedStatic(){
     const sound={id:'s1',name:'有声镜头',mode:'reference_to_video',duration_sec:2,aspect_ratio:'16:9',resolution:'480p',
       credits:'2.0000',enable_audio:true,references:[visual,audio]};
     const quiet={...sound,id:'s2',name:'静音镜头',enable_audio:false,references:[visual]};
+    const issued=new Set(['1','2','3','4']);
     async function referencesCard(index,items,domain='video',summary='确认参考素材'){
+      assert(!issued.has(index),'approval fixture must have a distinct ID');
+      issued.add(index);
       const id=index.repeat(32),phase=domain==='video'?'batch':'design';
       await page.evaluate(({seq,id,domain,items,phase,summary})=>{
         applyStudioEvent(activeTab(),{seq,kind:'approval.required',payload:{id,phase,summary,
@@ -199,9 +202,9 @@ async function ownedStatic(){
     const template={...quiet,id:'shot_01',mode:'template_to_video',template_id:'bp_gesture_control_dance',
       original_audio_sent:true,preserve_original:false,duration_sec:5,aspect_ratio:'9:16',
       resolution:'720p',references:[old,visual]};
-    const broken=await referencesCard('8',[{...template,original_audio_sent:undefined}]);
+    const broken=await referencesCard('0',[{...template,original_audio_sent:undefined}]);
     assert(await broken.getByRole('button',{name:'确认生成视频'}).isDisabled());
-    await page.evaluate(()=>confirmGateWithSchemeA('8'.repeat(32)));
+    await page.evaluate(()=>confirmGateWithSchemeA('0'.repeat(32)));
     const summary='确认即同意手势控舞将角色图及含音轨的完整原片发送给 HappyWan，生成视频静音。';
     const templateCard=await referencesCard('9',[template],'video',summary);
     assert((await templateCard.innerText()).includes(summary));

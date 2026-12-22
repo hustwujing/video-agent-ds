@@ -6052,7 +6052,7 @@
     },
     {
       "id": "RM-PAID-BATCH-001",
-      "title": "V3 Trouble Maker batch preserves accepted results under shared-credit exhaustion",
+      "title": "V3 batch checks all three original deliveries under one approval",
       "origin": "new",
       "source": "paid provider or real sandbox workflow",
       "selector": "paid_v3_trouble_batch",

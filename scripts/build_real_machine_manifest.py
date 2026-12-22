@@ -497,7 +497,7 @@ def build():
         'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
     paid_matrix=(
       ('RM-PAID-SINGLE-001','V3 seawater single-cast generation is playable','paid_v3_seawater_single',['materials','provider','user_visible']),
-      ('RM-PAID-BATCH-001','V3 Trouble Maker batch preserves accepted results under shared-credit exhaustion','paid_v3_trouble_batch',['materials','provider','media_preview','user_visible']),
+      ('RM-PAID-BATCH-001','V3 batch checks all three original deliveries under one approval','paid_v3_trouble_batch',['materials','provider','media_preview','user_visible']),
       ('RM-PAID-SEQUENTIAL-001','V3 Trouble Maker three shots are all playable when admitted sequentially','paid_v3_trouble_sequential',['materials','provider','media_preview','user_visible']),
       ('RM-PAID-DEDUPE-001','duplicate confirmation creates one job and one provider task','paid_duplicate_confirmation',['provider','idempotency','mysql','user_visible']),
       ('RM-PAID-CANCEL-001','cancel after provider acceptance reconciles the original task','paid_cancel_after_acceptance',['provider','cancellation','mysql','user_visible']),
