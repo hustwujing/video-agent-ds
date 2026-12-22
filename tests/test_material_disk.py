@@ -51,6 +51,13 @@ class MaterialDisk(unittest.TestCase):
         self.assertIn('Invalid index', self.invoke('start'))
         self.assertFalse((self.home/'calls').exists())
 
+    def test_relative_index_files_use_the_data_volume(self):
+        source = self.command.read_text()
+        self.assertIn('--workdir /var/lib/milvus/data -e MILVUSCONF=/milvus/configs', source)
+        self.assertIn('container["Config"]["WorkingDir"] != "/var/lib/milvus/data"', source)
+        self.assertIn('-v "$data_root/milvus:/var/lib/milvus"', source)
+        self.assertIn('client.query(collection_name=alias', source)
+
     def test_unavailable_engine_does_not_report_stopped(self):
         self.invoke('stop')
         self.assertEqual((self.home/'calls').read_text(), 'ps\n')

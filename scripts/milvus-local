@@ -38,6 +38,8 @@ valid = {key:(str(Path(root, child).resolve(strict=True)),rw) for key,(child,rw)
 ports = {key:[dict(HostIp="127.0.0.1", HostPort=port)] for key,port in
          (("19530/tcp",api),("9091/tcp",metrics))} if server else {}
 if (container["Config"]["Image"] != image or container["HostConfig"]["NetworkMode"] != net
+        or (server and (container["Config"]["WorkingDir"] != "/var/lib/milvus/data"
+                        or "MILVUSCONF=/milvus/configs" not in container["Config"]["Env"]))
         or mounts != valid or (container["HostConfig"]["PortBindings"] or {}) != ports
         or container["Config"]["Labels"].get("xiaobai.index.storage") != "disk-v1"):
     sys.exit("Unexpected index container configuration, inspect before starting")
@@ -99,6 +101,7 @@ PY
     done
     start_component "$server" "$server_image" -p "127.0.0.1:$api_port:19530" -p "127.0.0.1:$metrics_port:9091" \
       -v "$data_root/milvus:/var/lib/milvus" -v "$config:/milvus/configs/user.yaml:ro" \
+      --workdir /var/lib/milvus/data -e MILVUSCONF=/milvus/configs \
       -e ETCD_ENDPOINTS="$etcd:2379" -e MQ_TYPE=woodpecker "$server_image" milvus run standalone
     deadline=$((SECONDS+300))
     until curl --noproxy '*' -fs --max-time 4 "http://127.0.0.1:$metrics_port/healthz" >/dev/null; do
@@ -139,7 +142,7 @@ PY
         check_container "$name" "$image"
         grace=10
         if [[ "$name" == "$server" ]]; then grace=180; fi
-        timeout "$((grace+6))" "$docker_bin" stop --time "$grace" "$name" >/dev/null
+        timeout "$((grace+6))" "$docker_bin" stop --timeout "$grace" "$name" >/dev/null
         [[ $(engine inspect --format '{{.State.ExitCode}}' "$name") == 0 ]] || {
           echo "Unexpected exit for $name, verify index before continuing" >&2; exit 1
         }
