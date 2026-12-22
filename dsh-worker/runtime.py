@@ -57,7 +57,14 @@ side_effect_state 描述操作副作用与重试语义，不是计费凭据。�
 
 def director_policy():
     limit = configured("DSH_SCRIPT_PATCH_BATCH_SIZE")
-    return POLICY.replace("__SCRIPT_BATCH_SIZE__", str(limit))
+    route = (
+        "原片或目标成片达到15秒、多角色对白、复杂剧情或喜剧，优先 script_writer_a2a 写稿确认再分镜。"
+        "简单短片可直接分镜。仅用户指定总时长时填 duration_sec。自由创作视频整稿改时长时，"
+        "revise 或 reply 传 video_specs.duration_sec 指定新总秒数，不与逐句润色混用。只改运镜或景别走分镜。"
+        if configured("SCRIPT_WRITER_ENABLED") else
+        "编剧已关闭，仅用 script_writer_a2a 的 get 读取或恢复原任务。新创作按需委派分镜。"
+    )
+    return POLICY.replace("__SCRIPT_BATCH_SIZE__", str(limit)) + route + "\n"
 
 
 class Runtime:

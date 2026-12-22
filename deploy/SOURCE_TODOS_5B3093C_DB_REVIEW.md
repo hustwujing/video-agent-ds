@@ -40,3 +40,9 @@
 T03 的 129 组样本直接调用底层方法，绕过 shared/media.py 的 media_workspace.admit。真实路径在会话锁下通过 ix_media_conversation_active 对 queued、running 各限 3 项并总限 3 项，只允许一个分析与一个独立搜索重叠。隔离 MySQL 和 Redis 下运行 check_v6_research_selection.ResearchSelection.test_concurrent_search_admission_reserves_one_job_with_two_group_headroom，MEDIA_RESEARCH_PARALLEL_ENABLED 分别为 0、1 均通过。126 组并发提交两次只受理一个，完成后 127 组，下一次拒绝。当前无多搜索超限证据，保留现有互斥，探测和主题替换另验。
 
 T01 只在现有段、镜头上选择混音预设和声音引用，未增加任何 SQL、队列、重试、远程调用或协议。无历史改写。既有审批、报价和提交使用编译后的镜头，既有产物保留。发布前检查在途、备份和 Nginx，按提交同步，回退恢复原编译文件。新增 tests/check_v7_plan_audio.py 使用 V6_MATERIALS.md 的精确素材视图与临时私有工作区，原逻辑四处断言失败，修改后四项通过，FFmpeg 实际合片分窗检测 320 Hz 背景与后段 960 Hz 信号。素材用合成信号替代真人对白，不调用供应商。提交音频、合片可用性、验收和报价 17 项通过。十万到达隔离检查放行 3、拒绝 99997，恢复与过程检查通过，未模拟十万路同时合片。
+
+## T05 编剧路由及改时长
+
+本批不改表、索引、SQL、锁顺序、连接、限额或队列。使用原任务 session_ref 下有字节上限的会话对象保存反问中的 pending_duration_sec 或 editable_line_ids，完成时清除。操作参数继续纳入原请求指纹，旧稿按原版本读取。公开 view 收窄，冻结配置留在宿主。原操作归档失败沿用原身份恢复。非法组合在模型调用前拒绝，供应商已返回的不合规稿按回执校验失败处理，禁止自动重发。
+
+发布前检查活跃任务及编剧待反问，备份文件和配置，校验 Nginx，统一切换三个导演实例。回退前先停止接收新改稿，保留反问对象和原操作，禁止旧代码继续处理带新约束的待答稿。验证 check_scriptwriter_tools 的 test_whole_video_duration_revision_survives_cold_read，使用隔离 MySQL、真实 CLI 和注入的模型回执。十万请求同时到达演练放行 3、限流 99997，恢复和过程审查通过，未验证十万次编剧生成。

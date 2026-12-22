@@ -41,11 +41,17 @@ def validate_args(args):
     if len(db.encode(args).encode()) > value('SCRIPT_WRITER_INPUT_BYTES'):
         raise failed('scriptwriter_input_limit', '编剧操作超过输入字节上限')
     fields = {'action', 'task_id', 'expected_revision'} | {
-        'create': {'brief'}, 'reply': {'message', 'answers'},
-        'revise': {'feedback', 'editable_line_ids'}, 'edit': {'dialogue_edits', 'script_edits'},
+        'create': {'brief'}, 'reply': {'message', 'answers', 'video_specs'},
+        'revise': {'feedback', 'editable_line_ids', 'video_specs'}, 'edit': {'dialogue_edits', 'script_edits'},
         'to_video': {'video_specs'}, 'get': {'artifact_version'}}[args['action']]
     if args.keys() - fields or (args['action'] == 'get' and 'expected_revision' in args):
         raise failed('scriptwriter_fields_invalid', '编剧操作包含不支持的字段，不能覆盖宿主配置或权限')
+    if args['action'] in {'reply', 'revise'} and 'video_specs' in args:
+        from .script_edits import validate_video_specs
+        specs = args['video_specs']
+        if not isinstance(specs, dict) or set(specs) != {'duration_sec'} or 'editable_line_ids' in args:
+            raise failed('scriptwriter_fields_invalid', '整稿改时长仅支持 video_specs.duration_sec，不能与局部润色混用')
+        validate_video_specs(specs)
     if args['action'] == 'to_video':
         from .script_edits import validate_video_specs
         validate_video_specs(args.get('video_specs'))

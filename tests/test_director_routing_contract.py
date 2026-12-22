@@ -38,6 +38,13 @@ class DirectorRouting(unittest.TestCase):
         self.assertNotIn('unsafe-user-input', reason)
         self.assertNotIn('private-value', reason)
 
+    def test_writer_routing_uses_actual_switch(self):
+        for enabled in (0, 1):
+            with patch.dict(os.environ, XIAOBAI_SCRIPT_WRITER_ENABLED=str(enabled)):
+                text = runtime.director_policy()
+                self.assertEqual('达到15秒' in text, bool(enabled))
+                self.assertEqual('编剧已关闭' in text, not enabled)
+
     def test_script_batch_policy_matches_guard(self):
         state = {'video_shots': [{'shot_id': 'next', 'shot_state': 'generate'}]}
         single = {'items': [{'shot_id': 'current'}]}

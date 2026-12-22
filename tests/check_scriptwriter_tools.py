@@ -222,6 +222,27 @@ class WriterTools(lab.RealMySQL):
                 self.tool('capacity-repeat').call('script_writer_a2a', CREATE)
             model.assert_not_called()
 
+    @writer_tools('create to_video revise get', 'create to_video revise', 2)
+    def test_whole_video_duration_revision_survives_cold_read(self):
+        from copy import deepcopy
+        with library_paths.bound(self.folder / 'templates'):
+            tool = self.tool('duration')
+            with self.model():
+                first = tool.call('script_writer_a2a', CREATE)
+            task = first['task_id']
+            old = tool.call('script_writer_a2a', dict(action='to_video', task_id=task,
+                expected_revision=first['revision'], video_specs=dict(duration_sec=10, aspect_ratio='9:16')))
+            artifact = deepcopy(old['artifact'])
+            artifact['script_doc']['video_specs']['duration_sec'] = 15
+            with self.model(dict(a2a_state='completed', artifact=artifact)):
+                new = tool.call('script_writer_a2a', dict(action='revise', task_id=task,
+                    expected_revision=old['revision'], feedback='改为十五秒', video_specs=dict(duration_sec=15)))
+            restored = self.tool('duration-cold').call('script_writer_a2a', dict(action='get', task_id=task))
+            self.assertEqual(restored, new)
+            self.assertFalse({'settings_hash', 'model'} & restored.keys())
+            self.assertEqual(new['artifact']['script_doc']['video_specs']['duration_sec'], 15)
+            self.assertEqual(old['artifact']['script_doc']['video_specs']['duration_sec'], 10)
+
     @writer_tools('create create create to_video', 'create to_video', 1, initializes=3)
     def test_user_cannot_supply_private_context_or_override_model_and_script_converts_locally(self):
         with library_paths.bound(self.folder / 'templates'), self.model() as model:

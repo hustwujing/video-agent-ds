@@ -72,6 +72,22 @@ def initialize(operation, settings, profile_text=None, analysis=None):
             'clarification_limit': value('SCRIPT_WRITER_CLARIFICATION_LIMIT'), 'clarification_messages': []}
 
 
+def _step_context(session, operation):
+    context = session['context_bundle']
+    if operation.get('action') == 'reply' and 'pending_duration_sec' in session and 'video_specs' not in operation:
+        return {**context, 'duration_sec': session['pending_duration_sec']}
+    if operation.get('action') not in {'revise', 'reply'} or 'video_specs' not in operation:
+        return context
+    from shared.script_edits import validate_video_specs
+    specs = operation['video_specs']
+    validate_video_specs(specs)
+    if (set(specs) != {'duration_sec'} or 'editable_line_ids' in operation or session.get('editable_line_ids')
+            or context.get('blueprint_id') not in (None, '', 'free_create')
+            or context.get('production_mode') != 'video' or context.get('needs_storyboard') is False):
+        raise ValueError('只有自由创作视频整稿且需要后续分镜时才能调整总时长')
+    return {**context, 'duration_sec': specs['duration_sec']}
+
+
 def prepare_messages(session, operation):
     action = operation.get('action')
     if action not in {'create', 'reply', 'revise'}:
@@ -80,12 +96,13 @@ def prepare_messages(session, operation):
         ('brief', 'message', 'answers', 'feedback', 'editable_line_ids') if key in operation}
     if not content:
         raise ValueError('请提供创作要求、补充回答或修改意见')
-    editable = operation.get('editable_line_ids')
+    editable = session.get('editable_line_ids') or operation.get('editable_line_ids')
     if editable is not None:
         if (not isinstance(editable, list) or not 1 <= len(editable) <= value('SCRIPT_WRITER_LINE_LIMIT')
                 or any(not isinstance(item, str) or not 1 <= len(item) <= 128 for item in editable)
                 or len(set(editable)) != len(editable) or not session.get('artifact')):
             raise ValueError('局部润色需要已有剧本中准确且唯一的台词编号')
+        content['editable_line_ids'] = editable
         known = {line['line_id'] for scene in session['artifact']['scenes'] for line in scene['dialogue_lines']}
         if not set(editable) <= known:
             raise ValueError('局部润色包含不存在的台词编号')
@@ -95,7 +112,10 @@ def prepare_messages(session, operation):
                     ' 若返回 completed，必须将完整剧本放入 artifact 对象，不能只返回部分创作内容。')
     if session.get('clarification_rounds', 0) >= session['clarification_limit']:
         instruction += ' 已达反问上限，不能再次反问；无法完成时明确说明缺口。'
-    content['context_bundle'] = {key: val for key, val in session['context_bundle'].items()
+    context = _step_context(session, operation)
+    if context is not session['context_bundle']:
+        instruction += ' 严格按本次 context_bundle.duration_sec 调整全片总时长，覆盖旧稿时长。'
+    content['context_bundle'] = {key: val for key, val in context.items()
                                  if not key.startswith('_') and key != 'generation_settings'}
     if session.get('artifact'):
         content['previous_script'] = session['artifact']
@@ -119,6 +139,7 @@ def record_artifact(session, artifact, warnings):
         script_confirmed=False, confirmed_version=0)
     result.pop('confirmed_snapshot', None)
     result.pop('editable_line_ids', None)
+    result.pop('pending_duration_sec', None)
     result['content_sha256'] = hashlib.sha256(
         json.dumps(artifact, ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False).encode()).hexdigest()
     bounded_json(result, value('SCRIPT_WRITER_SESSION_BYTES'))
@@ -128,6 +149,7 @@ def record_artifact(session, artifact, warnings):
 def apply_reply(session, messages, raw, operation=None):
     parsed = parse_response(raw)
     operation = operation or {}
+    context = _step_context(session, operation)
     if parsed.get('a2a_state') == 'input-required':
         limit = session['clarification_limit']
         rounds = session.get('clarification_rounds', 0)
@@ -152,6 +174,10 @@ def apply_reply(session, messages, raw, operation=None):
             raise ValueError('编剧反问摘要无效')
         visible = {'a2a_state': 'input-required', 'questions': normalized, 'summary': summary}
         result = deepcopy(session)
+        if context is not session['context_bundle']:
+            result['pending_duration_sec'] = context['duration_sec']
+        if operation.get('editable_line_ids'):
+            result['editable_line_ids'] = list(operation['editable_line_ids'])
         result.update(status='input-required', questions=normalized, summary=summary,
             clarification_rounds=rounds + 1,
             clarification_messages=[*messages[1:], {'role': 'assistant',
@@ -160,13 +186,13 @@ def apply_reply(session, messages, raw, operation=None):
         return result
     if parsed.get('a2a_state') != 'completed':
         raise ValueError('编剧未返回合法状态和完整剧本')
-    editable = operation.get('editable_line_ids')
+    editable = session.get('editable_line_ids') or operation.get('editable_line_ids')
     if editable is not None:
         artifact, warnings = edit_dialogue(session['artifact'], parsed.get('dialogue_edits'),
             session['context_bundle'], allowed_ids=editable)
     else:
-        artifact, warnings = validate_script_artifact(parsed.get('artifact'), session['context_bundle'])
-    return record_artifact(session, artifact, warnings)
+        artifact, warnings = validate_script_artifact(parsed.get('artifact'), context)
+    return record_artifact({**session, 'context_bundle': context}, artifact, warnings)
 
 
 def deterministic_edit(session, operation):
@@ -193,7 +219,7 @@ def deterministic_edit(session, operation):
 
 
 def view(session):
-    result = {key: session[key] for key in ('task_id', 'revision', 'model', 'artifact_version', 'settings_hash') if key in session}
+    result = {key: session[key] for key in ('task_id', 'revision', 'artifact_version') if key in session}
     result.update(protocol=A2A_PROTOCOL, a2a_state=session['status'],
         production_mode=session['context_bundle'].get('production_mode', 'script'))
     if session['status'] == 'completed':

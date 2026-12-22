@@ -142,10 +142,13 @@ def format_tasks(snapshot, writer_flags, *, maximum=MAX_BYTES):
                     f"phase={scalar(job['phase'])} status={scalar(job['status'])} job={scalar(job['id'])}")
     sections.append(lines)
     lines = []
+    writer_enabled = value('SCRIPT_WRITER_ENABLED')
     writer = snapshot['writer']
     if writer:
         state = writer['status']
-        if state == 'input-required':
+        if not writer_enabled:
+            route = '编剧已关闭，只用 get 读取或恢复原任务。'
+        elif state == 'input-required':
             route = '用 script_writer_a2a(get) 恢复问题，再由主导演询问；用户补充后 reply。'
         elif state in {'working','unknown'}:
             route = '只读取原任务；原请求未决，不重复 create/reply/revise。'
@@ -191,7 +194,8 @@ def format_tasks(snapshot, writer_flags, *, maximum=MAX_BYTES):
                 status, route = 'input-required', ('尚未取得可观看原片；get 读取原补充问题，由主导演请用户补充素材。'
                     '不能交接为已解析事实；新素材经用户明确指定后另建解析，不重试原链接。')
             elif job['status']=='completed' and task['artifact_revision']:
-                status, route = 'completed', ('原分析可用；用准确 task_id/research_revision 交接编剧或分镜；'
+                recipient = '编剧或分镜' if writer_enabled else '分镜'
+                status, route = 'completed', (f'原分析可用；用准确 task_id/research_revision 交接{recipient}；'
                     '细节追问用 video_analysis_a2a(query)，不重新观看。')
             elif job.get('side_effect_state')=='unknown':
                 status, route = 'unknown', '原请求结果未确认，保留原身份；不得重新创建或换模型。'

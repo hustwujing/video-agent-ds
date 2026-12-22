@@ -448,7 +448,6 @@ def _build_a2a_response(sess: dict[str, Any]) -> dict[str, Any]:
         "task_id": sess["task_id"],
         "revision": sess["revision"],
         "a2a_state": state_str,
-        "model": sess["model"],
         "turn_count": int(sess.get("turn_count") or 0),
         "clarification_rounds": int(sess.get("clarification_rounds") or 0),
         "updated_at": sess.get("updated_at"),

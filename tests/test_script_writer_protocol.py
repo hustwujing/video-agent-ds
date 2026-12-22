@@ -130,6 +130,50 @@ class WriterProtocol(unittest.TestCase):
             self.assertNotIn('versions', session)
         self.assertNotIn('not retained', json.dumps(session))
 
+    def test_retime_requires_explicit_free_video_revision_and_rechecks_receipt(self):
+        original = writer.deterministic_edit(self.completed(),
+            {'action': 'to_video', 'video_specs': {'duration_sec': 10, 'aspect_ratio': '9:16'}})
+        change = {'action': 'revise', 'feedback': '总长改到十五秒', 'video_specs': {'duration_sec': 15}}
+        messages = writer.prepare_messages(original, change)
+        self.assertEqual(json.loads(messages[-1]['content'].split('\n', 1)[1])['context_bundle']['duration_sec'], 15)
+        artifact = deepcopy(original['artifact'])
+        raw = lambda: json.dumps({'a2a_state': 'completed', 'artifact': artifact})
+        with self.assertRaisesRegex(ValueError, '15'):
+            writer.apply_reply(original, messages, raw(), change)
+        artifact['script_doc']['video_specs']['duration_sec'] = 15
+        question = json.dumps(dict(a2a_state='input-required', questions=[dict(question='保留原词吗？')]))
+        waiting = writer.apply_reply(original, messages, question, change)
+        self.assertEqual(waiting['context_bundle']['duration_sec'], 10)
+        reply = dict(action='reply', message='保留')
+        updated = writer.apply_reply(waiting, writer.prepare_messages(waiting, reply), raw(), reply)
+        self.assertNotIn('pending_duration_sec', updated)
+        local = dict(action='revise', feedback='润色', editable_line_ids=['l1'])
+        locked = writer.apply_reply(original, writer.prepare_messages(original, local), question, local)
+        with self.assertRaisesRegex(ValueError, '整稿'):
+            writer.prepare_messages(locked, dict(reply, video_specs=dict(duration_sec=15)))
+        self.assertIn('dialogue_edits', writer.prepare_messages(locked, reply)[-1]['content'])
+        with self.assertRaises(ValueError):
+            writer.apply_reply(locked, writer.prepare_messages(locked, reply), raw(), reply)
+        updated = writer.apply_reply(original, messages, raw(), change)
+        self.assertEqual(original['context_bundle']['duration_sec'], 10)
+        self.assertEqual(updated['context_bundle']['duration_sec'], 15)
+        self.assertFalse(updated['script_confirmed'])
+        with self.assertRaisesRegex(ValueError, '10'):
+            writer.apply_reply(original, messages, raw(), {'action': 'revise', 'feedback': '改标题'})
+        for field in ({'blueprint_id': 'fixed'}, {'needs_storyboard': False}, {'production_mode': 'script'}):
+            with self.assertRaises(ValueError):
+                writer.prepare_messages(dict(original, context_bundle={**original['context_bundle'], **field}), change)
+        with self.assertRaises(ValueError):
+            writer.prepare_messages(original, dict(change, editable_line_ids=['l1']))
+
+    def test_private_settings_stay_in_host_session(self):
+        draft = self.completed()
+        draft['settings_hash'] = 'private'
+        self.assertFalse({'model', 'settings_hash', 'system_prompt'} & writer.view(draft).keys())
+        from core.storyboard_director import _build_a2a_response
+        self.assertNotIn('model', _build_a2a_response(dict(task_id='a'*32, revision=1,
+            status='input-required', model='private')))
+
     def test_to_video_preserves_scenes_and_dialogue_and_rejects_insufficient_duration(self):
         original = self.completed()
         result = writer.deterministic_edit(original,

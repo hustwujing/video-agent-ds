@@ -145,3 +145,5 @@ runner.read_events 分流读取 activity（工具活动）、issue（脚本诊�
 [后端夹具](../tests/browser_failure_fixtures.py)调用供应商回执处理、原身份恢复、媒体事件发布及素材 API。SQL 和外部执行器隔离。由 [Chromium 检查](../tests/check_cross_layer_failures.cjs) 消费生成结果，核对刷新后的卡片原文、指导、排查编号、上传记录编号、请求计数和迟到错误。覆盖队列满、无法确认受理、已受理后审核拒绝、检索回执缺失、旧错误迟到、页面字段缺失和上传结果未知。另用 check_provider_outcomes.py 验证隔离 SQL 与本地 CLI 的调用及恢复证据。浏览器夹具不代表外部服务可用性或实际扣费。
 
 业务场景按[用户场景错误审计](SCENARIO_ERROR_CONTRACTS.md)核对，接口或内部单点通过不代表整条链路通过。
+
+编剧整稿改时长与逐句润色混用，在入场前返回 scriptwriter_fields_invalid。固定蓝图、禁用分镜或已有局改反问不能更改总时长，在模型调用前明确拒绝。完整回执时长冲突或越界改词沿用编剧回执校验错误，保留原操作与模型已调用事实。工具与历史读取均经 view 隐去模型名和配置摘要。

@@ -27,6 +27,19 @@ class WorkingMemory(unittest.TestCase):
         self.assertIn('参考图仍在生成',text)
         self.assertNotIn('ask_user(design_review',text)
 
+    def test_disabled_writer_does_not_request_followup_or_handoff(self):
+        from unittest.mock import patch
+        state = {'gates':[], 'groups':[], 'active_jobs':[],
+                 'writer':dict(status='input-required', task_id='w', revision=1, artifact_version=0),
+                 'analyses':[dict(current_job_id='j', artifact_revision=1, task_id='a', revision=1, ref_id='r')],
+                 'jobs':{'j':dict(status='completed', cancelling=False)}}
+        with patch.dict('os.environ', XIAOBAI_SCRIPT_WRITER_ENABLED='0'):
+            text = format_tasks(state, {})
+        self.assertIn('只用 get', text)
+        self.assertIn('交接分镜', text)
+        self.assertNotIn('reply', text)
+        self.assertNotIn('交接编剧', text)
+
     def plan(self):
         return {'run_id':'owned-run', 'plan_version':2, 'phase':'PLAN',
                 'design_image_stage':[{'design_id':f'image{i}','status':'completed'} for i in range(20)],
