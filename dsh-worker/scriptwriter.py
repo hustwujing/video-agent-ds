@@ -157,6 +157,33 @@ class Runtime:
             raise writer.failed('scriptwriter_context_mismatch', '编剧对象与冻结任务身份、设置或版本不一致')
         return session
 
+    def run_brief(self, source, intent, prepared, *, task_id=None):
+        from shared import script_confirmation, video_analysis
+        from shared.workspace import read_state
+        rid = source['run_id']
+        name = f'runs/{rid}/run_state.json'
+        with tempfile.TemporaryDirectory(dir=self.tools.root) as folder:
+            self.tools.store.hydrate({name:source['ref']},Path(folder),portable=True)
+            state = read_state(Path(folder),rid)
+        self.check()
+        brief = script_confirmation.existing_brief(state,source,intent,task_id=task_id)
+        reference = (state.get('research_reference') or {}).get('research_ref_id')
+        with db.tx() as cur:
+            parent = writer.fence(cur,self.tools.cid,self.tools.turn,self.tools.lease)
+            script_confirmation.recheck_source(cur,parent,source)
+            if reference:
+                cur.execute("SELECT task_id,artifact_revision,JSON_UNQUOTE(JSON_EXTRACT(source,'$.ref_id')) AS ref_id "
+                            "FROM video_analysis_tasks WHERE conversation_id=%s AND is_deleted=0 ORDER BY id DESC LIMIT 65",
+                            (self.tools.cid,))
+                rows = cur.fetchall()
+                hits = [row for row in rows if reference in (row['task_id'],row['ref_id']) and row['artifact_revision']]
+                if len(rows)>64 or len(hits)!=1:
+                    raise ValueError('原片分析不存在或有多个版本来源，请先核对原片分析任务')
+                task = hits[0]
+                prepared['analysis_snapshot'] = video_analysis.snapshot(cur,parent,task['task_id'],task['artifact_revision'])
+                brief.update(research_ref_id=task['task_id'],research_revision=task['artifact_revision'])
+        return brief
+
     def call(self, args):
         writer.validate_args(args)
         tools = self.tools
@@ -174,24 +201,49 @@ class Runtime:
         configuration = transport.settings(role='script_writer', model=settings['model']) if model_step else None
         if task and task['session_ref']:
             session = self.current_session(task)
+            if prepared.get('run_source'):
+                source = prepared['run_source']
+                if session.get('_run_source',source)['run_id']!=source['run_id']:
+                    raise ValueError('不能把原作品的编剧任务转移到其他作品')
+                current = self.run_brief(source,args['feedback'],prepared,task_id=task['task_id'])
+                context = session['context_bundle']
+                previous = {row['slot_id']:row.get('ref_token') for row in context.get('cast_assets') or []}
+                actual = {row['slot_id']:row.get('ref_token') for row in current.get('cast_assets') or []}
+                if previous!=actual:
+                    raise ValueError('原作品角色槽位或素材变体已变化，不能套用旧稿')
+                if (context.get('blueprint_id') or 'free_create')!=current['blueprint_id']:
+                    raise ValueError('原作品蓝图已变化，不能套用旧稿')
+                if context.get('_reference_snapshot')!=prepared.get('analysis_snapshot'):
+                    raise ValueError('原片分析版本已变化，请先核对旧稿来源')
+                context.update({k:v for k,v in current.items() if k in
+                    ('existing_script_context','duration_sec','aspect_ratio','target_style','enable_audio')})
+                session['_run_source'] = source
         elif task:
             raise writer.failed('scriptwriter_draft_missing', '原步骤尚未保存可修改的上下文，请读取原任务原因')
         else:
             material_refs = self.material_context()
+            if prepared.get('run_source'):
+                args_for_cli = {**args,'brief':self.run_brief(prepared['run_source'],args['brief']['intent'],prepared)}
+            else:
+                args_for_cli = args
             analysis = None
             if prepared.get('analysis_snapshot'):
                 snapshot = prepared['analysis_snapshot']
                 artifact = self.get(snapshot['artifact_ref'])
                 from shared.video_analysis_facts import bound
                 analysis = {'task_id':snapshot['task_id'],'summary':bound(artifact,snapshot),'snapshot':snapshot}
-            session = self.protocol('initialize', {'operation': args, 'settings': settings,
+            session = self.protocol('initialize', {'operation': args_for_cli, 'settings': settings,
                 'profile_text': self.get(settings['prompt_ref'], text=True) if settings.get('prompt_ref') else None,
                 'analysis':analysis})
             session['context_bundle']['_material_refs'] = material_refs
+            if prepared.get('run_source'):
+                session['_run_source'] = prepared['run_source']
             from shared.catalog_selection import require_tokens,writer_tokens
             with db.tx() as cur:
                 writer.fence(cur,tools.cid,tools.turn,tools.lease)
                 require_tokens(cur,tools.cid,writer_tokens(session['context_bundle']))
+        if session.get('_run_source'):
+            prepared['run_source'] = session['_run_source']
         step = {'session':session,'operation':args}
         revision_prompt = prepared.get('revision_prompt')
         if revision_prompt:

@@ -225,6 +225,7 @@ def source_todos_cases(cases):
         ('HANDOFF', 'check_script_handoff', 'ScriptHandoff', ['writer','storyboard','approval','plan']),
         ('WRITER-LIFECYCLE', 'check_scriptwriter_lifecycle', 'WriterLifecycle', ['writer','settings','mysql','recovery']),
         ('WRITER-TOOLS', 'check_scriptwriter_tools', 'WriterTools', ['writer','tool_routing','settings','storage']),
+        ('PLAN-AUDIO', 'check_v7_plan_audio', 'PlanAudio', ['plan','post_assembly','technical_audio']),
         ('SUBTITLES', 'check_post_subtitle_timing', 'PostSubtitleTiming', ['post_assembly','media_scheduler','technical_audio']),
         ('MIGRATION', 'check_source_todos_migration', 'TodosMigration', ['mysql','migration','recovery']),
         ('STORYBOARD-CONVERSION', 'check_storyboard_settings_conversion', 'Conversion', ['storyboard','migration','storage']),
@@ -260,6 +261,8 @@ def source_todos_cases(cases):
         for case in cases[-len(names):]:
             case.update(suite_args=[klass, '-v'], fidelity='real_dependency_with_fault_injection',
                 evidence_scope='owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance')
+            if module == 'check_v7_plan_audio':
+                case.update(evidence_scope='owned offline exact template compilation and second segment real FFmpeg mix; no paid media',requires_env=['VIDEO_AGENT_TEMPLATES_ROOT'])
             if module == 'check_post_subtitle_timing':
                 case.update(evidence_scope='real FFmpeg and persisted plan with controlled dialogue, ASR segments and timing inputs')
     for selector, impacts in (

@@ -58,6 +58,9 @@ side_effect_state 描述操作副作用与重试语义，不是计费凭据。�
 def director_policy():
     limit = configured("DSH_SCRIPT_PATCH_BATCH_SIZE")
     route = (
+        "旧作剧情或对白改稿先 run_get。无编剧来源则 create 的 brief 仅传 run_id、plan_version、intent；"
+        "已有来源则原任务 revise 带 feedback 和 brief={run_id,plan_version}。确认新版再创建分镜，"
+        "用 plan_patch 回填原作品。仅改运镜走分镜。"
         "原片或目标成片达到15秒、多角色对白、复杂剧情或喜剧，优先 script_writer_a2a 写稿确认再分镜。"
         "简单短片可直接分镜。仅用户指定总时长时填 duration_sec。自由创作视频整稿改时长时，"
         "revise 或 reply 传 video_specs.duration_sec 指定新总秒数，不与逐句润色混用。只改运镜或景别走分镜。"

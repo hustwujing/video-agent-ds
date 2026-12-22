@@ -42,7 +42,7 @@ def validate_args(args):
         raise failed('scriptwriter_input_limit', '编剧操作超过输入字节上限')
     fields = {'action', 'task_id', 'expected_revision'} | {
         'create': {'brief'}, 'reply': {'message', 'answers', 'video_specs'},
-        'revise': {'feedback', 'editable_line_ids', 'video_specs'}, 'edit': {'dialogue_edits', 'script_edits'},
+        'revise': {'feedback', 'editable_line_ids', 'video_specs', 'brief'}, 'edit': {'dialogue_edits', 'script_edits'},
         'to_video': {'video_specs'}, 'get': {'artifact_version'}}[args['action']]
     if args.keys() - fields or (args['action'] == 'get' and 'expected_revision' in args):
         raise failed('scriptwriter_fields_invalid', '编剧操作包含不支持的字段，不能覆盖宿主配置或权限')
@@ -208,15 +208,30 @@ def prepare(cid, input_id, lease, args):
         if args['action'] in MODEL_ACTIONS:
             _model_allowed(cur, settings)
         analysis = None
+        source = None
+        if args['action']=='revise' and 'brief' in args:
+            brief = args['brief']
+            if not isinstance(brief,dict) or set(brief)!={'run_id','plan_version'} or 'editable_line_ids' in args:
+                raise ValueError('原作整稿修订的 brief 只接受 run_id 和 plan_version')
+            from .script_confirmation import run_source
+            source = run_source(cur,parent,brief['run_id'],brief['plan_version'])
         if args['action']=='create':
             brief = args['brief']
+            if 'run_id' in brief:
+                if (set(brief) != {'run_id','plan_version','intent'} or not isinstance(brief['intent'],str)
+                        or not brief['intent'].strip()):
+                    raise ValueError('已有作品改稿只接受 run_id、plan_version 和非空 intent')
+                from .script_confirmation import run_source
+                source = run_source(cur,parent,brief['run_id'],brief['plan_version'])
+            elif {'existing_script_context','source_run_id','plan_version','updream_project_id'} & brief.keys():
+                raise ValueError('原作品内容只能从已提交的作品版本恢复')
             from .catalog_selection import require_tokens,writer_tokens
             require_tokens(cur,cid,writer_tokens(brief))
             if brief.get('research_ref_id') or brief.get('research_revision') is not None:
                 from . import video_analysis
                 analysis = video_analysis.snapshot(cur,parent,brief.get('research_ref_id'),brief.get('research_revision'))
         return {'task': task, 'call_key': key, 'session_id': parent['session_id'],
-                'revision_prompt': _revision_prompt(cur,parent,input_id,args,task),
+                'run_source':source, 'revision_prompt': _revision_prompt(cur,parent,input_id,args,task),
                 'effective_settings': settings, 'original_operation': original, 'analysis_snapshot':analysis}
 
 
@@ -247,6 +262,9 @@ def reserve(cid, input_id, lease, args, prepared, input_ref, token_budget):
             return {'prior': prior}
         if not value('SCRIPT_WRITER_ENABLED'):
             raise failed('scriptwriter_disabled', '当前未开放新的编剧操作')
+        if prepared.get('run_source'):
+            from .script_confirmation import recheck_source
+            recheck_source(cur,parent,prepared['run_source'])
         if args['action'] == 'create':
             from .catalog_selection import require_tokens,writer_tokens
             require_tokens(cur,cid,writer_tokens(args['brief']))
@@ -380,7 +398,10 @@ def _publish_task(cur, task, session, ref):
 
 def publish(operation, session, ref):
     with db.tx() as cur:
-        fence(cur, operation['conversation_id'], operation['input_id'], operation['lease'])
+        parent = fence(cur, operation['conversation_id'], operation['input_id'], operation['lease'])
+        if session.get('_run_source'):
+            from .script_confirmation import recheck_source
+            recheck_source(cur,parent,session['_run_source'])
         task = read(cur, operation['conversation_id'], operation['task_id'], lock=True)
         if task['revision'] != operation['revision'] or task['status'] != 'working':
             raise db.LeaseLost()
@@ -400,7 +421,10 @@ def publish(operation, session, ref):
 
 def recover_result(cid, input_id, lease, task, session, ref):
     with db.tx() as cur:
-        fence(cur, cid, input_id, lease)
+        parent = fence(cur, cid, input_id, lease)
+        if session.get('_run_source'):
+            from .script_confirmation import recheck_source
+            recheck_source(cur,parent,session['_run_source'])
         current = read(cur, cid, task['task_id'], lock=True)
         if current['revision'] != task['revision'] or current['status'] not in {'working', 'unknown', 'failed'}:
             raise failed('scriptwriter_version_conflict', '恢复期间编剧状态已变化，请重新读取')

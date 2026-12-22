@@ -218,7 +218,14 @@ def reserve(cid, input_id, lease, args, prepared, input_ref, token_budget):
             return {"prior": prior}
         if prepared.get('script_snapshot'):
             from .script_confirmation import validate_handoff
-            validate_handoff(cur, cid, prepared['script_snapshot'])
+            snapshot = prepared['script_snapshot']
+            if snapshot.get('run_source'):
+                from .script_confirmation import recheck_source
+                recheck_source(cur,parent,snapshot['run_source'])
+                if not validate_handoff(cur,cid,snapshot,require_confirmation=True):
+                    raise ValueError('原作品改稿需先确认当前编剧稿件再转分镜')
+            else:
+                validate_handoff(cur,cid,snapshot)
         if prepared.get('analysis_snapshot'):
             from . import video_analysis
             original = prepared['analysis_snapshot']
@@ -321,10 +328,20 @@ def response_receipt(operation, request_id, ref):
                     (db.encode(ref), operation['task_id'], operation['revision'], operation['lease']))
 
 
+def _check_run_revision(cur, parent, session):
+    snapshot = session.get('_script_snapshot') or {}
+    if snapshot.get('run_source'):
+        from .script_confirmation import recheck_source, validate_handoff
+        recheck_source(cur,parent,snapshot['run_source'])
+        if not validate_handoff(cur,parent['id'],snapshot,require_confirmation=True):
+            raise ValueError('改稿确认已失效，不能发布旧分镜')
+
+
 def recover_result(cid, input_id, lease, task, session, ref):
     """An explicit get may adopt a verified original result, never send another model request."""
     with db.tx() as cur:
-        fence(cur, cid, input_id, lease)
+        parent = fence(cur, cid, input_id, lease)
+        _check_run_revision(cur,parent,session)
         latest = read(cur, cid, task['task_id'], lock=True)
         if latest['revision'] != task['revision'] or latest['status'] not in {'working', 'unknown', 'failed'}:
             raise failed('storyboard_version_conflict', '分镜状态在回收原结果期间已变化，请重新读取')
@@ -343,7 +360,8 @@ def recover_result(cid, input_id, lease, task, session, ref):
 
 def publish(operation, session, ref):
     with db.tx() as cur:
-        fence(cur, operation["conversation_id"], operation["input_id"], operation["lease"])
+        parent = fence(cur, operation["conversation_id"], operation["input_id"], operation["lease"])
+        _check_run_revision(cur,parent,session)
         task = read(cur, operation["conversation_id"], operation["task_id"], lock=True)
         if task["revision"] != operation["revision"] or task["status"] != "working":
             raise db.LeaseLost()

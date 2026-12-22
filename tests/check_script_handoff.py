@@ -23,6 +23,40 @@ class ScriptHandoff(lab.RealMySQL):
     card = fixtures.WriterConfirmation.card
     reply = fixtures.WriterConfirmation.reply
 
+    @handoff('plan_init create ask_user reply director_storyboard_a2a plan_patch revise')
+    def test_existing_run_rewrite_roundtrip_keeps_identity_and_requires_new_consent(self):
+        with library_paths.bound(self.folder / 'templates'):
+            tool = self.tool('existing-run')
+            initial = tool.call('plan_init',{'blueprint':'free_create','topic':'旧作','aspect_ratio':'9:16',
+                'script_shots':[{'shot_id':'s1','duration_sec':5,'prompt':'小安在窗前。','dialogue':'早上好。'}]})
+            rid = initial.get('run_id') or initial['view']['run_id']
+            with db.tx() as cur:
+                source = script_confirmation.read(cur,self.cid,rid)
+            reply = self.response()
+            reply['artifact']['script_doc']['video_specs']={'duration_sec':5,'aspect_ratio':'9:16','enable_audio':True}
+            with self.model(reply) as model:
+                draft = tool.call('script_writer_a2a',{'action':'create','brief':{
+                    'run_id':rid,'plan_version':source['plan_version'],'intent':'把早安改成告别'}})
+                self.assertIn('早上好',model.call_args.args[0][-1]['content'])
+            self.reply(self.card(tool,draft))
+            board = self.storyboard(tool,draft)
+            with patch('storyboard.ObjectStore.attachments',return_value=self.store):
+                tool.call('plan_patch',{'run_id':rid,'stage':'script','payload':{},
+                    'storyboard_task_id':board['task_id'],'storyboard_revision':board['revision']})
+            state = read_state(tool.root,rid)
+            self.assertEqual(state['run_id'],rid)
+            self.assertEqual(state['script_lineage']['script_task_id'],draft['task_id'])
+            self.assertIn('明天见',str(state['script_doc']['shots_outline']))
+            with db.tx() as cur:
+                with self.assertRaisesRegex(ValueError,'版本已变化'):
+                    script_confirmation.run_source(cur,{'id':self.cid},rid,source['plan_version'])
+                latest = script_confirmation.read(cur,self.cid,rid)
+            with self.model(reply):
+                revised = tool.call('script_writer_a2a',{'action':'revise','task_id':draft['task_id'],
+                    'expected_revision':draft['revision'],'feedback':'保留结尾',
+                    'brief':{'run_id':rid,'plan_version':latest['plan_version']}})
+            self.assertEqual(revised['artifact_version'],2)
+
     def draft(self, tool, *, confirm=True):
         reply = self.response()
         reply['artifact']['script_doc']['video_specs'] = {'duration_sec': 5, 'aspect_ratio': '9:16', 'enable_audio': True}

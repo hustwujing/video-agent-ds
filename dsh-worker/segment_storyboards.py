@@ -67,6 +67,8 @@ def resolve(tools, args, refs, tasks, check):
             artifact, snapshot = runtime.completed(task)
             record = {'artifact':artifact}
             if snapshot:
+                if snapshot.get('run_source'):
+                    raise ValueError('原作品改稿不能作为混编分段重新立项')
                 snapshots[task_id] = snapshot
                 if snapshot['conversation_id'] != tools.cid:
                     raise ValueError('分段编剧稿件不属于当前会话')

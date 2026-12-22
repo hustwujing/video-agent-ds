@@ -193,7 +193,7 @@ def handoff(path, *, edits=0, confirmed=True):
                         if name == 'director_storyboard_a2a':
                             case.assertEqual(args['script_task_id'], writers[0])
                             boards.append(value['task_id'])
-                        if name == 'plan_init':
+                        if (name == 'plan_init' and boards) or (name == 'plan_patch' and 'storyboard_task_id' in args):
                             case.assertEqual(args['storyboard_task_id'], boards[0])
                         return {'result_category':action,'result_count':1}
                     return evidence.call(name, lambda: invoke(instance,name,args,**options), summarize,
@@ -245,7 +245,10 @@ def handoff(path, *, edits=0, confirmed=True):
                     case.assertEqual([row['task_id'] for row in board_ops], boards)
                     case.assertEqual([row['input_id'] for row in board_ops], [first_turn] * len(boards))
                     case.assertEqual(case.sent_requests, models)
-                    case.assertEqual([r['model_request_id'] for r in [*ops, *board_ops] if r['model_request_id']], models)
+                    requests = iter(row['model_request_id'] for row in ops if row['model_request_id'])
+                    storyboard_requests = iter(row['model_request_id'] for row in board_ops if row['model_request_id'])
+                    case.assertEqual([next(storyboard_requests if action=='director_storyboard_a2a' else requests)
+                                      for action in observed if action in ('create','revise','director_storyboard_a2a')], models)
                     return {'matched_count':len(ops) + len(board_ops), 'expected_count':1 + changes + len(boards)}
 
                 evidence.assertion('dedicated_tools_first', route)

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1385,
-  "total_cases": 1446,
+  "new_cases": 1390,
+  "total_cases": 1451,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -70642,6 +70642,234 @@
         "-v"
       ],
       "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-HANDOFF-007",
+      "title": "existing run rewrite roundtrip keeps identity and requires new consent",
+      "origin": "new",
+      "source": "ScriptHandoff",
+      "selector": "test_existing_run_rewrite_roundtrip_keeps_identity_and_requires_new_consent",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_script_handoff.py",
+      "impacts": [
+        "source_todos",
+        "writer",
+        "storyboard",
+        "approval",
+        "plan"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "ScriptHandoff",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-PLAN-AUDIO-001",
+      "title": "dialogue in either segment",
+      "origin": "new",
+      "source": "PlanAudio",
+      "selector": "test_dialogue_in_either_segment",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v7_plan_audio.py",
+      "impacts": [
+        "source_todos",
+        "plan",
+        "post_assembly",
+        "technical_audio"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "PlanAudio",
+        "-v"
+      ],
+      "evidence_scope": "owned offline exact template compilation and second segment real FFmpeg mix; no paid media",
+      "requires_env": [
+        "VIDEO_AGENT_TEMPLATES_ROOT"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-PLAN-AUDIO-002",
+      "title": "explicit preset priority",
+      "origin": "new",
+      "source": "PlanAudio",
+      "selector": "test_explicit_preset_priority",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v7_plan_audio.py",
+      "impacts": [
+        "source_todos",
+        "plan",
+        "post_assembly",
+        "technical_audio"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "PlanAudio",
+        "-v"
+      ],
+      "evidence_scope": "owned offline exact template compilation and second segment real FFmpeg mix; no paid media",
+      "requires_env": [
+        "VIDEO_AGENT_TEMPLATES_ROOT"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-PLAN-AUDIO-003",
+      "title": "second segment signal survives mix",
+      "origin": "new",
+      "source": "PlanAudio",
+      "selector": "test_second_segment_signal_survives_mix",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v7_plan_audio.py",
+      "impacts": [
+        "source_todos",
+        "plan",
+        "post_assembly",
+        "technical_audio"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "PlanAudio",
+        "-v"
+      ],
+      "evidence_scope": "owned offline exact template compilation and second segment real FFmpeg mix; no paid media",
+      "requires_env": [
+        "VIDEO_AGENT_TEMPLATES_ROOT"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-PLAN-AUDIO-004",
+      "title": "silent rewrite",
+      "origin": "new",
+      "source": "PlanAudio",
+      "selector": "test_silent_rewrite",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v7_plan_audio.py",
+      "impacts": [
+        "source_todos",
+        "plan",
+        "post_assembly",
+        "technical_audio"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "PlanAudio",
+        "-v"
+      ],
+      "evidence_scope": "owned offline exact template compilation and second segment real FFmpeg mix; no paid media",
+      "requires_env": [
+        "VIDEO_AGENT_TEMPLATES_ROOT"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [

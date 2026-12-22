@@ -121,7 +121,7 @@ SCHEMAS = [
     schema("catalog_get", "读取模板、角色、画风或剪辑预设详情，各版本、slot 和素材以返回为准。画风有实际预览时用 style:ID 展示，否则用文本选择卡。",
            {"type": {"enum": ["blueprint", "character", "style", "editing_preset"]}, "id": STRING}, ["type", "id"]),
     schema("editing_presets", "列出剪辑预设。", {"category": STRING}),
-    schema("image_search", "按用途检索角色、场景、道具、风格、照片和梗图。新词重置 page=1。返回后台任务号，完成后用 ask_user 展示实际候选供用户选择。",
+    schema("image_search", "按用途搜图，新词 page=1。异步完成后用 ask_user 展示候选。",
            {**SEARCH_FIELDS, "query": {**SEARCH_FIELDS["query"], "minLength": 1},
             "task_type": {"enum": list(IMAGE_TASK_TYPES)},
             "aspect_hint": {"enum": ["any", "portrait", "landscape", "square"]},
@@ -163,7 +163,7 @@ SCHEMAS = [
     schema('script_writer_a2a', '编剧不产媒体。create 用 brief，reply 补答，revise 用 feedback，局改加 editable_line_ids。edit 免模型，二选一：dialogue_edits 改词或 script_edits 改 title/concept_direction/highlights、dialogue_ops。op=update/delete/insert 绑定 line_id，新增用原 scene_id、新唯一 line_id、text、原角色 slot_id、delivery（spoken/voiceover/inner_monologue）。to_video 传 video_specs。修改带 task_id、expected_revision。get 读当前或指定 artifact_version。只问主导演，结果未知禁重建重发。',
            {'action': {'enum': ['create', 'reply', 'revise', 'edit', 'to_video', 'get']},
             'task_id': STRING, 'expected_revision': INTEGER, 'artifact_version': INTEGER,
-            'brief': {**OBJECT, 'description': 'intent 原需求，production_mode=script/video，needs_storyboard 布尔。must_keep 逐字列站位、谁对谁做什么、先后与声音要求，must_avoid 列禁项。原词 locked_dialogue:[{slot_id,text,delivery?}]。'},
+            'brief': {**OBJECT, 'description': '旧作改稿仅传 run_id、plan_version、intent。新作 intent 原需求，production_mode=script/video，needs_storyboard 布尔。must_keep 逐字列站位、谁对谁做什么、先后与声音要求，must_avoid 列禁项。原词 locked_dialogue:[{slot_id,text,delivery?}]。'},
             'message': STRING, 'answers': OBJECT, 'feedback': STRING,
             'editable_line_ids': {'type': 'array', 'items': STRING, 'maxItems': 1024},
             'dialogue_edits': {'type': 'array', 'maxItems': 1024, 'items': {
@@ -935,6 +935,7 @@ class Tools:
                 raise OperationError(Failure('plan_timeout','方案处理已到时限，尚未发布本次修改',
                                              'plan_compile','请重新读取方案后重试',False,'none'))
         import segment_storyboards
+        from shared import script_confirmation, generation_scope
         segment_refs = segment_storyboards.references(args) if name == 'plan_init' else {}
         segment_inputs = {}
         board_file = {}
@@ -995,6 +996,9 @@ class Tools:
             storyboard_runtime = Runtime(self)
             artifact, script_snapshot = storyboard_runtime.completed(storyboard_task)
             if script_snapshot:
+                source = script_snapshot.get('run_source')
+                if source and (name != 'plan_patch' or selected != source['run_id']):
+                    raise ValueError('原作品改稿只能通过 plan_patch 回填原作品，不能创建或覆盖其他方案')
                 if name == 'plan_init':
                     args = storyboard_runtime.production_inputs(args,script_snapshot)
                 full_artifact = artifact
@@ -1047,6 +1051,24 @@ class Tools:
                 raise ValueError("计划阶段无效。新增定妆图用 stage=add_ref_image，payload 提供 prompt、design_id 和 bind_to_shots 镜头编号列表。")
             payload = args["payload"]
             state = read_state(self.root, run_id(selected))
+            if script_snapshot:
+                lineage = state.get('script_lineage') or {}
+                if state.get('segments') or state.get('conversation_id')!=self.cid:
+                    raise ValueError('编剧分镜只支持当前会话的单一作品')
+                if lineage and (lineage.get('script_task_id')!=script_snapshot['script_task_id']
+                                or lineage.get('script_version',0)>script_snapshot['script_version']):
+                    raise ValueError('分镜来自其他编剧任务或旧稿，不能覆盖当前作品')
+                if not script_snapshot.get('run_source'):
+                    raise ValueError('已有作品改稿需以原作品 run_id 和 plan_version 重新绑定当前版本')
+            if script_snapshot and script_snapshot.get('run_source'):
+                source = script_snapshot['run_source']
+                if (state.get('plan_version')!=source['version'] or
+                        script_confirmation.prepare(state)['content_hash']!=source['hash']):
+                    raise ValueError('原方案已变化，不能用迟到分镜回填')
+                if state.get('blueprint_id')!='free_create':
+                    original_ids = [shot['shot_id'] for shot in state['video_shots']]
+                    if [shot['shot_id'] for shot in artifact['script_shots']]!=original_ids:
+                        raise ValueError('模板编剧回填必须逐镜覆盖原镜头，不能省略或改变顺序')
             if approval_id and editing_scope['domain'] == 'video':
                 shots = {shot['shot_id']:shot for shot in state['video_shots']}
                 for sid in editing_scope['shot_ids']:
@@ -1101,7 +1123,6 @@ class Tools:
             script_equivalent = storyboard_runtime.protocol('verify', {'run_id': selected,
                 'artifact': full_artifact, 'snapshot': script_snapshot})['equivalent']
         manifest = self.manifest | self.store.snapshot(self.root, portable=True, previous=self.manifest)
-        from shared import script_confirmation, generation_scope
         compiled_state = read_state(self.root, selected)
         if name != 'plan_init':
             require_design(args,state,selected_character=selected_character,compiled=compiled_state)
@@ -1145,6 +1166,10 @@ class Tools:
                 if (latest['revision'] != storyboard_task['revision'] or latest['status'] != 'completed'
                         or latest['session_ref'] != storyboard_task['session_ref']):
                     raise ValueError('分镜方案在编译期间已更新，尚未发布，请读取最新修订')
+            if script_snapshot and script_snapshot.get('run_source'):
+                script_confirmation.recheck_source(cur,current,script_snapshot['run_source'])
+                if not script_confirmation.validate_handoff(cur,self.cid,script_snapshot,require_confirmation=True):
+                    raise ValueError('原作品改稿对应的编剧确认已失效')
             from shared.library_paths import revision
             cur.execute("UPDATE conversations SET workspace=%s,active_run=%s,library_revision=%s WHERE id=%s AND is_deleted=0",
                         (db.encode(manifest), selected, revision(),self.cid))
