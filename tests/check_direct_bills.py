@@ -189,6 +189,66 @@ class DirectBills(unittest.TestCase):
         cost = self.call('--inspect', self.trace)['cost']
         self.assertEqual((cost['state'], cost['revision'], cost['net']), ('reversed', 3, '0.000000'))
 
+    def test_late_success_is_visible_without_reopening_delivery_or_debit(self):
+        e = self.e
+        with tx() as cur:
+            remote = accepted(e, prepare(cur, e))
+            expire(cur, e)
+            self.assertEqual(host.settle(cur, e, evidence='expired').reason, 'expired')
+            cur.execute('UPDATE provider_attempts SET unconfirmed_until=NOW(6) WHERE job_id=%s', (e.job_id,))
+            self.assertIn(e.job_id, [row['job_id'] for row in host.expire_occupancy(cur)[1]])
+            before = credit_ledger.history(cur, e.owner_id)
+        with db.tx() as cur:
+            cli._snapshot(cur)
+            execute = cur.execute
+
+            def delayed_receipt(sql, *args):
+                if 'FROM provider_attempts' in sql:
+                    # Commit between the binding and attempt reads on another connection.
+                    with tx() as other:
+                        host.observe(other, e, Result('succeeded', accepted=remote), result_ref='private-artifact')
+                        host.observe(other, e, Result('pending', accepted=remote))
+                return execute(sql, *args)
+
+            with patch.object(cur, 'execute', side_effect=delayed_receipt) as reads:
+                inspection = bills.inspect(cur, self.account, self.trace)
+                self.assertEqual(reads.call_count, 3)
+        self.assertEqual(inspection['execution'], dict(attempt_state='expired_unknown', late_state=None,
+                                                       delivery_recorded=False))
+        late = self.call('--inspect', self.trace)
+        self.assertEqual(late['original'], self.data['original'])
+        self.assertEqual(late['execution'], dict(attempt_state='expired_unknown', late_state='completed',
+                                                 delivery_recorded=False))
+        self.assertNotIn('private-artifact', repr(late))
+        self.assertEqual(late['cost']['state'], 'unknown')
+        self.assertIsNone(late['cost']['net'])
+        self.assertTrue(self.post(self.data)['posted'])
+        charged = self.call('--inspect', self.trace)
+        self.assertEqual(charged['execution'], late['execution'])
+        self.assertEqual(charged['cost']['net'], '3.250001')
+        with tx() as cur:
+            self.assertEqual(before, credit_ledger.history(cur, e.owner_id))
+            self.assertEqual(credit_ledger.balance(cur, e.owner_id)['available_units'], 50000)
+
+    def test_success_and_delivery_have_separate_evidence(self):
+        e = self.e
+        with tx() as cur:
+            remote = accepted(e, prepare(cur, e))
+            host.observe(cur, e, Result('succeeded', accepted=remote), result_ref='artifact')
+        self.assertEqual(self.call('--inspect', self.trace)['execution'],
+                         dict(attempt_state='completed', late_state=None, delivery_recorded=False))
+        with tx() as cur:
+            delivery = host.Delivery('artifact', 'd' * 64, 3)
+            self.assertTrue(host.settle(cur, e, evidence='published', deliver=delivery).can_publish)
+        self.assertEqual(self.call('--inspect', self.trace)['execution'],
+                         dict(attempt_state='completed', late_state=None, delivery_recorded=True))
+        with tx() as cur:
+            cur.execute("""UPDATE provider_attempts SET receipt=JSON_SET(receipt,'$.late_reconciliation',
+                           JSON_OBJECT('status','private-content')) WHERE job_id=%s""", (e.job_id,))
+        rejected = self.call('--inspect', self.trace, ok=False)
+        self.assertEqual(rejected['error'], 'binding_conflict')
+        self.assertNotIn('private-content', repr(rejected))
+
     def test_late_zero_archived_and_unchanged_customer(self):
         e = self.e
         with tx() as cur:

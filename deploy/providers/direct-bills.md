@@ -36,6 +36,10 @@ umask 077
 ```
 
 1. 待核按绑定主键递增，含已归档项和估算。页面 1–100 行，按 next_after 继续，满页可能再取一个空页。每轮从零开始，避免漏过并发提交。已确认后仍可按原 UUID 复核冲正。
+   inspect 的 execution 与 original、cost 并列。attempt_state 是原请求行的状态。expired_unknown 表示本地占位已到期，late_state 只显示该占位到期后已记录的最新供应商状态，空值表示没有这类记录。delivery_recorded 只按原绑定的交付摘要判断，不根据远端成功或结果地址推断。结果不自洽时返回 binding_conflict，请保留原单核查。
+
+   例如 attempt_state 为 expired_unknown、late_state 为 completed、delivery_recorded 为 false，表示占位到期后补记供应商成功，平台没有交付记录。cost.state 仍为 unknown 时没有实际费用结论，查单不会向供应商发送请求。确认收费后复查 cost，用户是否已解冻及承担方另查[积分订单](credit-views.md)。积分解冻和本地占位到期是两套时钟，先解冻、后收到回执也可能直接看到 attempt_state 为 completed。
+
 2. 用 inspect 返回的 original 整体作为声明的 original，包括原单、请求、供应商、区域、账户、路线版本、原任务号、追踪号以及绑定摘要。摘要覆盖原审批、报价、完整路线、用户与对话绑定、目标、原请求主键和冻结项主键。仅输出必要关联字段，不输出凭证、用户 ID、输入正文、参考图或内部错误。required_external_match 是需要在供应商原件中独立核实的字段。空值须暂停。无任务号时仅 openai_image、happywan_video、pixverse_video 的客户端具备发送 UUID 的路径，仍须检查代理及原始账单确实回显，不能从本地清单复制 UUID 当作外部证据。
 3. 受信人员从原计费账户取得原件，按实际行填入 statement，document_sha256 是完整私有文件的 SHA-256，原件须非空且不超过 16 MiB。下例只展示待补齐的字段，使用占位值无法入账。有效时间为 UTC Unix 整数秒，左闭右开，最长一小时。actor 与 reviewer 不同。每个凭证行在计费账户下唯一且稳定，禁止临时生成或按入账尝试改变。金额是原单位的非负十进制字符串，整数最多 12 位，小数最多 6 位。charge 为整笔确认总额，明确为零也需证据。reverse 为本次正数冲正金额，必须使用新的 evidence 且 charge_evidence 指向原 charge 凭证行。不同单位不换算，无法分单保留待核。
 
@@ -80,8 +84,8 @@ umask 077
 | 入口 | 查询形状、边界和复核 |
 | --- | --- |
 | pending | 复用原 [pending_costs](../../shared/direct_execution.py) 的 ix_direct_pending_cost，1 条 SQL，按账户和待核标记限量主键续页 |
-| inspect | uk_direct_trace 点读原绑定，JSON_STORAGE_SIZE 限 16 KiB。按主键读原尝试，核对直连标记及远端身份摘要。uk_cost_attempt 按版本倒序读 1 条。共 3 条 |
+| inspect | uk_direct_trace 点读原绑定，JSON_STORAGE_SIZE 限 16 KiB。仅从该绑定补读交付摘要是否存在。按主键读原尝试，核对直连标记及远端身份摘要，提取至多 16 字符的迟到状态并校验枚举。uk_cost_attempt 按版本倒序读 1 条。共 3 条 |
 | preview 与 verify | inspect 的三条查询加 uk_cost_evidence 按账户与 1–2 个精确凭证键批读，至多 2 行。无跨表 JOIN、用户表回源、全表排序或逐行放大 |
 | apply | 先按 uk_provider_request 加锁，再按 uk_direct_trace 锁绑定，读最新版本与原始收费凭证。同事务复用 [record_cost](../../shared/direct_execution.py) 最多 7 条复核与写入语句，原接口再次检查绑定及成本唯一键，确认和退出待核标志原子提交。写前与写后各 1 次数据库时钟及库名核对，失效即回滚。单笔写事务最多 13 条，提交后另行 4 条只读核查 |
 
-在项目隔离测试环境执行 `PYTHONPATH=.:tests:edit-worker .venv/bin/python -B tests/check_direct_bills.py`。测试只创建和销毁随机本机 MySQL 库。签名私钥每次内存生成，原件、脱敏标识和信任表均为合成夹具。[9 组专项用例](../../tests/check_direct_bills.py)验证真实 db.tx、权限与过期、原件和签名篡改、追踪号与迟到任务号、不可关联拒绝、归档后确认零费用、超额和重复冲正、四连接抢同证、提交回执丢失以及写后授权失效整体回滚。首次收费写事务计数为 13 条。两条原身份加锁查询及四条只读复核 SQL 的 EXPLAIN ANALYZE 无表扫描和排序。原对账、直连执行、积分账本回归分别通过 4、16、14 项。未连接真实供应商，未部署信任密钥，未验证生产权限、真实账单真实性或十万并发。
+在项目隔离测试环境执行 `PYTHONPATH=.:tests:edit-worker .venv/bin/python -B tests/check_direct_bills.py`。测试只创建和销毁随机本机 MySQL 库。签名私钥每次内存生成，原件、脱敏标识和信任表均为合成夹具。[11 组专项用例](../../tests/check_direct_bills.py)验证真实 db.tx、权限与过期、原件和签名篡改、追踪号与迟到任务号、不可关联拒绝、归档后确认零费用、超额和重复冲正、四连接抢同证、提交回执丢失以及写后授权失效整体回滚。新增覆盖占位到期后迟到成功、查询中途另一连接提交回执、原账实扣后余额不变、生成与交付先后提交，以及异常回执拒绝。单笔 inspect 仍为 3 条只读查询，首次收费写事务计数为 13 条。两条原身份加锁查询及四条只读复核 SQL 的 EXPLAIN ANALYZE 无表扫描和排序。原对账、直连执行、积分账本回归分别通过 4、16、14 项。未连接真实供应商，未部署信任密钥，未验证生产权限、真实账单真实性或十万并发。

@@ -119,12 +119,13 @@ def _load(cur, account, trace, *, locked=None):
     # Under write authorization, lock the original attempt first. This also
     # serializes against automatic observations and late task identifiers.
     fields = """SELECT pk_id,job_id,item_id,conversation_id,media_kind,request_key,task_id,state,reconcile_at,
+                       LEFT(receipt->>'$.late_reconciliation.status',16) AS late_state,
                        receipt->'$.direct'=CAST('1' AS JSON) AS direct FROM provider_attempts """
     if locked is not None:
         cur.execute(fields + 'WHERE job_id=%s AND request_key=%s FOR UPDATE', (locked['job_id'], locked['request']))
         attempt = cur.fetchone()
     cur.execute("""SELECT job_id,target,attempt_id,credit_item_id,remote_identity,account_scope,submission_trace,
-                          binding,cost_pending
+                          binding,cost_pending,delivery_digest IS NOT NULL AS delivery_recorded
                    FROM direct_execution_bindings WHERE submission_trace=%s AND account_scope=%s
                      AND JSON_STORAGE_SIZE(binding)<=%s""" + (' FOR UPDATE' if locked is not None else ''),
                 (trace, account, MAX_MANIFEST))
@@ -154,16 +155,24 @@ def _load(cur, account, trace, *, locked=None):
     last = cur.fetchone()
     require((not last or not last['is_deleted'] and last['account_scope'] == account)
             and bool(row['cost_pending']) == (not last or last['confirmed'] is None), 'cost_projection_conflict')
-    return identity, e, row['attempt_id'], last
+    execution = dict(attempt_state=attempt['state'], late_state=attempt['late_state'],
+                     delivery_recorded=bool(row['delivery_recorded']))
+    return identity, e, row['attempt_id'], last, execution
 
 
 def inspect(cur, account, trace):
-    identity, e, _, last = _load(cur, account, trace)
+    identity, e, _, last, execution = _load(cur, account, trace)
+    # Late evidence belongs to the expired attempt. Never send arbitrary receipt
+    # data or fold mutable facts into the signed original request identity.
+    if execution['late_state'] is not None:
+        require(execution['attempt_state'] == 'expired_unknown'
+                and execution['late_state'] in host._TERMINAL | {'accepted', 'unknown'}, 'binding_conflict')
+    require(not execution['delivery_recorded'] or execution['attempt_state'] == 'completed', 'binding_conflict')
     summary = provider_costs.summarize(last)
     match = 'task_id' if identity['task_id'] is not None else (
         'submission_trace' if e.route.adapter.protocol in _TRACE_PROTOCOLS else None)
     return dict(original=identity, cost={k: str(v) if isinstance(v, Decimal) else v for k, v in summary.items()},
-                required_external_match=match)
+                execution=execution, required_external_match=match)
 
 
 def _check_rows(cur, statement, attempt, last):
@@ -197,8 +206,8 @@ def reconcile(cur, data, *, authorize=None):
     """Default read-only. Only the trusted CLI supplies a verified, exact authorization callback."""
     require(not cur.connection.get_autocommit(), 'transaction_required')
     original, item = data['original'], data['statement']
-    identity, e, attempt, last = _load(cur, original['account_scope'], original['submission_trace'],
-                                      locked=original if authorize is not None else None)
+    identity, e, attempt, last, _ = _load(cur, original['account_scope'], original['submission_trace'],
+                                         locked=original if authorize is not None else None)
     exists = _check_rows(cur, item, attempt, last)
     if exists and authorize is None and original['task_id'] is None:
         # A task ID may have arrived after the original trace-only posting.
