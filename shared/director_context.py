@@ -1,7 +1,7 @@
 """Bounded committed director observations; never authorization or full history."""
 from time import monotonic
 
-from . import db
+from . import db, interactions
 from .business import checked_id
 from .workspace_projection import path_hash
 
@@ -118,7 +118,7 @@ def _tasks(cur, cid, result, check):
         "LEFT(JSON_UNQUOTE(JSON_EXTRACT(content,'$.gate_type')),32) AS gate_type,"
         "LEFT(JSON_UNQUOTE(JSON_EXTRACT(content,'$.media_modality')),16) AS modality "
         "FROM interaction_gates FORCE INDEX(idx_interaction_active) WHERE conversation_id=%s "
-        "AND state IN ('pending','refreshing') AND is_deleted=0 ORDER BY state,id", (cid,), 1)
+        "AND state IN ('pending','refreshing') AND is_deleted=0 ORDER BY state,id", (cid,), interactions.MAX_ACTIVE)
     result['pending_analysis'] = []
     result['approvals'] = []
     result['design_reviews'] = []

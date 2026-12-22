@@ -91,3 +91,5 @@ S06 至 S10 的读取与回放检查见[场景清单](SCENARIO_ERROR_CONTRACTS.m
 ### 历史窗口与实时事件
 
 历史 events 逐项检查正整数 seq、非空 kind 和对象 payload，检查可选 context、state 和 cursor。活动快照与 SSE activity 共用状态校验。check_api_receipts.cjs 包含 80 次异常注入。断流、跨页与进程退出的证据和边界见[场景清单](SCENARIO_ERROR_CONTRACTS.md)。
+
+独立问题沿用原交互接口，历史和快照可同时包含最多四张活动卡。question_group 与 member_ids 由服务端生成。每张卡独立使用原 id、revision、request_id 校验回复。刷新只改变本卡版本，过期历史不可替代活动快照或提交授权。

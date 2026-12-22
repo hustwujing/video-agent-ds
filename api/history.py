@@ -71,9 +71,9 @@ def window(cid,uid,*,after=0,before=0,tail=False):
             cur.execute("SELECT id FROM approvals FORCE INDEX(ix_approval_conv) WHERE conversation_id=%s AND is_deleted=0 AND status='pending' ORDER BY id LIMIT %s",(cid,cap));approvals=[row['id'] for row in cur.fetchall()]
             state={'turns':active_turns,'jobs':jobs,'approvals':approvals}
             cur.execute("SELECT *,UNIX_TIMESTAMP(expires_at)*1000 AS expires_ms FROM interaction_gates FORCE INDEX(idx_interaction_active) "
-                        "WHERE conversation_id=%s AND state IN ('pending','refreshing') AND is_deleted=0 ORDER BY id LIMIT 2", (cid,))
+                        "WHERE conversation_id=%s AND state IN ('pending','refreshing') AND is_deleted=0 ORDER BY state,id LIMIT 5", (cid,))
             active_cards=cur.fetchall()
-            if len(active_cards)>1:raise RuntimeError('Interaction active-card invariant violated')
+            if len(active_cards)>interactions.MAX_ACTIVE:raise RuntimeError('Interaction active-card invariant violated')
             state['interactions']=[interactions._public(row) for row in active_cards]
             for kind,field,values in (('job.queued','job_id',[row['id'] for row in jobs]),('job.started','job_id',[row['id'] for row in jobs]),('approval.required','id',approvals)):
                 if values:

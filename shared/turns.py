@@ -53,7 +53,7 @@ def assert_running(cur, cid, tid, lease, *, with_source=False):
     parent = conversation['director_turn_id']
     if not row or row['status'] != 'running' or not parent:
         raise LeaseLost()
-    if tid != parent and (row['source'] != 'user' or row['origin_turn_id'] != parent
+    if tid != parent and (row['source'] not in {'user','interaction'} or row['origin_turn_id'] != parent
                           or row['native_message_id'] != tid):
         raise LeaseLost()
     if row['cancel_requested']:
@@ -239,6 +239,8 @@ def input_text(turn, active_task=None):
         "media": "后台剪辑或生成任务已结束。根据结果给用户更新，必要时继续工作。",
         "copy": "这是一个由现有对话复制进度而来的新对话，可用 run_get 查看已复制计划。",
     }
+    if turn["source"] == "interaction" and value.get("question_group") and not value.get("group_complete"):
+        labels["interaction"] = "只记录本项选择。整组尚未收齐，不执行依赖整组的步骤。刷新仅更新指定原卡。无付费授权。"
     if turn["source"] == "media":
         value = {**value, "billing_status": "unverified",
                  "billing_guidance": "此任务回执不含实际账单。失败、无产物或 side_effect_state=none 不能证明未计费；不得据此声称没有费用或已退款。"}

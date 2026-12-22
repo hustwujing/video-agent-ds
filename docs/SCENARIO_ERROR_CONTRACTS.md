@@ -55,3 +55,5 @@
 - check_pagination_client.cjs 在同一旧页重建已消费审批、接续与失败，读取旧页的审批卡和编号，不改变实时游标。回最新页不显示旧卡。模拟落后于实时事件的尾页迟到，已显示的中断及编号必须保留。审批和终态分属不同页且缺上下文时仍需单独验证。
 - test_history_crash_replay.py 在隔离 MySQL、Redis 下让两个独立写入进程分别在提交前后直接退出。对比事务状态、游标、事件唯一性、原轮次与排查编号。使用真实 db.event 和 history.window，直接注入中断事实，不证明生产 Worker 崩溃后的租约接管。
 - test_generation_recovery、test_sandbox_recovery、test_media_restart_proof 分别检查原产物、沙箱准备和重启证据。进程身份模拟与上述真实写入进程测试分别记账，不触发付费重发。
+
+多卡逆序回复与重复末卡由 check_v4_interactions 覆盖 SQL 投影、活动历史和唯一接续。check_director_inbox_flow 在原生会话未结束时提交第二卡操作并核对独立工具输入。check_v4_interactions_client.cjs 覆盖刷新后逐卡草稿与重复事件，独立验证旧请求核对失败时保留原身份。

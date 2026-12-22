@@ -13,6 +13,8 @@ from .materials import inherit, release
 from .runtime_config import value
 
 
+MAX_ACTIVE = 4
+PARALLEL_KINDS = {'reference_select', 'catalog_assets', 'style_select', 'clarify_choice'}
 MAX_OPTIONS = 12
 MAX_PAYLOAD_BYTES = 65536
 MAX_REFRESHES = 5
@@ -184,6 +186,89 @@ def _terminal(cur, cid, row, state, *, notify=True):
         db.event(cur, cid, 'interaction.updated', {'id': row['gate_id'], 'revision': row['revision'], 'status': state})
 
 
+def _members(cur, cid, ids):
+    if not 2 <= len(ids) <= MAX_ACTIVE or len(set(ids)) != len(ids):
+        raise ValueError('问题组成员数量或身份无效')
+    cur.execute('SELECT *,UNIX_TIMESTAMP(expires_at)*1000 AS expires_ms,expires_at<=NOW(6) AS expired '
+                'FROM interaction_gates FORCE INDEX(uk_interaction_gate) WHERE gate_id IN %s '
+                'AND conversation_id=%s AND is_deleted=0 LIMIT 4 FOR UPDATE', (tuple(ids), cid))
+    return {row['gate_id']: row for row in cur.fetchall()}
+
+
+def _independent(contents):
+    used = set()
+    for content in contents:
+        keys = {('title', content['title'])}
+        if content.get('research_group_id'):
+            keys.add(('research', content['research_group_id']))
+        for option in content['options']:
+            token = option.get('ref_token')
+            if token:
+                keys.add(('token', token.split('#')[0] if token.startswith('char:') else token))
+        if used & keys:
+            raise ValueError('同组问题的标题、搜索组或候选重复，请按独立范围分组')
+        used.update(keys)
+
+
+def create_group(cur, cid, tid, lease, prepared):
+    """Publish a complete set or none. All preview work precedes the transaction."""
+    if not 2 <= len(prepared) <= MAX_ACTIVE:
+        raise ValueError('一次只能并行展示 2 至 4 张独立卡片')
+    specs = [item[0] for item in prepared]
+    if any(spec.get('gate_type') not in PARALLEL_KINDS or
+           any(key in spec for key in ('refresh_of','expected_revision','original_blueprint_id'))
+           for spec in specs):
+        raise ValueError('刷新、剧本、设计审看与原片直发不能并行发卡')
+    contents = [normalize(spec, resolved) for spec, resolved, _ in prepared]
+    if sum(len(card['options']) for card in contents) > MAX_OPTIONS:
+        raise ValueError('一组独立问题总计最多 12 个选项')
+    turns.assert_running(cur, cid, tid, lease)
+    conversation = db.fence(cur, cid, lease)
+    workspace = db.fingerprint(db.decode(conversation['workspace']) or {})
+    if any(version != workspace for _, _, version in prepared):
+        raise WorkspaceChanged('准备选择卡期间工作区已变化，请重新核对')
+    group = db.fingerprint([cid, tid, specs])[:32]
+    keys = [db.fingerprint(['question', group, i]) for i in range(len(specs))]
+    ids = [key[:32] for key in keys]
+    existing = _members(cur, cid, ids)
+    if existing:
+        if len(existing) != len(ids):
+            raise ValueError('问题组原回执不完整，不能重建')
+        return [_public(existing[key]) for key in ids]
+    if _active(cur, cid):
+        raise ValueError('请先处理当前待答卡片，再发布独立问题组')
+    from .research_selection import bind_card
+    from .catalog_selection import bind_card as bind_catalog
+    for content in contents:
+        bind_card(cur, cid, content)
+        bind_catalog(cur, cid, content)
+        content.update(question_group=group, member_ids=ids)
+    _independent(contents)
+    encoded = [db.encode(content) for content in contents]
+    if sum(len(item.encode()) for item in encoded) > MAX_PAYLOAD_BYTES:
+        raise ValueError('问题组内容总量超过单次展示上限')
+    cur.executemany('INSERT INTO interaction_gates(gate_id,conversation_id,turn_id,dedupe_key,content,workspace_version,expires_at) '
+                    'VALUES(%s,%s,%s,%s,%s,%s,NOW(6)+INTERVAL %s SECOND)',
+                    [(gate, cid, tid, key, data, workspace, TTL_SECONDS) for gate, key, data in zip(ids, keys, encoded)])
+    from .materials import inherit_new_cards
+    inherit_new_cards(cur, cid, tid, ids)
+    saved = _members(cur, cid, ids)
+    cards = [_public(saved[key]) for key in ids]
+    for card in cards:
+        db.event(cur, cid, 'interaction.required', card, tid)
+    return cards
+
+
+def _active(cur, cid):
+    cur.execute("SELECT gate_id,revision,JSON_EXTRACT(content,'$.question_group') AS grouped "
+                "FROM interaction_gates FORCE INDEX(idx_interaction_active) WHERE conversation_id=%s "
+                "AND state IN ('pending','refreshing') AND is_deleted=0 ORDER BY state,id LIMIT 5 FOR UPDATE", (cid,))
+    rows = cur.fetchall()
+    if len(rows) > MAX_ACTIVE:
+        raise RuntimeError('Interaction active-card invariant violated')
+    return rows
+
+
 def create(cur, cid, tid, lease, spec, *, workspace, resolved=None):
     content = normalize(spec, resolved)
     turns.assert_running(cur, cid, tid, lease)
@@ -219,6 +304,16 @@ def create(cur, cid, tid, lease, spec, *, workspace, resolved=None):
         bind_card(cur,cid,content,previous=original,refresh_selected=selected)
         from .catalog_selection import bind_card as bind_catalog
         bind_catalog(cur,cid,content,previous=original)
+        if original.get('question_group'):
+            members = _members(cur, cid, original['member_ids'])
+            if len(members) != len(original['member_ids']):
+                raise ValueError('问题组缺少原卡，不能刷新')
+            content.update(question_group=original['question_group'], member_ids=original['member_ids'])
+            group = [content] + [db.decode(item['content']) for key, item in members.items() if key != refreshing]
+            _independent(group)
+            if (sum(len(item['options']) for item in group) > MAX_OPTIONS or
+                    sum(len(db.encode(item).encode()) for item in group) > MAX_PAYLOAD_BYTES):
+                raise ValueError('刷新后的问题组超过选项或内容上限')
         if len(db.encode(content).encode()) > MAX_PAYLOAD_BYTES:
             raise ValueError('刷新后的卡片内容超过大小上限')
         cur.execute("UPDATE interaction_gates SET state='pending',content=%s,response=NULL,workspace_version=%s,turn_id=%s,dedupe_key=%s,"
@@ -228,13 +323,11 @@ def create(cur, cid, tid, lease, spec, *, workspace, resolved=None):
         result = _public(_read(cur, cid, refreshing))
         db.event(cur, cid, 'interaction.required', result, tid)
         return result
-    cur.execute("SELECT gate_id FROM interaction_gates FORCE INDEX(idx_interaction_active) WHERE conversation_id=%s AND state IN ('pending','refreshing') "
-                'AND is_deleted=0 ORDER BY id LIMIT 2', (cid,))
-    active = cur.fetchall()
-    if len(active) > 1:
-        raise RuntimeError('Interaction active-card invariant violated')
+    active = _active(cur, cid)
+    if any(row['grouped'] for row in active):
+        raise ValueError('仍有独立问题待答，请按原卡编号刷新，不能覆盖整组')
     for previous in active:
-        _terminal(cur, cid, _read(cur, cid, previous['gate_id'], lock=True), 'superseded')
+        _terminal(cur, cid, previous, 'superseded')
     from .research_selection import bind_card
     bind_card(cur,cid,content)
     from .catalog_selection import bind_card as bind_catalog
@@ -382,6 +475,14 @@ def respond(cur, cid, owner, gate_id, request):
     decide_catalog(cur,cid,content,action,selected,gate_id,revision)
     from .design_reviews import decide as decide_design
     decide_design(cur,cid,content,action,selected,gate_id,revision)
+    if content.get('question_group'):
+        ids = content['member_ids']
+        members = _members(cur, cid, ids)
+        if gate_id not in ids or len(members) != len(ids):
+            raise ValueError('独立问题组缺少原卡，无法继续')
+        states = {key: state if key == gate_id else member['state'] for key, member in members.items()}
+        payload.update(question_group=content['question_group'], member_states=states,
+                       group_complete=all(item in {'answered', 'declined'} for item in states.values()))
     turn_id = db.enqueue(cur, cid, 'interaction:' + request_id, 'interaction', payload)
     response = {'action': action, 'selected_ids': selected, 'text': text, 'attachments': attachments}
     if action == 'edit':
@@ -398,13 +499,17 @@ def respond(cur, cid, owner, gate_id, request):
     return result
 
 
-def _refreshing(cur, cid):
-    """Caller holds the conversation lock. Indexed, at most one active card."""
-    cur.execute("SELECT *,expires_at<=NOW(6) AS expired FROM interaction_gates FORCE INDEX(idx_interaction_active) "
-                "WHERE conversation_id=%s AND state='refreshing' AND is_deleted=0 ORDER BY id LIMIT 2 FOR UPDATE", (cid,))
+def _refreshing(cur, cid, *, tid=None, jid=None):
+    """Caller holds the conversation lock. Resolve exactly one refresh owner."""
+    if bool(tid) == bool(jid):
+        raise ValueError('刷新必须指定唯一原轮次或任务')
+    field = 'refresh_turn_id' if tid else 'refresh_job_id'
+    cur.execute("SELECT gate_id,revision,content,refresh_job_id,refresh_turn_id,refresh_selection,expires_at<=NOW(6) AS expired "
+                "FROM interaction_gates FORCE INDEX(idx_interaction_active) WHERE conversation_id=%s "
+                f"AND state='refreshing' AND is_deleted=0 AND {field}=%s LIMIT 2 FOR UPDATE", (cid, tid or jid))
     rows = cur.fetchall()
     if len(rows) > 1:
-        raise RuntimeError('Interaction active-card invariant violated')
+        raise RuntimeError('Interaction refresh owner is ambiguous')
     return rows[0] if rows else None
 
 
@@ -412,9 +517,14 @@ def finish_design_input(cur,cid,run_id,turn_id,confirmed):
     """An actual user input closes only its matching current design card."""
     cur.execute('SELECT gate_id,revision,CASE WHEN OCTET_LENGTH(content)<=65536 THEN content END AS content '
         "FROM interaction_gates FORCE INDEX(idx_interaction_active) WHERE conversation_id=%s "
-        "AND state='pending' AND is_deleted=0 ORDER BY id LIMIT 2",(cid,))
+        "AND state='pending' AND is_deleted=0 ORDER BY id LIMIT 5",(cid,))
     rows=cur.fetchall()
-    if len(rows)>1:raise RuntimeError('Interaction active-card invariant violated')
+    if len(rows)>MAX_ACTIVE:raise RuntimeError('Interaction active-card invariant violated')
+    if any(row['content'] is None for row in rows):
+        raise RuntimeError('Interaction card exceeds protocol bound')
+    rows = [row for row in rows if db.decode(row['content']).get('gate_type') == 'design_review']
+    if len(rows) > 1:
+        raise RuntimeError('Multiple active design reviews')
     if not rows:return
     row=rows[0];content=db.decode(row['content'])
     if not isinstance(content,dict):raise RuntimeError('Interaction card exceeds protocol bound')
@@ -436,7 +546,7 @@ def finish_design_input(cur,cid,run_id,turn_id,confirmed):
 
 def bind_refresh_job(cur, cid, tid, jid):
     """Only the owning input can delegate a refresh to its admitted search job."""
-    row = _refreshing(cur, cid)
+    row = _refreshing(cur, cid, tid=tid)
     if not row or row['refresh_turn_id'] != tid:
         return
     if row['expired']:
@@ -449,7 +559,7 @@ def bind_refresh_job(cur, cid, tid, jid):
 
 def refresh_result(cur, cid, jid, outcome):
     """Read the original job fence before enqueue; never trust model lineage."""
-    row = _refreshing(cur, cid)
+    row = _refreshing(cur, cid, jid=jid)
     if not row or row['refresh_job_id'] != jid:
         return None
     if row['expired'] or outcome != 'completed':
@@ -476,7 +586,7 @@ def transfer_refresh(cur, cid, jid, tid, context):
 
 
 def finish_refresh_turn(cur, cid, tid, status):
-    row = _refreshing(cur, cid)
+    row = _refreshing(cur, cid, tid=tid)
     if not row or row['refresh_turn_id'] != tid:
         return
     # A committed search owns further progress even if its submitting process
@@ -540,13 +650,8 @@ def expire_one(state):
 
 def invalidate(cur, cid, *, reason='plan_updated'):
     """Caller already owns the conversation lock."""
-    cur.execute("SELECT gate_id FROM interaction_gates FORCE INDEX(idx_interaction_active) WHERE conversation_id=%s AND state IN ('pending','refreshing') "
-                'AND is_deleted=0 ORDER BY id LIMIT 2', (cid,))
-    rows = cur.fetchall()
-    if len(rows) > 1:
-        raise RuntimeError('Interaction active-card invariant violated')
-    for row in rows:
-        _terminal(cur, cid, _read(cur, cid, row['gate_id'], lock=True), 'invalidated')
+    for row in _active(cur, cid):
+        _terminal(cur, cid, row, 'invalidated')
 
 
 def page(cur, cid, *, before=0, limit=20):

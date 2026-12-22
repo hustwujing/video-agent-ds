@@ -113,7 +113,7 @@
 
 ## 优先消息的存储例外边界
 
-- 活跃导演 inbox 使用 `ix_turn_inbox(conversation_id,source,status,is_deleted,sequence_id)`，领取一条或读取最多 `QUEUE_OWNER_LIMIT+1` 条活跃输入；不扫描历史及内部回执。新增索引由 `scripts/migrate_director_inbox.py` 停全部写者、完整备份、摘要验证后安装，启动门检查完整索引形状。追加使用既有 origin_turn_id/native_message_id，不复制正文、不改幂等 payload。
+- 活跃导演 inbox 跨来源按 ix_turn_active(conversation_id,status,is_deleted,sequence_id) 顺序领取一条或读取最多 QUEUE_OWNER_LIMIT+1 条运行输入。过滤范围仅限同会话同状态的活动行，禁止扫描历史。保留 ix_turn_inbox 的单来源查询能力。新增索引由 `scripts/migrate_director_inbox.py` 停全部写者、完整备份、摘要验证后安装，启动门检查完整索引形状。追加使用既有 origin_turn_id/native_message_id，不复制正文、不改幂等 payload。
 - 追加终态的 start 时钟一次有界 IN 批读；每条消息的事件序号和既有素材引用释放在父终态事务内完成。此处保留最多 `QUEUE_OWNER_LIMIT` 次独立终态写入／引用释放作为受控事务例外，禁止扩展为历史查询或按空闲会话轮询。当前部署上限为 10 条输入／账号、12 个执行租约；最坏查询、锁、100 条上限实测与容量对照见[会话追加报告](../../deploy/DIRECTOR_SESSION_APPEND.md)。
 
 - 优先级 Redis hint 在入队前只读；缓存不存在不回源、不填充，不在事务中查活动任务判级。账号定时刷新和注册／等级更新事件是独立生产路径。

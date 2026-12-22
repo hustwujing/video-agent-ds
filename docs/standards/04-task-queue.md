@@ -43,7 +43,7 @@
 
 `turns.status` 的主要状态为 `queued → running → completed/failed/cancelled/interrupted`。
 
-- 同一对话只有一个执行租约；无会话时按 `sequence_id` 领取，账号间由 owner 投影按 `last_started` 公平选择。已有可接收 DS 会话时，已受理 user 消息按自身 sequence_id 顺序追加，不等待父轮次终态；媒体／确认仍走原队列。应用不替 DS 判断追加后的业务动作。
+- 同一对话只有一个执行租约；无会话时按 `sequence_id` 领取，账号间由 owner 投影按 `last_started` 公平选择。已有可接收 DS 会话时，已受理 user 消息与显式独立问题组的选择、自定义、跳过或确认按 sequence_id 顺序追加，不等待父轮次终态。媒体、刷新、编辑和付费审批仍走原队列。应用不替 DS 判断追加后的业务动作。
 - 领取时同时锁账号投影、对话权威行、队首 turn 和集群 usage；任何一个不满足都不能部分加计数。
 - 外部消息等待 deadline 源于原始 `created_at`，推进到队首不能重新获得完整等待期。
 - Worker 中断后，正在执行且副作用未知的导演 turn 标记 interrupted，不自动重放工具。

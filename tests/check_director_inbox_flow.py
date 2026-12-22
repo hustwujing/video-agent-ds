@@ -247,7 +247,10 @@ class DirectorInboxFlow(OwnedRedis, lab.RealMySQL):
     def test_native_process_death_fails_both_inputs_without_replaying(self):
         self.exercise(crash=True)
 
-    def exercise(self, *, background=False, lost_receipt=False, cancel=False, crash=False):
+    def test_parallel_card_reply_reaches_busy_native_session_before_parent_finishes(self):
+        self.exercise(grouped=True)
+
+    def exercise(self, *, grouped=False, background=False, lost_receipt=False, cancel=False, crash=False):
         os.environ['XIAOBAI_LIBRARY_SYNC_ENABLED'] = '0'
         _, cid, _, _ = self.conversation()
         with db.tx() as cur:
@@ -301,7 +304,19 @@ class DirectorInboxFlow(OwnedRedis, lab.RealMySQL):
                         try:
                             self.assertTrue(Model.blocked.wait(8))
                             with db.tx() as cur:
-                                child = self.enqueue_child(cur, cid, 'user:append', {'text': 'APPENDED-TOOL'})
+                                if grouped:
+                                    from shared import interactions
+                                    specs = [(dict(gate_type='clarify_choice', title=title,
+                                        options=[dict(id='a', label='APPENDED-TOOL')]), {}, db.fingerprint({}))
+                                        for title in ('选景', '选色')]
+                                    cards = interactions.create_group(cur, cid, tid, conversation['lease'], specs)
+                                    def answer():
+                                        return interactions.respond(cur, cid, conversation['owner_id'], cards[1]['id'],
+                                            dict(request_id=db.ident(), revision=1, action='select', selected_ids=['a']))['turn_id']
+                                    child = self.trace.call('inbox.enqueue', answer,
+                                        lambda value: dict(result_category='enqueued', submit_count=int(bool(value))))
+                                else:
+                                    child = self.enqueue_child(cur, cid, 'user:append', {'text': 'APPENDED-TOOL'})
                             deadline = time.monotonic() + 4
                             while time.monotonic() < deadline:
                                 with db.tx() as cur:

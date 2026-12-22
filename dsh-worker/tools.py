@@ -111,6 +111,7 @@ SCHEMAS = [
             'allow_refresh': BOOLEAN,
             'run_id': STRING, 'script_task_id': STRING, 'script_version': INTEGER,
             'refresh_of': STRING, 'expected_revision': INTEGER,
+            'parallel': {'type':'array','items':OBJECT,'minItems':1,'maxItems':3},
             'research_group_id': {'type':'string','description':'搜索结果research_groups中的准确group_id；不同搜索组分别展示。'}}, ['gate_type','title']),
     schema("report_progress", "长任务开始和切换阶段时报告进度。",
            {"stage": {"enum": list(REPORT_STAGES)}}, ["stage"]),
@@ -495,6 +496,11 @@ class Tools:
         if name == 'deliver_original' and not template_original.enabled():
             raise template_original.disabled_error()
         validate(name, args)
+        if (self.source == 'interaction' and self.request.get('question_group') and
+                self.request.get('group_complete') is False and self.request.get('action') != 'refresh' and
+                name in {'plan_init','plan_patch','run_generation','post_assemble','request_approval','run_sandbox_task',
+                         'script_writer_a2a','director_storyboard_a2a'} and args.get('action') != 'get'):
+            raise ValueError('此条仅记录单项选择，整组尚未收齐，请等待最终回执再执行')
         if name == "ask_user":
             return self.ask_user(args)
         if name == 'director_storyboard_a2a':
@@ -1508,8 +1514,37 @@ class Tools:
                              '。请先用 plan_patch(stage="script") 补全，避免角色念占位文字或朗读分镜说明')
 
     def ask_user(self, args):
-        from shared import interactions, interaction_media, script_confirmation
+        from shared import interactions
         media_deadline = monotonic() + configured('DSH_TOOL_TIMEOUT_SECONDS') - 15
+        if 'parallel' in args:
+            primary = dict(args)
+            extra = primary.pop('parallel')
+            if not isinstance(extra, list) or not 1 <= len(extra) < interactions.MAX_ACTIVE:
+                raise ValueError('parallel 须附加 1 至 3 个独立问题')
+            cards = [primary, *extra]
+            for item in cards:
+                if not isinstance(item, dict) or 'parallel' in item or item.get('gate_type') not in interactions.PARALLEL_KINDS:
+                    raise ValueError('仅独立选择可并行，不允许嵌套、剧本或设计审看')
+                validate('ask_user', item)
+                if any(key in item for key in ('refresh_of', 'expected_revision', 'original_blueprint_id')):
+                    raise ValueError('原片直发和刷新必须单独处理')
+            if sum(len(item.get('options', [])) for item in cards) > interactions.MAX_OPTIONS:
+                raise ValueError('并行选择总计最多 12 项')
+            prepared = [self._prepare_card(item, media_deadline) for item in cards]
+            with db.tx() as cur:
+                saved = interactions.create_group(cur, self.cid, self.turn, self.lease, prepared)
+            self.waiting_interaction = next((item['id'] for item in saved if item['status'] in interactions.ACTIVE), None)
+            return {'question_group': saved[0]['question_group'], 'cards': [
+                {key:item[key] for key in ('id','title','revision','status')} for item in saved]}
+        spec, resolved, workspace = self._prepare_card(args, media_deadline)
+        with db.tx() as cur:
+            card = interactions.create(cur, self.cid, self.turn, self.lease, spec, workspace=workspace, resolved=resolved)
+        if card['status'] in interactions.ACTIVE:
+            self.waiting_interaction = card['id']
+        return card
+
+    def _prepare_card(self, args, media_deadline):
+        from shared import interactions, interaction_media, script_confirmation
         def media_check():
             if self.check:
                 self.check()
@@ -1579,12 +1614,8 @@ class Tools:
             for media in resolved.values():
                 if not any(item['kind'] == modality or modality == 'video' and item['kind'] == 'source' for item in media['media']):
                     raise ValueError('选项媒体类型与卡片不匹配')
-        with db.tx() as cur:
-            card = interactions.create(cur, self.cid, self.turn, self.lease, spec,
-                                       workspace=db.fingerprint(workspace), resolved=resolved)
-        if card['status'] in {'pending', 'refreshing'}:
-            self.waiting_interaction = card['id']
-        return card
+        media_check()
+        return spec, resolved, db.fingerprint(workspace)
 
     def submit(self, name, selected, args, *, analysis_operation=None):
         from shared.media import submit

@@ -508,6 +508,25 @@ def inherit(cur,source_type,source_id,target_type,target_id,conversation_id=None
     if cid:_insert_task_refs(cur,cid,target_type,target_id,[(row['item_id'],row['item_version']) for row in rows])
 
 
+def inherit_new_cards(cur, cid, tid, ids):
+    """Only called after inserting all new card identities in this transaction."""
+    if not value('LIBRARY_SYNC_ENABLED'):
+        return
+    if not 2 <= len(ids) <= 4 or len(set(ids)) != len(ids):
+        raise ValueError('并行卡片身份无效')
+    limit = value('CONVERSATION_MATERIAL_REF_LIMIT')
+    cur.execute("SELECT item_id,item_version FROM material_task_refs WHERE ref_type='turn' AND task_id=%s "
+                "AND active=1 AND is_deleted=0 ORDER BY id LIMIT %s", (tid, limit+1))
+    refs = [(row['item_id'], row['item_version']) for row in cur.fetchall()]
+    if len(refs) > limit:
+        raise MaterialError('来源任务素材引用超过上限')
+    if refs:
+        cur.executemany("INSERT INTO material_task_refs(ref_type,task_id,conversation_id,item_id,item_version,active) "
+                        "VALUES('interaction',%s,%s,%s,%s,1)",
+                        [(gate, cid, item, version) for gate in ids for item, version in refs])
+        _increment_usage(cur, refs, active=len(ids))
+
+
 def inherit_conversation(cur,cid,target_type,target_id):
     if not value('LIBRARY_SYNC_ENABLED'):return
     limit=value('CONVERSATION_MATERIAL_REF_LIMIT')

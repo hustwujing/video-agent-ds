@@ -15,12 +15,13 @@ def reserve(conversation, parent):
         control = turns.control_state(cur, cid, parent['id'])
         if not control or control['cancel_requested']:
             return None
-        cur.execute("SELECT id,source,payload,trace_id,sequence_id,root_turn_id,root_queued_at,"
+        cur.execute("SELECT id,source,payload,trace_id,sequence_id,root_turn_id,root_queued_at,origin_turn_id,"
                     "created_at<NOW(6)-INTERVAL %s SECOND AS expired,"
                     "UNIX_TIMESTAMP(created_at)*1000 AS queued_at,UNIX_TIMESTAMP(NOW(6))*1000 AS processing_started_at,"
                     "TIMESTAMPDIFF(MICROSECOND,created_at,NOW(6))/1000 AS queue_wait_ms "
-                    "FROM turns FORCE INDEX(ix_turn_inbox) WHERE conversation_id=%s AND source='user' "
-                    "AND status='queued' AND is_deleted=0 ORDER BY sequence_id LIMIT 1 FOR UPDATE",
+                    "FROM turns FORCE INDEX(ix_turn_active) WHERE conversation_id=%s AND status='queued' AND is_deleted=0 "
+                    "AND (source='user' OR (source='interaction' AND JSON_CONTAINS_PATH(payload,'one','$.question_group') "
+                    "AND payload->>'$.action' IN ('select','custom','decline','confirm'))) ORDER BY sequence_id LIMIT 1 FOR UPDATE",
                     (value('QUEUE_MAX_WAIT_SECONDS'), cid))
         child = cur.fetchone()
         if child is None:
@@ -40,6 +41,7 @@ def reserve(conversation, parent):
         cur.execute("UPDATE turns SET status='running',native_message_id=%s,origin_turn_id=%s "
                     "WHERE id=%s AND status='queued' AND is_deleted=0",
                     (pending(child['id']), parent['id'], child['id']))
+        child['previous_origin'] = child['origin_turn_id']
         child['origin_turn_id'] = parent['id']
         return child
 
@@ -52,7 +54,7 @@ def acknowledge(conversation, parent, child):
                     (child['id'], child['id'], conversation['id'], parent['id'], pending(child['id'])))
         if cur.rowcount:
             db.event(cur, conversation['id'], 'turn.started', {
-                'source': 'user', 'delivery': 'append', 'origin_turn_id': parent['id'],
+                'source': child['source'], 'delivery': 'append', 'origin_turn_id': parent['id'],
                 **{key: child.get(key) for key in ('queued_at', 'processing_started_at', 'queue_wait_ms',
                                                   'root_turn_id', 'root_queued_at')},
                 'at': child['processing_started_at'],
@@ -63,10 +65,10 @@ def reject_closed(conversation, parent, child):
     """Only a definite native rejection before acceptance can release this claim."""
     with db.tx() as cur:
         turns.assert_running(cur, conversation['id'], parent['id'], conversation['lease'])
-        cur.execute("UPDATE turns SET status='queued',native_message_id=NULL,origin_turn_id=NULL "
+        cur.execute("UPDATE turns SET status='queued',native_message_id=NULL,origin_turn_id=%s "
                     "WHERE id=%s AND conversation_id=%s AND origin_turn_id=%s AND native_message_id=%s "
                     "AND status='running' AND cancel_requested IS NULL AND is_deleted=0",
-                    (child['id'], conversation['id'], parent['id'], pending(child['id'])))
+                    (child.get('previous_origin'), child['id'], conversation['id'], parent['id'], pending(child['id'])))
 
 
 def finish_attached(cur, cid, parent_id, status, failure=None):
@@ -74,7 +76,7 @@ def finish_attached(cur, cid, parent_id, status, failure=None):
     limit = value('QUEUE_OWNER_LIMIT')
     cur.execute("SELECT id,native_message_id,origin_turn_id,root_turn_id,root_queued_at,cancel_requested,"
                 "UNIX_TIMESTAMP(NOW(6))*1000 AS ended_at "
-                "FROM turns FORCE INDEX(ix_turn_inbox) WHERE conversation_id=%s AND source='user' "
+                "FROM turns FORCE INDEX(ix_turn_active) WHERE conversation_id=%s AND source IN ('user','interaction') "
                 "AND status='running' AND is_deleted=0 ORDER BY sequence_id LIMIT %s FOR UPDATE", (cid, limit + 1))
     rows = cur.fetchall()
     if len(rows) > limit + int(any(row['id'] == parent_id for row in rows)):
@@ -124,8 +126,8 @@ def renew_activity(cur, cid, parent_id, owner_id, version):
     """One indexed batch per successful parent heartbeat; no read-time refresh."""
     from .priority_cache import stage_activity
     limit = value('QUEUE_OWNER_LIMIT')
-    cur.execute("SELECT id,origin_turn_id,native_message_id FROM turns FORCE INDEX(ix_turn_inbox) "
-                "WHERE conversation_id=%s AND source='user' AND status='running' AND is_deleted=0 "
+    cur.execute("SELECT id,origin_turn_id,native_message_id FROM turns FORCE INDEX(ix_turn_active) "
+                "WHERE conversation_id=%s AND source IN ('user','interaction') AND status='running' AND is_deleted=0 "
                 "ORDER BY sequence_id LIMIT %s", (cid, limit + 1))
     rows = cur.fetchall()
     if len(rows) > limit:

@@ -20,6 +20,19 @@ class SourcePlanTools(lab.RealMySQL):
     tool = fixture.PostAudioTools.tool
     workspace = fixture.PostAudioTools.workspace
 
+    @research_evidence({'tools.ask_user': 2})
+    def test_parallel_ask_user_publishes_all_questions_once_on_replay(self):
+        from shared import interactions
+        with library_paths.bound(self.folder / 'templates'):
+            tool = self.tool('parallel-cards')
+            item = dict(gate_type='clarify_choice',title='主色',options=[dict(id='a',label='蓝色')])
+            args = dict(item, parallel=[dict(item,title='时间',options=[dict(id='b',label='夜晚')])])
+            first = tool.call('ask_user', args)
+            self.assertEqual(tool.call('ask_user', args), first)
+            self.assertEqual([row['title'] for row in first['cards']], ['主色', '时间'])
+            with db.tx() as cur:
+                self.assertEqual(len(interactions.page(cur, self.cid)['items']), 2)
+
     @research_evidence({'tools.plan_init': 2})
     def test_plan_init_clears_writer_focus_only_after_successful_publication(self):
         from shared.director_context import select_writer

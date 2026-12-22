@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1372,
-  "total_cases": 1433,
+  "new_cases": 1382,
+  "total_cases": 1443,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -69723,7 +69723,7 @@
     },
     {
       "id": "RM-MODEL-TRANSPORT-009",
-      "title": "shadow preserves reservations and opt-in uses raw prior input",
+      "title": "shadow then enabled",
       "origin": "new",
       "source": "isolated SQL, real loopback sockets and native runtime fault injection",
       "selector": "test_shadow_then_enabled",
@@ -69767,7 +69767,7 @@
       "id": "RM-SANDBOX-COMMAND-001",
       "title": "command silent launch retains unknown",
       "origin": "new",
-      "source": "installed SDK subprocess and real loopback command stream with controlled response timing",
+      "source": "isolated MySQL, installed SDK and real HTTP/processes with injected slow response and parent death",
       "selector": "test_command_silent_launch_retains_unknown",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_sandbox_create.py",
@@ -69779,15 +69779,17 @@
         "bounded_resources"
       ],
       "asserts": [
-        "command_dispatch_count",
-        "bounded_child_exit",
-        "original_command_stream",
+        "original_allocation_identity",
+        "no_duplicate_create",
+        "total_deadline",
+        "parent_death_cleanup",
+        "local_client_restoration",
         "process_log_review",
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "OS child, real SDK and loopback Connect stream. No cloud execution or billing claim.",
+      "evidence_scope": "owned SQL and loopback sandbox API; short deadline injection, no paid cloud availability claim",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -69817,7 +69819,7 @@
       "id": "RM-SANDBOX-COMMAND-002",
       "title": "command keepalive does not extend deadline",
       "origin": "new",
-      "source": "installed SDK subprocess and real loopback command stream with controlled response timing",
+      "source": "isolated MySQL, installed SDK and real HTTP/processes with injected slow response and parent death",
       "selector": "test_command_keepalive_does_not_extend_deadline",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_sandbox_create.py",
@@ -69829,15 +69831,17 @@
         "bounded_resources"
       ],
       "asserts": [
-        "command_dispatch_count",
-        "bounded_child_exit",
-        "original_command_stream",
+        "original_allocation_identity",
+        "no_duplicate_create",
+        "total_deadline",
+        "parent_death_cleanup",
+        "local_client_restoration",
         "process_log_review",
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "OS child, real SDK and loopback Connect stream. No cloud execution or billing claim.",
+      "evidence_scope": "owned SQL and loopback sandbox API; short deadline injection, no paid cloud availability claim",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -69867,7 +69871,7 @@
       "id": "RM-SANDBOX-COMMAND-003",
       "title": "command stream receives probe output",
       "origin": "new",
-      "source": "installed SDK subprocess and real loopback command stream with controlled response timing",
+      "source": "isolated MySQL, installed SDK and real HTTP/processes with injected slow response and parent death",
       "selector": "test_command_stream_receives_probe_output",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_sandbox_create.py",
@@ -69879,15 +69883,17 @@
         "bounded_resources"
       ],
       "asserts": [
-        "command_dispatch_count",
-        "bounded_child_exit",
-        "original_command_stream",
+        "original_allocation_identity",
+        "no_duplicate_create",
+        "total_deadline",
+        "parent_death_cleanup",
+        "local_client_restoration",
         "process_log_review",
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "OS child, real SDK and loopback Connect stream. No cloud execution or billing claim.",
+      "evidence_scope": "owned SQL and loopback sandbox API; short deadline injection, no paid cloud availability claim",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -69906,7 +69912,7 @@
       "id": "RM-SANDBOX-COMMAND-004",
       "title": "command background receives start",
       "origin": "new",
-      "source": "installed SDK subprocess and real loopback command stream with controlled response timing",
+      "source": "isolated MySQL, installed SDK and real HTTP/processes with injected slow response and parent death",
       "selector": "test_command_background_receives_start",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_sandbox_create.py",
@@ -69918,15 +69924,17 @@
         "bounded_resources"
       ],
       "asserts": [
-        "command_dispatch_count",
-        "bounded_child_exit",
-        "original_command_stream",
+        "original_allocation_identity",
+        "no_duplicate_create",
+        "total_deadline",
+        "parent_death_cleanup",
+        "local_client_restoration",
         "process_log_review",
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "OS child, real SDK and loopback Connect stream. No cloud execution or billing claim.",
+      "evidence_scope": "owned SQL and loopback sandbox API; short deadline injection, no paid cloud availability claim",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -69945,7 +69953,7 @@
       "id": "RM-SANDBOX-COMMAND-005",
       "title": "command expired never dispatches",
       "origin": "new",
-      "source": "installed SDK subprocess and real loopback command stream with controlled response timing",
+      "source": "isolated MySQL, installed SDK and real HTTP/processes with injected slow response and parent death",
       "selector": "test_command_expired_never_dispatches",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_sandbox_create.py",
@@ -69957,15 +69965,17 @@
         "bounded_resources"
       ],
       "asserts": [
-        "command_dispatch_count",
-        "bounded_child_exit",
-        "original_command_stream",
+        "original_allocation_identity",
+        "no_duplicate_create",
+        "total_deadline",
+        "parent_death_cleanup",
+        "local_client_restoration",
         "process_log_review",
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "OS child, real SDK and loopback Connect stream. No cloud execution or billing claim.",
+      "evidence_scope": "owned SQL and loopback sandbox API; short deadline injection, no paid cloud availability claim",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -69982,9 +69992,9 @@
     },
     {
       "id": "RM-SANDBOX-COMMAND-006",
-      "title": "explicit command refusals and dependency exit preserve causes",
+      "title": "command explicit errors",
       "origin": "new",
-      "source": "installed SDK subprocess and real loopback command stream with controlled response timing",
+      "source": "isolated MySQL, installed SDK and real HTTP/processes with injected slow response and parent death",
       "selector": "test_command_explicit_errors",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_sandbox_create.py",
@@ -69996,15 +70006,17 @@
         "bounded_resources"
       ],
       "asserts": [
-        "command_dispatch_count",
-        "bounded_child_exit",
-        "original_command_stream",
+        "original_allocation_identity",
+        "no_duplicate_create",
+        "total_deadline",
+        "parent_death_cleanup",
+        "local_client_restoration",
         "process_log_review",
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "OS child, real SDK and loopback Connect stream. No cloud execution or billing claim.",
+      "evidence_scope": "owned SQL and loopback sandbox API; short deadline injection, no paid cloud availability claim",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -70052,6 +70064,448 @@
             }
           }
         ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-EXTERNAL-RECONCILIATION-022",
+      "title": "foreign cancel cannot override unknown deadline",
+      "origin": "new",
+      "source": "owned MySQL, concurrent connections and real subprocesses with injected deadlines/receipts",
+      "selector": "test_foreign_cancel_cannot_override_unknown_deadline",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_external_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "reconciliation",
+        "admission",
+        "deletion",
+        "schema",
+        "lease"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "bounded_query_and_claim",
+        "deadline_release_only",
+        "no_paid_replay",
+        "late_receipt_fence",
+        "audit_evidence",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim",
+      "suite_args": [
+        "--ledger-only"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-EXTERNAL-RECONCILIATION-023",
+      "title": "lookup distinguishes missing status and identity from conflict",
+      "origin": "new",
+      "source": "owned MySQL, concurrent connections and real subprocesses with injected deadlines/receipts",
+      "selector": "test_lookup_distinguishes_missing_status_and_identity_from_conflict",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_external_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "reconciliation",
+        "admission",
+        "deletion",
+        "schema",
+        "lease"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "bounded_query_and_claim",
+        "deadline_release_only",
+        "no_paid_replay",
+        "late_receipt_fence",
+        "audit_evidence",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim",
+      "suite_args": [
+        "--ledger-only"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-EXTERNAL-RECONCILIATION-024",
+      "title": "reconciliation preserves terminal code for every resource",
+      "origin": "new",
+      "source": "owned MySQL, concurrent connections and real subprocesses with injected deadlines/receipts",
+      "selector": "test_reconciliation_preserves_terminal_code_for_every_resource",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_external_reconciliation.py",
+      "impacts": [
+        "mysql",
+        "provider",
+        "reconciliation",
+        "admission",
+        "deletion",
+        "schema",
+        "lease"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "bounded_query_and_claim",
+        "deadline_release_only",
+        "no_paid_replay",
+        "late_receipt_fence",
+        "audit_evidence",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned SQL deadlines advanced for fast expiry tests; real SQL locks and processes; controlled upstream responses, no paid cloud availability claim",
+      "suite_args": [
+        "--ledger-only"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-DIRECTOR-INBOX-SQL-016",
+      "title": "group reply appends once and closed restores card origin",
+      "origin": "new",
+      "source": "owned MySQL and pinned native session inbox; loopback model",
+      "selector": "test_group_reply_appends_once_and_closed_restores_card_origin",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_inbox.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "lease",
+        "admission",
+        "director_handoff",
+        "user_visible"
+      ],
+      "asserts": [
+        "immediate_native_append",
+        "message_identity",
+        "lease_cancel_recovery",
+        "bounded_resources",
+        "no_automatic_replay",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-DIRECTOR-INBOX-FLOW-008",
+      "title": "parallel card reply reaches busy native session before parent finishes",
+      "origin": "new",
+      "source": "owned MySQL and pinned native session inbox; loopback model",
+      "selector": "test_parallel_card_reply_reaches_busy_native_session_before_parent_finishes",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_director_inbox_flow.py",
+      "impacts": [
+        "mysql",
+        "director_scheduler",
+        "lease",
+        "admission",
+        "director_handoff",
+        "user_visible"
+      ],
+      "asserts": [
+        "immediate_native_append",
+        "message_identity",
+        "lease_cancel_recovery",
+        "bounded_resources",
+        "no_automatic_replay",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "real SQL/native/tool bridge with loopback model and owned store; injected faults; no paid cloud calls",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V4-INTERACTION-020",
+      "title": "parallel atomic rejection and refresh ownership",
+      "origin": "new",
+      "source": "Interactions",
+      "selector": "test_parallel_atomic_rejection_and_refresh_ownership",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_interactions.py",
+      "impacts": [
+        "v4",
+        "api",
+        "mysql",
+        "user_visible",
+        "lease",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V4-INTERACTION-021",
+      "title": "parallel reverse replies and racing final receipt",
+      "origin": "new",
+      "source": "Interactions",
+      "selector": "test_parallel_reverse_replies_and_racing_final_receipt",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_interactions.py",
+      "impacts": [
+        "v4",
+        "api",
+        "mysql",
+        "user_visible",
+        "lease",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-NEXT-PLAN-TOOLS-008",
+      "title": "parallel ask user publishes all questions once on replay",
+      "origin": "new",
+      "source": "SourcePlanTools",
+      "selector": "test_parallel_ask_user_publishes_all_questions_once_on_replay",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_source_plan_tools.py",
+      "impacts": [
+        "next_generation",
+        "media_scheduler",
+        "approval",
+        "provider",
+        "plan",
+        "storage",
+        "source_todos"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-VIDEO-REVIEW-033",
+      "title": "actual https finish error blocks partial and replay",
+      "origin": "new",
+      "source": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery",
+      "selector": "test_actual_https_finish_error_blocks_partial_and_replay",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_video_review_requests.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract",
+        "video_review",
+        "discovery",
+        "mysql",
+        "provider",
+        "admission"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL and actual HTTPS, FFmpeg and processes; original review request, cancellation, unknown and completed receipt recovery; no cloud availability claim",
+      "suite_args": [
+        "VideoReviewRequests"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-WRITER-TOOLS-008",
+      "title": "whole video duration revision survives cold read",
+      "origin": "new",
+      "source": "WriterTools",
+      "selector": "test_whole_video_duration_revision_survives_cold_read",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_scriptwriter_tools.py",
+      "impacts": [
+        "source_todos",
+        "writer",
+        "tool_routing",
+        "settings",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "WriterTools",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

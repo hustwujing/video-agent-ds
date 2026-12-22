@@ -126,6 +126,32 @@ class InboxSQL(lab.RealMySQL):
             with db.tx() as cur: turns.assert_running(cur, conversation['id'], tid, conversation['lease'])
         turns.finish(conversation, turn)
 
+    def test_group_reply_appends_once_and_closed_restores_card_origin(self):
+        from shared import director_inbox as inbox
+        conversation, parent = self.fixture()
+        cid = conversation['id']
+        original = db.ident()
+        with db.tx() as cur:
+            refresh = db.enqueue(cur, cid, 'interaction:refresh', 'interaction',
+                dict(origin_turn_id=parent['id'], question_group=original, action='refresh'))
+            reply = db.enqueue(cur, cid, 'interaction:reply', 'interaction',
+                dict(origin_turn_id=parent['id'], question_group=original, action='select', group_complete=False))
+        child = inbox.reserve(conversation, parent)
+        self.assertEqual(child['id'], reply)
+        self.assertIn('整组尚未收齐', turns.input_text(child))
+        inbox.reject_closed(conversation, parent, child)
+        self.assertEqual(self.states(cid)[reply]['origin_turn_id'], parent['id'])
+        child = inbox.reserve(conversation, parent)
+        inbox.acknowledge(conversation, parent, child)
+        with db.tx() as cur:
+            turns.assert_running(cur, cid, reply, conversation['lease'])
+        self.assertIsNone(inbox.reserve(conversation, parent))
+        turns.finish(conversation, parent)
+        self.assertEqual(self.states(cid)[reply]['status'], 'completed')
+        self.assertEqual(self.states(cid)[refresh]['status'], 'queued')
+        with db.tx() as cur:
+            self.assertEqual(turns.cancel(cur, cid, refresh), 'cancelled')
+
     def test_media_callback_waits_while_user_messages_append_in_arrival_order(self):
         from shared import director_inbox as inbox
         conversation, turn = self.fixture(); cid = conversation['id']

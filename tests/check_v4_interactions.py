@@ -38,6 +38,59 @@ class Interactions(unittest.TestCase):
                 'request_id': request or db.ident(), 'revision': card['revision'],
                 'action': 'select', 'selected_ids': ['a'], **extra})
 
+    def parallel(self, actor, titles=('选景', '选色')):
+        specs = [({'gate_type':'clarify_choice', 'title':title, 'allow_refresh':True,
+                   'options':[dict(id='a', label='如果不满意可以跳过')]}, {}, db.fingerprint({}))
+                 for title in titles]
+        with db.tx() as cur:
+            return interactions.create_group(cur, actor[0], actor[2], actor[3], specs)
+
+    def test_parallel_reverse_replies_and_racing_final_receipt(self):
+        from api.history import window
+        actor = self.actor()
+        first, second = self.parallel(actor)
+        self.assertEqual(self.parallel(actor), [first, second])
+        with db.tx() as cur:
+            cur.execute("EXPLAIN SELECT gate_id,revision FROM interaction_gates FORCE INDEX(idx_interaction_active) "
+                        "WHERE conversation_id=%s AND state IN ('pending','refreshing') AND is_deleted=0 "
+                        "ORDER BY state,id LIMIT 5", (actor[0],))
+            self.assertEqual(cur.fetchone()['key'], 'idx_interaction_active')
+            cur.execute("EXPLAIN SELECT gate_id,state FROM interaction_gates FORCE INDEX(uk_interaction_gate) "
+                        "WHERE gate_id IN %s AND conversation_id=%s AND is_deleted=0 LIMIT 4",
+                        ((first['id'],second['id']), actor[0]))
+            self.assertEqual(cur.fetchone()['key'], 'uk_interaction_gate')
+        self.assertEqual(len(window(actor[0], actor[1], tail=True)['state']['interactions']), 2)
+        with self.assertRaisesRegex(ValueError, '独立问题'):
+            self.create(actor)
+        self.decide(actor, second)
+        request = db.ident()
+        barrier = Barrier(2)
+        def click(_):
+            barrier.wait(timeout=10)
+            return self.decide(actor, first, request)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(click, range(2)))
+        self.assertEqual(results[0], results[1])
+        with db.tx() as cur:
+            cur.execute("SELECT payload FROM turns WHERE conversation_id=%s AND source='interaction' ORDER BY sequence_id LIMIT 4", (actor[0],))
+            values = [db.decode(item['payload']) for item in cur.fetchall()]
+        self.assertEqual([item['group_complete'] for item in values], [False, True])
+        self.assertEqual([item['id'] for item in values], [second['id'], first['id']])
+        self.assertEqual(values[0]['action'], 'select')
+
+    def test_parallel_atomic_rejection_and_refresh_ownership(self):
+        actor = self.actor()
+        with self.assertRaisesRegex(ValueError, '重复'):
+            self.parallel(actor, ('重复', '重复'))
+        cards = self.parallel(actor)
+        responses = [self.decide(actor, card, action='refresh', selected_ids=[]) for card in cards]
+        with db.tx() as cur:
+            interactions.finish_refresh_turn(cur, actor[0], responses[1]['turn_id'], 'cancelled')
+            self.assertEqual(interactions._read(cur, actor[0], cards[1]['id'])['state'], 'cancelled')
+            self.assertEqual(interactions._read(cur, actor[0], cards[0]['id'])['state'], 'refreshing')
+            interactions.invalidate(cur, actor[0])
+            self.assertFalse(interactions._active(cur, actor[0]))
+
     def test_duplicate_click_has_one_continuation_and_conflict_is_visible(self):
         actor = self.actor(); card = self.create(actor); request = db.ident()
         first = self.decide(actor, card, request)
