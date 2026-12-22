@@ -80,3 +80,9 @@ against the remote reference. Only after SQL reports done does it perform the re
 The manifest requires exactly one stored_file_missing HTTP 404 for each owned job, scoped to
 the original or browser probe. An unexpected object, error code, job, count or phase still fails.
 The 8c94d02 selected run's two undeclared errors remain failed in the original record.
+
+## Full archive diagnostics
+
+A full public GET requires HTTP 200. The runner validates the committed size against the configured ZIP budget before opening the connection. It reads sequentially with the original 1,800 second deadline, up to the expected length plus one overflow byte. On overflow the observed count includes only that sentinel. Short reads and overflow report expected and observed byte counts. A SHA-256 mismatch is reported separately only after exact length verification. The initial download, package bytes and browser receipt use the same length-first comparison. Diagnostics omit signed URLs, cookies, contents and full digests.
+
+An independent range read can establish the present integrity of an original object. It cannot reconstruct the earlier GET or satisfy the full GET, process evidence and cleanup checks. Keep the original failure and fixture. Exercise the loopback HTTP regression in `tests/test_material_export_journal.py` before deploying this CLI-only change. There are no changes to application requests, database, Redis, workers, ingress or service capacity.

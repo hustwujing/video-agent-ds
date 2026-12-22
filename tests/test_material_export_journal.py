@@ -1,5 +1,6 @@
 """Local files, serial HTTP and kernel limits only; no SQL or cloud."""
 from contextlib import contextmanager
+import hashlib
 import io
 import json
 import os
@@ -115,6 +116,46 @@ class ExportJournal(unittest.TestCase):
                         export_base()
             finally:
                 server.shutdown()
+
+    def test_public_archive_distinguishes_short_excess_corruption_and_partial_status(self):
+        from run_real_material_exports import verify_public_archive
+        seen = []
+        remote = {'size': 4, 'sha256': hashlib.sha256(b'good').hexdigest()}
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                seen.append(self.headers.get('Cookie'))
+                self.send_response(status)
+                self.send_header('Content-Length', str(max(4, len(payload))))
+                self.end_headers()
+                self.wfile.write(payload)
+
+        with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                url = f'http://127.0.0.1:{server.server_port}/?secret=private'
+                for size in (-2, True, 2**42):
+                    with self.assertRaisesRegex(ValueError, 'before download'):
+                        verify_public_archive(url, dict(remote, size=size))
+                for status, payload, reason in (
+                    (200, b'go', 'short read, expected_bytes=4 actual_bytes=2'),
+                    (200, b'goodlong', 'excess bytes, expected_bytes=4 actual_bytes=5'),
+                    (200, b'bad!', 'SHA-256 mismatch at equal length, bytes=4'),
+                    (206, b'good', 'unexpected HTTP 206'),
+                ):
+                    with self.assertRaisesRegex(AssertionError, reason) as caught:
+                        verify_public_archive(url, remote)
+                    self.assertNotIn('private', str(caught.exception))
+                status, payload = 200, b'good'
+                self.assertEqual(verify_public_archive(url, remote), 4)
+                self.assertEqual(seen, [None] * 5)
+            finally:
+                server.shutdown()
+                thread.join(2)
 
     def test_total_http_deadline_stops_trickled_headers_and_body_without_retry(self):
         for phase in ('headers','body'):

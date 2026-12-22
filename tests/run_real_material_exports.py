@@ -36,6 +36,35 @@ def export_base():
     return base
 
 
+def verify_bytes(stage, reference, count, sha256):
+    expected = reference['size']
+    if type(expected) is not int or expected < 0 or type(count) is not int or count < 0:
+        raise ValueError(f'{stage}: invalid byte count')
+    if count != expected:
+        reason = 'short read' if count < expected else 'excess bytes'
+        raise AssertionError(f'{stage}: {reason}, expected_bytes={expected} actual_bytes={count}')
+    if sha256 != reference['sha256']:
+        raise AssertionError(f'{stage}: SHA-256 mismatch at equal length, bytes={count}')
+
+
+def verify_public_archive(url, remote):
+    expected = remote['size']
+    if type(expected) is not int or not 0 < expected <= value('LIBRARY_EXPORT_MAX_BYTES') + 512 * 1024**2:
+        raise ValueError('BOSS full GET: invalid archive size before download')
+    digest = hashlib.sha256()
+    count = 0
+    with http_deadline(1800), urllib.request.urlopen(url, timeout=60) as response:
+        if response.status != 200:
+            raise AssertionError(f'BOSS full GET: unexpected HTTP {response.status}')
+        while block := response.read(min(1024**2, expected - count + 1)):
+            count += len(block)
+            if count > expected:
+                break  # One overflow sentinel, no unbounded reads.
+            digest.update(block)
+    verify_bytes('BOSS full GET', remote, count, digest.hexdigest())
+    return count
+
+
 def check_delivery(client,uid,key,probe):
     deadline=time.monotonic()+3900
     while time.monotonic()<deadline:
@@ -79,12 +108,7 @@ def check_delivery(client,uid,key,probe):
     url=detail['download_url'];assert url.startswith(boss_public_origin()+'/')
     # A fresh unauthenticated client independently reads every BOSS byte. Never
     # forward the application session cookie or store signed URLs in reports.
-    digest=hashlib.sha256();count=0;started=time.monotonic()
-    with http_deadline(1800),urllib.request.urlopen(url,timeout=60) as response:
-        while block:=response.read(1024**2):
-            count+=len(block);digest.update(block)
-            if count>remote['size'] or time.monotonic()-started>1800:raise RuntimeError('BOSS acceptance exceeds bound')
-    assert count==remote['size'] and digest.hexdigest()==remote['sha256']
+    count = verify_public_archive(url, remote)
     return {'boss_full_sha256_verified':True,'host_copy_removed':True,'old_link_status':302,'head_redirect_verified':True,'new_link_direct':True,'bytes':count}
 
 
@@ -159,7 +183,8 @@ def _run(scope, output, journal, evidence):
                 if size>limit or time.monotonic()-started>1800:raise RuntimeError('Acceptance download budget exceeded')
                 sha.update(block);file.write(block)
         # Compare delivered bytes to the task's committed immutable object hash.
-        owned=exports.get(uid,job_key);ref=db.decode(owned['result_ref']);assert ref['size']==size and ref['sha256']==sha.hexdigest()
+        owned=exports.get(uid,job_key);ref=db.decode(owned['result_ref'])
+        verify_bytes('Initial archive GET', ref, size, sha.hexdigest())
         expected_count=owned['total'];expected_kinds=set();seen=set();entries=[]
         with zipfile.ZipFile(archive_path) as archive:
             assert len(archive.infolist())==expected_count+1
@@ -190,7 +215,7 @@ def _run(scope, output, journal, evidence):
                             length+=len(block)
                             if length>original['size']:raise ValueError('Archive member exceeds original immutable size')
                             digest.update(block)
-                    assert digest.hexdigest()==original['sha256'] and length==original['size']
+                    verify_bytes('Archive member', original, length, digest.hexdigest())
                 if first+64<len(entries):time.sleep(value('LIBRARY_EXPORT_BATCH_PAUSE_MS')/1000)
             assert expected_kinds=={'blueprint','character','squad','shared'}
         _,history=client.call('GET','/api/library/exports?page_size=1');assert history['items'][0]['id']==job_key and history['items'][0]['status']=='completed'
@@ -218,7 +243,7 @@ def _run(scope, output, journal, evidence):
             if browser['job_id']!=browser_key:raise ValueError('Browser stdout differs from original durable receipt')
             browser_job=exports.get(uid,browser_key)
             browser_ref=db.decode(browser_job['result_ref'])
-            assert browser_ref['size']==browser['size'] and browser_ref['sha256']==browser['sha256']
+            verify_bytes('Browser download', browser_ref, browser['size'], browser['sha256'])
             report['live_browser']=browser
             report['browser_delivery']=evidence.call('verify_browser_boss_delivery',
                 lambda:check_delivery(client,uid,browser_key,'browser_host_copy_removed'),
