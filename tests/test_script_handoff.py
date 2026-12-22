@@ -69,6 +69,24 @@ class Handoff(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '连续切分'):
             handoff.bind_script_references(self.raw, self.script)
 
+    def test_approved_script_uses_one_compact_contract_and_freezes_it_on_reply(self):
+        generic = (Path(__file__).resolve().parents[1] / 'experiments/video-agent/prompts/storyboard_director.md').read_text()
+        session = {'context_bundle': {}, 'clarification_limit': 2, 'profile_text': '无旁白'}
+        create = {'action': 'create', 'brief': '转分镜'}
+        free = storyboard.prepare_messages(session, create, generic)[0]['content']
+        self.assertIn(generic, free)
+        session['_script_snapshot'] = {'artifact': self.script}
+        first = storyboard.prepare_messages(session, create, generic)
+        system = first[0]['content']
+        self.assertNotIn('实际要说出口的简洁台词', system)
+        self.assertLess(len(system.encode()), len(generic.encode()))
+        for required in ('无旁白', 'source_scene_ids', 'dialogue_refs', 'raw_prompt', 'beats',
+                         'blocking', 'generation_capabilities', 'input-required', 'completed', 'staging_bible'):
+            self.assertIn(required, system)
+        session.update(messages=first, profile_text='新偏好')
+        follow = storyboard.prepare_messages(session, {'action': 'reply', 'answers': {'q1': '同意'}}, generic)
+        self.assertEqual(follow[0]['content'], system)
+
     def test_normalization_and_context_do_not_accept_private_authority(self):
         snapshot = {'artifact': self.script, 'production': {'_material_refs': [], 'generation_settings': settings()['video']},
                     'script_task_id': 'a'*32, 'script_version': 1, 'content_sha256': 'b'*64, 'conversation_id': 'c'*32}

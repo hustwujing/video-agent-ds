@@ -77,3 +77,13 @@
 ### 分镜参考图兼容发布
 
 创建时按顺序接受最多四张图，每项只填 `asset_id` 或 `path`，分别来自 asset_list 的 id 和 workspace_list 的 path。每张须为非空图片且不超过 8 MiB。错误项按从零开始的下标定位。发布前验证混合来源、跨会话拒绝和非法字段在调用前被拒绝。按部署清单备份配置、核查任务并逐台排空和重启 DSH Worker，核对声明与日志。无需迁移表或重建索引。回滚时恢复前一版本的声明、提示与校验代码并依次重启，不重放已有任务。
+
+## 已确认剧本的分镜指令及截断诊断
+
+原编剧交接在普通分镜范例之后追加引用规则，示例要求填写台词原文，交接规则却要求台词数组为空。新建且持有宿主冻结剧本快照的分镜只加载交接指令，按引用填充原文，保留时长、镜头上限、声画与站位要求。普通分镜继续使用原手册。已持久化的消息继续随原会话使用。用户的创作偏好仍独立注入。脚本来源、动作与对白完整性、创作确认和实际方案绑定均由原校验器判定。
+
+编剧和分镜 Chat 的 JSON、SSE 终态失败日志增加 finish_reason 与实际请求声明的 max_output_tokens。仅采集已读取帧或同次 JSON 中的非负有界整数 completion_tokens 和 completion_tokens_details.reasoning_tokens，分别记作 output_tokens 和 reasoning_tokens。流式诊断同时记录 stream_events 和 visible_bytes。终态后不继续拉取用量，字段缺失代表没有证据。HTTP 200 且 length 保持原请求 completed、业务失败、禁止自动重发。
+
+通过 test_script_handoff、test_v6_storyboard_transport、test_child_stream_socket、check_script_handoff 和相邻编剧、分镜工具套件验证。线上以独立的 RM-V6-LIVE-WRITER_STORYBOARD-001 检查从原稿确认到方案绑定的工具与过程证据。单次成功不能证明上游不再截断。
+
+影响 DSH Worker 和分镜协议子进程。每次新增固定数量的计数，无新查询、外部请求、线程、租约、表或配置变化。请求字节、任务预算、响应字节、并发准入和取消路径不变。发布前核对有效任务和请求账本，备份配置和变更文件，检查数据库兼容与 Nginx。全部导演实例统一更新，核验实例配置、服务、原操作及清理。回滚同步恢复原指令与传输模块并重启相同实例，保留原请求身份，不重放任务。

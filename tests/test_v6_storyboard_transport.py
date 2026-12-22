@@ -14,7 +14,7 @@ from v6_boundary_hooks import socket_evidence
 
 
 class StoryboardTransport(unittest.TestCase):
-    def call(self, client, check=None):
+    def call(self, client, check=None, *, role='storyboard'):
         configuration = ('test-model', urlsplit('https://model.invalid/v1/chat/completions'), 'private-test-key')
         with patch.object(transport, 'HTTPSConnection', return_value=client), \
                 patch.object(transport, 'interruptible', return_value=nullcontext([None])), \
@@ -23,7 +23,7 @@ class StoryboardTransport(unittest.TestCase):
             self.finish = finish
             self.observation = {}
             return transport.complete([{'role': 'user', 'content': 'fixture'}], request_id='1' * 32,
-                                      configuration=configuration, check=check, observation=self.observation)
+                                      configuration=configuration, check=check, observation=self.observation, role=role)
 
     def response(self, status=200, reason='stop'):
         response = Mock(status=status)
@@ -81,6 +81,35 @@ class StoryboardTransport(unittest.TestCase):
         self.assertEqual(error.exception.failure.side_effect_state, 'completed')
         self.assertEqual(self.finish.call_args.args[1], 'completed')
         self.assertEqual(client.request.call_count, 1)
+
+    def test_terminal_diagnostics_distinguish_requested_budget_and_reported_usage(self):
+        for role in ('storyboard', 'script_writer'):
+            for streaming, reason in ((True, 'length'), (False, 'content_filter')):
+                client = self.response()
+                response = client.getresponse.return_value
+                key = 'delta' if streaming else 'message'
+                body = json.dumps({'choices': [{'index': 0, 'finish_reason': reason,
+                    key: {'content': '中', 'reasoning_content': 'PRIVATE'}}],
+                    'usage': {'completion_tokens': 201, 'prompt_tokens': True,
+                              'completion_tokens_details': {'reasoning_tokens': 199}}}).encode()
+                if streaming:
+                    response.getheader.return_value = 'text/event-stream'
+                    body = b'data: ' + body + b'\n\n'
+                response.read1.side_effect = [body, b'']
+                with self.subTest(role=role, streaming=streaming), patch.object(transport, 'report') as emit:
+                    with self.assertRaises(OperationError):
+                        self.call(client, role=role)
+                    self.assertEqual(client.request.call_count, 1)
+                    self.assertEqual(self.finish.call_args.args[1], 'completed')
+                    evidence = emit.call_args.kwargs['diagnostic']
+                    self.assertEqual(evidence['finish_reason'], reason)
+                    self.assertEqual(evidence['max_output_tokens'], json.loads(client.request.call_args.kwargs['body'])['max_tokens'])
+                    self.assertEqual(evidence['output_tokens'], 201)
+                    self.assertEqual(evidence['reasoning_tokens'], 199)
+                    self.assertNotIn('prompt_tokens', evidence)
+                    self.assertNotIn('PRIVATE', str(evidence))
+                    if streaming:
+                        self.assertEqual((evidence['stream_events'], evidence['visible_bytes']), (1, 3))
 
     def test_success_records_original_identity_and_only_returns_visible_content(self):
         client = self.response()

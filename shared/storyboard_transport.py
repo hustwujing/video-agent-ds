@@ -13,7 +13,7 @@ from time import monotonic
 from urllib.parse import urlsplit
 
 from . import director_model_requests as ledger
-from .agent_stream import ChatStream
+from .agent_stream import ChatStream, reported_usage
 from .errors import OperationError
 from .runtime_config import value
 from .settings import DATA
@@ -95,17 +95,22 @@ def settings(*, role='storyboard', model=None):
 
 def request_payload(model, messages, *, role='storyboard'):
     """Use identical wire bytes for admission and the single actual POST."""
+    return _encode_request(model, messages, role)[0]
+
+
+def _encode_request(model, messages, role):
     prefix, _, _, _ = role_options(role)
+    ceiling = value(prefix + '_OUTPUT_TOKENS')
     return json.dumps({'model': model, 'messages': messages, 'stream': bool(value('CHILD_MODEL_STREAM_ENABLED')),
                        'response_format': {'type': 'json_object'},
-                       'max_tokens': value(prefix + '_OUTPUT_TOKENS')}, ensure_ascii=False).encode()
+                       'max_tokens': ceiling}, ensure_ascii=False).encode(), ceiling
 
 
 def complete(messages, *, request_id, configuration, check=None, observation=None, role='storyboard', progress=None):
     """Caller has reserved both task and global budgets. Never retry this call."""
     prefix, code_prefix, label, failure = role_options(role)
     model, endpoint, key = configuration
-    payload = request_payload(model, messages, role=role)
+    payload, ceiling = _encode_request(model, messages, role)
     maximum = value(prefix + '_INPUT_BYTES')
     if len(payload) > maximum:
         ledger.finish(request_id, 'rejected', code_prefix + '_input_limit')
@@ -184,6 +189,9 @@ def complete(messages, *, request_id, configuration, check=None, observation=Non
                         finally:
                             if stream.finish_reason is not None:
                                 outcome = 'completed'
+                                probe.shape.update(finish_reason=stream.finish_reason,
+                                    max_output_tokens=ceiling,
+                                    visible_bytes=len(stream.output), stream_events=stream.events, **stream.usage)
                         if progress and stream.output:
                             progress(len(stream.output))
                         if stream.finish_reason is not None:
@@ -206,6 +214,8 @@ def complete(messages, *, request_id, configuration, check=None, observation=Non
                 if reason not in {'stop', 'length', 'content_filter'}:
                     raise ValueError('missing terminal finish_reason')
                 outcome = 'completed'
+                probe.shape.update(finish_reason=reason, max_output_tokens=ceiling,
+                                   **reported_usage(result.get('usage')))
                 if reason != 'stop':
                     code = code_prefix + '_output_incomplete'
                     raise failure(code, f'{label}模型已结束但方案不完整：finish_reason={reason}；原请求 {request_id}',

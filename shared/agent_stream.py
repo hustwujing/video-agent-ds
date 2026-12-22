@@ -2,6 +2,20 @@
 import json
 
 
+def reported_usage(usage):
+    """Counts explicitly reported in a Chat response, never inferred from bytes."""
+    if not isinstance(usage, dict):
+        return {}
+    counts = {}
+    details = usage.get('completion_tokens_details')
+    for key, source, name in (('output_tokens', usage, 'completion_tokens'),
+                              ('reasoning_tokens', details, 'reasoning_tokens')):
+        count = source.get(name) if isinstance(source, dict) else None
+        if type(count) is int and 0 <= count <= 2**31:
+            counts[key] = count
+    return counts
+
+
 class ChatStream:
     def __init__(self, *, maximum_event_bytes, maximum_events, maximum_output_bytes):
         self.maximum_event_bytes = maximum_event_bytes
@@ -11,6 +25,7 @@ class ChatStream:
         self.data = bytearray()
         self.output = bytearray()
         self.events = 0
+        self.usage = {}
         self.finish_reason = None
 
     def feed(self, chunk):
@@ -48,6 +63,8 @@ class ChatStream:
         data = json.loads(raw)
         if not isinstance(data, dict) or data.get('error'):
             raise ValueError('child_stream_error_event')
+        if 'usage' in data:
+            self.usage.update(reported_usage(data['usage']))
         choices = data.get('choices')
         if choices == [] and isinstance(data.get('usage'), dict):
             return

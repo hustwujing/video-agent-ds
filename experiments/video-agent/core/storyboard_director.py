@@ -87,7 +87,7 @@ def prepare_messages(session: dict, operation: dict, system_prompt: str) -> list
         instruction += " 已达到反问上限，请使用已声明的合理默认值完成方案；不能完成时明确说明缺口。"
     if session.get('_script_snapshot'):
         from .script_handoff import DIRECTOR_HANDOFF
-        system_prompt += '\n' + DIRECTOR_HANDOFF
+        system_prompt = DIRECTOR_HANDOFF
     if session.get('profile_text') is not None:
         profile_text = session['profile_text']
         if not isinstance(profile_text, str) or len(profile_text.encode()) > 262144:
