@@ -40,3 +40,9 @@
 - 沙箱平台单次 SDK 请求另受 `SANDBOX_PROVIDER_REQUEST_TIMEOUT_SECONDS` 约束。删除失败时任务进入原有清理队列，按 `SANDBOX_CLEANUP_RETRY_SECONDS` 重试，不允许旧沙箱和新沙箱同时执行。
 
 最终结构由停写入口 `scripts/migrate_final_protocol.py` 一次安装；不再保留单独的沙箱兼容迁移。发布前必须确认 provider／sandbox 在途状态并完整备份，新库校验通过后才切换应用配置。
+
+### 透明图回读验收
+
+三种沙箱 Agent 使用统一说明。透明边距逐像素验证 alpha 为零，非零残点必须拦截。实际可见颜色只检查 alpha 大于零的像素。清除隐藏 RGB 需有明确要求。沙箱到 Media Worker 仅新增固定数值指标，沿用原日志大小和频次限制，无新增依赖、SQL、缓存、请求或授权。发布与回退同步 runner.py 和 shared/sandbox_issues.py，核对新沙箱载入版本。核验 test_sandbox_issues、test_sandbox_security 和 test_v6_sandbox_tool_events，确认不在公开消息输出私有探测值。
+
+新建任务的工具属性按五个必填字段在先的顺序声明，导演策略与恢复输入共用交付字段示例。发布后核对所有导演实例与 check_sandbox_submission_contract，覆盖缺项、正文与文件结果及部分修改。工具序列化总量仍限制为 24 KiB，不改变输入校验、任务参数或计费边界。旧检查点使用当轮交接说明，新建任务不接受默认交付名。

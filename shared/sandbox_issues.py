@@ -226,7 +226,8 @@ METRICS = frozenset({
     'video_start_seconds', 'video_duration_seconds', 'audio_start_seconds',
     'sample_rate', 'audio_sample_rate', 'audio_rms', 'frequency_hz', 'audio_frequency_hz',
     'pixel_value', 'box_bounds_outside_not_white', 'box_bounds_inside_white',
-    'alpha', 'nonzero_alpha_pixels', 'foreground_pixels', 'margin',
+    'alpha', 'nonzero_alpha_pixels', 'zero_alpha_pixels', 'rgb_alpha_zero_count',
+    'hidden_rgb_pixels', 'foreground_pixels', 'margin',
 })
 _TAG_VALUES = {
     'color_range': frozenset({'tv', 'pc'}),

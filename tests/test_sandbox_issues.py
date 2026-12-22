@@ -49,6 +49,8 @@ class PythonIssueBoundary(unittest.TestCase):
         for metric, expected, actual in (
                 ('duration_sec','4','7.917'), ('decoded_video_frames','48','95'),
                 ('audio_sample_rate','48000','44100'), ('pixel_format','yuv420p','nv12'),
+                ('rgb_alpha_zero_count','0','1680'), ('hidden_rgb_pixels','0','123'),
+                ('zero_alpha_pixels','1680','1679'), ('nonzero_alpha_pixels','0','1'),
                 ('video_codec','h264','hevc'), ('audio_codec','aac','opus'), ('color_range','tv','missing')):
             tail = f'AssertionError: {metric}: expected={expected} actual={actual}'
             issue = sandbox_issues.diagnostic(dict(base,stderr_tail='private text\n'+tail))

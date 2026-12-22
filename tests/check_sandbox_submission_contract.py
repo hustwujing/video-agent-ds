@@ -50,11 +50,14 @@ class SandboxSubmissionContract(RealMySQL):
             from tools import validate
             required = ('title', 'instruction', 'input_mode', 'result_mode', 'expected_artifacts')
             self.assertEqual(declaration['inputSchema']['required'], list(required))
+            self.assertEqual(list(declaration['inputSchema']['properties'])[:len(required)], list(required))
             for surface, prompt in (('tool', declaration['description']), ('system', director_policy()),
                                     ('resume', director_input('继续')), ('context', describe({}, {})['contract'])):
                 with self.subTest(surface=surface):
                     self.assertIn('、'.join(required), prompt)
                     self.assertIn('任务标题', prompt)
+                    self.assertIn('"result_mode":"files","expected_artifacts":["文件名.ext"]', prompt)
+                    self.assertIn('text 传 []', prompt)
             self.assertEqual(BY_NAME['update_sandbox_task']['required'], ['job_id', 'instruction'])
             complete = {**base, 'result_mode': 'text', 'expected_artifacts': []}
             for field in required:

@@ -6,7 +6,9 @@ VERSION = 2
 SOURCES = {'workspace', 'asset', 'material'}
 SUBMISSION_FIELDS = ('title', 'instruction', 'input_mode', 'result_mode', 'expected_artifacts')
 SUBMISSION_GUIDE = ('新建 run_sandbox_task 必传 ' + '、'.join(SUBMISSION_FIELDS) +
-                    '。title 填简短任务标题，instruction 写处理目标和验收标准。')
+                    '。title 为任务标题，instruction 写目标与验收标准。'
+                    '配对示例 "result_mode":"files","expected_artifacts":["文件名.ext"]，'
+                    '替换为实际文件名，text 传 []。')
 
 
 def director_input(text):
