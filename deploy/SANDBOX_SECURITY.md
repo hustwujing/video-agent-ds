@@ -46,3 +46,5 @@
 三种沙箱 Agent 使用统一说明。透明边距逐像素验证 alpha 为零，非零残点必须拦截。实际可见颜色只检查 alpha 大于零的像素。清除隐藏 RGB 需有明确要求。沙箱到 Media Worker 仅新增固定数值指标，沿用原日志大小和频次限制，无新增依赖、SQL、缓存、请求或授权。发布与回退同步 runner.py 和 shared/sandbox_issues.py，核对新沙箱载入版本。核验 test_sandbox_issues、test_sandbox_security 和 test_v6_sandbox_tool_events，确认不在公开消息输出私有探测值。
 
 新建任务的工具属性按五个必填字段在先的顺序声明，导演策略与恢复输入共用交付字段示例。发布后核对所有导演实例与 check_sandbox_submission_contract，覆盖缺项、正文与文件结果及部分修改。工具序列化总量仍限制为 24 KiB，不改变输入校验、任务参数或计费边界。旧检查点使用当轮交接说明，新建任务不接受默认交付名。
+
+裁切和缩放的验收说明由 Media Worker 在准备新执行时从 sandbox-runtime/runner.py 下发。既有执行保持原文件。发布或回退核对该文件摘要，运行 test_sandbox_security 核验三种 Agent，再用 RM-SANDBOX-TOOLS-001 检查裁掉的杂点、保留像素、透明边距和全过程脚本错误。仅更新固定说明，沿用原预算和授权，无新增请求、SQL、Redis、配置或迁移。
