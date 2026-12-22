@@ -2,14 +2,16 @@
 import json
 import os
 from pathlib import Path
-import subprocess
+from dataclasses import replace
 import tempfile
 import unittest
 from unittest.mock import patch
 import zipfile
 
 import pymysql
-from shared import db,library_paths,provider
+from shared import db, direct_execution, library_paths, materials
+from distributed_lab import owned_files
+from v6_provider_deletion_hooks import DIRECT_SCHEMA, accepted, admit, execution, observe, retained
 from shared.errors import OperationError
 
 ROOT=Path(__file__).resolve().parents[1]
@@ -20,7 +22,7 @@ class DistributedHandoffs(unittest.TestCase):
     def setUpClass(cls):
         # Snapshot the deployed immutable files in memory. Deployment trees do
         # not contain .git, and a real-machine suite must not require it.
-        cls.ddl=[(ROOT/file).read_text() for file in ('shared/schema.sql','shared/material_schema.sql')]
+        cls.ddl=[(ROOT/file).read_text() for file in ('shared/schema.sql','shared/material_schema.sql',*DIRECT_SCHEMA)]
 
     def setUp(self):
         self.env=patch.dict(os.environ,{'XIAOBAI_DB_NAME':'xiaobai_claim_check_handoff_'+db.ident()[:10],
@@ -42,46 +44,62 @@ class DistributedHandoffs(unittest.TestCase):
             with self.admin.cursor() as cur:cur.execute('DROP DATABASE `'+self.name+'`')
         self.admin.close()
 
-    def attempt(self,*,state='submitting',task_id=None,receipt=None):
-        jid,cid,uid,turn,new_lease=[db.ident() for _ in range(5)];key='k'*64
+    def attempt(self, *, task=False, completed=False):
+        e = execution()
+        self.assertTrue(admit(e).fresh)
+        if task:
+            observe(e, accepted(e,'upstream-one'))
+        if completed:
+            observe(e, accepted(e,'upstream-one',state='succeeded',tokens=9))
+        from check_direct_execution import takeover
         with db.tx() as cur:
-            cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,status,phase,lease,lease_until,created_at) VALUES(%s,%s,%s,%s,'','run_generation',%s,'{}','running','await_provider',%s,NOW(6)+INTERVAL 1 HOUR,NOW(6))",(jid,cid,uid,turn,jid,new_lease))
-            cur.execute('INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,conversation_id,state,task_id,receipt) VALUES(%s,%s,\'video\',\'shot_01\',%s,%s,%s,%s)',(jid,key,cid,state,task_id,db.encode(receipt or {})))
-        return {'id':jid,'lease':db.ident()},key
-
-    def record(self,job,key):
-        with db.tx() as cur:
-            cur.execute('SELECT task_id,state,receipt FROM provider_attempts WHERE job_id=%s AND request_key=%s',(job['id'],key));row=cur.fetchone()
-            cur.execute('SELECT lease FROM media_jobs WHERE id=%s',(job['id'],));self.assertNotEqual(cur.fetchone()['lease'],job['lease'])
-        row['receipt']=db.decode(row['receipt']);return row
+            current = takeover(cur, e)
+        self.assertNotEqual(current.lease, e.lease)
+        return e, current
 
     def test_late_acceptance_records_original_task_after_lease_takeover(self):
-        job,key=self.attempt()
-        provider.remember(job,key,task_id='upstream-one',state='accepted',receipt={'node_id':'original'})
-        self.assertEqual(self.record(job,key),{'task_id':'upstream-one','state':'accepted','receipt':{'node_id':'original'}})
-        with db.tx() as cur:
-            with self.assertRaises(db.LeaseLost):provider.media.owned(cur,job)
+        e, current = self.attempt()
+        self.assertEqual(admit(current).state, 'unknown')
+        observe(e, accepted(e,'upstream-one'))
+        row = retained(e)
+        self.assertEqual((row['request_key'], row['task_id'], row['state']), (e.request,'upstream-one','accepted'))
+        self.assertEqual(row['binding'], e.binding())
+        with self.assertRaises(db.LeaseLost):
+            admit(e)
+        self.assertFalse(admit(current).fresh)
 
     def test_late_acceptance_cannot_downgrade_completed_or_overwrite_final_billing(self):
-        job,key=self.attempt(state='completed',task_id='upstream-one',receipt={'credits_charged':9})
-        provider.remember(job,key,task_id='upstream-one',state='accepted',receipt={'credits_charged':1,'node_id':'original'})
-        row=self.record(job,key);self.assertEqual(row['state'],'completed');self.assertEqual(row['receipt'],{'credits_charged':9,'node_id':'original'})
+        e, current = self.attempt(task=True, completed=True)
+        before = retained(e)
+        observe(e, accepted(e,'upstream-one',tokens=1))
+        row = retained(e)
+        self.assertEqual(row, before)
+        self.assertEqual(row['state'], 'completed')
+        report = row['diagnostics']['provider_reported']['succeeded']
+        self.assertEqual(report['fields'], {'usage.total_tokens':9})
+        self.assertFalse(admit(current).fresh)
 
     def test_conflicting_task_id_is_rejected_without_overwriting_original(self):
-        job,key=self.attempt(state='accepted',task_id='upstream-one')
-        with self.assertRaises(OperationError) as raised:provider.remember(job,key,task_id='different-task',state='accepted')
-        self.assertEqual(raised.exception.failure.code,'provider_receipt_conflict')
-        self.assertEqual(self.record(job,key)['task_id'],'upstream-one')
+        e, _ = self.attempt(task=True)
+        with self.assertRaises(OperationError) as raised:
+            observe(e, accepted(e,'different-task'))
+        self.assertEqual(raised.exception.failure.code, 'direct_identity_conflict')
+        self.assertEqual(retained(e)['task_id'], 'upstream-one')
 
     def test_stale_terminal_result_still_requires_current_lease(self):
-        job,key=self.attempt(state='accepted',task_id='upstream-one')
-        with self.assertRaises(db.LeaseLost):provider.remember(job,key,state='completed')
-        self.assertEqual(self.record(job,key)['state'],'accepted')
+        e, current = self.attempt(task=True)
+        # Neither a third lease nor a stale submitting worker may publish.
+        with self.assertRaises(db.LeaseLost):
+            observe(replace(e,lease=db.ident()), accepted(e,'upstream-one',state='succeeded'))
+        self.assertEqual(retained(e)['state'], 'accepted')
+        with self.assertRaises(db.LeaseLost), db.tx() as cur:
+            direct_execution.settle(cur, e, evidence='stale')
+        self.assertEqual(admit(current).state, 'accepted')
 
     def test_same_slug_library_borrow_uses_type_and_exact_conversation_version(self):
         cid='c'*32;ids=[]
-        from shared.objects import ObjectStore
-        with tempfile.TemporaryDirectory(dir=Path(os.environ['XIAOBAI_DATA'])/'tmp') as folder:
+        with tempfile.TemporaryDirectory(dir=ROOT/'.data') as folder, owned_files(folder), patch.dict(
+                os.environ, XIAOBAI_LIBRARY_CACHE_ROOT=str(Path(folder)/'cache')):
             root=Path(folder)
             descriptors=[]
             for kind in ('blueprint','character'):
@@ -100,7 +118,7 @@ class DistributedHandoffs(unittest.TestCase):
                 descriptor={'kind':kind,'slug':'same','entity_id':'same','title':'same '+kind,'metadata':metadata,
                             'file_index':[{'path':'manifest.json','size':len(manifest)},{'path':'ref.txt','size':len(kind)}],
                             'file_count':2,'size_bytes':len(manifest)+len(kind)}
-                descriptor['package_ref']=ObjectStore().put(archive);descriptors.append(descriptor)
+                descriptor['package_ref']=materials.store().put(archive);descriptors.append(descriptor)
             with db.tx() as cur:
                 for descriptor in descriptors:
                     cur.execute("INSERT INTO material_items(item_key,kind,slug,entity_id,title,description,tags,readiness,metadata,package_ref,file_index,file_count,size_bytes,revision,current_version) VALUES(%s,%s,'same',%s,%s,'','[]','ready',%s,%s,%s,%s,%s,1,1)",

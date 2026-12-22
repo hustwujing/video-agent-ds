@@ -82,12 +82,17 @@ def _read(name):
 
 
 def _route(row):
-    _check(type(row) is dict and set(row) == {'route_id', 'version', 'account_scope', 'price_version',
+    _check(type(row) is dict and set(row) - {'provider'} == {'route_id', 'version', 'account_scope', 'price_version',
                                               'endpoint_ref', 'upstream_id', 'active'})
     name = row['route_id']
     ref = RouteRef(name, row['version'])
     _check(name in _ENDPOINTS and type(row['active']) is bool)
-    provider, region, _ = _ENDPOINTS[name]
+    default, region, _ = _ENDPOINTS[name]
+    # A separately authorized deployment may share this exact wire protocol.
+    # No other adapter, endpoint path, model mapping or capability is inferred.
+    provider = row.get('provider', default)
+    _check(type(provider) is str and re.fullmatch('[a-z][a-z0-9_-]{0,47}', provider))
+    _check(name != 'pixverse-v7' or provider == default)
     route = MediaRoute(
         ref=ref, adapter=_BINDINGS[name][0], provider=provider, region=region, model=_MODELS[name],
         upstream_kind='deployment' if name == 'ark-video' else 'model', upstream_id=row['upstream_id'],
@@ -136,7 +141,7 @@ def load_catalog(*, access=()):
             if row['active']:
                 active.add(route.ref)
         stage = 'catalog_access'
-        _check(len({ref.route_id for ref in active}) == len(active))
+        _check(len({(ref.route_id, routes[ref].provider) for ref in active}) == len(active))
         return Catalog(MappingProxyType(routes), frozenset(active), _registry(routes, active, access))
     except Exception as error:
         raise ValueError(f'direct media catalog rejected ({stage}, {type(error).__name__})') from None

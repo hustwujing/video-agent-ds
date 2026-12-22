@@ -151,6 +151,10 @@ class Mixed:
             cur.execute("SELECT turn_id,kind FROM conversation_events WHERE kind IN "
                         "('turn.completed','turn.cancelled','turn.failed') LIMIT %s",(self.users+1,))
             self.events = cur.fetchall()
+            # Dialogue cancellation/restart waves must not open a direct order.
+            for table in ('provider_attempts','credit_order_items','credit_transactions'):
+                cur.execute('SELECT 1 FROM '+table+' LIMIT 1')
+                assert cur.fetchone() is None
         report.update(terminal_events=len(self.events),turn_count=len(self.started))
 
     def verify(self):
@@ -165,6 +169,7 @@ class Mixed:
             return dict(matched_count=len(self.trace.calls),expected_count=len(expected))
         def effects():
             assert self.report['status']=='workload_completed'
+            assert self.report['provider_requests']==0
             telemetry = self.report['telemetry']
             assert telemetry['samples'] and not telemetry['errors']
             assert len(self.samples)==self.waves and len(self.events)==self.users

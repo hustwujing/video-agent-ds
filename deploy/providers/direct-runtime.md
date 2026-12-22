@@ -18,10 +18,10 @@
 
 目录和执行绑定两份私有 JSON 使用共享设置中的 DATA/config，目录 0700，文件 0600 或 0400，必须由进程身份持有。禁止符号链接、多硬链接、配置下发到浏览器、模型、Agent 子进程或沙箱。按服务身份分开安装，API 与导演只读取 direct-catalog.json 及可选的[正式售价](direct-offers.md)，无需 direct-runtime.json。每份文件均要求 version 为整数 1，routes 为 1 至 32 行的数组，含历史版本，单文件最多 256 KiB。拒绝重复字段、额外字段及重复路线版本。两个文件的顺序可以不同，版本集合必须一致。同类实例使用相同内容。
 
-- direct-catalog.json 的每行字段为 route_id、version、upstream_id、account_scope、price_version、endpoint_ref 和布尔值 active。只允许已实现的协议、DS 模型、原上游模型或部署类型及[核实的能力](media-capabilities.md)。version 是不可复用的路线版本。account_scope 是稳定的原计费账号代号，账户或区域变化不能复用旧绑定。endpoint_ref 使用 endpoint_ref(root, allowed_hosts) 在受控配置流程生成，固定经过核实的完整 HTTPS 根地址和精确下载域名。只读报价进程无需知道真实端点、地址或密钥。目录中的部署标识和账号代号仅限服务端，严禁直接作为模型清单返回。
+- direct-catalog.json 的每行字段为 route_id、version、upstream_id、account_scope、price_version、endpoint_ref 和布尔值 active。可选 provider 是可展示的公开标识，须匹配 [a-z][a-z0-9_-]{0,47}，不得填写账户、地址或秘密。缺省采用协议原供应商。相同协议的其他供应商仍须逐版本绑定部署、凭据、价格并独立验收。PixVerse 仅限原供应商。只允许已实现的协议、DS 模型、原上游模型或部署类型及[核实的能力](media-capabilities.md)。version 是不可复用的路线版本。account_scope 是稳定的原计费账号代号，账户或区域变化不能复用旧绑定。endpoint_ref 使用 endpoint_ref(root, allowed_hosts) 在受控配置流程生成，固定经过核实的完整 HTTPS 根地址和精确下载域名。只读报价进程无需知道真实端点、地址或密钥。目录中的部署标识和账号代号仅限服务端，严禁直接作为模型清单返回。
 - direct-runtime.json 每行使用相同的 route_id 和 version，另含 root、allowed_hosts、secret 和 binding，可选 gateway_ipv4。使用 binding_digest(route, secret, gateway_ipv4=gateway) 生成 binding，gateway 取该行私有网关地址或 None。凭证、网关地址和路线任一变化都需要重新校验绑定。摘要只检测配置错配，不能证明账号归属或授权。禁止从客户端请求和结果 URL 反推配置。根地址要求小写域名和已确认的精确版本路径，无端口、尾斜线、用户信息或查询串。结果域名只用经核准的精确小写 DNS 名，拒绝通配、IP 和重复，最多 32 个。G1 只取内嵌 PNG，域名列表为空。
 - gateway_ipv4 缺省或 JSON null 时，网关仅允许公网。自有内网网关必须另行核实归属、域名、地址、TLS 证书和应用权限，逐行写入一个 RFC 1918 标准点分十进制 IPv4 字符串。空串、CIDR、列表、带端口、主机名、回环、链路本地、公网或其他地址均拒绝。启动时只校验语法和绑定，不解析 DNS。实际提交和查询时按[原生 HTTPS 传输](../../shared/direct_media_http.py)校验 DNS 全部记录，只向匹配的数字地址连接并按原域名进行 TLS 校验。不得将网关地址传入下载或从结果 URL 自动批准地址。不得仅凭一次 DNS 解析授信。
-- 配置审批需独立复查端点与账户权限、上游部署、结果域名、网关重试行为和价格。active 默认由发布方显式置 false，unpriced 不允许激活。同一路线最多一个版本 active。同账号密钥轮换须先核实原身份及原任务仍能访问，重新生成私有绑定。变更原身份、模型、价格、端点、内网网关地址或下载域名必须保留旧行并使用新版本。不可将未知请求转移到新版本。
+- 配置审批需独立复查端点与账户权限、上游部署、结果域名、网关重试行为和价格。active 默认由发布方显式置 false，unpriced 不允许激活。同一 route_id 和 provider 组合最多一个版本 active，跨供应商版本也不能重名。见[会话切换](direct-provider-selection.md)。同账号密钥轮换须先核实原身份及原任务仍能访问，重新生成私有绑定。变更原身份、模型、价格、端点、内网网关地址或下载域名必须保留旧行并使用新版本。不可将未知请求转移到新版本。
 
 | 路线 | 固定路径 | 已核验模型及本次私有准备 |
 | --- | --- | --- |
@@ -76,3 +76,15 @@ step = await advance(e, plan, authority=authority, finalize=finalize,
 | ark-video | 一次 POST，HTTP 200，5.435 秒受理，同一任务 GET 29 次均 HTTP 200 | 240.557 秒完成，MP4 864×496、97 帧、4.041667 秒、无音轨、439828 字节。抽帧可见橙球向右运动，蓝方块静止 |
 
 两条下载地址均匹配各自登记域名并通过公网检查。完整解码后另行在禁止网络的环境逐条比对请求身份、发送次数、原回执摘要、状态转换、产物摘要和 verify_output 结果。未验证其余两条网关的真实提交、本次供应商账单、跨实例和生产存储、积分及订单全链路或十万用户到达。路线仍禁止新发。
+
+### 停发与启动核验
+
+发布前在 API、导演和媒体进程使用同一套运行配置和目录。加载目录时，所有安装的图片、视频域分别核对 CLUSTER_IMAGE_GENERATION_POLL_SLOTS、CLUSTER_GENERATION_POLL_SLOTS。任何一项按 MEDIA_WORKER_COUNT 向下取整为零，或通用直连资源池无份额，必须停止启动并修正配置。未安装的域不占用此约束。租期须大于两倍心跳。PROVIDER_IMAGE_UNKNOWN_RELEASE_SECONDS 和 PROVIDER_VIDEO_UNKNOWN_RELEASE_SECONDS 均须大于 TRANSFER_SECONDS，且大于 EXTERNAL_RECONCILE_REQUEST_SECONDS 加十秒。
+
+|调整|新单与恢复|
+|---|---|
+|域 ADMISSION_SLOTS 均分为零、域 CONCURRENCY 为零、域 INFLIGHT_LIMIT 或 REQUESTS_PER_MINUTE 为零|该域暂停新发，页面无可选项且禁止报价。不会切换其他供应商。已受理项保留原通道，排队项受冻结截止与清理约束|
+|进程仅允许恢复|不展示新发权限，恢复沿用原绑定。不要手工将任务级环境复制到其他服务|
+|续办或资源配置不足|拒绝启动，恢复上一次完整配置后重启，核对仍在途的原单、冻结和任务计数。禁止通过删目录绕过原单恢复|
+
+部署时同时重启读取目录的三个角色。验证会话设置的模型和供应商候选、报价拒绝、同域已受理单的原任务查单与交付。恢复新发后仍需重读当前权限和重新校验有效报价。配置交叉校验只证明具备最低运行条件，压力和恢复结果另行验收。

@@ -171,24 +171,15 @@ def load_adapter_policy(generation_settings=None) -> dict[str, Any]:
     base = _load_runtime_json(TEMPLATES_ROOT / "platform" / "model_adapter_policy.json")
     ov_path = OVERLAYS_ROOT / "adapter_overrides.json"
     ov = load_json(ov_path) if ov_path.exists() else {}
-    merged = dict(base)
-    for key in ("credit_estimates", "live_operation_constraints", "image_model_frontend_aliases"):
+    # Material packages supply creative rules. Never import execution instructions,
+    # external commands or automatic retries from an archived library version.
+    merged = {key: base[key] for key in ("preprocess_rules", "low_credit_explicit_duration",
+                                         "run_state_contract") if key in base}
+    for key in ("credit_estimates", "live_operation_constraints", "image_model_frontend_aliases",
+                "image_routes", "video_routes"):
         if key in ov:
             merged[key] = ov[key]
-    if isinstance(ov.get("model_reference_limits"), dict):
-        merged_fmap = dict(base.get("updream_field_map") or {})
-        merged_limits = dict(merged_fmap.get("model_reference_limits") or {})
-        merged_limits.update(ov["model_reference_limits"])
-        merged_fmap["model_reference_limits"] = merged_limits
-        merged["updream_field_map"] = merged_fmap
-    if isinstance(ov.get("image_routes"), dict):
-        merged_img_routes = dict(base.get("image_routes") or {})
-        merged_img_routes.update(ov["image_routes"])
-        merged["image_routes"] = merged_img_routes
-    if isinstance(ov.get("video_routes"), dict):
-        merged_vid_routes = dict(base.get("video_routes") or {})
-        merged_vid_routes.update(ov["video_routes"])
-        merged["video_routes"] = merged_vid_routes
+    merged["plan_fields"] = {"model_reference_limits": dict(ov.get("model_reference_limits", {}))}
     from .generation_models import apply
     return apply(merged, generation_settings)
 

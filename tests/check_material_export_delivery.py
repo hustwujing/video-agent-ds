@@ -57,31 +57,39 @@ class DeliverySQL(ExportFixture):
         for ref in (ref1,ref2):ObjectStore().verify_size(ref)
 
     def test_corrupt_private_readback_only_cleans_failed_archive(self):
-        key=self.submit()['id']
-        job=exports.claim()
-        publish=packing.publish_local
-        damaged=[]
-        def corrupt(job,archive,ref):
-            publish(job,archive,ref)
-            store=ObjectStore()
-            path=store.local/store.key(ref)
-            with path.open('r+b') as stream:
-                stream.write(b'X')
-            damaged.append(path)
-        with packing.workspace() as (folder,_), patch.object(packing,'publish_local',corrupt):
-            with self.assertRaises(exports.ExportError) as caught:
-                packing.build(job,folder)
-        self.assertEqual(caught.exception.code,'export_result_corrupt')
-        exports.finish(job,error=caught.exception.public())
-        row=exports.get(self.uid,key)
-        self.assertEqual(row['status'],'failed')
+        # An unchanged snapshot yields byte-identical ZIPs. Seed a damaged,
+        # same-size object under only the second job's content-addressed key.
+        # The real child must detect the mismatch even when the file exists.
+        _, original = self.packed(self.other)
+        key = self.submit()['id']
+        job = exports.claim()
+        self.assertEqual(job['job_key'], key)
+        store = ObjectStore()
+        self.assertFalse(store.bucket)
+        ref = {**original, 'prefix': delivery.local_prefix(key)}
+        source = store.local / store.key(original)
+        damaged = store.local / store.key(ref)
+        self.assertNotEqual(source, damaged)
+        self.assertLess(original['size'], 1024**2)
+        content = source.read_bytes()
+        self.assertEqual(hashlib.sha256(content).hexdigest(), original['sha256'])
+        damaged.parent.mkdir(parents=True, exist_ok=True)
+        with damaged.open('xb') as stream:
+            stream.write(bytes([content[0] ^ 1]) + content[1:])
+        store.verify_size(ref)
+        packing.execute(job, Event())
+        row = exports.get(self.uid, key)
+        self.assertEqual(row['status'], 'failed')
+        self.assertEqual(db.decode(row['error'])['code'], 'export_result_corrupt')
         self.assertIsNone(row['result_ref'])
-        cleanup=delivery.claim()
+        cleanup = delivery.claim()
+        self.assertEqual(cleanup['job_key'], key)
         self.assertTrue(cleanup['discard'])
-        cleanup_worker.execute(cleanup,Event())
-        self.assertFalse(damaged[0].exists())
+        cleanup_worker.execute(cleanup, Event())
+        self.assertFalse(damaged.exists())
+        self.assertEqual(source.read_bytes(), content)
         for item in self.items:
-            ObjectStore().verify_size(item['ref'])
+            store.verify_size(item['ref'])
         self.assertIsNone(delivery.claim())
 
     def test_transfer_capacity_concurrent_claims_and_retention_admission(self):

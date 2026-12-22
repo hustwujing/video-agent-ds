@@ -136,7 +136,10 @@ class Dispatch(unittest.TestCase):
         self.transport.send.assert_not_awaited()
         with db.tx() as cur:
             cur.execute('SELECT result FROM media_jobs WHERE id=%s',(self.jid,))
-            self.assertEqual(db.decode(cur.fetchone()['result'])['error']['code'],'direct_delivery_unavailable')
+            error = db.decode(cur.fetchone()['result'])['error']
+            self.assertEqual(error['code'],'direct_delivery_unavailable')
+            self.assertEqual(error['side_effect_state'], 'none')
+            self.assertIn('未提交', error['message'])
 
     def test_change_after_fetch_before_intent(self):
         from shared.direct_inputs import InputScope
@@ -261,6 +264,11 @@ class Dispatch(unittest.TestCase):
         self.assertEqual(self.inspect(),('running',0,100_000,0))
         self.assertEqual(self.finish(),('failed',0,100_000,0))
         self.transport.send.assert_awaited_once()
+        with db.tx() as cur:
+            cur.execute("SELECT result FROM media_jobs WHERE id=%s", (self.jid,))
+            error = db.decode(cur.fetchone()['result'])['error']
+        self.assertEqual(error['side_effect_state'], 'accepted')
+        self.assertIn('已受理', error['message'])
 
     def test_cancel_before_send(self):
         self.setup_job(2)

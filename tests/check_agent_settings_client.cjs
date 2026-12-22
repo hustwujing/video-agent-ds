@@ -43,7 +43,7 @@ const assert=require('assert/strict');
           builtin_profiles:path.endsWith('/script_writer')?builtinProfiles:[],
           limits:{profile_bytes:65536,profile_page_size:32}};
         if(json.role==='video'){
-          json.policy={...policy,default_model:'paiwo-v7',allowed_models:['sed2'],providers:{sed2:'ark'},
+          json.policy={...policy,default_model:'paiwo-v7',allowed_models:['sed2'],providers:{sed2:'ark'},provider_options:{sed2:['ark','test-secondary']},
             managed_models:admin?['paiwo-v7','sed2']:undefined};
           json.selection.model='paiwo-v7';
         }
@@ -255,6 +255,12 @@ const assert=require('assert/strict');
     assert(await page.locator('[data-agent-field="model"] option[value="paiwo-v7"]').evaluate(option=>option.disabled));
     assert.match(await page.locator('[data-agent-field="model"] option[value="sed2"]').textContent(),/ark/);
     await page.locator('[data-agent-field="model"]').selectOption('sed2');
+    const provider=page.locator('[data-agent-field="provider"]');
+    await provider.selectOption('test-secondary');
+    assert.equal(await provider.inputValue(),'test-secondary');
+    assert.match(await page.locator('[data-agent-field="model"] option[value="sed2"]').textContent(),/test-secondary/);
+    await provider.selectOption('ark');
+    assert.equal(await provider.inputValue(),'ark');
     assert(await page.locator('[data-agent="saveSelection"]').isEnabled());
     await page.locator('[data-agent="mode"]').click();
     assert.equal(await page.locator('[data-agent-field="allowed"]').inputValue(),'paiwo-v7\nsed2');

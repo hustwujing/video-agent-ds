@@ -19,7 +19,7 @@
    skip_shot_audio_policy（trim_bgm_segment | realign_full_bgm | keep_dialogue_flow）。
 5. timeline 后期契约：变体时长与源切片（含裁剪区间）在 speed_bounds 内对齐（支持子集变体 audio_slice_mode="trim_bgm_segment"）；
    关键音效轨使用 sfx_cues: [{asset_id, at_shot_id, offset_ms, volume_db}]（禁止残留孤立 shared_sfx_refs）。
-6. model_adapter_policy.json：含 updream_field_map（顶层与每条路由）、error_handling_policy、
+6. model_adapter_policy.json：含 plan_fields（顶层与每条路由）、
    low_credit_explicit_duration；与 common/video/models.py 一致；每条路由链三层模型名严格互异。
 7. 全蓝图试编译回归：0 伪 URI、0 未替换占位符、0 原始 Slot_ 泄漏、0 串角、
    2B/2C 含 stage_ref="design:..."、第 3 类含 scene_direction_view 入列 ref_images、全 3 类均具 qc_repair。
@@ -149,38 +149,35 @@ def _validate_retrieval_block(owner: str, data: dict, errors: list[str], require
 
 def _validate_adapter_policy(errors: list[str]) -> None:
     policy = _load_json(POLICY_PATH)
-    if policy.get("schema_version") != "platform.model_adapter_policy/v2":
-        errors.append(f"[Adapter] model_adapter_policy.json 须为 v2，当前: {policy.get('schema_version')}")
+    if policy.get("schema_version") != "platform.model_adapter_policy/v3":
+        errors.append(f"[Adapter] model_adapter_policy.json 须为 v3，当前: {policy.get('schema_version')}")
 
-    for req_section in ("updream_field_map", "error_handling_policy", "low_credit_explicit_duration", "canvas_sync_policy", "run_state_contract"):
+    for req_section in ("plan_fields", "low_credit_explicit_duration", "run_state_contract"):
         if req_section not in policy:
             errors.append(f"[Adapter] model_adapter_policy.json 缺少必选段: {req_section}")
 
-    # 验证 error_handling_policy 覆盖全部关键错误码
-    ehp = policy.get("error_handling_policy", {})
-    retry_codes = set(ehp.get("retry_same_idempotency_key", {}).get("error_codes", []))
-    if not {"NETWORK_ERROR", "TASK_TIMEOUT"}.issubset(retry_codes):
-        errors.append("[Adapter] error_handling_policy.retry_same_idempotency_key 缺少 NETWORK_ERROR / TASK_TIMEOUT")
-    switch_codes = set(ehp.get("switch_route_with_new_idempotency_key", {}).get("error_codes", []))
-    if not {"CONTENT_POLICY", "INVALID_INPUT"}.issubset(switch_codes):
-        errors.append("[Adapter] error_handling_policy.switch_route_with_new_idempotency_key 缺少 CONTENT_POLICY / INVALID_INPUT")
-    halt_codes = set(ehp.get("halt_immediately_and_report_user", {}).get("error_codes", []))
-    if not {"INSUFFICIENT_CREDIT", "FACE_AUDIT_REJECTED"}.issubset(halt_codes):
-        errors.append("[Adapter] error_handling_policy.halt_immediately_and_report_user 缺少 INSUFFICIENT_CREDIT / FACE_AUDIT_REJECTED")
+    pending = [policy]
+    while pending:
+        node = pending.pop()
+        if isinstance(node, dict):
+            if node.keys() & {"command", "prompt_flag", "model_flag", "canvas_sync_policy", "error_handling_policy"}:
+                errors.append("[Adapter] 方案配置不得包含执行命令、重发或画布控制")
+                break
+            pending.extend(node.values())
+        elif isinstance(node, list):
+            pending.extend(node)
 
     try:
         from common.video.models import VIDEO_EXECUTION_MODEL_CONFIGS
     except ImportError:
-        # Xiaobai's provider capabilities are supplied by UpDream and fenced by
-        # shared.provider; ai-tool's standalone backend catalog is not an
-        # authority in this distributed deployment.
+        # Runtime authorization always comes from the direct offer registry.
         VIDEO_EXECUTION_MODEL_CONFIGS = {}
 
     for rname, group in policy.get("image_routes", {}).items():
         for tier in ("primary", "fallback_1", "fallback_2"):
             rc = group.get(tier, {})
-            if not rc.get("updream_field_map"):
-                errors.append(f"[Adapter][image/{rname}/{tier}] 缺少 updream_field_map")
+            if not rc.get("plan_fields"):
+                errors.append(f"[Adapter][image/{rname}/{tier}] 缺少 plan_fields")
 
     for mode_name, buckets in policy.get("video_routes", {}).items():
         for risk_name, bucket in buckets.items():
@@ -194,8 +191,8 @@ def _validate_adapter_policy(errors: list[str]) -> None:
                     if not rc:
                         errors.append(f"[Adapter][{mode_name}/{risk_name}/{cname}] 缺少路由 {tier}")
                         continue
-                    if not rc.get("updream_field_map"):
-                        errors.append(f"[Adapter][{mode_name}/{risk_name}/{cname}/{tier}] 缺少 updream_field_map")
+                    if not rc.get("plan_fields"):
+                        errors.append(f"[Adapter][{mode_name}/{risk_name}/{cname}/{tier}] 缺少 plan_fields")
                     if rc["model"] in seen_models:
                         errors.append(f"[Adapter][{mode_name}/{risk_name}/{cname}] 路由链模型重复: {rc['model']}")
                     seen_models.add(rc["model"])
@@ -258,8 +255,8 @@ def _check_compiled_plan(label: str, plan: dict, errors: list[str]) -> None:
         if len(models) != len(set(models)):
             errors.append(f"[CompileCheck][{label}/{s['shot_id']}] adapter_routes 存在重复模型: {models}")
         for t in ("primary", "fallback_1", "fallback_2"):
-            if t in routes and not routes[t].get("updream_field_map"):
-                errors.append(f"[CompileCheck][{label}/{s['shot_id']}/{t}] 缺少 updream_field_map")
+            if t in routes and not routes[t].get("plan_fields"):
+                errors.append(f"[CompileCheck][{label}/{s['shot_id']}/{t}] 缺少 plan_fields")
     for cpid, vset in seen_char_variants.items():
         if len(vset) > 1:
             errors.append(f"[CompileCheck][{label}] 角色 '{cpid}' 在同一方案中混用了多个画风/形态变体: {sorted(vset)}")

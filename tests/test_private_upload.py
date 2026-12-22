@@ -36,12 +36,30 @@ def reference(data):
 
 class PrivateUpload(unittest.IsolatedAsyncioTestCase):
     async def test_disconnect_never_publishes(self):
-        with patch.dict(os.environ, XIAOBAI_BOS_BUCKET=''), TemporaryDirectory() as folder:
+        with patch.dict(os.environ, XIAOBAI_BOS_BUCKET='', XIAOBAI_DB_HOST='127.0.0.1',
+                        XIAOBAI_DB_NAME='xiaobai_claim_check_upload_offline'), TemporaryDirectory() as folder:
             publish = unittest.mock.Mock()
             with self.assertRaises(HTTPException):
                 await upload.accept(body(b'partial',None), root=Path(folder), maximum=20,
                                     check_owner=lambda:None,publish=publish)
             publish.assert_not_called()
+
+    async def test_raw_upload_rejected_before_body_read_or_object_access(self):
+        for host, database, bucket in (('127.0.0.1', 'xiaobai_claim_check_owned', 'managed'),
+                                       ('127.0.0.1', 'ordinary', ''), ('unowned', 'xiaobai_claim_check_owned', '')):
+            with self.subTest(host=host, database=database, bucket=bucket), patch.dict(
+                    os.environ, XIAOBAI_BOS_BUCKET=bucket, XIAOBAI_DB_NAME=database, XIAOBAI_DB_HOST=host):
+                receive = AsyncMock(side_effect=AssertionError('unexpected read'))
+                publish = unittest.mock.Mock()
+                with self.assertRaises(HTTPException) as caught:
+                    await upload.accept(body(receive=receive), root=None, maximum=20,
+                                        check_owner=lambda:None, publish=publish)
+                self.assertEqual(caught.exception.status_code, 409)
+                self.assertEqual(caught.exception.detail.code, 'attachment_direct_required')
+                self.assertEqual(caught.exception.detail.side_effect_state, 'none')
+                receive.assert_not_called()
+                publish.assert_not_called()
+
 
 @unittest.skipUnless(os.getenv('PRIVATE_UPLOAD_MYSQL') == '1', 'requires a disposable loopback database')
 class PrivateUploadSQL(unittest.TestCase):
@@ -64,9 +82,10 @@ class PrivateUploadSQL(unittest.TestCase):
         self.token = db.ident()
         with db.tx() as cur:
             accounts.create_session(cur, self.uid, self.token)
-        self.enterContext(patch.dict(os.environ, XIAOBAI_BOS_BUCKET=''))
+        from tests.distributed_lab import owned_files
         root = Path(self.enterContext(TemporaryDirectory(dir=main.DATA / 'tmp')))
         (root / 'tmp').mkdir()
+        self.enterContext(owned_files(root, api=True))
         self.enterContext(patch.object(main, 'DATA', root))
         self.enterContext(patch.object(objects, 'DATA', root))
         self.enterContext(patch.object(main, 'request_gate', main.Gate()))

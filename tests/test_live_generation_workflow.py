@@ -13,6 +13,8 @@ from unittest.mock import Mock, patch
 
 import live_generation_workflow as live
 import run_real_v6_workflows as runner
+from shared import direct_execution, direct_takes
+from shared.credit_pricing import credit_units, format_credits
 from v6_workflow_acceptance import inspect_receipts, WorkflowCapture
 
 
@@ -26,7 +28,8 @@ def fixture(kind):
     turns = [{'id':f'{i:032x}', 'status':'completed', 'conversation_id':CID} for i in range(10)]
     requests = [{'turn_id':t['id'], 'request_id':str(i)*32} for i,t in enumerate(turns[:4])]
     business = dict(case='live_v6_'+kind, business_passed=True, conversation_id=CID, gates=gates,
-                    run_id=RID, requests=requests, attempts=[], max_credits=12, reserved_credits=0)
+                    run_id=RID, requests=requests, attempts=[], max_credits=12, reserved_credits='0.0000',
+                    providers={'image':'ark', 'video':'ark'})
     data = dict(kind=kind, conversation_id=CID, turns=turns, jobs=[], links=[], providers=[], approvals=[], quotes=[],
                 decisions=[dict(gate_id=g['id'], request_id=r['request_id']) for g,r in zip(gates,requests[1:])],
                 creative=[dict(run_id=RID, confirmed_hash='abc', content_hash='abc', confirmation_gate_id=gates[1]['id'])])
@@ -44,23 +47,33 @@ def fixture(kind):
     tool(turns[0]['id'],'ask_user')
     tool(turns[1]['id'],'plan_init')
     for i, domain in enumerate(live.STAGES[kind]):
-        target, model, phase, cost = [('robot','image_model','design',2), ('wave','paiwo-v7','smoke',10),
+        target, model, phase, cost = [('robot','seedream-5.0-pro','design','2.0000'), ('wave','sed2','smoke','10.0000'),
                                       ('post',None,'post',0)][i]
         tid, owner = [turns[4+i*2+k]['id'] for k in (0,1)]
         aid, jid = str(i+4)*32, str(i+7)*32
         scope = dict(run_id=RID, domain=domain, phase=phase, shot_ids=[target], generation_settings={'model':model})
         quote = dict(domain=domain, phase=phase, model=model, estimated_credits=cost,
-                     items=[dict(id=target, seconds=5, credits=cost)])
+                     items=[dict(id=target, credits=cost)])
+        if domain != 'post':
+            scope.update(quote_digest=aid*2, direct_batch=dict(units=str(credit_units(cost))),
+                         direct_expires_us=4_000_000_000_000_000)
+            quote.update(direct=True, price_version='p1', provider='ark', expires_at=4_000_000_000_000)
+            if domain == 'image':
+                quote['items'][0].update(mode='text_to_image', resolution='2048x2048', aspect_ratio='1:1')
+            else:
+                quote['items'][0].update(mode='image_to_video', resolution='480p', aspect_ratio='16:9',
+                    duration_sec=4, enable_audio=False, references=[dict(kind='image',
+                    asset_id=business['attempts'][0]['artifact']['asset_id'])])
         approval = dict(id=aid, conversation_id=CID, run_id=RID, phase=phase, scope=scope,
                         status='pending', consumed_job_id=None)
         data['approvals'].append(approval)
         data['quotes'].append(dict(turn_id=tid, ref_id=aid, quote=quote))
         stage = live.quote_for(data,RID,domain,target)
         business['attempts'].append(stage)
-        business['reserved_credits'] += cost
+        business['reserved_credits'] = format_credits(credit_units(business['reserved_credits'])+credit_units(cost))
         approval.update(status='consumed', consumed_job_id=jid)
-        stage.update(verified=True, job_id=jid, artifact=dict(sha256=jid*2,full_decode=True))
-        data['links'].append(dict(id=jid, run_id=RID, approval_id=aid, generation_domain=domain))
+        stage.update(verified=True, job_id=jid, artifact=dict(sha256=jid*2,asset_id=direct_takes.asset_id(jid,target),full_decode=True))
+        data['links'].append(dict(id=jid, run_id=RID, approval_id=aid, generation_domain=domain,quote_digest=aid*2))
         op = 'post_assemble' if domain == 'post' else 'run_generation'
         data['jobs'].append(dict(id=jid, turn_id=owner, kind=op, conversation_id=CID,status='completed',phase='done'))
         tool(tid,'request_approval')
@@ -68,38 +81,30 @@ def fixture(kind):
         tool(owner,op,jid)
         def media(name, **kw):
             emit('media',name,owner,job_id=jid,**kw)
-        def command():
-            media('job.start')
-            media('cli.start',operation=op.replace('_','-'))
-        def finish():
-            media('cli.end',operation=op.replace('_','-'),exit_code=0)
-        command()
         if domain == 'post':
             stage['source_job_id'] = business['attempts'][1]['job_id']
+            media('job.start')
+            media('cli.start', operation='post-assemble')
+            media('cli.end', operation='post-assemble', exit_code=0)
+            media('job.end', status='completed')
         else:
-            task = 'task-' + domain
-            key = aid*2
+            task = 'task-video' if domain == 'video' else None
+            key = direct_execution.request_key(jid,target)
             stage.update(request_key=key, task_id=task, input_sha256=key)
+            bound = dict(job_id=jid, target=target, input_digest=key, batch_digest=aid*2, delivery_digest=jid*2)
+            item = dict(order_key='direct.'+aid, target=target, state='settled', amount_units=credit_units(cost),
+                        media=domain, quantity=1 if domain=='image' else 4, reference_images=0)
             data['providers'].append(dict(job_id=jid, conversation_id=CID, media_kind=domain, item_id=target,
-                request_key=key, task_id=task, input_ref={'sha256':key}, state='completed'))
-            media('provider.submit.start',request_key=key)
+                request_key=key, task_id=task, binding=bound, settlement=item, direct='1', state='completed'))
+            media('media.direct.observed', operation='submit', request_key=key)
             if domain == 'video':
-                stage.update(params_sha256='b'*64, reference_sha256='7'*64)
-                media('updream.generate.invoked', params_sha256='b'*64, invocation_state='returned',request_key=key)
-            identity = dict(request_key=key,provider_job_id=task)
-            media('provider.submit.end',status='accepted',**identity)
-            if domain == 'video' and kind == 'recovery':
-                stage['restart_intent'] = dict(pending_after_restart=True, job_id=jid,
-                                               original=dict(request_key=key,task_id=task))
-                media('provider.wait.start',**identity)
-                media('provider.wait.end',status='accepted',**identity)
-                finish()
-                media('job.deferred',phase='await_provider')
-                command()
-            media('provider.wait.start',**identity)
-            media('provider.wait.end',status='completed',**identity)
-        finish()
-        media('job.end',status='completed')
+                stage.update(reference_sha256='7'*64)
+                if kind == 'recovery':
+                    stage['restart_intent'] = dict(pending_after_restart=True, job_id=jid,
+                                                   original=dict(request_key=key,task_id=task))
+                    media('media.direct.observed', operation='query', request_key=key)
+                media('media.direct.observed', operation='query', request_key=key)
+            media('media.direct.finishing', status='completed')
     qc, owner = 'a'*32, turns[3]['id']
     data['jobs'].append(dict(id=qc, turn_id=owner, kind='extract_qc', conversation_id=CID,
                              status='completed', phase='done'))
@@ -155,13 +160,15 @@ class GenerationWorkflow(unittest.TestCase):
         data['jobs'].pop()
         self.assertIn('paid_receipt_or_identity_mismatch', inspect_receipts(data,business)[0])
         def extra_submission(events):
-            events['media'].append(dict(events['media'][-1], event='provider.submit.start'))
+            events['media'].append(dict(events['media'][-1], event='media.direct.observed', operation='submit'))
         self.assertIn('incomplete_original_generation_path', self.process('design',extra_submission)['reasons'])
 
     def test_original_worker_receipt_is_required(self):
         for name, field, wrong in [('approval.decided','approval_id','foreign'),('cli.end','operation','query'),
-                ('provider.wait.end','provider_job_id','changed'), ('provider.submit.end','request_key','wrong'),
-                ('updream.generate.invoked','params_sha256','a'*64),('job.deferred','phase','other')]:
+                ('media.direct.observed','operation','lookup_submission'),
+                ('media.direct.observed','request_key','wrong'),
+                ('media.direct.finishing','status','unverified'),
+                ('media.direct.finishing','turn_id','other')]:
             with self.subTest(event=name):
                 def alter(events):
                     next(r for r in events['api']+events['media'] if r['event']==name)[field] = wrong
@@ -170,14 +177,14 @@ class GenerationWorkflow(unittest.TestCase):
 
     def test_duplicate_submit_cannot_pass_even_if_same_task(self):
         def duplicate(events):
-            events['media'].append(next(r for r in events['media'] if r['event']=='provider.submit.start'))
+            events['media'].append(next(r for r in events['media'] if r['event']=='media.direct.observed'))
         self.assertNotEqual(self.process('delivery',duplicate)['status'],'passed')
 
     def test_assembly_uses_committed_video_and_exact_filename(self):
         data, business, _ = fixture('delivery')
         flow = SimpleNamespace(report=business)
         shot = dict(shot_id='wave',generated_local_path='clip.mp4',
-                    takes=[dict(media_job_id='8'*32,task_id='task-video',local_path='clip.mp4')])
+                    takes=[dict(media_job_id='8'*32,task_id=direct_execution.request_key('8'*32,'wave'),local_path='clip.mp4')])
         state = dict(phase='POST',video_shots=[shot],post_outputs=[dict(output_video='post/final.mp4',width=90,height=160)])
         stage = business['attempts'][-1]
         with patch.object(live,'compiled_state',return_value=(state,'c'*64)), \
@@ -226,8 +233,8 @@ class GenerationWorkflow(unittest.TestCase):
 
     def test_unknown_or_journal_failure_never_replayed(self):
         for failed_save in (True,False):
-            stage = dict(domain='image',credits=2,approval_id='1'*32)
-            flow = SimpleNamespace(report=dict(attempts=[],max_credits=3),kind='design', path='/api/conversations/'+CID,
+            stage = dict(domain='image',credits='2.0000',approval_id='1'*32,expires_at=4_000_000_000_000,provider='ark')
+            flow = SimpleNamespace(report=dict(attempts=[],max_credits=3,providers={'image':'ark'}),kind='design', path='/api/conversations/'+CID,
                 request=Mock(side_effect=TimeoutError()),save=Mock(side_effect=OSError() if failed_save else None))
             with self.assertRaises(OSError):
                 live.approve(flow,stage)
@@ -235,6 +242,53 @@ class GenerationWorkflow(unittest.TestCase):
                 live.approve(flow,stage)
             self.assertEqual(flow.request.call_count,int(not failed_save))
             self.assertEqual(flow.report['attempts'][0]['status'],'approval_intent')
+
+    def test_settlement_and_reference_cannot_drift(self):
+        data, business, _ = fixture('design_video')
+        for key, field, value in [('settlement','state','released'), ('settlement','amount_units', 19999),
+                                  ('binding','delivery_digest', '0'*64), ('binding','batch_digest','1'*64)]:
+            wrong = deepcopy(data)
+            wrong['providers'][0][key][field] = value
+            self.assertIn('paid_receipt_or_identity_mismatch',inspect_receipts(wrong,business)[0])
+        stage = business['attempts'].pop()
+        stage['reference_asset_id'] = '9'*32
+        flow = SimpleNamespace(report=business, kind='design_video', request=Mock(), save=Mock())
+        with self.assertRaisesRegex(ValueError, 'Design asset changed'):
+            live.approve(flow, stage)
+        flow.request.assert_not_called()
+
+    def test_blocked_original_reference_never_launches_or_restarts(self):
+        self.assertIsNone(live.blocker('design'))
+        for kind in ('design_video', 'delivery', 'recovery'):
+            output = self.root/kind
+            args = ['runner','--case',kind,'--output',str(output),'--execute','--max-credits','10']
+            if kind == 'recovery':
+                args.append('--allow-service-restart')
+            with patch.dict(os.environ,XIAOBAI_RUN_REAL_V6_WORKFLOWS='1',XIAOBAI_RUN_PAID_MATERIAL_SHOOT='1'), \
+                    patch.object(sys,'argv',args), patch.object(runner.Workflow,'start',side_effect=AssertionError), \
+                    patch('media_restart_proof.snapshot', side_effect=AssertionError), redirect_stdout(StringIO()), \
+                    self.assertRaises(SystemExit) as stopped:
+                runner.main()
+            self.assertEqual(stopped.exception.code, 1)
+            record = json.loads((output/'report.json').read_text())
+            self.assertEqual((record['status'],record['network_calls']), ('not_run',0))
+            self.assertEqual(record['blocker']['code'], 'incompatible_original_design')
+
+    def test_owned_credit_grant_uses_fresh_account(self):
+        flow = runner.Workflow('design',self.root/'launch','http://127.0.0.1:1',60)
+        flow.uid = '1'*32
+        flow.cid = CID
+        flow.report['username']='real-v6-'+'2'*16
+        def settings(method, path):
+            role = path.rsplit('/',1)[-1]
+            model = live.MODELS[role]
+            return dict(owner_id=flow.uid, role=role, selection={'revision':0},
+                        policy=dict(default_model=model, providers={model:'ark'}, allowed_models=[model]))
+        flow.request = settings
+        with patch('direct_fixture_credits.grant_for_case') as grant:
+            flow.paid_setup(3)
+            grant.assert_called_once_with(flow.uid,3,username=flow.report['username'])
+        self.assertTrue(flow.report['grant_completed'])
 
     def test_offline_and_explicit_launch_gates(self):
         for kind in live.STAGES:

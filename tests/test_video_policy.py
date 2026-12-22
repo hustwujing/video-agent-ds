@@ -79,7 +79,8 @@ class DirectModeration(unittest.IsolatedAsyncioTestCase):
         quote, = compile_batch([initial]).quotes
         approved = ApprovedQuote(quote, 'a'*32)
         self.assertEqual(registry.authorize_submission(choice, approved=approved, scope_digest=quote.scope_digest,
-                                                       quote_digest=quote.quote_digest), route)
+                                                       quote_digest=quote.quote_digest,
+                                                       video_policy_key=quote.video_policy_key), route)
         api = adapter('ark-video')
         post = fake(dict(id='accepted-1'))
         sent = await api.submit(initial.intent, post)
@@ -93,10 +94,25 @@ class DirectModeration(unittest.IsolatedAsyncioTestCase):
         self.assertNotEqual(quote.scope_digest, revised.scope_digest)
         with self.assertRaises(OperationError) as caught:
             registry.authorize_submission(choice, approved=approved, scope_digest=revised.scope_digest,
-                                          quote_digest=revised.quote_digest)
+                                          quote_digest=revised.quote_digest, video_policy_key=revised.video_policy_key)
         self.assertEqual(caught.exception.failure.code, 'generation_reconfirmation_required')
         post.send.assert_awaited_once()
         poll.send.assert_awaited_once()
+
+    async def test_prompt_substring_does_not_hide_known_moderation_or_expose_echo(self):
+        api = adapter('ark-video')
+        for prompt in ('policy', 'e'):
+            intent = replace(next(intents('ark-video')), prompt=prompt)
+            sent = await api.submit(intent, fake(dict(id='accepted-1')))
+            for known in (True, False):
+                code = 'content_policy_violation' if known else 'unknown_' + prompt
+                poll = fake(dict(id='accepted-1', status='failed', error=dict(code=code, message=prompt)))
+                failed = await api.query(sent.accepted, poll, prompt=prompt)
+                cause, = failed.incident.causes
+                self.assertEqual(cause.reason_status, 'filtered')
+                self.assertEqual(cause.code_status, 'present' if known else 'filtered')
+                self.assertEqual(failed.incident.failure().code,
+                                 'provider_content_rejected' if known else 'provider_unclassified_error')
 
     async def test_unconfirmed_moderation_message_cannot_prove_rejection(self):
         transport = fake(dict(error=dict(code='content_policy_violation', message=PROMPT)), 503)

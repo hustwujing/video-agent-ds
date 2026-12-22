@@ -1,7 +1,6 @@
 """Stable video moderation identity. This can block new work, never authorize it."""
 import hashlib
 import json
-import re
 
 from .errors import record
 
@@ -12,7 +11,7 @@ REFUSALS = frozenset(('CONTENT_POLICY', TERMINAL, UNCHANGED))
 
 
 def fingerprint(prompt, params):
-    # Same ordered, moderation-relevant wire fields as execution/cli_adapter.
+    # Historical records only. Direct submissions use direct_plan.video_policy_key.
     payload = {
         'prompt':str(prompt or '').strip(),
         'generate_type':str(params.get('generate_type') or ''),
@@ -30,26 +29,6 @@ def wire_digest(model, prompt, params):
     """Exact local fallback comparison. Never use the narrower moderation key for this."""
     raw = json.dumps([model, prompt, params], ensure_ascii=False, sort_keys=True, allow_nan=False)
     return hashlib.sha256(raw.encode()).hexdigest()
-
-
-def identity(body):
-    if not isinstance(body.get('params'),dict) or not isinstance(body.get('prompt'),str):
-        return {}
-    return {'model':body['model'],'input_fingerprint':fingerprint(body['prompt'],body['params']),
-            'wire_digest':wire_digest(body['model'],body['prompt'],body['params'])}
-
-
-def original(receipt, job_id, key, item_id, tier):
-    value = record(receipt.get('video_input'))
-    model, digest = value.get('model'), value.get('input_fingerprint')
-    if (isinstance(model,str) and 0 < len(model) <= 100 and isinstance(digest,str)
-            and re.fullmatch(r'[a-f0-9]{64}',digest)):
-        return {'model':model, 'input_fingerprint':digest}
-    ref = receipt.get('generation_input_ref')
-    if not ref:
-        return {}
-    from .generation_inputs import restore
-    return identity(restore(ref, job_id, key, 'video', item_id, tier))
 
 
 def terminal_policy(task, error, *, allow_message=True):

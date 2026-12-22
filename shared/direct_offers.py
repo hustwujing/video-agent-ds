@@ -9,6 +9,7 @@ from .direct_media import DirectMediaAdapter, MediaIntent
 from .errors import Failure, OperationError
 from .media_capabilities import CANDIDATE_ROUTES, capabilities
 from .media_errors import Scope
+from .runtime_config import direct_sales_enabled
 from .media_routes import MediaRoute, RouteAccess, RouteRef, RouteRegistry
 
 
@@ -90,7 +91,7 @@ class Offers:
     registry: RouteRegistry
     access: tuple[RouteAccess, ...]
     _models: frozenset[tuple[str, str]]
-    _enabled: Mapping[tuple[str, str], Offer]
+    _enabled: Mapping[tuple[str, str, str], Offer]
 
     @property
     def installed(self) -> bool:
@@ -100,12 +101,19 @@ class Offers:
         """Installed, including retained and disabled versions. Never use legacy fallback."""
         return type(role) is str and type(model) is str and (role, model) in self._models
 
-    def resolve(self, role: str, model: str) -> Offer:
-        if self.has_model(role, model) and (offer := self._enabled.get((role, model))) is not None:
-            return offer
+    def providers(self, role: str, model: str) -> tuple[str, ...]:
+        return tuple(p for r, m, p in self._enabled if (r, m) == (role, model))
+
+    def resolve(self, role: str, model: str, provider: str | None = None) -> Offer:
+        if self.has_model(role, model):
+            if provider is None:
+                name = CANDIDATE_ROUTES[role, model]
+                provider = direct_runtime._ENDPOINTS[name][0]
+            if type(provider) is str and (offer := self._enabled.get((role, model, provider))) is not None:
+                return offer
         raise OperationError(Failure(
-            'generation_route_unavailable', '当前模型尚未开放生成', 'authorization',
-            '请保留原方案，选择可用模型后重新报价并确认'))
+            'generation_route_unavailable', '当前模型或供应商尚未开放生成', 'authorization',
+            '请保留原方案，选择可用模型和供应商后重新报价并确认'))
 
 
 def _parse(catalog, row):
@@ -141,8 +149,9 @@ def load_offers(catalog: direct_runtime.Catalog | None) -> Offers:
             route = offer.route
             _require(route.ref not in seen)
             seen.add(route.ref)
-            if route.ref in catalog.active_refs and access.verified and access.deployed and access.allowed:
-                key = (route.adapter.role, route.model)
+            if (route.ref in catalog.active_refs and access.verified and access.deployed and access.allowed
+                    and direct_sales_enabled(route.adapter.role)):
+                key = (route.adapter.role, route.model, route.provider)
                 _require(key not in enabled)
                 enabled[key] = offer
                 grants.append(access)

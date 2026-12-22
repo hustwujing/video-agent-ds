@@ -49,7 +49,7 @@ def isolated_storage():
          patch.object(Endpoint,'make_request',reject('sdk_requests')), \
          patch.object(URLLib3Session,'send',reject('transport_requests')):
         for key in tuple(os.environ):
-            if key.startswith(('AWS_', 'XIAOBAI_BOS_')) and key not in environment:
+            if key.startswith(('AWS_', 'BOTO_', 'XIAOBAI_BOS_', 'XIAOBAI_LIBRARY_BOS_')) and key not in environment:
                 del os.environ[key]
         try:
             yield counts

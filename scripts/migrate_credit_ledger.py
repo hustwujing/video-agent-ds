@@ -59,7 +59,7 @@ def _admin(cur):
                                         '@',QUOTE(SUBSTRING_INDEX(CURRENT_USER(),'@',-1))) LIMIT 128""")
     privileges = {row['PRIVILEGE_TYPE'] for row in cur.fetchall()}
     needed = {'PROCESS', 'SELECT', 'EVENT', 'TRIGGER', 'CREATE TEMPORARY TABLES', 'CREATE',
-              'DROP', 'INSERT', 'UPDATE', 'CREATE ROUTINE'}
+              'DROP', 'INSERT', 'UPDATE', 'CREATE ROUTINE', 'ALTER'}
     cur.execute('SELECT @@log_bin AND NOT @@log_bin_trust_function_creators AS restricted')
     if cur.fetchone()['restricted']:
         needed.add('SUPER')
@@ -88,6 +88,17 @@ def _metadata(cur):
     if len(triggers) > 256 or any(t['EVENT_OBJECT_TABLE'] in TABLES for t in triggers):
         raise RuntimeError('Unexpected trigger set')
     return db.fingerprint([routines, triggers])
+
+
+_BINDINGS = 'direct_execution_bindings'
+
+
+def _policy_columns(sql):
+    pieces = tuple(line.strip().rstrip(',') for line in sql.splitlines()
+                   if line.strip().startswith(('policy_refusal ', 'KEY ix_direct_policy_refusal(')))
+    if len(pieces) != 2:
+        raise RuntimeError('Review policy DDL before migrating')
+    return pieces
 
 
 def _check_table(cur, name, sql, present):
@@ -130,7 +141,24 @@ def preflight(*, verify=False):
             raise RuntimeError('V4 host schema not ready')
         metadata = _metadata(cur)
         statements = definitions()
-        canonical = {t: _check_table(cur, t, sql, t in found) for t, sql in statements.items()}
+        canonical = {}
+        upgrade_policy = False
+        for table, sql in statements.items():
+            if table == _BINDINGS and table in found:
+                cur.execute("""SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE()
+                               AND TABLE_NAME=%s AND COLUMN_NAME='policy_refusal' LIMIT 1""", (table,))
+                if not cur.fetchone() and not verify:
+                    # Prelaunch only. Never infer historical moderation from editable plans.
+                    old = sql
+                    for part in _policy_columns(sql):
+                        old = old.replace('  ' + part + ',\n', '')
+                    _check_table(cur, table, old, True)
+                    cur.execute('SELECT 1 FROM direct_execution_bindings LIMIT 1')
+                    if cur.fetchone():
+                        raise RuntimeError('Cannot upgrade populated prelaunch bindings')
+                    upgrade_policy = True
+            canonical[table] = _check_table(cur, table, sql, table in found and not (
+                table == _BINDINGS and upgrade_policy))
         missing = [t for t in TABLES if t not in found]
         if missing and verify:
             raise RuntimeError('Missing credit tables: ' + ', '.join(missing))
@@ -144,7 +172,7 @@ def preflight(*, verify=False):
         for key, sql in PROBES.items():
             cur.execute(sql)
             active[key] = bool(cur.fetchone())
-    return dict(missing=missing, schema_sha256=db.fingerprint(canonical), ddl_sha256=db.fingerprint(statements),
+    return dict(missing=missing, upgrade_policy=upgrade_policy, schema_sha256=db.fingerprint(canonical), ddl_sha256=db.fingerprint(statements),
                 objects_sha256=metadata, outstanding=active)
 
 
@@ -166,6 +194,10 @@ def _proof(*, created=()):
         raise RuntimeError('Incomplete or unordered backup fingerprint')
     counts = {t: f['count'] for t, f in fingerprints.items()}
     fingerprints.pop('database_maintenance')
+    # Verified separately against exact source/target DDL. An empty table has
+    # the same business contents before and after an additive column change.
+    if _BINDINGS in fingerprints and counts[_BINDINGS] == 0:
+        fingerprints[_BINDINGS].pop('columns')
     for name in created:
         if fingerprints.pop(name)['count']:
             raise RuntimeError('New credit table already populated')
@@ -238,16 +270,21 @@ def apply(directory):
         raise RuntimeError('Migration plan changed')
     with db.connect(autocommit=True) as connection, connection.cursor() as cur:
         cur.execute('SET SESSION lock_wait_timeout=5')
+        if plan['upgrade_policy']:
+            _authority(cur)
+            column, index = _policy_columns(statements[_BINDINGS])
+            cur.execute('ALTER TABLE direct_execution_bindings ADD COLUMN ' + column +
+                        ' AFTER result_ref, ADD ' + index)
         for table in plan['missing']:
             _authority(cur)
             cur.execute(statements[table])
     actual = preflight(verify=True)
     after, _ = _proof(created=plan['missing'])
-    if after != before or _structure(actual) != {**_structure(plan), 'missing': []}:
+    if after != before or _structure(actual) != {**_structure(plan), 'missing': [], 'upgrade_policy': False}:
         raise RuntimeError('Original data or schema changed. Keep services stopped.')
     maintenance.require_offline()
     report = dict(**actual, outstanding_before=plan['outstanding'], created=plan['missing'],
-                  backup_sha256=manifest['file_sha256'],
+                  upgraded_policy=plan['upgrade_policy'], backup_sha256=manifest['file_sha256'],
                   before_sha256=before, restored_sha256=restored, after_sha256=after)
     (directory/'credit-migration.json').write_text(json.dumps(report, indent=2) + '\n')
     return report

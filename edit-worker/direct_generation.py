@@ -2,16 +2,17 @@
 from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, replace
 from decimal import Decimal
+import logging
 from math import isfinite
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from shared import db, media, direct_archive, direct_execution as execution, telemetry
+from shared import db, media, media_errors, direct_archive, direct_execution as execution
 from shared.credit_ledger import Receipt
 from shared.direct_local import admitted_step, finish_receipt, run_local, run_sql
 from shared.direct_media import DirectMediaAdapter
 from shared.direct_media_http import HTTPS
-from shared.direct_outputs import collect_output
+from shared.direct_outputs import CollectionError, collect_output
 from shared.direct_plan import Plan
 from shared.errors import Failure, OperationError
 from shared.error_diagnostics import exception_details, report
@@ -40,18 +41,55 @@ def _directory(stack, root, prefix):
     return Path(stack.enter_context(TemporaryDirectory(dir=root, prefix=prefix)))
 
 
+def _log(e, incident):
+    try:
+        incident.log()
+    except Exception as exc:
+        # A diagnostic sink is not part of the original receipt transaction.
+        report('media.direct.diagnostic_failed', level=logging.ERROR, job_id=e.job_id,
+               request_key=e.request, reference=incident.reference, **exception_details(exc))
+
+
+def _collection_incident(prior, operation, error):
+    if isinstance(error, CollectionError):
+        issue, status = error.issue, error.http_status
+    else:
+        issue = error.issue if isinstance(error, direct_archive.ArchiveError) else (
+            'timeout' if isinstance(error, TimeoutError) else 'storage')
+        status = None
+    return media_errors.collection(prior.scope, operation, issue, status)
+
+
+async def _collection_failure(transaction, e, prior, operation, error):
+    def save(incident):
+        _log(e, incident)
+        with transaction() as cur:
+            execution.note_collection(cur, e, prior, incident)
+
+    try:
+        incident = _collection_incident(prior, operation, error)
+        await run_sql(save, incident)
+    except Exception as exc:
+        report('media.direct.collection_diagnostic_failed', level=logging.ERROR, job_id=e.job_id,
+               request_key=e.request, **exception_details(exc))
+
+
 async def _save(transaction, store, root, deadline, e, prior, result):
     ref = None
     if result.incident:
-        result.incident.log()
+        _log(e, result.incident)
     if result.state == 'succeeded':
         stack = ExitStack()
         try:
             folder = await run_local(_directory, stack, root, 'direct-receipt-')
             ref = await direct_archive.async_archive_result(store, folder, prior.scope, result, deadline=deadline)
-        except Exception:
-            # Preserve upstream success even when there is no retrievable reference.
-            await run_sql(_observe, transaction, e, prior, result, None)
+        except Exception as exc:
+            # Commit the upstream fact, usage and archive failure together. A
+            # takeover may query an accepted task, never repeat the creation.
+            incident = _collection_incident(prior, 'receipt_archive', exc)
+            _log(e, incident)
+            completed = replace(result, state='completed', artifact=None, incident=incident)
+            await run_sql(_observe, transaction, e, prior, completed, None)
             raise
         finally:
             await run_local(stack.close)
@@ -59,13 +97,20 @@ async def _save(transaction, store, root, deadline, e, prior, result):
 
 
 def _observe(transaction, e, prior, result, ref):
-    with transaction() as cur:
-        observed = execution.observe(cur, e, result, result_ref=ref)
-    telemetry.event('media.direct.observed', job_id=e.job_id, request_key=e.request,
-                    attempt=prior.scope.attempt, route=e.route.ref.route_id,
-                    operation='submit' if prior.fresh else 'query' if prior.accepted else 'lookup_submission',
-                    state=observed.state,
-                    duration_ms=result.elapsed_ms, usage=dict(result.usage))
+    try:
+        with transaction() as cur:
+            observed = execution.observe(cur, e, result, result_ref=ref)
+    except Exception as exc:
+        report('media.direct.receipt_unconfirmed', level=logging.ERROR, job_id=e.job_id, request_key=e.request,
+               attempt=prior.scope.attempt, route=e.route.ref.route_id, error_phase='reconciliation',
+               error_code='direct_receipt_unconfirmed', state=result.state, duration_ms=result.elapsed_ms,
+               operation='submit' if prior.fresh else 'query' if prior.accepted else 'lookup_submission',
+               usage=dict(result.usage), **exception_details(exc))
+        raise
+    report('media.direct.observed', job_id=e.job_id, request_key=e.request,
+           attempt=prior.scope.attempt, route=e.route.ref.route_id,
+           operation='submit' if prior.fresh else 'query' if prior.accepted else 'lookup_submission',
+           state=observed.state, duration_ms=result.elapsed_ms, usage=dict(result.usage))
     stage = {'accepted': 'provider_accepted', 'unknown': 'provider_unconfirmed',
              'completed': 'artifact_pending', 'rejected': 'provider_rejected',
              'failed': 'provider_failed', 'cancelled': 'provider_cancelled'}.get(observed.state)
@@ -79,6 +124,25 @@ def _observe(transaction, e, prior, result, ref):
             pass
     notice = Receipt(reason='cannot_cancel') if prior.cancel_requested and prior.accepted else None
     return Step(observed, notice)
+
+
+def _missing_original(transaction, e, prior, finalize):
+    # A synchronous completion has no status endpoint. Recheck the durable
+    # facts under the lease before deciding that no recovery source remains.
+    with transaction() as cur:
+        execution._job(cur, e)
+        original = execution._original(cur, e)
+        if not original:
+            raise _invalid()
+        row, link = original
+        if (e.route.reconciliation.execution_mode != 'sync' or row['state'] != 'completed'
+                or row['task_id'] or prior.scope != execution._scope(e, row['pk_id'])
+                or link['result_ref'] is not None or link['delivery_digest'] is not None):
+            raise _invalid()
+        receipt = execution.settle(cur, e, evidence='missing.' + e.request, undeliverable=True)
+        if receipt.posted:
+            finalize(cur, e, receipt, None)
+    return Step(prior, receipt)
 
 
 def _publish(transaction, e, compiled, prior, finalize, output, ref):
@@ -101,14 +165,14 @@ def _prepare(e, plan, authority, registry, deadline, finalize, transaction, reco
         choice, current = authority(cur, original)
         offers = direct_channel.current()
         if offers is not None:
-            offer = offers.resolve(e.route.adapter.role, e.route.model)
+            offer = offers.resolve(e.route.adapter.role, e.route.model, e.route.provider)
             if (offer.route != e.route or offer.ttl_seconds != plan.ttl_seconds
                     or offer.policy_for(plan.intent, reference_images=int(plan.intent.mode in ('edit_image', 'image_to_video'))) != plan.policy):
                 raise _invalid()
         if current != compiled.quote:
             raise _invalid()
         return registry.authorize_submission(choice, approved=e.approved, scope_digest=current.scope_digest,
-                                             quote_digest=current.quote_digest)
+                                             quote_digest=current.quote_digest, video_policy_key=current.video_policy_key)
 
     def check_terms(run_id, row):
         item = compiled.item
@@ -130,6 +194,13 @@ def _prepare(e, plan, authority, registry, deadline, finalize, transaction, reco
                 _progress(lambda: nullcontext(cur), e, 'provider_unconfirmed')
             remaining(deadline)
     except OperationError as exc:
+        if exc.failure.code == 'direct_input_policy':
+            with transaction() as cur:
+                decision = execution.settle(cur, e, evidence='direct_input_policy.' + e.request,
+                                            undeliverable=True)
+                if decision.posted:
+                    finalize(cur, e, decision, None)
+            return compiled, Step(None, decision)
         if exc.failure.code not in ('direct_cancelled', 'direct_hold_closed'):
             raise
         # A late hold check can fail after inserting the intent. Roll it
@@ -181,22 +252,40 @@ async def _advance(e, plan: Plan, *, authority, registry, transport, store, root
     elif prior.state == 'completed' and prior.result_ref:
         # Keep ownership outside the cancellable await. run_local drains its
         # worker before propagating cancellation, including during creation.
+        operation = 'prepare'
+
+        def before_verify():
+            nonlocal operation
+            operation = 'verify'
+            _progress(transaction, e, 'artifact_verifying')
+
         stack = ExitStack()
         try:
             directory = await run_local(_directory, stack, root, 'direct-collect-')
+            operation = 'receipt_restore'
             result = await direct_archive.async_restore_result(store, directory, prior, deadline=deadline)
+            operation = 'prepare'
             if isinstance(result.artifact, str):
+                operation = 'download'
                 await run_sql(_progress, transaction, e, 'artifact_downloading')
             output = await collect_output(
                 adapter, compiled.intent, result, directory, allowed_hosts=allowed_hosts, deadline=deadline,
-                before_verify=lambda: _progress(transaction, e, 'artifact_verifying'),
+                before_verify=before_verify,
                 recovered_edit=recovered is not None and compiled.item.reference_images == 1,
             )
             await run_sql(_progress, transaction, e, 'publishing')
+            operation = 'output_archive'
             ref = await direct_archive.async_archive_output(store, output, deadline=deadline)
-            return await run_sql(_publish, transaction, e, compiled, prior, finalize, output, ref)
+        except (OperationError, OSError) as exc:
+            if (not isinstance(exc, OperationError) or isinstance(exc, CollectionError)
+                    or exc.failure.code == 'artifact_collection_failed'):
+                await _collection_failure(transaction, e, prior, operation, exc)
+            raise
         finally:
             await run_local(stack.close)
+        return await run_sql(_publish, transaction, e, compiled, prior, finalize, output, ref)
+    elif prior.state == 'completed' and not prior.accepted and e.route.reconciliation.execution_mode == 'sync':
+        return await run_sql(_missing_original, transaction, e, prior, finalize)
     elif prior.state == 'unknown' or prior.accepted and prior.state in ('accepted', 'completed'):
         finding = await reconcile(registry, e, prior,
                                   operation='query_task' if prior.accepted else 'lookup_submission',

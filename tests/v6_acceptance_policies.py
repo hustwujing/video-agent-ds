@@ -1,5 +1,9 @@
 """Predeclared exact faults for instrumented owned V6 cases; no observed allowlist."""
 EXPECTED_ERRORS = {
+    'test_per_target_invalidation_preserves_original_approval_history': [
+        {'code': 'approval_scope_fixture_rejected', 'phase': 'approval',
+         'injection_point': 'stale_scope_approval', 'min_count': 2, 'max_count': 2,
+         'expected_data_by_event': {'http.server.end': {'status': 409}}}],
     'test_cache_miss_and_unavailable_never_read_database': [
         dict(code='redis_unavailable', phase='priority_read',
              injection_point='test_cache_miss_and_unavailable_never_read_database',
@@ -251,9 +255,9 @@ EXPECTED_ERRORS[selector] = [{'code':'PROVIDER_CAPACITY','phase':'admission','in
 # Owned provider fixtures use the real request ledger, with injected refusals.
 for selector, faults in {
     'test_removed_model_blocks_fresh_call_but_original_receipt_is_still_read': [
-        ('generation_model_removed','agent_settings',1), ('invalid_input','input_validation',1)],
+        ('generation_reconfirmation_required','authorization',2)],
     'test_mutated_frozen_settings_and_missing_model_never_reach_provider': [
-        ('invalid_input','input_validation',2)],
+        ('generation_reconfirmation_required','authorization',2)],
     'test_progress_receipts_have_indexed_hard_bound': [('invalid_input','input_validation',1)],
     'test_partial_rejection_visible_while_original_request_still_running': [
         ('INSUFFICIENT_CREDIT','submission',1)],
@@ -277,12 +281,18 @@ EXPECTED_ERRORS[selector].append({'code':'subprocess_nonzero_exit','phase':'exec
     'injection_point':selector,'min_count':2,'max_count':2,'expected_data':{'exit_code':1}})
 
 for selector, count in (
-    ('test_video_requires_script_consent_and_bad_scope_never_consumes', 2),
+    ('test_video_requires_script_consent_and_bad_scope_never_consumes', 1),
     ('test_private_execution_projection_ignores_forged_json_and_survives_progress', 1),
     ('test_provider_original_receipt_survives_scope_change_and_forbids_new_paid_target', 1),
 ):
     EXPECTED_ERRORS[selector] = [{'code':'invalid_input','phase':'input_validation',
         'injection_point':selector,'min_count':count,'max_count':count,'expected_data':{'result_count':0}}]
+for selector,code,phase in (
+    ('test_video_requires_script_consent_and_bad_scope_never_consumes','generation_reconfirmation_required','authorization'),
+    ('test_provider_original_receipt_survives_scope_change_and_forbids_new_paid_target','direct_identity_conflict','reconciliation'),
+):
+    EXPECTED_ERRORS[selector].append({'code':code,'phase':phase,'injection_point':selector,
+                                      'min_count':1,'max_count':1,'expected_data':{'result_count':0}})
 selector = 'test_full_image_queue_rolls_back_consumption_then_accepts_after_release'
 EXPECTED_ERRORS[selector] = [{'code':'queue_full','phase':'admission',
     'injection_point':selector,'min_count':2,'max_count':2,'expected_data_by_event':{

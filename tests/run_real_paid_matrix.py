@@ -9,18 +9,17 @@ import subprocess
 import tempfile
 import time
 
-from shared import db,media,materials,sandbox_agents
+from shared import db,media,sandbox_agents
 from media_restart_proof import restart_once, snapshot as worker_snapshot
-from shared.objects import ObjectStore
 from shared.settings import DATA
+from material_shoot_direct import Unsupported, available, template_boundary, original_deliveries, CONTROL
 
-from run_real_material_shoot import create_case,select_items,submit,wait_job,cleanup,require_enabled,complete_seed,seed_parent,original_video_assets
+from run_real_material_shoot import select_items,submit,wait_job,require_enabled,complete_seed,seed_parent
 from run_real_v3_template_shoots import compile_plan
 
 
-GESTURE={'blueprint':'bp_gesture_control_dance','variant':'gesture_7s','shot_id':'shot_01',
-         'slots':{'Slot_Dancer':'char_dafeiyu'},'topic':'大肥鱼在城市天台跟随前景手势跳舞',
-         'aspect_ratio':'9:16','enable_audio':False,'portrait':True,'characters':('char_dafeiyu',)}
+CONTROL_SCENE = dict(blueprint='free_create', shot_id='shot_01', characters=(),
+                     topic='固定镜头，雨后窗边一只蓝色陶瓷花瓶，柔和自然光。')
 SINGLE={'blueprint':'bp_seawater_filter_rewrite','variant':'filter_highlight','shot_id':'filter_exec_001',
         'slots':{'Slot_Lead':'char_doubao','Slot_Opening_Prop':'一张星光通行证','Slot_Scene':'未来城市屋顶花园'},
         'topic':'豆包独自启动海水过滤器','aspect_ratio':'16:9','enable_audio':True,'portrait':False,
@@ -33,10 +32,26 @@ PROVIDER_TIMEOUT=int(os.getenv('XIAOBAI_REAL_PROVIDER_TIMEOUT','2400'))
 
 
 def start_case(scenario,budget):
-    wanted=[('shared','platform'),('shared','shared_assets'),('blueprint',scenario['blueprint'])]
-    wanted.extend(('character',character) for character in scenario['characters'])
-    items=select_items(tuple(wanted));case=budget.create_case(items)
-    try:plan,manifest=compile_plan(case,scenario)
+    wanted=[('shared','platform'),('shared','shared_assets')]
+    control = scenario['blueprint']=='free_create'
+    if control:
+        offer = available(CONTROL)
+        if (budget.report.get('active_case') in ('paid_cancel_after_acceptance','paid_generation_change_mind')
+                and offer.route.reconciliation.supports_cancel):
+            raise Unsupported('direct_cancel_contract_changed', '当前路线已支持取消，无法验证受理后不支持取消的分支',
+                              dict(CONTROL, supports_cancel=False))
+    else:
+        template_boundary(scenario)
+        wanted.append(('blueprint',scenario['blueprint']))
+        wanted.extend(('character',character) for character in scenario['characters'])
+    items=select_items(tuple(wanted))
+    case=budget.create_case(items)
+    try:
+        plan,manifest=compile_plan(case,scenario)
+        if control:
+            profile = dict(CONTROL, model=offer.route.model, provider=offer.route.provider)
+            budget.fixture(case).update(profile=profile, prompt_sha256=db.fingerprint(plan['video_shots'][0]['prompt']))
+            budget.save()
     except BaseException:
         budget.cleanup(case);raise
     return case,plan,manifest,wanted
@@ -58,10 +73,9 @@ def wait_accepted(jid,budget,timeout=180):
 
 
 def probe_assets(case,jid,minimum,*,budget,result):
-    from legacy_shoot_capture import delivered_videos
-    with db.tx() as cur:
-        assets=original_video_assets(cur,case,jid)
-    selected = delivered_videos(jid, assets, result['result'], attempts(jid,budget), minimum)
+    selected = original_deliveries(budget, case, jid, result['result'])
+    if len(selected) != minimum:
+        raise ValueError('Unexpected number of original video deliveries')
     ffprobe=shutil.which('ffprobe')
     if not ffprobe:raise RuntimeError('ffprobe is required')
     evidence=[]
@@ -73,6 +87,10 @@ def probe_assets(case,jid,minimum,*,budget,result):
                 'stream=width,height,nb_read_packets:format=duration','-of','json',str(target)],capture_output=True,text=True,timeout=30,check=True)
             info=json.loads(run.stdout);stream=(info.get('streams') or [{}])[0];duration=float((info.get('format') or {}).get('duration') or 0)
             if duration<=0 or int(stream.get('nb_read_packets') or 0)<=0:raise RuntimeError('Paid result is not playable')
+            if budget.fixture(case).get('profile') and (
+                    abs(duration - CONTROL['duration_sec']) > 0.5
+                    or (int(stream['width']),int(stream['height'])) != (864,496)):
+                raise RuntimeError('Unexpected direct control duration or frame size')
             evidence.append({**receipt,'asset_id':asset['id'],'content':content,'duration_sec':duration,'width':int(stream['width']),
                              'height':int(stream['height']),'packets':int(stream['nb_read_packets'])})
     return evidence
@@ -101,15 +119,7 @@ def trouble_batch(budget):
             budget.settle(jid,result['status'],rows=rows)
             return {'case':'paid_v3_trouble_batch','passed':True,'job_id':jid,'outcome':'all_completed',
                     'provider_tasks':[row['task_id'] for row in rows],'videos':videos}
-        code=((result.get('result') or {}).get('error') or {}).get('code')
-        completed=[row for row in rows if row['state']=='completed' and row['task_id']]
-        rejected=[row for row in rows if row['state']=='rejected' and row['error_code']=='INSUFFICIENT_CREDIT' and not row['task_id']]
-        if code!='insufficient_credit' or not completed or not rejected or len(rows)!=len(selected):
-            raise RuntimeError('Trouble batch failed outside the bounded credit-exhaustion contract: '+json.dumps(result,ensure_ascii=False)[:1200])
-        videos=probe_assets(case,jid,len(completed),budget=budget,result=result)
-        budget.settle(jid,result['status'],rows=rows)
-        return {'case':'paid_v3_trouble_batch','passed':True,'job_id':jid,'outcome':'credit_exhaustion_preserved_partial_results',
-                'completed_provider_tasks':[row['task_id'] for row in completed],'rejected_without_task':len(rejected),'videos':videos}
+        raise RuntimeError('The original three-shot direct order did not deliver every shot')
     finally:budget.cleanup(case)
 
 
@@ -124,24 +134,44 @@ def trouble_sequential(budget):
 
 
 def cancelled(budget):
-    case=None
+    case = None
     try:
-        case,plan,manifest,_=start_case(GESTURE,budget);jid=submit(case,plan,manifest,GESTURE['shot_id'],budget=budget);wait_accepted(jid,budget)
+        case,plan,manifest,_ = start_case(CONTROL_SCENE,budget)
+        jid = submit(case,plan,manifest,CONTROL_SCENE['shot_id'],budget=budget)
+        accepted, = wait_accepted(jid,budget)
+        attempt = budget.attempt(jid)
+        attempt['accepted_request'] = dict(accepted)
         budget.record_cancel(jid)
-        with db.tx() as cur:status=media.cancel(cur,case['cid'],jid)
-        if status!='cancelling':raise RuntimeError('Running paid job did not enter cancelling')
-        result=wait_job(jid,PROVIDER_TIMEOUT);rows=attempts(jid,budget)
-        if result['status']!='cancelled' or len(rows)!=1 or rows[0]['state'] not in {'completed','failed'}:
-            raise RuntimeError('Cancelled provider task did not reconcile exactly once')
-        budget.settle(jid,result['status'],rows=rows)
-        return {'case':'paid_cancel_after_acceptance','passed':True,'job_id':jid,'provider_task':rows[0]['task_id'],'terminal':rows[0]['state']}
-    finally:budget.cleanup(case)
+
+        def cancel():
+            with db.tx() as cur:
+                return media.cancel(cur,case['cid'],jid)
+
+        if budget.audit:
+            ids = dict(conversation_id=case['cid'], turn_id=case['tid'], request_id=budget.audit.run_id)
+            status = budget.audit.call(ids,'media.cancel',cancel,lambda value: dict(
+                result_category='cancellation_requested', result_count=int(value=='cancelling')))
+        else:
+            status = cancel()
+        if status != 'cancelling':
+            raise RuntimeError('Original accepted job did not receive the cancellation request')
+        result = wait_job(jid,PROVIDER_TIMEOUT)
+        if (result['status'] != 'completed' or '无法取消' not in result['result'].get('message','')
+                or result['result'].get('released') != []):
+            raise RuntimeError('Expected a cannot-cancel notice and complete original paid delivery')
+        attempt['cancel_outcome'] = 'cannot_cancel'
+        videos = probe_assets(case,jid,1,budget=budget,result=result)
+        budget.settle(jid,result['status'])
+        return dict(case='paid_cancel_after_acceptance',passed=True,job_id=jid,
+                    provider_task=accepted['task_id'],cancel_outcome='cannot_cancel',videos=videos)
+    finally:
+        budget.cleanup(case)
 
 
 def restarted(budget):
     case=None
     try:
-        case,plan,manifest,_=start_case(GESTURE,budget);jid=submit(case,plan,manifest,GESTURE['shot_id'],budget=budget)
+        case,plan,manifest,_=start_case(CONTROL_SCENE,budget);jid=submit(case,plan,manifest,CONTROL_SCENE['shot_id'],budget=budget)
         original = restart_once(case['cid'], jid, budget.attempt(jid), budget.save)
         result=wait_job(jid,PROVIDER_TIMEOUT);final=attempts(jid,budget)
         if (result['status'] != 'completed' or len(final) != 1 or final[0]['state'] != 'completed'
@@ -154,21 +184,13 @@ def restarted(budget):
 
 
 def generation_changed(budget):
-    first=None
-    try:
-        first,plan,manifest,_=start_case(GESTURE,budget);jid=submit(first,plan,manifest,GESTURE['shot_id'],budget=budget);old=wait_accepted(jid,budget)
-        budget.record_cancel(jid)
-        with db.tx() as cur:media.cancel(cur,first['cid'],jid)
-        stopped=wait_job(jid,PROVIDER_TIMEOUT)
-        if stopped['status']!='cancelled' or len(attempts(jid,budget))!=1:raise RuntimeError('Old generation was not stopped and reconciled once')
-        budget.settle(jid,stopped['status'],rows=budget.attempt(jid)['provider_requests'])
-    finally:budget.cleanup(first)
-    changed={**GESTURE,'slots':{'Slot_Dancer':'char_doubao'},'characters':('char_doubao',),
-             'topic':'改变想法：改成豆包在夜景天台跟随前景手势跳舞'}
-    next_result=normal('paid_generation_change_mind_replacement',changed,budget=budget)
-    return {'case':'paid_generation_change_mind','passed':True,'stopped_provider_task':old[0]['task_id'],
-            'replacement_job_id':next_result['job_id'],'replacement_provider_tasks':next_result['provider_tasks'],
-            'videos':next_result['videos']}
+    original = cancelled(budget)
+    changed = dict(CONTROL_SCENE,topic='固定镜头，黄昏木桌上一把黄色茶壶，暖色自然光。')
+    replacement = normal('paid_generation_change_mind_replacement',changed,budget=budget)
+    return dict(case='paid_generation_change_mind',passed=True,
+                original_job_id=original['job_id'],original_provider_task=original['provider_task'],
+                cancel_outcome=original['cancel_outcome'],replacement_job_id=replacement['job_id'],
+                replacement_provider_tasks=replacement['provider_tasks'],videos=original['videos']+replacement['videos'])
 
 
 def wait_sandbox(jid,timeout=240):
@@ -288,7 +310,7 @@ def main():
         ('paid_v3_seawater_single',lambda:normal('paid_v3_seawater_single',SINGLE,budget=budget)),
         ('paid_v3_trouble_batch',lambda:trouble_batch(budget)),
         ('paid_v3_trouble_sequential',lambda:trouble_sequential(budget)),
-        ('paid_duplicate_confirmation',lambda:normal('paid_duplicate_confirmation',GESTURE,replay=True,budget=budget)),
+        ('paid_duplicate_confirmation',lambda:normal('paid_duplicate_confirmation',CONTROL_SCENE,replay=True,budget=budget)),
         ('paid_cancel_after_acceptance',lambda:cancelled(budget)),
         ('paid_restart_after_acceptance',lambda:restarted(budget)),
         ('paid_generation_change_mind',lambda:generation_changed(budget)),
@@ -309,8 +331,14 @@ def main():
         with budget.deadline(args.total_timeout or sum(invocation_seconds(name,args.timeout) for name,_ in cases)):
             for selector,run in cases:
                 from legacy_shoot_capture import run_verified
+                budget.report['active_case'] = selector
+                if selector.startswith('paid_v3_'):
+                    template_boundary(SINGLE if selector=='paid_v3_seawater_single' else TROUBLE)
                 run_verified(budget,selector,args.process_log,run)
             budget.finish()
+    except Unsupported as error:
+        budget.failure(error)
+        raise SystemExit(1) from None
     except BaseException as error:
         budget.failure(error);raise
 

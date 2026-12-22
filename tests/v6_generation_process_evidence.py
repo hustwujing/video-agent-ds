@@ -7,8 +7,6 @@ from shared import db, telemetry
 from shared.errors import Cancelled, OperationError
 
 
-COLLECTION = 'test_collection_retry_keeps_all_original_receipts_without_new_submissions'
-UNKNOWN = 'test_unknown_video_submission_never_switches_route_or_resubmits'
 CANCELLED = 'test_cancelled_task_keeps_original_request_until_late_receipt'
 EXPIRED = 'test_expired_original_execution_cannot_start_another_model_request'
 
@@ -29,7 +27,7 @@ def failure(error):
 
 @contextmanager
 def evidence_for(case, job):
-    if case._testMethodName not in {COLLECTION, UNKNOWN, CANCELLED, EXPIRED}:
+    if case._testMethodName not in {CANCELLED, EXPIRED}:
         yield None
         return
     with DirectToolEvidence(case._testMethodName, {
@@ -70,56 +68,9 @@ def rule(code, phase, count, data):
 
 # Declared from deliberately injected fixture branches, never inferred from logs.
 EXPECTED_ERRORS = {
-    COLLECTION: [rule('COLLECTION_FAILED', 'collection', 2, {'result_count': 7}),
-                 rule('lease_lost', 'ownership', 2, {'result_count': 0})],
-    UNKNOWN: [rule('UPSTREAM_ERROR', 'submission', 1, {'result_count': 0}),
-              rule('SUBMISSION_UNKNOWN', 'reconciliation', 2, {'result_count': 1})],
     CANCELLED: [rule('cancelled', 'cancellation', 1, {'result_count': 0})],
     EXPIRED: [rule('discovery_timeout', 'reference_research', 1, {'result_count': 0})],
 }
 for selector, rules in EXPECTED_ERRORS.items():
     for item in rules:
         item['injection_point'] = selector
-
-
-def batch_evidence(*, jobs=1):
-    """Keep a single selector claim across multiple independent SQL fixtures."""
-    from functools import wraps
-    def decorate(method):
-        @wraps(method)
-        def run(case):
-            with DirectToolEvidence(case._testMethodName, {'execution_id': db.ident()}) as evidence:
-                verified = {}
-                original_jobs = set()
-                @contextmanager
-                def part(job):
-                    case.assertNotIn(job['id'], original_jobs)
-                    original_jobs.add(job['id'])
-                    offset = len(evidence.calls)
-                    class Segment:
-                        selector = evidence.selector
-                        call = evidence.call
-                        @property
-                        def calls(self):
-                            return evidence.calls[offset:]
-                        def assertion(self, name, verify):
-                            results = verified.setdefault(name, {})
-                            case.assertNotIn(job['id'], results)
-                            results[job['id']] = verify()
-                    with telemetry.bind(job_id=job['id'], conversation_id=job['conversation_id'],
-                                        turn_id=job['turn_id']):
-                        yield Segment()
-                case.batch_job = part
-                try:
-                    method(case)
-                    case.assertEqual(len(original_jobs), jobs)
-                    for name in ('dedicated_tools_first', 'no_duplicate_side_effects', 'original_identity_preserved'):
-                        def summary():
-                            results = verified[name]
-                            case.assertEqual(set(results), original_jobs)
-                            return {k:sum(row[k] for row in results.values()) for k in next(iter(results.values()))}
-                        evidence.assertion(name, summary)
-                finally:
-                    del case.batch_job
-        return run
-    return decorate

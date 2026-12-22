@@ -1,5 +1,6 @@
 """Durable two-level media scheduler projection; ``media_jobs`` remains authority."""
 
+from .admission import lock_initial_owner
 from .runtime_config import value
 from .quota_buckets import select_media
 
@@ -22,13 +23,23 @@ def resource(kind):
 
 
 def _lock_owner(cur, category_, owner_id, *, ensure=False):
-    if ensure:
-        # Offline rebuilds archive only keys without queued/running authority.
-        # Restore those empty keys before enqueueing, retaining live counts and
-        # the owner-usage -> category lock order. Evaluate is_deleted last.
+    read_usage = 'SELECT id,running_count FROM media_owner_usage WHERE owner_id=%s AND is_deleted=0 FOR UPDATE'
+    cur.execute(read_usage, (owner_id,))
+    usage = cur.fetchone()
+    if ensure and usage is None:
+        # Per-category admission locks do not serialize a new owner across
+        # categories. A later freeze failure can roll back this first insert.
+        lock_initial_owner(cur, category_, owner_id, across_media=True)
         cur.execute('INSERT INTO media_owner_usage(owner_id) VALUES(%s) '
                     'ON DUPLICATE KEY UPDATE running_count=IF(is_deleted=1,0,running_count),is_deleted=0',
                     (owner_id,))
+        cur.execute(read_usage, (owner_id,))
+        usage = cur.fetchone()
+    if usage is None:
+        raise RuntimeError('Missing media owner usage projection')
+    if ensure:
+        # Offline rebuilds archive only empty keys. Restore them under the
+        # owner lock while retaining live counts and evaluating is_deleted last.
         cur.execute('INSERT INTO media_owner_queue(category,owner_id) VALUES(%s,%s) '
                     'ON DUPLICATE KEY UPDATE ready_count=IF(is_deleted=1,0,ready_count),'
                     'admission_ready_count=IF(is_deleted=1,0,admission_ready_count),'
@@ -41,8 +52,6 @@ def _lock_owner(cur, category_, owner_id, *, ensure=False):
                     'continuation_head_job_id=IF(is_deleted=1,NULL,continuation_head_job_id),'
                     'continuation_head_next_at=IF(is_deleted=1,NULL,continuation_head_next_at),is_deleted=0',
                     (category_,owner_id))
-    cur.execute('SELECT * FROM media_owner_usage WHERE owner_id=%s AND is_deleted=0 FOR UPDATE',(owner_id,));usage=cur.fetchone()
-    if usage is None:raise RuntimeError('Missing media owner usage projection')
     cur.execute('SELECT * FROM media_owner_queue FORCE INDEX(idx_media_owner_lock) WHERE owner_id=%s AND is_deleted=0 ORDER BY id LIMIT %s FOR UPDATE',(owner_id,len(CATEGORIES)+1))
     rows=cur.fetchall()
     if len(rows) > len(CATEGORIES) or any(row['category'] not in CATEGORIES for row in rows):

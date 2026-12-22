@@ -68,30 +68,34 @@ def continuation_binding(binding, receipt, parent_take, source_path, tail_path):
             'take_id': parent_take['take_id'], 'task_id': parent_take['task_id']}
 
 
-def frozen_parameters(receipt, take, workspace_params, job_id, request_key, shot_id):
-    """Reproduce the exact params file written by generation_inputs.prepared."""
-    from shared import generation_inputs
-    ref = receipt.get('generation_input_ref')
-    require(isinstance(ref, dict) and ref and ref == take.get('generation_input_ref'),
-            'Original frozen input reference differs or is missing')
-    body = generation_inputs.restore(ref, job_id, request_key, 'video', shot_id, 'primary')
-    params = body['params']
-    require(body['model'] == take.get('model') and body['prompt'] == take.get('submitted_prompt'),
-            'Original frozen model or prompt differs from the Take')
-    require(isinstance(params, dict) and isinstance(workspace_params, dict),
-            'Missing original video parameters')
+def frozen_parameters(snapshot, take, route, sent, *, expected_quote_digest, job_id, shot_id,
+                      expected_seconds, reference=None):
+    """Compare a captured direct POST with the independently approved plan, offline only."""
+    from shared import direct_execution, direct_snapshot
+    from shared.direct_media import DirectMediaAdapter
+    from shared.direct_media_http import Request
+    from shared.media_errors import Scope
 
-    def encode(value):
-        return json.dumps(value, ensure_ascii=False, sort_keys=True, allow_nan=False).encode('utf-8')
-
-    raw = encode(params)
-    require(0 < len(raw) <= 1024**2 and raw == encode(workspace_params),
-            'Workspace parameters differ from the frozen request')
-    return {'params_sha256': hashlib.sha256(raw).hexdigest(), 'params_bytes': len(raw)}
+    plan = direct_snapshot.decode_one(snapshot, expected_quote_digest=expected_quote_digest,
+                                     target=shot_id, reference=reference)
+    key = direct_execution.request_key(job_id, shot_id)
+    require(route == plan.route and plan.route.adapter.role == 'video'
+            and type(expected_seconds) is int and plan.intent.duration_sec == expected_seconds,
+            'Original video route or requested duration differs')
+    fields = dict(media_job_id=job_id, task_id=key, model=plan.route.model, route_used=plan.route.ref.route_id,
+                  prompt=plan.intent.prompt, input_history_status='recorded')
+    require(isinstance(take, dict) and all(take.get(k) == v for k, v in fields.items()),
+            'Original video Take differs from the approved plan')
+    scope = Scope(plan.owner_id, job_id, shot_id, str(plan.revision), 'verification', key, plan.route.ref.version)
+    clips = tuple(clip.data for clip in plan.reference or ())
+    expected = DirectMediaAdapter(plan.route, scope).prepare(plan.intent, clips=clips)
+    require(type(sent) is Request and type(sent.body) is bytes and sent == expected,
+            'Original video request differs from the approved bytes')
+    return {'params_sha256': hashlib.sha256(sent.body).hexdigest(), 'params_bytes': len(sent.body)}
 
 
 def wire_evidence(records, expected):
-    """Match actual INFO invocation hashes, immutable parameters and original acceptance.
+    """Match historical INFO invocation hashes, immutable parameters and original acceptance.
 
     A parameter file alone, an old DEBUG capture, or a timed-out invocation does
     not certify a submitted request. The original persisted receipt is checked

@@ -58,7 +58,9 @@ class Inbox:
 
     def drain(self):
         with self.runtime.inbox_lock:
-            if self.closed:
+            # Preserve queued user and interaction inputs for the next clean
+            # native session. Do not reserve a message that we cannot append.
+            if self.closed or getattr(self.tools, 'private_continuation', False):
                 return
             self.check()
             for _ in range(value('QUEUE_OWNER_LIMIT')):

@@ -220,7 +220,7 @@ BROWSER_SSE_RETRY_MS|SSE 异常或拒绝后的首次退避基准毫秒数；连�
 BROWSER_SSE_RETRY_MAX_MS|SSE 异常退避基准的最大毫秒数；抖动后实际间隔最多为此值的两倍；连接成功后重置失败计数。
 BROWSER_SSE_RECONNECT_MS|正常连接到期轮换时的短重连基准毫秒数；与异常退避区分，避免正常轮换丢失长时间进度。
 INGRESS_INSTANCE_COUNT|兼容旧入口配置保留；不参与 API 限速、并发或 SSE 连接份额计算。
-DSH_WORKER_COUNT|集群 Python 导演 Worker 总数；用于均分对话并发和原生 Harness 总数；0 表示部署侧停用该角色。
+DSH_WORKER_COUNT|集群 Python 导演 Worker 总数，至少 1 个。对话并发和原生 Harness 总数分别按此值向下均分。
 MEDIA_WORKER_COUNT|统一媒体 Worker 集群部署数；图片、视频、编辑、检索的独立线程预算均按此数向下均分；0 表示部署侧停用服务。
 CLUSTER_IMAGE_GENERATION_ADMISSION_SLOTS|图片生成新执行线程的集群预算，独立于视频、编辑和检索；零份额待机。
 CLUSTER_IMAGE_GENERATION_POLL_SLOTS|图片生成续办线程的集群预算，独立于新执行线程。
@@ -275,7 +275,7 @@ DSH_TOOL_TIMEOUT_SECONDS|导演工具执行及桥接等待秒数；须覆盖文�
 DSH_TOOL_CORRECTION_RETRIES|同一导演轮次内，同一工具因无副作用的输入参数校验失败后允许改参重试的次数，默认 5；相同参数立即拒绝，权限、素材绑定、授权和未知副作用错误不适用。
 DSH_TOOL_TRANSIENT_RETRIES|同一导演轮次内，同一工具遇到已知无副作用临时错误时允许原参数重试的次数，默认 5；queue_busy、用户授权错误和未知副作用不适用。
 DSH_SCRIPT_PATCH_BATCH_SIZE|导演一次原子剧本补丁允许包含的最大镜头数，默认 6；多镜剧本按此大小分批，每批一次提交，最后一批可少于上限。
-CLUSTER_DIRECTOR_CONCURRENCY|集群同时运行的导演轮次硬上限，由 MySQL 检查；本地线程数为总量除以导演部署数向下取整。
+CLUSTER_DIRECTOR_CONCURRENCY|集群同时运行的导演轮次硬上限，由 MySQL 检查。按导演部署数向下均分，每副本至少一个名额，直连报价按相同份额限流。
 DIRECTOR_OWNER_CONCURRENCY|同账号跨不同对话的导演轮次并发上限，默认 2，由 MySQL 账号锁复核；同一对话仍串行，且仍受集群导演总并发限制。1 可恢复旧的跨对话串行行为。
 QUEUE_DIALOGUE_LIMIT|集群已受理的用户提交类导演轮次总上限，包含排队和运行；内部结果续接轮次保留通道。
 QUEUE_GENERATION_LIMIT|集群已受理的生成任务总上限，包含排队和运行。
@@ -503,7 +503,7 @@ def render():
             '.venv/bin/python -m shared.runtime_config --check',
             '.venv/bin/python -m shared.runtime_config --get DSH_WORKER_COUNT CLUSTER_DSH_HARNESS_COUNT CLUSTER_DIRECTOR_CONCURRENCY',
             '```','',
-            '租约续租间隔必须小于租约时长，API 预留不能超过总请求额度，集群 Harness 总数不能小于启用的导演 Worker 数。所有配置的合法范围都在启动时校验。',
+            '租约续租间隔必须小于租约时长，API 预留不能超过总请求额度，集群 Harness 总数和导演轮次并发都不能小于导演 Worker 数。所有配置的合法范围都在启动时校验。',
             '', 'SSE 租约须大于两倍续租间隔；浏览器异常退避基准须覆盖 SSE Retry-After，最大退避须覆盖基准；SSE 连接预算不能小于 API 进程数。SSE 名额与 API 请求处理额度独立。',
             '', '本文由 `PYTHONPATH=. .venv/bin/python scripts/render_config_reference.py` 输出。服务地址、模型选择及凭证等非数值配置见 [SERVICE_CONFIGURATION.md](SERVICE_CONFIGURATION.md)。', '']
     return '\n'.join(out)

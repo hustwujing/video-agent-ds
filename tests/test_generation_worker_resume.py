@@ -45,7 +45,7 @@ class Resume(unittest.IsolatedAsyncioTestCase):
             runtime.resources.return_value = {}
             batch = Mock()
             batch.execution.return_value = SimpleNamespace(route=route)
-            args = dict(_direct_snapshot="frozen", approval_id="approval", _direct_order="direct.approval")
+            args = dict(_direct_snapshot="frozen", _generation_settings={"role":domain}, approval_id="approval", _direct_order="direct.approval")
             step = SimpleNamespace(receipt=None, attempt=None)
             with patch.object(dispatch, "run_sql", new_callable=AsyncMock,
                               side_effect=[(args,batch,"item"), None]) as sql, \
@@ -53,8 +53,11 @@ class Resume(unittest.IsolatedAsyncioTestCase):
                 await dispatch._step(job, runtime)
             batch.execution.assert_called_once_with("item", approval_id="approval", job_id="job",
                                                     order_key="direct.approval", lease="next")
+            authority = advance.await_args.kwargs['authority']
+            self.assertIs(authority.func,dispatch._authority)
+            self.assertEqual(authority.keywords,{'frozen':args['_generation_settings']})
             advance.assert_awaited_once_with(batch.execution.return_value, "frozen",
-                                              authority=dispatch._authority, finalize=dispatch._finalize)
+                                              authority=authority, finalize=dispatch._finalize)
             self.assertEqual(sql.await_args.args[0], dispatch._select)
             self.assertEqual(sql.await_args.kwargs["after"], "item")
             self.assertGreater(sql.await_args.kwargs["delay"], 0)

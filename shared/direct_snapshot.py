@@ -7,7 +7,7 @@ from .credit_pricing import CreditPolicy, price_image_units, price_video_units
 from .direct_batch import Batch, approved_manifest, compile_batch
 from .direct_inputs import BoundInput, LoadedInput
 from .direct_media import DirectMediaAdapter, MediaIntent
-from .direct_plan import Compiled, Plan
+from .direct_plan import Compiled, Plan, video_policy_key
 from .media_errors import Scope
 from .media_capabilities import CANDIDATE_PROMPT_LIMIT
 from .media_routes import Adapter, MediaRoute, ReconciliationPolicy, RouteQuote, RouteRef
@@ -193,7 +193,8 @@ def _inspect(snapshot, expected, *, limit=_MAX_BYTES):
         scope_id = db.fingerprint(['direct-input-v1', owner, cid, run, target, revision, asdict(intent), ref])
         item = credit_ledger.Item(target, route.adapter.role, policy, quantity, references, terms.ttl_seconds)
         quote_id = db.fingerprint(['direct-quote-v1', scope_id, asdict(route), selection, asdict(item), units])
-        quotes.append(RouteQuote(route, selection, scope_id, quote_id))
+        key = video_policy_key(owner, cid, run, target, route, intent, ref)
+        quotes.append(RouteQuote(route, selection, scope_id, quote_id, key))
         items.append(item)
         amounts.append(units)
         inputs.append((intent, ref))

@@ -34,6 +34,7 @@ _MESSAGES = {
 }
 _PUBLIC_PROGRESS = {code: message for code, message, _ in _MESSAGES.values()}
 _PUBLIC_PROGRESS['provider_task_input_invalid'] = _MESSAGES['input'][1]
+PUBLIC_PROGRESS_MESSAGES = frozenset(_PUBLIC_PROGRESS.values())
 
 
 def progress_message(code):
@@ -43,6 +44,27 @@ def progress_message(code):
 
 _STATES = {'rejected': 'none', 'unknown': 'unknown', 'pending': 'accepted',
            'failed': 'accepted', 'completed': 'completed'}
+# Local protocol findings only. Never populate from a vendor code or message.
+_COLLECTION_ISSUES = frozenset(('identity', 'busy', 'timeout', 'source', 'network', 'too_large',
+                                'format', 'spec', 'digest', 'storage'))
+_COLLECTION_OPERATIONS = {
+    'receipt_archive': '保存原始结果', 'receipt_restore': '读取原始结果',
+    'prepare': '准备交付文件', 'download': '下载原产物', 'verify': '校验原产物', 'output_archive': '保存交付文件',
+}
+_COLLECTION_MESSAGES = {
+    'identity': '原任务信息不一致', 'busy': '处理资源繁忙', 'timeout': '操作超时',
+    'source': '来源不可用', 'network': '网络中断', 'too_large': '文件超过限制',
+    'format': '文件格式异常', 'spec': '文件与确认规格不符', 'digest': '文件完整性校验失败',
+    'storage': '文件读写失败',
+}
+_ADAPTER_ISSUES = frozenset((
+    'invalid_http_response', 'invalid_response_body', 'model_mismatch', 'rejected',
+    'invalid_image_receipt', 'invalid_image_result', 'invalid_base64', 'image_spec_mismatch',
+    'missing_task_envelope', 'conflicting_identity', 'missing_task_identity', 'task_identity_mismatch',
+    'conflicting_receipt', 'conflicting_submission', 'invalid_status', 'conflicting_terminal',
+    'remote_cancelled', 'remote_terminal', 'conflicting_status', 'unknown_status',
+    'video_spec_mismatch', 'invalid_video_url',
+))
 _SAFE_ID = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}')
 _SENSITIVE = re.compile(
     r'(?i)https?://\S+|data:[^\s]+|(?:/[^\s/]+){2,}|\b[\w.+-]+@[\w.-]+'
@@ -157,7 +179,13 @@ def _causes(body, sensitive):
             code = str(code)
         if code == '0' and source == 'pixverse':
             continue
-        code, code_status = _safe(code, sensitive, 96)
+        # A short prompt can be a substring of a protocol constant. Only
+        # exact known codes are independent of the supplied free text.
+        known = _PIXVERSE if source == 'pixverse' else _CODES
+        if type(code) is str and code in known:
+            code_status = 'present'
+        else:
+            code, code_status = _safe(code, sensitive, 96)
         yield Cause(source, code, reason, code_status, reason_status)
 
 
@@ -172,6 +200,9 @@ class MediaIncident:
     limit: Limit | None
     wait_seconds: int | None
     transport_issue: str | None = None
+    adapter_issue: str | None = None
+    collection_issue: str | None = None
+    collection_operation: str | None = None
 
     def __post_init__(self):
         if type(self.scope) is not Scope or not re.fullmatch('[0-9a-f]{32}', self.reference):
@@ -188,6 +219,16 @@ class MediaIncident:
                 self.transport_issue not in ('timeout', 'transport_failed')
                 or self.http_status is not None or self.outcome not in ('pending', 'unknown')):
             raise ValueError('invalid transport evidence')
+        if self.adapter_issue is not None and (
+                type(self.adapter_issue) is not str or self.adapter_issue not in _ADAPTER_ISSUES
+                or self.transport_issue is not None):
+            raise ValueError('invalid adapter evidence')
+        if (self.collection_issue is not None or self.collection_operation is not None) and (
+                type(self.collection_operation) is not str or self.collection_operation not in _COLLECTION_OPERATIONS
+                or type(self.collection_issue) is not str or self.collection_issue not in _COLLECTION_ISSUES
+                or self.phase != 'collection' or self.outcome != 'completed' or self.causes
+                or self.adapter_issue is not None or self.transport_issue is not None):
+            raise ValueError('invalid collection evidence')
         if type(self.causes) is not tuple or len(self.causes) > 6 or any(type(c) is not Cause for c in self.causes):
             raise ValueError('invalid cause chain')
 
@@ -200,8 +241,15 @@ class MediaIncident:
             return Failure('provider_task_pending', '生成已受理，暂未确认最终结果', self.phase,
                            '请稍后查看原任务，不要重复提交', False, 'accepted')
         if self.outcome == 'completed':
-            return Failure('artifact_collection_failed', '生成已完成，产物尚未成功交付', self.phase,
-                           '请保留原任务用于恢复，不要重新生成', False, 'completed')
+            message = '生成已完成，产物尚未成功交付'
+            if self.collection_issue:
+                operation = _COLLECTION_OPERATIONS[self.collection_operation]
+                detail = _COLLECTION_MESSAGES[self.collection_issue]
+                if self.collection_issue == 'source' and self.http_status in (401, 403):
+                    detail = '访问被拒绝'
+                message = f'生成已完成，{operation}时{detail}，产物未交付'
+            return Failure('artifact_collection_failed', message, self.phase,
+                           '请保留原任务与排查编号核查交付记录，不要重复生成', False, 'completed')
         category = 'other'
         for cause in self.causes:
             if cause.code_status != "present":
@@ -239,12 +287,14 @@ class MediaIncident:
         return {'error': self.public(), 'untrusted_diagnostic': self.private_record()}
 
     def log(self):
-        telemetry.event('media.provider.error', level=logging.WARNING, error_code=self.failure().code,
+        name = 'media.collection.error' if self.collection_issue else 'media.provider.error'
+        telemetry.event(name, level=logging.WARNING, error_code=self.failure().code,
+                        error_phase=self.phase, side_effect_state=_STATES[self.outcome],
                         public_error=self.public(), diagnostic=self.private_record())
 
 
 def capture(scope, *, phase, outcome, http_status, body, sensitive=(), limit=None, wait_seconds=None,
-            transport_issue=None):
+            transport_issue=None, adapter_issue=None):
     """Called once per distinct error after original identity/terminal checks.
 
     Pass known prompt, private IDs and request secrets in sensitive. This does
@@ -253,7 +303,24 @@ def capture(scope, *, phase, outcome, http_status, body, sensitive=(), limit=Non
     if type(sensitive) is not tuple or len(sensitive) > 128 or any(type(s) is not str for s in sensitive):
         raise ValueError('invalid media redaction inputs')
     return MediaIncident(scope, uuid4().hex, phase, outcome, http_status,
-                         tuple(_causes(body, sensitive)), limit, wait_seconds, transport_issue)
+                         tuple(_causes(body, sensitive)), limit, wait_seconds, transport_issue, adapter_issue)
+
+
+def collection(scope, operation, issue, http_status):
+    """A local observation of the original completed result. No URL or exception text."""
+    return MediaIncident(scope, uuid4().hex, 'collection', 'completed', http_status, (), None, None,
+                         collection_issue=issue, collection_operation=operation)
+
+
+def _restore_cause(value):
+    cause = Cause(**value)
+    # Reapply the current redaction policy to retained records. Never turn a
+    # previously missing, filtered or truncated code into a trusted machine code.
+    code, code_status = _safe(cause.code, (), 96)
+    reason, reason_status = _safe(cause.reason, (), 480)
+    return Cause(cause.location, code, reason,
+                 cause.code_status if code == cause.code else code_status,
+                 cause.reason_status if reason == cause.reason else reason_status)
 
 
 def restore(record, authorized_scope):
@@ -267,6 +334,7 @@ def restore(record, authorized_scope):
     if type(causes) not in (tuple, list) or len(causes) > 6:
         raise ValueError('invalid media error chain')
     return MediaIncident(scope, record['reference'], record['phase'], record['outcome'],
-                         record['http_status'], tuple(Cause(**c) for c in causes),
+                         record['http_status'], tuple(_restore_cause(c) for c in causes),
                          Limit(**record['limit']) if record['limit'] is not None else None, record['wait_seconds'],
-                         record.get('transport_issue'))
+                         record.get('transport_issue'), record.get('adapter_issue'),
+                         record.get('collection_issue'), record.get('collection_operation'))

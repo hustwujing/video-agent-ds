@@ -1,19 +1,20 @@
 """Global and media-domain provider budgets under one durable admission mutex."""
+from .admission import lock_resource
 from .runtime_config import value
 
 
 def blocked(cur, domain):
     """Return (reason, count, limit), or None with the mutex held until commit.
 
+    A cold lock timeout reports admission_busy with unavailable counts.
     The caller must insert its original request ledger row in this transaction,
     before any external call. Archiving never releases unknown/inflight requests
     or the rolling submission budget. Existing receipts bypass new admission.
     """
     if domain not in {'image', 'video'}:
         raise ValueError('Unsupported provider media domain')
-    cur.execute("INSERT INTO media_admission(resource) VALUES ('provider') "
-                "ON DUPLICATE KEY UPDATE resource=resource,is_deleted=0")
-    # The unique-key upsert already holds the exclusive row lock until commit.
+    if not lock_resource(cur, 'provider'):
+        return 'admission_busy', None, None
     checks = (
         ('inflight', 'PROVIDER_INFLIGHT_LIMIT',
          "SELECT pk_id FROM provider_attempts FORCE INDEX(ix_provider_state) "

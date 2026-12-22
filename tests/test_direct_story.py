@@ -28,7 +28,7 @@ def state(image='seedream-5.0-pro', video='sed2'):
                 duration_sec=4.0, ref_images=[], ref_audios=[], prompt=PROMPT, source_clip_local=None,
                 shot_spec=dict(mode='文生视频', audio_enabled=False, slot_bindings={}),
                 adapter_routes=dict(primary=dict(model=video, params=dict(generate_type='t2v', sound=False,
-                    duration=4, resolution='480p', aspect_ratio='16:9'), updream_field_map={'ref_images':'ref_images'})))
+                    duration=4, resolution='480p', aspect_ratio='16:9'), plan_fields={'ref_images':'ref_images'})))
     return dict(schema_version=generation_scope.RUN_STATE_SCHEMA, shooting_ruleset=generation_scope.SHOOTING_RULESET,
                 run_id='run', plan_version=2, generation_settings=settings, aspect_ratio='16:9', resolution='480p',
                 enable_audio=False, design_image_stage=[design], video_shots=[shot])

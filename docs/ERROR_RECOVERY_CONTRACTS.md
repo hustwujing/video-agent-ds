@@ -29,7 +29,7 @@
 
 ## 直连原单与资源隔离
 
-tests/check_direct_network.py 注入网关收到或未转发时断开及强杀。tests/check_direct_occupancy.py 和 check_credit_expiry.py 验证占用、冻结分别到期。tests/test_direct_pool_limits.py、test_direct_storage.py、test_direct_outputs.py 核验并发边界、超时、取消、磁盘与续租隔离及进程回收。见[恢复矩阵](../deploy/providers/direct-dispatch.md)。隔离验证不能代替真实账单与容量验收。
+tests/check_cancel_inflight.py 的两项期满检查复核原错误、公开回执与解冻后无重复提交。tests/check_direct_network.py 注入网关收到或未转发时断开及强杀。tests/check_direct_occupancy.py 和 check_credit_expiry.py 验证占用、冻结分别到期。tests/test_direct_pool_limits.py、test_direct_storage.py、test_direct_outputs.py 核验并发边界、超时、取消、磁盘与续租隔离及进程回收。见[恢复矩阵](../deploy/providers/direct-dispatch.md)。隔离验证不能代替真实账单与容量验收。
 
 [读取参考图](../deploy/providers/direct-reference.md)时中断，未记录意图可重验同一原件，已有意图只按原请求恢复，无需重读附件。临时读失败不发单，到期由独立扫描释放。明确无原请求且输入失效时按不可交付释放，保留受控原因及原目标。
 
@@ -43,4 +43,8 @@ tests/check_direct_network.py 注入网关收到或未转发时断开及强杀�
 
 ## 会话附件的私有存储
 
-[上传](../deploy/ATTACHMENT_UPLOAD.md)断线、取消或回执异常时停止自动发送并核对原对话。未登记对象可按平台保留策略处理，不能直接删除按摘要共享的内容。
+收到 attachment_direct_required 时刷新工作台并重新选取原文件，禁止自动换通路重发。[上传](../deploy/ATTACHMENT_UPLOAD.md)断线、取消或回执异常时停止自动发送并核对原对话。未登记对象可按平台保留策略处理，不能直接删除按摘要共享的内容。
+
+### 视频审核后再次确认
+
+VIDEO-MODERATION-004 对照原批准、换路由版本的新批准、实质修改后的新批准。只有中间一笔命中既有拒绝，提交数为零且全额解冻。原请求查询优先。未知、仅有文本或其他任务号不能登记审核拒绝。复核 FAULT-TRANSPORT-043 的嵌套身份冲突和 FAULT-VISIBILITY-062 的空表迁移。

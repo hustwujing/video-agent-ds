@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import subprocess
 import time
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -52,15 +53,38 @@ def rows(cid):
     return turns, jobs, provider
 
 
-def download(client, aid):
-    # The owned test client also uses this explicit cookie on loopback HTTP;
-    # CookieJar correctly declines to attach a production Secure cookie there.
-    headers = {'Cookie': '; '.join(cookie.name+'='+cookie.value for cookie in client.cookies)}
-    request = urllib.request.Request(BASE+f'/api/conversations/{client.cid}/assets/{aid}', headers=headers)
-    with client.opener.open(request, timeout=30) as response:
-        raw = response.read(1024**2 + 1)
-        if len(raw) > 1024**2: raise RuntimeError('Acceptance artifact exceeded byte bound')
-        return raw
+def download(client, aid, reference=None):
+    from live_attachment import exchange, signed_target
+    from shared.objects import ObjectStore
+    from user_case_journal import wall_deadline
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None
+
+    request = urllib.request.Request(BASE+f'/api/conversations/{client.cid}/assets/{aid}')
+    request.add_unredirected_header('Cookie', '; '.join(c.name+'='+c.value for c in client.cookies))
+    limit = 1024**2
+    with wall_deadline(min(60, client.remaining())):
+        try:
+            response = urllib.request.build_opener(NoRedirect()).open(request, timeout=30)
+        except urllib.error.HTTPError as error:
+            response = error
+        with response:
+            if reference is None and response.status == 200:
+                # Isolated loopback contract only. Real cases require a signed redirect.
+                raw = response.read(limit + 1)
+                if len(raw) > limit:
+                    raise RuntimeError('Acceptance artifact exceeded byte bound')
+                return raw
+            if response.status != 307 or reference is None:
+                raise RuntimeError('Expected an authenticated BOSS redirect')
+            location = response.headers.get('Location')
+        target, query = signed_target(location)
+        if (target.path != '/' + os.environ['XIAOBAI_BOS_BUCKET'] + '/' + ObjectStore.key(reference)
+                or query.get('X-Amz-SignedHeaders') != ['host']):
+            raise RuntimeError('Wrong managed object for the original delivery')
+        return exchange(location, 'GET', None, limit)
 
 
 def verify_files(expected, archive_bytes, cutout):
@@ -163,11 +187,11 @@ def verify(client, expected, scenario, expected_harness, expected_template, arti
                                ('result.mp4',) if scenario=='video' else ('checked-inputs.zip', 'cutout.png'))
     delivered = {}
     for name, item in outputs.items():
-        raw = download(client, item['id'])
+        reference = db.decode(item['object_ref'])
+        raw = download(client, item['id'], reference)
         if artifact_archive is not None:
             artifact_archive.save('output', name, raw, conversation_id=client.cid,
                                   asset_id=item['id'], job_id=jid)
-        reference = db.decode(item['object_ref'])
         if reference.get('size') != len(raw) or reference.get('sha256') != hashlib.sha256(raw).hexdigest():
             raise RuntimeError('Downloaded bytes do not match the original output object')
         delivered[name] = raw

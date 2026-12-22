@@ -13,14 +13,22 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from check_direct_batch import plans
-from check_direct_execution import isolated_schema, tx
+from check_direct_execution import DATABASE, isolated_schema, tx
+from credit_case_evidence import CreditEvidence
 from scripts import credit_grants
 from shared import credit_ledger as ledger, db, direct_order
 from shared.direct_batch import compile_batch
 from shared.credit_settlement import ProviderState
 
 
-class Release(unittest.TestCase):
+class Release(CreditEvidence, unittest.TestCase):
+    ledger_database = DATABASE
+
+    def setUp(self):
+        sys.stderr.write('\n')
+        sys.stderr.flush()
+        self.enterContext(isolated_schema())
+
     def enqueue(self, count=2):
         template, _ = plans()
         batch = compile_batch([replace(template, target=f't{i:03}') for i in range(count)])
@@ -58,37 +66,87 @@ class Release(unittest.TestCase):
         batch = credit_grants.Batch('grant', 'test', 'fixture', ((self.batch.owner_id, self.grant),))
         self.assertEqual(credit_grants._audit(cur, batch), {})
 
-    def test_invalid_and_changed_identity_or_started_jobs_rejected(self):
+    def invalid(self, *, statement=None, replaced_key=None, reason='cancelled_before_send'):
         self.enqueue()
-        job, owner, approval = self.args['job_id'], self.batch.owner_id, self.args['approval_id']
-        with self.assertRaises(ValueError), tx() as cur:
-            self.release(cur, 'delivered')
-        for key in self.args:
-            with self.assertRaises(ledger.LedgerError), tx() as cur:
-                self.release(cur, **{key: 'a' * len(self.args[key])})
-        for statement, args in (
-                ("UPDATE media_jobs SET status='running' WHERE id=%s", (job,)),
-                ("UPDATE media_jobs SET started_at=NOW(6) WHERE id=%s", (job,)),
-                ("UPDATE media_jobs SET lease=%s WHERE id=%s", (uuid4().hex, job)),
-                ("UPDATE media_jobs SET payload=JSON_REMOVE(payload,'$.shot_ids[0]') WHERE id=%s", (job,)),
-                ("UPDATE approvals SET status='approved' WHERE id=%s", (approval,)),
-                ("UPDATE approvals SET scope=JSON_REMOVE(scope,'$.direct_batch.items[0]') WHERE id=%s", (approval,)),
-                ("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,is_deleted) "
-                 "VALUES(%s,'old','image','t000',1)", (job,)),
-                ("UPDATE credit_orders SET total_units=10 WHERE owner_id=%s", (owner,)),
-                ("UPDATE credit_order_items SET unit_weight=9 WHERE owner_id=%s", (owner,)),
-                ("UPDATE credit_order_items SET is_deleted=1 WHERE owner_id=%s AND target='t000'", (owner,)),
-                ("UPDATE credit_order_items SET deadline_us=deadline_us+1000000 WHERE owner_id=%s", (owner,)),
-                ("UPDATE credit_transactions SET request_hash=REPEAT('0',64) WHERE owner_id=%s AND kind='freeze'", (owner,)),
-                ("UPDATE credit_transactions SET frozen_after=0 WHERE owner_id=%s AND kind='freeze'", (owner,)),
-                ("UPDATE credit_transactions SET is_deleted=1 WHERE owner_id=%s AND kind='freeze'", (owner,)),
-                ("UPDATE credit_accounts SET frozen_units=100 WHERE owner_id=%s", (owner,))):
-            with self.subTest(statement=statement), self.assertRaises(ledger.LedgerError), tx() as cur:
-                cur.execute(statement, args)
-                self.release(cur)
+        owner = self.batch.owner_id
+        changes = {}
+        if replaced_key:
+            changes[replaced_key] = 'a' * len(self.args[replaced_key])
+        expected = ValueError if reason == 'delivered' else ledger.LedgerError
+        with self.assertRaises(expected), tx() as cur:
+            if statement:
+                sql, identity = statement
+                params = (owner if identity == 'owner' else self.args[identity],)
+                if 'lease=%s' in sql:
+                    params = (uuid4().hex,) + params
+                cur.execute(sql, params)
+                self.assertGreater(cur.rowcount, 0)
+            self.release(cur, reason, **changes)
         with tx() as cur:
             self.audit(cur)
             self.assertEqual(ledger.balance(cur, owner)['frozen_units'], self.batch.units)
+            cur.execute("SELECT id FROM credit_transactions WHERE owner_id=%s AND kind='release' LIMIT 1", (owner,))
+            self.assertIsNone(cur.fetchone())
+
+    def test_release_invalid_reason(self):
+        self.invalid(reason='delivered')
+
+    def test_release_wrong_order_key(self):
+        self.invalid(replaced_key='order_key')
+
+    def test_release_wrong_job_id(self):
+        self.invalid(replaced_key='job_id')
+
+    def test_release_wrong_approval_id(self):
+        self.invalid(replaced_key='approval_id')
+
+    def test_release_wrong_quote_digest(self):
+        self.invalid(replaced_key='quote_digest')
+
+    def test_release_running(self):
+        self.invalid(statement=("UPDATE media_jobs SET status='running' WHERE id=%s", 'job_id'))
+
+    def test_release_started(self):
+        self.invalid(statement=('UPDATE media_jobs SET started_at=NOW(6) WHERE id=%s', 'job_id'))
+
+    def test_release_lease(self):
+        self.invalid(statement=('UPDATE media_jobs SET lease=%s WHERE id=%s', 'job_id'))
+
+    def test_release_missing_target(self):
+        self.invalid(statement=("UPDATE media_jobs SET payload=JSON_REMOVE(payload,'$.shot_ids[0]') WHERE id=%s", 'job_id'))
+
+    def test_release_approval_status(self):
+        self.invalid(statement=("UPDATE approvals SET status='approved' WHERE id=%s", 'approval_id'))
+
+    def test_release_missing_terms(self):
+        self.invalid(statement=("UPDATE approvals SET scope=JSON_REMOVE(scope,'$.direct_batch.items[0]') WHERE id=%s", 'approval_id'))
+
+    def test_release_archived_attempt(self):
+        self.invalid(statement=("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,is_deleted) VALUES(%s,'old','image','t000',1)", 'job_id'))
+
+    def test_release_order_amount(self):
+        self.invalid(statement=('UPDATE credit_orders SET total_units=10 WHERE owner_id=%s', 'owner'))
+
+    def test_release_item_weight(self):
+        self.invalid(statement=('UPDATE credit_order_items SET unit_weight=9 WHERE owner_id=%s', 'owner'))
+
+    def test_release_deleted_item(self):
+        self.invalid(statement=("UPDATE credit_order_items SET is_deleted=1 WHERE owner_id=%s AND target='t000'", 'owner'))
+
+    def test_release_deadline_changed(self):
+        self.invalid(statement=('UPDATE credit_order_items SET deadline_us=deadline_us+1000000 WHERE owner_id=%s', 'owner'))
+
+    def test_release_freeze_hash(self):
+        self.invalid(statement=("UPDATE credit_transactions SET request_hash=REPEAT('0',64) WHERE owner_id=%s AND kind='freeze'", 'owner'))
+
+    def test_release_freeze_balance(self):
+        self.invalid(statement=("UPDATE credit_transactions SET frozen_after=0 WHERE owner_id=%s AND kind='freeze'", 'owner'))
+
+    def test_release_freeze_deleted(self):
+        self.invalid(statement=("UPDATE credit_transactions SET is_deleted=1 WHERE owner_id=%s AND kind='freeze'", 'owner'))
+
+    def test_release_insufficient_hold(self):
+        self.invalid(statement=('UPDATE credit_accounts SET frozen_units=100 WHERE owner_id=%s', 'owner'))
 
     def test_partial_release_denies_batch(self):
         self.enqueue()
@@ -169,5 +227,4 @@ class Release(unittest.TestCase):
 
 
 if __name__ == '__main__':
-    with isolated_schema():
-        unittest.main()
+    unittest.main()

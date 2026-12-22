@@ -74,7 +74,7 @@ async def _compile(host, parent, selected, args, offers, deadline):
     if type(choices) is not dict or type(choices.get(role)) is not dict:
         raise direct_admission._changed()
     settings = choices[role]
-    offer = offers.resolve(role, settings.get('model'))
+    offer = offers.resolve(role, settings.get('model'), settings.get('provider'))
     story = await run_local(direct_story.build, state, manifest, host.root, run_id=selected, phase=phase,
                             shot_ids=ids, owner_id=owner, conversation_id=host.cid, route=offer.route,
                             policy_for=offer.policy_for, ttl_seconds=offer.ttl_seconds)

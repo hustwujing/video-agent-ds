@@ -2,7 +2,20 @@
 
 图片和视频只走[直连入口](direct-cutover.md)。[API 与导演选模](../MEDIA_SELECTION.md)、[审批](direct-director.md)、[订单冻结](direct-admission.md)、[媒体调度](direct-dispatch.md)和[交付写回](direct-publication.md)共用同一套直连协议。切换不兼容旧生成项目、账号、上传及作品。必须保留素材库数据，见[素材绑定](direct-materials.md)与[直连 Take](direct-local-takes.md)。
 
-五条[协议](direct-adapters.md)仅用于受控探测，状态均为 **needs_review**。其中四条有[运行配置](direct-runtime.md)，已另设 [ai-tool 候选价](ai-tool-prices.md)，四条均未激活。PixVerse 缺实测下载域名证据，未安装。可售集为空，未开放生产报价、生成下单、自动发放或用户扣费。没有[正式售价及授权](direct-offers.md)时保持停发，禁止改用旧报价、默认账号或 CLI。
+## 直连报价发布范围
+
+五条[协议](direct-adapters.md)有四条纳入本轮受控发布。PixVerse v7 缺 ai-tool 同版本执行依据和结果域名证据，暂不启用。[运行配置](direct-runtime.md)、[售价与授权](direct-offers.md)均须单独验证。无有效报价时停发，不得走旧账号、旧报价或命令回退。下表是目标配置。上线结果以同版本服务、会话和实单验收记录为准。
+
+| 模型 | 路线 | 可售探测样本 | 单项积分 |
+| --- | --- | --- | --- |
+| gpt-image-2 | openai-image | G1.1、G1.2、G1.3、G1.5 | 10、30、10、35 |
+| seedream-5.0-pro | ark-image | A1-T1、A1-E1 | 60 |
+| sed2 | ark-video | A2-T1、A2-I、A2-IA | 200 |
+| happywan | happywan | H1-T1、H1-D1、H1-D2 | 60、120、120 |
+
+- 按 [ai-tool 现有价格](ai-tool-prices.md)核对每个档位及摘要，报价有效 900 秒，冻结期限 7200 秒。保留原停发版本。仅对 v2-prices-20261222 完成探测、实单、身份与价格绑定的组合设置 active 和售卖授权。未命中的输入、模型规格、渠道或计费方式须明确拒绝。用户可切换可售组合，现有实装每个模型各有一家供应商，同模型双渠道只做隔离验收。
+- 先检查任务和维护范围并备份配置与程序，再停写成组安装。目录、执行绑定、报价三个文件只放私有配置目录。检查媒体、导演、API 的实际选项及每一类实例配置。按[发布清单](../../docs/checklists/deployment.md)更新不可变前端、检查并重载 Nginx，核对服务、过期扫描、原单与[故障用例](../DIRECT_FAULT_COVERAGE.md)。不增加表、进程或 Redis 键。
+- 回退先停新单，保留有效版本、原任务及冻结恢复能力。若已经有新订单，禁止用旧配置整套覆盖。核对用户账本、交付、供应商原请求及平台成本，按原身份完成结算和回收。BOSS 直传直下按当前桶权限执行，持有对象地址可能读取，禁止写日志或对无关用户展示。
 
 [积分与执行六表](credit-migration.md)的安装不授予新发权限。[发放工具](credit-grants.md)要求明确的批准清单。隔离库已连通[单项 Worker](direct-worker.md)、[原请求及待核账投影](direct-execution.md)、[对账能力](reconciliation.md)和[明细承担方](../CREDIT_LEDGER.md#查一笔订单谁承担)。三条视频支持原任务号查询。无回执反查及自动读取实际账单均未通过网关验收，禁止开启。经批准的账单独立[签核入账](direct-bills.md)。
 
@@ -59,7 +72,7 @@ PYTHONPATH=. python3 tests/check_media_routes.py
 
 ## Media Worker 调度接入
 
-按[配置说明](../SERVICE_CONFIGURATION.md#图片和视频直连配置)、[执行预算](async-execution.md)、[领取和接管](direct-dispatch.md)及[独立解冻](credit-expiry.md)验收。当前只部署保留绑定，四条路线未定价且不新发。真实 Ark 图、视频协议探测和真实私有对象读写分别验证。仅探测通过不构成产品端到端收费验收。
+按[配置说明](../SERVICE_CONFIGURATION.md#图片和视频直连配置)、[执行预算](async-execution.md)、[领取和接管](direct-dispatch.md)及[独立解冻](credit-expiry.md)验收。早期部署只保留未定价绑定，本轮报价目标见本页发布范围。真实 Ark 图、视频协议探测和真实私有对象读写分别验证。仅探测通过不构成产品端到端收费验收。
 
 [单张参考图的接入与验证](direct-reference.md)覆盖平台附件、服务端授权、取件、异步传输和原请求接管。图片编辑当前只允许已实测的规格。
 

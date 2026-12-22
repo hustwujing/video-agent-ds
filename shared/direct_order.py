@@ -5,7 +5,7 @@ A shared attempt lock fences cost writes. The credit item lock fences
 settlement and refunds. All are acquired in the writer's order.
 """
 from . import credit_ledger, provider_costs
-from .direct_execution import request_key
+from .direct_execution import _TERMINAL, request_key
 
 
 def _progress(row, explanation, has_result):
@@ -63,7 +63,10 @@ def _read(cur, owner, order, target, *, audit=False):
     if cur.fetchone() != dict(id=job, owner_id=owner):
         raise credit_ledger.LedgerError()
     key = request_key(job, target)
-    cur.execute("""SELECT pk_id,job_id,request_key,item_id,state FROM provider_attempts
+    # The projected receipt fragment is strictly internal, separate from the
+    # locally final occupancy state. Never load arbitrary diagnostic payloads.
+    late = ",LEFT(receipt->>'$.late_reconciliation.status',16) AS late_state" if audit else ""
+    cur.execute(f"""SELECT pk_id,job_id,request_key,item_id,state{late} FROM provider_attempts
                    WHERE job_id=%s AND request_key=%s FOR SHARE""", (job, key))
     attempt = cur.fetchone()
     cur.execute("""SELECT attempt_id,credit_item_id,delivery_digest,result_ref IS NOT NULL AS has_result
@@ -89,6 +92,11 @@ def _read(cur, owner, order, target, *, audit=False):
     row.update(reason=reason, delivery_digest=binding and binding['delivery_digest'],
                attempt_id=binding and binding['attempt_id'], provider_state=attempt and attempt['state'])
     if audit and attempt:
+        late_state = attempt['late_state']
+        if late_state is not None and (attempt['state'] != 'expired_unknown'
+                                       or late_state not in _TERMINAL | {'accepted', 'unknown'}):
+            raise credit_ledger.LedgerError()
+        row['late_state'] = late_state
         cur.execute("""SELECT revision,unit,amount,confirmed,reversed_amount,is_deleted
                        FROM provider_cost_events FORCE INDEX(uk_cost_attempt)
                        WHERE attempt_id=%s ORDER BY revision DESC LIMIT 1 FOR SHARE""", (attempt['pk_id'],))
@@ -149,5 +157,6 @@ def audit_item(cur, owner, order, target):
     cost = provider_costs.summarize(row if 'revision' in row else None)
     delivery = {'frozen': 'pending', 'released': 'not_delivered', 'settled': 'delivered'}
     return dict(credits=credits, delivery=delivery[credits['state']],
-                provider=row['provider_state'] or 'not_sent', cost=cost,
+                provider=row.get('late_state') or row['provider_state'] or 'not_sent',
+                attempt_state=row['provider_state'] or 'not_sent', cost=cost,
                 platform_cost=cost['net'] if credits['bearer'] == 'platform' else None)

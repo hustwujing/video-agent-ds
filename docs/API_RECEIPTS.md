@@ -39,7 +39,7 @@
 | api | GET | `/api/conversations/{cid}/history` | 200 | studio.syncLiveHistory | events 数组，按游标接续 |
 | api | GET | `/api/conversations/{cid}/events` | 200 | studio.EventSource | 事件流，按序列恢复并区分刷新竞争和真实失败 |
 | api | POST | `/api/conversations/{cid}/approvals/{approval_id}/{decision}` | 200 | backend.respondUi | 返回提交的 approved 或 declined，已消费后重放批准返回原决定，不重复排队。直连报价过期或方案变化返回 409 |
-| api | POST | `/api/conversations/{cid}/assets` | 201 | backend.uploadFile | 仅隔离测试的原始文件上传，禁止自动重发 |
+| api | POST | `/api/conversations/{cid}/assets` | 201 | backend.uploadFile | 仅隔离测试的原始文件上传。线上拒绝并返回 409 attachment_direct_required，禁止自动重发 |
 | api | POST | `/api/conversations/{cid}/assets/prepare` | 201 | backend.uploadFile | 当前对话附件 ID、签名分片清单、固定片长及过期时间 |
 | api | POST | `/api/conversations/{cid}/assets/status` | 200 | backend.uploadAttachmentParts | 原 ID 和已接收的分片编号 |
 | api | POST | `/api/conversations/{cid}/assets/commit` | 201 | backend.uploadFile | 核对相同 ID 及文件名，同一附件只登记一次 |
@@ -47,7 +47,7 @@
 | api | POST | `/api/conversations/{cid}/assets/import` | 201 | backend.transferFile | 资产 ID 及文件名，未知先查文件列表 |
 | api | POST | `/api/conversations/{cid}/assets/{asset_id}/export` | 200 | backend.transferFile | 附件传输字节数与源文件大小相同 |
 | api | POST | `/api/conversations/{cid}/workspace-export` | 200 | backend.transferFile | 工作区传输字节数与源文件大小相同 |
-| api | GET,HEAD | `/api/conversations/{cid}/assets/{asset_id}` | 200 | backend.attachmentView | 资产流，预览和下载保留原资产链接 |
+| api | GET,HEAD | `/api/conversations/{cid}/assets/{asset_id}` | 200 | backend.attachmentView | 线上经鉴权后实际返回 307，预览和下载保留原资产链接 |
 | api | POST | `/api/library/exports` | 202 | library-exports.sendPending | 任务 ID、范围和已知状态，待确认保留原请求 |
 | api | GET | `/api/library/exports` | 200 | library-exports.refresh | 所有者一致，任务列表 ID 唯一，状态已知 |
 | api | GET | `/api/library/exports/{key}` | 200 | library-exports.download_url | 同一任务完成且无下载错误才跳转 |
@@ -77,7 +77,7 @@
 | api | GET | `/api/conversations/{cid}/turns/{tid}` | 200 | backend.action | 已定义轮次状态，保留失败信息 |
 | api | POST | `/api/conversations/{cid}/turns/{tid}/cancel` | 200 | backend.stopReply | 取消中或真实终态 |
 | api | POST | `/api/conversations/{cid}/jobs/{jid}/cancel` | 200 | backend.cancelJob | 取消中或实际媒体终态 |
-| api | GET | `/api/conversations/{cid}/jobs/{jid}` | 200 | - | 媒体主状态、取消标志及结果。生成任务另含 progress.stage、可选 item_id、stage_started_at 毫秒时间戳和可信 percent。工作台从历史和事件恢复 |
+| api | GET | `/api/conversations/{cid}/jobs/{jid}` | 200 | - | 媒体主状态、取消标志及结果。生成任务另含 progress.stage、可选 item_id、stage_started_at 毫秒时间戳和可信 percent。仅 provider_waiting 阶段的 cancel_notice=true 明确表示供应商无法取消。工作台从历史和事件恢复 |
 | api | DELETE | `/api/conversations/{cid}` | 200 | backend.deleteConversation | 同一对话 ID 及 deleting 才清草稿 |
 | gateway | GET | `/healthz` | 200 | - | 网关健康状态 |
 | gateway | POST | `/v1/models/{harness}/v1/{route:path}` | 200 | - | 内部模型调用，按实际上游状态、流结束和用量对账 |
@@ -108,7 +108,7 @@ run_generation 的 job.completed、job.failed、job.cancelled、媒体 turn.queu
 
 ## 直连媒体接续
 
-复用任务查询、资产读取、进度和终态事件，无新路由。按 design_results 或 video_results 返回有界的目标及状态。部分失败保留成功资产，未交付项的解冻提示来自已提交凭证。私有诊断只附到受权内部接续，公开历史及 SSE 须过滤。见[直连任务](../deploy/providers/direct-dispatch.md)。
+复用任务查询、资产读取、进度和终态事件，无新路由。按 design_results 或 video_results 返回有界的目标及状态。部分失败保留成功资产，未交付项的解冻提示来自已提交凭证。到期仍未确认结果时，error 保留仍适用的原 reference、phase 与 side_effect_state，区分已受理与受理未知。私有诊断只附到受权内部接续，公开历史及 SSE 须过滤。见[直连任务](../deploy/providers/direct-dispatch.md)。
 
 [直连编辑](../deploy/providers/direct-reference.md)复用 processing_inputs 表示正在核验原件，此时未确认供应商受理。direct_input_unavailable 仅在核实对应目标未发且已解冻后返回。公开结果不携带原件标识、对象地址或内部诊断。
 

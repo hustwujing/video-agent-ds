@@ -305,7 +305,6 @@ class TestAudioDialogueBindingContracts(_BaseContractTest):
                     "owner_name": "角色甲",
                     "role_tag": "三视图",
                     "local_path": str(img_a),
-                    "uploaded_url": "https://cdn.example/a.png",
                 }
             ],
             "ref_audios": [
@@ -313,7 +312,6 @@ class TestAudioDialogueBindingContracts(_BaseContractTest):
                     "pack_id": "char_a",
                     "canonical_name": "角色甲",
                     "local_path": str(aud_a),
-                    "uploaded_url": "https://cdn.example/a.wav",
                     "desc": "甲干声",
                     "inactive_for_shot": True,
                 },
@@ -321,7 +319,6 @@ class TestAudioDialogueBindingContracts(_BaseContractTest):
                     "pack_id": "char_b",
                     "canonical_name": "角色乙",
                     "local_path": str(aud_b),
-                    "uploaded_url": "https://cdn.example/b.wav",
                     "desc": "乙干声",
                     "inactive_for_shot": False,
                 },
@@ -1349,63 +1346,19 @@ class TestPostAudioAndRuntimeConsistencyContracts(_BaseContractTest):
             f"estimate_run_credits fell back to {est.get('resolution')} instead of DEFAULT_VIDEO_RESOLUTION={orchestrator.DEFAULT_VIDEO_RESOLUTION}",
         )
 
-        # 2) Design image route configured for '1K' must NOT be unconditionally overwritten to '2K'
-        st = self._track_run(
-            orchestrator.init_run_plan(
-                blueprint_id="free_create",
-                topic="生图分辨率校验",
-                max_shots=1,
-            )
-        )
-        st = orchestrator.patch_run_stage(
-            st["run_id"],
-            "add_ref_image",
-            {
-                "ref_id": "design_res_check",
-                "title": "分辨率测试图",
-                "prompt": "简洁纯色背景几何徽章",
-                "bind_to_shots": ["shot_01"],
-            },
-        )
-        design = st["design_image_stage"][-1]
-        design["adapter_routes"]["primary"]["params"]["image_resolution"] = "1K"
-        orchestrator.save_run_state(st)
+        # V6 settings, not routing hints, own the size.
+        from direct_fixtures import adapter, build, state
+        data = state(image="gpt-image-2")
+        design = data["design_image_stage"][0]
+        design.update(image_resolution="1K", image_quality="low", uses_default_image_quality=False)
+        plan = build(data, "openai-image").plans[0]
+        request = adapter("openai-image").prepare(plan.intent)
+        self.assertEqual(json.loads(request.body)["size"], "1024x1024")
+        self.assertEqual(design["image_resolution"], "1K")
 
-        captured_params: list[dict[str, Any]] = []
-
-        def fake_runner(cmd: list[str]) -> dict[str, Any]:
-            if "generate" in cmd and "--params-json" in cmd:
-                pf = Path(cmd[cmd.index("--params-json") + 1])
-                captured_params.append(json.loads(pf.read_text(encoding="utf-8")))
-                return {"ok": True, "data": {"task_id": "t_img_res", "node_id": 1, "result_urls": []}}
-            return {"ok": True, "data": {}}
-
-        executor._execute_single_design_image(
-            run_id=st["run_id"],
-            run_dir=orchestrator.run_dir_of(st["run_id"]),
-            design=design,
-            aspect_ratio="16:9",
-            policy=loader.load_adapter_policy(),
-            project_id=None,
-            dry_run=False,
-            runner=fake_runner,
-        )
-        self.assertTrue(captured_params)
-        self.assertEqual(
-            captured_params[0].get("image_resolution"),
-            "1K",
-            f"executor hardcoded image_resolution='2K' overriding route's '1K': {captured_params[0]}",
-        )
-
-        # 3) Contract consistency: index.ts must not promise '硬积分上限' unless executor enforces it
-        index_src = (EXP_ROOT.parents[1] / "dsh-worker" / "director.md").read_text(encoding="utf-8")
-        exec_src = (EXP_ROOT / "core" / "executor.py").read_text(encoding="utf-8")
-        claims_hard_cap = "硬积分上限" in index_src
-        disables_cap = "budget_cap / credit pre-estimation blocking is disabled" in exec_src
-        self.assertFalse(
-            claims_hard_cap and disables_cap,
-            "Contract contradiction: DSH prompt advertises budget_cap as a hard cap while executor disables budget_cap blocking.",
-        )
+        # A planning budget is not an enforced owner balance.
+        director = (EXP_ROOT.parents[1] / "dsh-worker" / "director.md").read_text(encoding="utf-8")
+        self.assertNotIn("硬积分上限", director)
 
 
 if __name__ == "__main__":

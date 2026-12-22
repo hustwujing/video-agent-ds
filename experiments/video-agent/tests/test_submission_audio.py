@@ -10,7 +10,7 @@ if str(EXP_ROOT) not in sys.path:
 
 from core import orchestrator
 from scripts.real_machine_hooks import DirectToolEvidence
-from core.executor import _format_prompt_for_video_model, _submission_prompt
+from core.executor import _submission_prompt
 
 
 class SubmissionAudioTests(unittest.TestCase):
@@ -80,11 +80,7 @@ class SubmissionAudioTests(unittest.TestCase):
 
     def format_prompt(self, state):
         shot = state["video_shots"][0]
-        route = shot["adapter_routes"]["primary"]
-        return _format_prompt_for_video_model(
-            _submission_prompt(shot, [], [], state, has_ref_video=False),
-            route["model"], route["params"]["generate_type"],
-        )
+        return _submission_prompt(shot, [], [], state, has_ref_video=False)
 
     def test_custom_prompt_with_structured_audio_on_create_edit_and_repair(self):
         state = self.plan(prompt="雨滴落在窗台。", dialogue="明天还有雨吗？", voice_direction="放轻声音，保留雨声。")

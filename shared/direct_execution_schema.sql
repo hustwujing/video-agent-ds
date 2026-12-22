@@ -12,6 +12,7 @@ CREATE TABLE direct_execution_bindings (
   binding JSON NOT NULL COMMENT '不可变报价、输入摘要、原路线、订单、会话和用户',
   diagnostics JSON NULL COMMENT '有界脱敏首因及最新回执证据，仅内部授权诊断可用',
   result_ref VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NULL COMMENT '受控原结果对象标识，不存地址或媒体',
+  policy_refusal CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL COMMENT '仅限原任务明确审核拒绝，阻止同镜头同模型重复发单',
   delivery_digest CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NULL COMMENT '核销同事务发布的交付物内容摘要',
   delivery_evidence VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NULL COMMENT '同事务交付凭据标识',
   is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '归档不复用业务身份',
@@ -24,6 +25,7 @@ CREATE TABLE direct_execution_bindings (
   UNIQUE KEY uk_direct_credit_item(credit_item_id) COMMENT '冻结明细不允许换任务提交',
   UNIQUE KEY uk_direct_trace(submission_trace) COMMENT '原请求追踪号不可复用',
   KEY ix_direct_pending_cost(account_scope,cost_pending,id) COMMENT '分账户按主键扫描未确认账单',
+  KEY ix_direct_policy_refusal(policy_refusal) COMMENT '精确命中历史审核拒绝，不扫描会话',
   CHECK (cost_pending IN (0,1)),
   CHECK ((delivery_digest IS NULL AND delivery_evidence IS NULL)
       OR (result_ref IS NOT NULL AND delivery_digest IS NOT NULL AND delivery_evidence IS NOT NULL))

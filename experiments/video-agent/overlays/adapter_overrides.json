@@ -1,6 +1,6 @@
 {
   "schema_version": "experiment.adapter_overrides/v6",
-  "description": "实验台积分估算、默认视频路由（PixVerse V7 主路 + Wan 3.0 增强版优先降级 + Seedance / Kling 容错回退）、默认图片路由（GPT Image 2.6）、图片模型别名和执行参数限制。",
+  "description": "方案草稿的参考字段和估算值。实际可售规格和收费由服务端核准。",
   "credit_estimates": {
     "image_per_task": 25,
     "image_per_task_by_model": {
@@ -25,6 +25,12 @@
     "default_experiment_budget_cap": 5000
   },
   "model_reference_limits": {
+    "sed2-5": {"max_ref_images": 30, "max_ref_videos": 10, "max_ref_audios": 10, "supports_audio_url": true},
+    "sed2": {"max_ref_images": 9, "max_ref_videos": 3, "max_ref_audios": 3, "supports_audio_url": true},
+    "sed2-fast": {"max_ref_images": 9, "max_ref_videos": 3, "max_ref_audios": 3, "supports_audio_url": true},
+    "wan-3.0": {"max_ref_images": 10, "max_ref_videos": 5, "max_ref_audios": 5, "supports_audio_url": true},
+    "kling-v3-omni": {"max_ref_images": 7, "max_ref_videos": 1, "max_ref_audios": 0, "supports_audio_url": false},
+    "hailuo-h3": {"max_ref_images": 9, "max_ref_videos": 3, "max_ref_audios": 3, "supports_audio_url": true},
     "happywan": {
       "max_ref_images": 50,
       "max_ref_videos": 10,
@@ -60,7 +66,7 @@
           "image_resolution": "2K",
           "image_quality": "high"
         },
-        "updream_field_map": {
+        "plan_fields": {
           "ref_images": "reference_images",
           "aspect_ratio": "ratio",
           "resolution": "image_resolution",
@@ -74,7 +80,7 @@
           "image_resolution": "2K",
           "image_quality": "high"
         },
-        "updream_field_map": {
+        "plan_fields": {
           "ref_images": "reference_images",
           "aspect_ratio": "ratio",
           "resolution": "image_resolution",
@@ -87,7 +93,7 @@
         "params": {
           "image_resolution": "2K"
         },
-        "updream_field_map": {
+        "plan_fields": {
           "ref_images": "reference_images",
           "aspect_ratio": "ratio",
           "resolution": "image_resolution"
@@ -102,7 +108,7 @@
           "image_resolution": "2K",
           "image_quality": "high"
         },
-        "updream_field_map": {
+        "plan_fields": {
           "ref_images": "reference_images",
           "aspect_ratio": "ratio",
           "resolution": "image_resolution",
@@ -116,7 +122,7 @@
           "image_resolution": "2K",
           "image_quality": "high"
         },
-        "updream_field_map": {
+        "plan_fields": {
           "ref_images": "reference_images",
           "aspect_ratio": "ratio",
           "resolution": "image_resolution",
@@ -129,7 +135,7 @@
         "params": {
           "image_resolution": "2K"
         },
-        "updream_field_map": {
+        "plan_fields": {
           "ref_images": "reference_images",
           "aspect_ratio": "ratio",
           "resolution": "image_resolution"
@@ -154,7 +160,7 @@
             "extra_params": {
               "sound": false
             },
-            "updream_field_map": {
+            "plan_fields": {
               "ref_videos": "ref_videos",
               "ref_images": "ref_images",
               "ref_audios": "audio_urls",
@@ -179,7 +185,7 @@
               "keep_original_sound": false,
               "prompt_extend": true
             },
-            "updream_field_map": {
+            "plan_fields": {
               "ref_videos": "ref_videos",
               "ref_images": "ref_images",
               "ref_audios": "audio_urls",
@@ -202,7 +208,7 @@
               "sound": false,
               "keep_original_sound": false
             },
-            "updream_field_map": {
+            "plan_fields": {
               "ref_videos": "ref_videos",
               "ref_images": "ref_images",
               "mode": "mode",
@@ -224,7 +230,7 @@
           "extra_params": {
             "sound": false
           },
-          "updream_field_map": {
+          "plan_fields": {
             "ref_videos": "ref_videos",
             "ref_images": "ref_images",
             "ref_audios": "audio_urls",
@@ -249,7 +255,7 @@
             "keep_original_sound": false,
             "prompt_extend": true
           },
-          "updream_field_map": {
+          "plan_fields": {
             "ref_videos": "ref_videos",
             "ref_images": "ref_images",
             "ref_audios": "audio_urls",
@@ -273,7 +279,7 @@
             "keep_original_sound": false,
             "output_format": "mp4"
           },
-          "updream_field_map": {
+          "plan_fields": {
             "ref_videos": "ref_videos",
             "ref_images": "ref_images",
             "ref_audios": "audio_urls",
@@ -298,7 +304,7 @@
             "extra_params": {
               "sound": false
             },
-            "updream_field_map": {
+            "plan_fields": {
               "ref_videos": "ref_videos",
               "ref_images": "ref_images",
               "ref_audios": "audio_urls",
@@ -323,7 +329,7 @@
               "keep_original_sound": false,
               "prompt_extend": true
             },
-            "updream_field_map": {
+            "plan_fields": {
               "ref_videos": "ref_videos",
               "ref_images": "ref_images",
               "ref_audios": "audio_urls",
@@ -346,7 +352,7 @@
               "sound": false,
               "keep_original_sound": false
             },
-            "updream_field_map": {
+            "plan_fields": {
               "ref_videos": "ref_videos",
               "ref_images": "ref_images",
               "mode": "mode",
@@ -368,7 +374,7 @@
           "extra_params": {
             "sound": false
           },
-          "updream_field_map": {
+          "plan_fields": {
             "ref_videos": "ref_videos",
             "ref_images": "ref_images",
             "ref_audios": "audio_urls",
@@ -393,7 +399,7 @@
             "keep_original_sound": false,
             "prompt_extend": true
           },
-          "updream_field_map": {
+          "plan_fields": {
             "ref_videos": "ref_videos",
             "ref_images": "ref_images",
             "ref_audios": "audio_urls",
@@ -416,7 +422,7 @@
             "sound": false,
             "keep_original_sound": false
           },
-          "updream_field_map": {
+          "plan_fields": {
             "ref_videos": "ref_videos",
             "ref_images": "ref_images",
             "mode": "mode",
@@ -441,7 +447,7 @@
           "extra_params": {
             "sound": true
           },
-          "updream_field_map": {
+          "plan_fields": {
             "ref_images": "ref_images",
             "ref_audios": "audio_urls",
             "resolution": "resolution",
@@ -465,7 +471,7 @@
             "keep_original_sound": true,
             "prompt_extend": false
           },
-          "updream_field_map": {
+          "plan_fields": {
             "ref_images": "ref_images",
             "ref_audios": "audio_urls",
             "resolution": "resolution",
@@ -487,7 +493,7 @@
             "supports_audio": true,
             "keep_original_sound": true
           },
-          "updream_field_map": {
+          "plan_fields": {
             "ref_images": "ref_images",
             "ref_audios": "audio_urls",
             "resolution": "resolution",
@@ -510,7 +516,7 @@
           "extra_params": {
             "sound": true
           },
-          "updream_field_map": {
+          "plan_fields": {
             "ref_images": "ref_images",
             "ref_audios": "audio_urls",
             "resolution": "resolution",
@@ -534,7 +540,7 @@
             "keep_original_sound": true,
             "prompt_extend": false
           },
-          "updream_field_map": {
+          "plan_fields": {
             "ref_images": "ref_images",
             "ref_audios": "audio_urls",
             "resolution": "resolution",
@@ -557,7 +563,7 @@
             "supports_audio": true,
             "keep_original_sound": true
           },
-          "updream_field_map": {
+          "plan_fields": {
             "ref_images": "ref_images",
             "ref_audios": "audio_urls",
             "resolution": "resolution",
@@ -582,7 +588,7 @@
           "extra_params": {
             "sound": false
           },
-          "updream_field_map": {
+          "plan_fields": {
             "ref_images": "ref_images",
             "resolution": "resolution",
             "aspect_ratio": "aspect_ratio",
@@ -605,7 +611,7 @@
             "keep_original_sound": false,
             "prompt_extend": true
           },
-          "updream_field_map": {
+          "plan_fields": {
             "ref_images": "ref_images",
             "resolution": "resolution",
             "aspect_ratio": "aspect_ratio",
@@ -627,7 +633,7 @@
             "supports_audio": false,
             "keep_original_sound": false
           },
-          "updream_field_map": {
+          "plan_fields": {
             "ref_images": "ref_images",
             "resolution": "resolution",
             "aspect_ratio": "aspect_ratio",
@@ -649,7 +655,7 @@
           "extra_params": {
             "sound": false
           },
-          "updream_field_map": {
+          "plan_fields": {
             "ref_images": "ref_images",
             "resolution": "resolution",
             "aspect_ratio": "aspect_ratio",
@@ -672,7 +678,7 @@
             "keep_original_sound": false,
             "prompt_extend": true
           },
-          "updream_field_map": {
+          "plan_fields": {
             "ref_images": "ref_images",
             "resolution": "resolution",
             "aspect_ratio": "aspect_ratio",
@@ -694,7 +700,7 @@
             "supports_audio": false,
             "keep_original_sound": false
           },
-          "updream_field_map": {
+          "plan_fields": {
             "ref_images": "ref_images",
             "resolution": "resolution",
             "aspect_ratio": "aspect_ratio",

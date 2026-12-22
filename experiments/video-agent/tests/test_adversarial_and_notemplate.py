@@ -16,7 +16,6 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from unittest import mock
 
 EXP_ROOT = Path(__file__).resolve().parents[1]
 if str(EXP_ROOT) not in sys.path:
@@ -24,9 +23,7 @@ if str(EXP_ROOT) not in sys.path:
 
 from core import (
     catalog,
-    executor,
     loader,
-    media_ops,
     orchestrator,
     post_assemble,
     shot_compiler,
@@ -311,9 +308,10 @@ class TestFlexibleOrchestrationAndGates(unittest.TestCase):
         self.assertEqual(wm["run_id"], rid)
         self.assertEqual(wm["plan_version"], st2["plan_version"])
 
-        # Confirmed=True with STALE generation_auth must also be blocked!
-        with self.assertRaises(PermissionError):
-            executor.run_generation(rid, phase="smoke", dry_run=False, confirmed=True, runner=lambda *a, **k: {"ok": True, "data": {}})
+        from shared import direct_story, generation_scope
+        before = generation_scope.freeze(generation_scope.prepare(st, {}), "video", "smoke", ["shot_01"])
+        self.assertFalse(generation_scope.matches(generation_scope.prepare(st2, {}), before))
+        self.assertFalse(orchestrator.is_generation_auth_valid(dict(st2, confirmed=True), "video"))
 
         # Re-authorizing must clear stale & align billing_scope_version; meta/repair patches must NOT cause PLAN_VERSION_STALE deadlock!
         auth2 = orchestrator.authorize_run_generation(rid, scope="smoke", shot_ids=["shot_01"])
@@ -327,7 +325,7 @@ class TestFlexibleOrchestrationAndGates(unittest.TestCase):
         self.assertTrue(orchestrator.is_generation_auth_valid(st_phase))
 
         with self.assertRaisesRegex(ValueError, 'Unsupported patch stage'):
-            orchestrator.patch_run_stage(rid, "updream_project", {"updream_project_id": "123456"})
+            orchestrator.patch_run_stage(rid, "unknown_project", {"id": "123456"})
         self.assertEqual(orchestrator.load_run_state(rid), st_phase)
 
         # Repair / non-cost-mutating stages (qc_repair, editing_preset) bump plan_version for history,
@@ -349,35 +347,30 @@ class TestFlexibleOrchestrationAndGates(unittest.TestCase):
         wm_valid = orchestrator.build_working_memory(rid)
         self.assertTrue(wm_valid["authorization"]["valid"])
 
-        # Executor must NOT raise PLAN_VERSION_STALE after meta/repair patches (phase="design" with 0 pending designs returns immediately)
-        with mock.patch.object(media_ops, "upload_asset_cached", return_value={
-            "url": "https://example.invalid/test.png", "asset_id": "test-asset", "cache_hit": False,
-        }):
-            res_design = executor.run_generation(
-                rid,
-                phase="design",
-                dry_run=False,
-                confirmed=True,
-                project_id="123456",
-                auto_create_project=False,
-                runner=lambda *a, **k: {"ok": True, "data": {}},
-            )
-        self.assertTrue(res_design.get("ok"))
+        # No pending images can be charged under an old video authorization.
+        with self.assertRaises(ValueError):
+            direct_story.select(st_rep, "design", None)
+        self.assertEqual(direct_story.select(st_rep, "repair", ["shot_01"]), ("video", ("shot_01",)))
 
         # Xiaobai moves the Demo's script gate into the server-side approval path.
         tools_src=(EXP_ROOT.parents[1]/'dsh-worker'/'tools.py').read_text(encoding='utf-8')
         self.assertIn('require_filled_script',tools_src)
 
     def test_error_classification_504px_and_cn_policy(self) -> None:
-        pol = loader.load_adapter_policy()
-        self.assertEqual(
-            executor._classify_error({"code": "INVALID_INPUT", "message": "输入高度 504px 不支持"}, pol),
-            "switch_fallback",
-        )
-        self.assertEqual(
-            executor._classify_error({"code": "UPSTREAM_ERROR", "message": "触发版权限制拦截"}, pol),
-            "switch_fallback",
-        )
+        import asyncio
+        from direct_fixtures import adapter, fake, intents
+        api = adapter("ark-video")
+        for code, message, status in (("InvalidParameter", "输入高度 504px 不支持", 400),
+                                      ("UPSTREAM_ERROR", "触发版权限制拦截", 502)):
+            with self.subTest(code=code):
+                transport = fake({"error": {"code": code, "message": message}}, status)
+                result = asyncio.run(api.submit(next(intents("ark-video")), transport))
+                self.assertEqual(result.state, "rejected" if status == 400 else "unknown")
+                record = result.incident.private_record()
+                self.assertEqual(record["http_status"], status)
+                self.assertIn(message, str(record))
+                self.assertFalse(record["allow_resubmit"])
+                transport.send.assert_awaited_once()
 
 
 class TestQcPostSandboxAndImporter(unittest.TestCase):

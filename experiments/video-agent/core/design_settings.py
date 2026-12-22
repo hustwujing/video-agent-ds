@@ -137,7 +137,7 @@ def patch(state, payload):
 
 def route_params(design, route, policy, aspect_ratio, ref_urls):
     aliases = policy.get('image_model_frontend_aliases', {})
-    fields = route.get('updream_field_map') or policy.get('updream_field_map', {}).get('image', {})
+    fields = route.get('plan_fields') or policy.get('plan_fields', {}).get('image', {})
     model = aliases.get(route['model'], route['model'])
     params = {**route.get('params', {}),
               fields.get('aspect_ratio') or fields.get('aspect_ratio_field', 'ratio'):
@@ -169,7 +169,7 @@ def estimated_credits(design, policy, fallback):
 def quote_settings(design, route, policy, aspect_ratio):
     """Public settings come from the same frozen route used for submission."""
     _, params = route_params(design, route, policy, aspect_ratio, [])
-    fields = route.get('updream_field_map') or policy.get('updream_field_map', {}).get('image', {})
+    fields = route.get('plan_fields') or policy.get('plan_fields', {}).get('image', {})
     return {
         'aspect_ratio': params.get(fields.get('aspect_ratio') or fields.get('aspect_ratio_field', 'ratio')),
         'image_resolution': params.get(fields.get('resolution') or fields.get('resolution_field', 'image_resolution')),

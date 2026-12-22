@@ -1,9 +1,10 @@
-"""No-mock deployed HTTP -> export worker -> object store -> verified ZIP download.
+"""Real HTTP, export worker, BOSS and verified ZIP download.
 
-Creates one owned test account, reads existing library packages without changing
-any material, and archives only its own terminal export records/account afterward.
+All-library runs use a new generated library unless explicitly targeting the deployment.
+Selected runs exercise the deployed library. Neither changes deployed materials.
 """
 import argparse
+from contextlib import nullcontext
 import hashlib
 import json
 import os
@@ -106,24 +107,27 @@ def open_archive(client, key, ref, *, method='GET', partial=False):
     return remote.open(urllib.request.Request(location, method=method, headers=headers), timeout=60)
 
 
-def verify_private_archive(client, key, remote):
+def _read_archive(client, key, remote, *, destination=None):
+    stage = 'Initial archive GET' if destination is not None else 'Private full GET'
     expected = remote['size']
     if type(expected) is not int or not 0 < expected <= value('LIBRARY_EXPORT_MAX_BYTES') + 512 * 1024**2:
-        raise ValueError('Private full GET: invalid archive size before download')
+        raise ValueError(f'{stage}: invalid archive size before download')
     digest = hashlib.sha256()
     count = 0
     started = time.monotonic()
     phase, status, declared = 'headers', None, None
     headers_ms = first_block_ms = last_block_ms = None
     try:
-        with http_deadline(1800), open_archive(client, key, remote) as response:
+        with (http_deadline(1800),
+              destination.open('xb') if destination is not None else nullcontext() as output,
+              open_archive(client, key, remote) as response):
             headers_ms = int((time.monotonic() - started) * 1000)
             status = response.status
             length = response.headers.get('Content-Length')
             if length and len(length) <= 20 and length.isascii() and length.isdigit():
                 declared = int(length)
             if status != 200:
-                raise AssertionError(f'Private full GET: unexpected HTTP {status}')
+                raise AssertionError(f'{stage}: unexpected HTTP {status}')
             phase = 'body'
             while block := response.read(min(1024**2, expected - count + 1)):
                 last_block_ms = int((time.monotonic() - started) * 1000)
@@ -133,20 +137,38 @@ def verify_private_archive(client, key, remote):
                 if count > expected:
                     break  # One overflow sentinel, no unbounded reads.
                 digest.update(block)
+                if output is not None:
+                    output.write(block)
         phase = 'verify'
-        verify_bytes('Private full GET', remote, count, digest.hexdigest())
+        verify_bytes(stage, remote, count, digest.hexdigest())
     except Exception as error:
         elapsed_ms = int((time.monotonic() - started) * 1000)
         if isinstance(error, urllib.error.HTTPError):
             status = error.code
         error.add_note(json.dumps({
-            'stage': 'owned_archive_get', 'phase': phase, 'status': status,
+            'stage': 'initial_archive_get' if destination is not None else 'owned_archive_get',
+            'phase': phase, 'status': status,
             'declared_bytes': declared, 'expected_bytes': expected, 'received_bytes': count,
             'headers_ms': headers_ms, 'first_block_ms': first_block_ms, 'last_block_ms': last_block_ms,
             'elapsed_ms': elapsed_ms, 'average_bytes_per_second': count * 1000 // max(1, elapsed_ms),
         }, sort_keys=True))
         raise
-    return count
+    return count, digest.hexdigest()
+
+
+def verify_private_archive(client, key, remote):
+    return _read_archive(client, key, remote)[0]
+
+
+def download_initial_archive(client, uid, key, initial, destination, limit):
+    if type(initial['size']) is not int or not 0 < initial['size'] <= limit:
+        raise ValueError('Initial archive GET: invalid archive size before download')
+    size, digest = _read_archive(client, key, initial, destination=destination)
+    owned = exports.get(uid, key)
+    confirmed = db.decode(owned['result_ref'])
+    if not private_export(key, confirmed) or confirmed != initial:
+        raise AssertionError('Initial archive GET: original task reference changed')
+    return owned, size, digest
 
 
 def check_delivery(client,uid,key,evidence):
@@ -187,10 +209,11 @@ class ExportClient(Client):
         return call_once(self, method, path, value, expected=expected)
 
 
-def _run(scope, output, journal, evidence):
+def _run(scope, output, journal, evidence, library=None):
     report={'scope':scope,'passed':False,'business_passed':False,'cleanup_complete':False,
             'fidelity':'end_to_end_no_mock','process_status':'needs_review',
             'resource_bounds':journal.state['resource_bounds']}
+    report['library_mode'] = 'isolated_generated' if library else 'deployed'
     client = ExportClient()
     client.export_base = export_base()
     username = journal.credentials['username']
@@ -223,7 +246,7 @@ def _run(scope, output, journal, evidence):
             lambda result:{'result_category':'http_response','result_revision':result[0]})
         assert replay['id']==job_key
         evidence.phase('submission', 1)
-        deadline=time.monotonic()+3900;states=[]
+        deadline=time.monotonic()+(240 if library else 3900);states=[]
         while time.monotonic()<deadline:
             _,job=client.call('GET','/api/library/exports/'+job_key)
             if not states or states[-1]!=job['phase']:states.append(job['phase']);report['phases']=states;save()
@@ -236,17 +259,9 @@ def _run(scope, output, journal, evidence):
         if not private_export(job_key,initial):
             raise AssertionError('Unexpected initial archive identity')
         report['initial_download_storage']='private_boss'
-        archive_path=output.with_suffix('.zip');sha=hashlib.sha256();size=0;limit=report['resource_bounds']['archive_limit']
-        started=time.monotonic()
-        with http_deadline(1800),open_archive(client,job_key,initial) as response,archive_path.open('xb') as file:
-            if response.status!=200:raise AssertionError('Expected full archive response')
-            while block:=response.read(1024**2):
-                size+=len(block)
-                if size>limit or time.monotonic()-started>1800:raise RuntimeError('Acceptance download budget exceeded')
-                sha.update(block);file.write(block)
-        # Compare delivered bytes to the task's committed immutable object hash.
-        owned=exports.get(uid,job_key);ref=db.decode(owned['result_ref'])
-        verify_bytes('Initial archive GET', ref, size, sha.hexdigest())
+        archive_path = output.with_suffix('.zip')
+        limit = report['resource_bounds']['archive_limit']
+        owned, size, archive_digest = download_initial_archive(client, uid, job_key, initial, archive_path, limit)
         expected_count=owned['total'];expected_kinds=set();seen=set();entries=[]
         with zipfile.ZipFile(archive_path) as archive:
             assert len(archive.infolist())==expected_count+1
@@ -259,6 +274,9 @@ def _run(scope, output, journal, evidence):
                     entry=json.loads(line);assert entry['id'] not in seen;seen.add(entry['id']);entries.append(entry);expected_kinds.add(entry['kind'])
             assert len(entries)==expected_count
             if scope=='selected':assert seen==set(selected)
+            if library:
+                from export_library_fixture import verify_manifest
+                verify_manifest(library.items, heading, entries, job)
             # Independent batch lookups validate each claimed item/version/ref;
             # no use of the export builder's snapshot or archive-name functions.
             for first in range(0,len(entries),64):
@@ -281,17 +299,18 @@ def _run(scope, output, journal, evidence):
                 if first+64<len(entries):time.sleep(value('LIBRARY_EXPORT_BATCH_PAUSE_MS')/1000)
             assert expected_kinds=={'blueprint','character','squad','shared'}
         _,history=client.call('GET','/api/library/exports?page_size=1');assert history['items'][0]['id']==job_key and history['items'][0]['status']=='completed'
-        report.update(archive_size=size,archive_sha256=sha.hexdigest(),verified_packages=len(entries),kinds=sorted(expected_kinds),idempotency=True,history_restored=True)
+        report.update(archive_size=size,archive_sha256=archive_digest,verified_packages=len(entries),kinds=sorted(expected_kinds),idempotency=True,history_restored=True)
         archive_path.unlink();report['download_scratch_removed']=True
         report['delivery']=evidence.call('verify_original_private_delivery', lambda:check_delivery(client,uid,job_key,evidence),
             lambda result:{'result_category':'immutable_bytes_verified','actual_bytes':result['bytes']});save()
-        if scope=='selected':
+        if scope=='selected' or library:
             # Exercise the public static deployment and actual browser actions,
             # using only this owned account's short-lived session.
             browser_env=('HOME','PATH','LANG','LC_ALL','TMPDIR','NODE_PATH','CHROME_PATH',
                          'PLAYWRIGHT_BROWSERS_PATH','EXPORT_TEST_REQUIRE_ORDINARY_HTTP',
                          'SSL_CERT_FILE','NODE_EXTRA_CA_CERTS','LD_LIBRARY_PATH')
             environment={**{k:os.environ[k] for k in browser_env if k in os.environ},
+                'EXPORT_TEST_READ_ONLY':'1' if library else '0',
                 'EXPORT_TEST_PRIVATE_DIR':str(journal.directory),
                 'EXPORT_TEST_MAX_BYTES':str(limit), 'EXPORT_TEST_BOSS_ORIGIN':boss_public_origin(), 'XIAOBAI_REAL_FRONTEND':client.export_base,
                 'EXPORT_TEST_JOB':job_key,'EXPORT_TEST_SCREENSHOT':str(output.with_suffix('.png'))}
@@ -305,15 +324,18 @@ def _run(scope, output, journal, evidence):
                 if len(content)>256*1024:raise ValueError('Browser output exceeds bound')
                 with (journal.directory/name).open('xb') as stream:stream.write(content)
             if result.returncode:raise RuntimeError('Live browser acceptance failed; original private streams retained')
-            browser=json.loads(result.stdout);browser_key=journal.browser_receipt()
+            browser=json.loads(result.stdout);browser_key=job_key if library else journal.browser_receipt()
+            if browser['submit_count'] != (0 if library else 1):
+                raise ValueError('Unexpected browser export submission count')
             if browser['job_id']!=browser_key:raise ValueError('Browser stdout differs from original durable receipt')
             browser_job=exports.get(uid,browser_key)
             browser_ref=db.decode(browser_job['result_ref'])
             verify_bytes('Browser download', browser_ref, browser['size'], browser['sha256'])
             report['live_browser']=browser
-            report['browser_delivery']=evidence.call('verify_browser_private_delivery',
-                lambda:check_delivery(client,uid,browser_key,evidence),
-                lambda result:{'result_category':'immutable_bytes_verified','actual_bytes':result['bytes']})
+            if not library:
+                report['browser_delivery']=evidence.call('verify_browser_private_delivery',
+                    lambda:check_delivery(client,uid,browser_key,evidence),
+                    lambda result:{'result_category':'immutable_bytes_verified','actual_bytes':result['bytes']})
         def assert_identity():
             with db.tx() as cur: jobs=owned_snapshot(journal,cur)
             return {'matched_count':len(jobs),'expected_count':2 if scope=='selected' else 1}
@@ -338,7 +360,15 @@ def _run(scope, output, journal, evidence):
         try:
             cleaned=evidence.call('cleanup_original_export_fixture', lambda:evidence.cleanup_fixture(client),
                 lambda result:{'result_category':result['status'],'result_count':int(result['cleanup_complete'])})
-            report['cleanup']=cleaned;report['cleanup_complete']=cleaned['cleanup_complete']
+            report['cleanup']=cleaned
+            if library and cleaned['cleanup_complete']:
+                if not (evidence.worker_refs and evidence.revocation):
+                    raise ValueError('Cannot release isolated objects without worker and revocation evidence')
+                report['isolated_cleanup'] = evidence.call('release_owned_library_objects',
+                    lambda: library.release(journal, report),
+                    lambda result: {'result_category':'owned_objects_absent',
+                                    'result_count':result['deleted_and_verified']})
+            report['cleanup_complete']=cleaned['cleanup_complete']
             report['passed']=report['business_passed'] and report['cleanup_complete']
             if report['passed']:
                 evidence.phase('cleanup', cleaned['job_count'])
@@ -358,18 +388,43 @@ def _run(scope, output, journal, evidence):
     print(json.dumps({'case':'live_material_export_'+scope,'passed':report['passed'],'verified_packages':report.get('verified_packages'),'archive_bytes':report.get('archive_size')}))
 
 
-def run(scope, output, logs):
+def run(scope, output, logs, *, library=None, deployed_library=False):
+    if (scope == 'all' and ((library is None) != deployed_library)
+            or scope != 'all' and (library or deployed_library)):
+        raise ValueError('All-library export requires an isolated library or explicit deployment choice')
     os.umask(0o077)
     output=Path(output).absolute()
     require_data_path(output.parent)
     output.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
     bounds=preflight(scope,output)
-    journal=Journal(output,scope);journal.state['resource_bounds']=bounds
-    with ExportEvidence('live_material_export_'+scope,journal,logs) as evidence:
-        _run(scope,output,journal,evidence)
+    journal=Journal(output,scope,execution_id=library.work.name if library else None)
+    journal.state['resource_bounds']=bounds
+    with ExportEvidence('live_material_export_'+scope,journal,logs,isolated=bool(library)) as evidence:
+        _run(scope,output,journal,evidence,library)
+
+
+def options(argv):
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument('--scope', choices=['all', 'selected'], required=True)
+    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--process-log', action='append', type=log_argument, default=[])
+    parser.add_argument('--deployed-library', action='store_true',
+                        help='Explicitly export the entire deployed library. Requires deployed service logs.')
+    args = parser.parse_args(argv)
+    args.isolated = args.scope == 'all' and not args.deployed_library
+    if args.deployed_library and args.scope != 'all':
+        parser.error('--deployed-library applies only to --scope all')
+    if args.isolated and args.process_log:
+        parser.error('Isolated all-library export must own its service logs')
+    return args
 
 
 if __name__=='__main__':
-    parser=argparse.ArgumentParser(description=__doc__);parser.add_argument('--scope',choices=['all','selected'],required=True);parser.add_argument('--output',type=Path,required=True);parser.add_argument('--process-log',action='append',type=log_argument,default=[]);args=parser.parse_args()
-    if os.getenv('XIAOBAI_RUN_REAL_MATERIAL_EXPORT')!='1':raise SystemExit('Set XIAOBAI_RUN_REAL_MATERIAL_EXPORT=1 for owned live export acceptance')
-    run(args.scope,args.output,args.process_log)
+    args = options(sys.argv[1:])
+    if os.getenv('XIAOBAI_RUN_REAL_MATERIAL_EXPORT')!='1':
+        raise SystemExit('Set XIAOBAI_RUN_REAL_MATERIAL_EXPORT=1 for owned live export acceptance')
+    if args.isolated:
+        from export_library_lab import launch
+        launch(args.output)
+    else:
+        run(args.scope,args.output,args.process_log,deployed_library=args.deployed_library)

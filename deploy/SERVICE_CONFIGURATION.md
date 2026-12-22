@@ -4,7 +4,7 @@
 
 `shared/configure.sh` 依次加载各节点本地的 `.data/mysql.env`、`.data/runtime.env`、`.data/sandbox-agent.env`、对应服务环境文件、`.data/storage.env`。后加载的同名变量覆盖前面的值。所有同类型实例使用内容相同的配置副本，但不得通过 NFS、CIFS、CephFS 等共享同一份配置文件或运行目录；跨节点只共享明确的 MySQL、Redis、Milvus 和对象存储服务。修改环境后重启对应服务。
 
-图片和视频生成只通过[直连目录和报价](#图片和视频直连配置)执行。当前只有探测配置，未开放生产报价。部署不安装 UpDream CLI，不向服务或子进程提供旧生成账号、密钥与外部项目身份。仓内计划编译、本地预处理和视觉审看工具与供应商提交分开管理。
+图片和视频生成只通过[直连目录和报价](#图片和视频直连配置)执行。可售范围受[直连发布清单](providers/README.md)及实际运行授权控制。部署不安装 UpDream CLI，不向服务或子进程提供旧生成账号、密钥与外部项目身份。仓内计划编译、本地预处理和视觉审看工具与供应商提交分开管理。
 
 `XIAOBAI_GENERATION_INPUT_MAX_BYTES` 限制新单的私有[计划快照](providers/direct-snapshot.md)，默认 65536 字节。原件和结果按[输入](providers/direct-inputs.md)、[产物校验](providers/direct-outputs.md)和[私有归档](providers/direct-archive.md)逐项限制。只接受登记的结果域名，禁止重定向和通用导入工具的可信主机例外。回收时只核验原直连请求和平台对象，不迁移旧作品或补发任务。
 
@@ -77,6 +77,8 @@ Milvus 是独立共享搜索服务，不是 API／Worker 伴生进程。MySQL �
 | `DSH_CONTEXT_WINDOW` | `1000000` token | 原生 Harness 的上下文窗口参数；结合模型实际能力设置。 |
 
 共享生命周期扩展严格依赖 `deepseek-harness-sdk==0.2.3a3` 和对应 runtime。升级版本必须先适配扩展并运行并发、取消、恢复和崩溃回归，不通过时 Worker 不领取任务。Harness 总数、对话并发和 Worker 部署数是三个独立的数值配置，见完整运行配置表。
+
+扩缩容前用拟发布配置运行 `.venv/bin/python -m shared.runtime_config --check`。导演副本数 `XIAOBAI_DSH_WORKER_COUNT` 的范围是 1～64。`XIAOBAI_CLUSTER_DIRECTOR_CONCURRENCY` 和 `XIAOBAI_CLUSTER_DSH_HARNESS_COUNT` 都必须至少等于副本数。各自向下均分，余量保留。比如 4 个副本配 3 个并发会拒绝启动。若并发为 7、Harness 为 9，每副本最多领取 1 个轮次、使用 2 个 Harness，直连报价上限同样为每副本 1 个。还需核对原代理入口额度。配置不通过时保留原服务和原单，恢复上一版有效配置并重新检查。不得只给个别实例增加名额。
 
 V6 分镜子 Agent 由 DSH Worker 在原 turn 租约下调用，使用同一宿主模型全局请求账本；不是独立 Worker 或队列。以下配置在所有导演实例保持一致，凭证只在可信宿主 transport 中读取，纯编译 CLI 不接收凭证。
 
@@ -269,13 +271,13 @@ reference.pre_search 的阶段与命中数。发现错误保留现场，禁止�
 进程启动时读取本机 DATA/config 私有快照。目录归运行身份且权限 0700，文件 0600 或 0400，单独备份和安装，禁止提交、传入子进程或沙箱。API 和导演加载 direct-catalog.json 和可选的 direct-offers.json，媒体 Worker 读取相同快照，另外加载 direct-runtime.json。前两份不含执行凭证。详见[部署和轮换](providers/direct-runtime.md)及[售价审批](providers/direct-offers.md)。
 
 - 没有目录且没有报价和执行文件时，服务使用空可售集。只有目录、缺少售价或全 unpriced 时亦不产生售卖授权。配置已安装但内容非法、悬空绑定或版本冲突必须启动失败。媒体 Worker 有新发授权却无执行文件时拒绝启动。仍有直连原单时必须保留其完整执行资源。
-- 当前四条保留配置均为 unpriced 且 active 关闭。第五条 PixVerse 缺结果域名证据，未安装。执行文件含端点、精确结果域名、凭证、可选 gateway_ipv4 和完整性绑定。内网供应商网关仅允许精确绑定 RFC1918 IPv4、所有 DNS 结果一致且原域名 TLS 验证通过。结果下载仍只准核实的公网地址。
+- 保留原四条 unpriced 版本且 active 关闭。批准的四条新版本按[直连发布清单](providers/README.md)成组启用。第五条 PixVerse 缺结果域名证据，未安装。执行文件含端点、精确结果域名、凭证、可选 gateway_ipv4 和完整性绑定。内网供应商网关仅允许精确绑定 RFC1918 IPv4、所有 DNS 结果一致且原域名 TLS 验证通过。结果下载仍只准核实的公网地址。
 
 直连归档使用同一 BOSS 的运行前缀。预检服务端身份、端点、签名与路径，复验受控对象的读写摘要。不得向外部模型提供配置、凭据或签名。
 
 按[直连并发预算](providers/async-execution.md#直连并发预算)统一更新 runtime.env 并重启。核对各进程配置及启动日志 media.direct.ready 中的 routes、active 和 direct_slots。active 仅代表目录开关数量，另以 API 和导演实际可售集及未授权拒绝验证售卖状态。缺原单绑定或需回退时先停新发，检查在途、原租约、冻结及账单，保留私有配置、归档与对账能力。禁止回退后将直连订单送往 CLI。
 
-[直连参考图](providers/direct-reference.md)沿用统一 BOSS 和集群分池，无新环境变量。核对 HTTP 私网范围、签名、真实 ETag 和回读摘要。所有 Media Worker 采用同一份配置。部署代码不改变模型的定价和启用状态。
+[直连参考图](providers/direct-reference.md)沿用统一 BOSS 和集群分池，无新环境变量。核对 HTTP 私网范围、签名、真实 ETag 和回读摘要。所有 Media Worker 采用同一份配置。价格和启用状态须通过单独核对的配置变更发布。
 
 ## 直连报价和账户查询
 

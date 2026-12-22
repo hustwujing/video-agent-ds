@@ -12,6 +12,8 @@ from pymysql.err import OperationalError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check_direct_admission as sales
+import check_priority_dispatch as priority
+from credit_case_evidence import CreditEvidence
 import check_direct_execution as executions
 from shared import credit_expiry as expiry, credit_ledger as ledger, db, direct_execution as host, media
 from shared.direct_media import Result
@@ -33,8 +35,20 @@ def future_tick():
         yield
 
 
-class Expiry(unittest.TestCase):
-    setUp = sales.Admission.setUp
+class Expiry(CreditEvidence, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        priority.PriorityDispatch.setUpClass.__func__(cls)
+        cls.redis_url = cls.url
+
+    restore_environment = classmethod(priority.PriorityDispatch.restore_environment.__func__)
+
+    def setUp(self):
+        sys.stderr.write('\n')
+        sys.stderr.flush()
+        sales.Admission.setUp(self)
+
     close_database = sales.Admission.close_database
     start = sales.Admission.start
     offer = sales.Admission.offer
@@ -214,10 +228,25 @@ class Expiry(unittest.TestCase):
             cur.execute("UPDATE media_jobs SET status='failed',is_deleted=1 WHERE id=%s", (archived.job_id,))
             cur.execute('UPDATE conversations SET is_deleted=1 WHERE id=%s', (archived.conversation_id,))
         page = expiry.run_once(limit=1)
+        self.assertEqual(page['page_items'], 1)
+        self.assertGreater(page['page_units'], 0)
+        self.assertGreaterEqual(page['page_max_overdue_seconds'], 0)
         self.assertEqual(page['failures'][0][1], 'credit_conflict')
         next_page = expiry.run_once(limit=1, after=page['next_cursor'])
         self.assertEqual(next_page['released'], 1)
-        self.assertTrue(expiry.run_once(after=next_page['next_cursor'])['complete'])
+        self.assertEqual(page['next_cursor'][2], next_page['next_cursor'][2])
+        with db.tx() as cur:
+            fresh = executions.setup(cur, 'image')
+            deadline = ledger._clock(cur)
+            self.assertGreater(deadline, page['next_cursor'][2])
+            cur.execute('UPDATE credit_order_items SET deadline_us=%s WHERE owner_id=%s',
+                        (deadline, fresh.owner_id))
+        tail = expiry.run_once(after=next_page['next_cursor'])
+        self.assertTrue(tail['complete'])
+        self.assertEqual(tail['released'], 0)
+        retry = expiry.run_once()
+        self.assertEqual(retry['failures'], page['failures'])
+        self.assertEqual(retry['released'], 1)
         with db.tx() as cur:
             self.assertEqual(ledger.balance(cur, e.owner_id)['frozen_units'], 10_000)
             self.assertEqual(ledger.balance(cur, archived.owner_id)['frozen_units'], 0)

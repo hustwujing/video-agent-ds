@@ -3,12 +3,13 @@ from dataclasses import asdict
 import re
 
 from .errors import ACCEPTED_FAILURES, PROVIDER, provider_failure
+from .media_errors import PUBLIC_PROGRESS_MESSAGES
 
 
 _ERROR_KEYS = ('code', 'message', 'phase', 'guidance', 'retryable', 'side_effect_state', 'reference')
 _PRIVATE = frozenset(('provider_attempts', 'untrusted_diagnostic', 'receipt', 'provider_diagnostic',
                       'terminal_diagnostic', 'submission_diagnostic'))
-_REASONS = frozenset(f.message for group in (ACCEPTED_FAILURES, PROVIDER) for f in group.values())
+_REASONS = PUBLIC_PROGRESS_MESSAGES | frozenset(f.message for group in (ACCEPTED_FAILURES, PROVIDER) for f in group.values())
 _TERMINAL = ('job.completed', 'job.failed', 'job.cancelled')
 _LEGACY = {
     '生成服务返回内部错误（INTERNAL_ERROR）': ACCEPTED_FAILURES['INTERNAL_ERROR'].message,
@@ -64,6 +65,8 @@ def result(kind, value):
             public['message'] = public['error']['message']
     if value.get('plan_update') in ('attached', 'unavailable'):
         public['plan_update'] = value['plan_update']
+        if public['plan_update'] == 'unavailable' and public.get('error', {}).get('message'):
+            public['message'] = public['error']['message'] + '。已交付的文件保存在对话附件中，未能同步到拍摄方案，请勿重复生成'
     for rows, identity in (('design_results', 'design_id'), ('video_results', 'shot_id')):
         if isinstance(value.get(rows), list):
             public[rows] = []
@@ -106,19 +109,30 @@ def _envelope(payload):
     return {key: value for key, value in payload.items() if key not in _PRIVATE}
 
 
+def private_continuation(request):
+    """Apply the same isolation to nested and top-level private receipts."""
+    if not isinstance(request, dict) or request.get('kind') != 'run_generation':
+        return False
+    data = request.get('result')
+    return bool(_PRIVATE.intersection(request) or isinstance(data, dict) and _PRIVATE.intersection(data))
+
+
 def failure_summary(request):
     """Do not publish free-form model output from a private failure continuation."""
-    if not isinstance(request, dict) or request.get('kind') != 'run_generation':
-        return None
-    if request.get('status') not in ('failed', 'cancelled'):
+    if not private_continuation(request):
         return None
     data = request.get('result')
-    if not isinstance(data, dict) or not _PRIVATE.intersection(data):
-        return None
+    if not isinstance(data, dict):
+        data = {}
+    if request.get('status') == 'completed':
+        if data.get('plan_update') == 'unavailable':
+            return '已交付的文件保存在对话附件中，未能同步到拍摄方案，请勿重复生成。'
+        return '生成任务已完成，请查看交付记录。'
     public = result('run_generation', data)
-    if request['status'] == 'cancelled':
+    if request.get('status') == 'cancelled':
         return '任务已取消。请查看任务记录和已保留的产物。'
     error = public.get('error') or {}
-    message = error.get('message') or '生成未完成'
+    message = public.get('message') if public.get('plan_update') == 'unavailable' and error else error.get('message')
+    message = message or '生成未完成'
     guidance = error.get('guidance') or '请核对原任务，避免重复提交'
     return f'{message}。{guidance}。'

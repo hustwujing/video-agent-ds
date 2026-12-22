@@ -19,6 +19,7 @@ import tempfile
 
 from shared import db
 from shared.settings import DATA
+from material_shoot_direct import Unsupported, settled
 
 MAX_CREDITS = 100000
 MAX_FIXTURES = 32
@@ -29,6 +30,15 @@ MAX_DOWNLOAD_BYTES = 1024 * 1024 * 1024
 MAX_TOTAL_SECONDS = 86400
 IDENTITY_FIELDS = ('uid', 'cid', 'tid', 'lease', 'username')
 ID = re.compile(r'[0-9a-f]{32}')
+
+
+def quoted_credits(value):
+    # This matrix has an integer ceiling and only whole-credit approved offers.
+    from shared.credit_pricing import UNITS_PER_CREDIT, credit_units
+    credits, remainder = divmod(credit_units(value), UNITS_PER_CREDIT)
+    if remainder or credits <= 0:
+        raise ValueError('This fixture requires a positive whole-credit profile')
+    return credits
 
 
 def credit_limit(text):
@@ -237,7 +247,7 @@ class PaidInvocation:
             raise ValueError('Original fixture is not available')
         if len(self.report['attempts']) >= MAX_ATTEMPTS:
             raise ValueError('Submission count limit exceeded')
-        if not shots or len(shots) > 32 or len(set(shots)) != len(shots):
+        if not shots or len(shots) > 3 or len(set(shots)) != len(shots):
             raise ValueError('Invalid bounded original generation targets')
         attempt = {'cid': case['cid'], 'uid': case['uid'], 'turn_id': case['tid'], 'run_id': run_id,
                    'phase': phase, 'shot_ids': list(shots), 'manifest_sha256': db.fingerprint(manifest),
@@ -249,20 +259,20 @@ class PaidInvocation:
 
     def reserve(self, attempt, approval, args):
         quote = approval.get('quote') or {}
-        credits = quote.get('estimated_credits')
+        credits = quoted_credits(quote.get('estimated_credits'))
         items = quote.get('items')
         if (approval.get('status') != 'pending' or not ID.fullmatch(str(approval.get('approval_id', '')))
+                or quote.get('direct') is not True or type(quote.get('supports_cancel')) is not bool
+                or args != dict(approval_id=approval['approval_id'], phase=attempt['phase'], shot_ids=attempt['shot_ids'])
                 or quote.get('domain') != 'video' or quote.get('phase') != attempt['phase']
                 or type(credits) is not int or credits <= 0 or not isinstance(items, list)
                 or len(items) != len(attempt['shot_ids'])
                 or any(not isinstance(item, dict) or not isinstance(item.get('id'), str) for item in items)
                 or {item.get('id') for item in items if isinstance(item, dict)} != set(attempt['shot_ids'])
-                or any(type(item.get('credits')) is not int or item['credits'] < 0 for item in items)
-                or sum(item['credits'] for item in items) != credits):
+                or sum(quoted_credits(item.get('credits')) for item in items) != credits):
             raise ValueError('Actual quote does not match original generation scope')
         budget = self.report['credit_budget']
-        attempt.update(approval_id=approval['approval_id'], quote=quote, args=dict(args),
-                       dedupe_key=db.fingerprint([attempt['turn_id'], 'run_generation', attempt['run_id'], args]))
+        attempt.update(approval_id=approval['approval_id'], quote=quote, args=dict(args))
         self.save()
         if credits > budget['max_credits'] - budget['reserved_credits']:
             raise RuntimeError('Actual quote exceeds remaining cumulative credits; no approval or submission')
@@ -316,7 +326,9 @@ class PaidInvocation:
         if terminal == 'completed' and any(not any(row['item_id'] == target and row['state'] == 'completed'
                                                    for row in rows) for target in attempt['shot_ids']):
             raise RuntimeError('Completed job lacks an original completed receipt for each target')
-        attempt.update(state=terminal, settled=True)
+        if terminal != 'completed':
+            raise RuntimeError('Unverified direct generation, retain the original budget and receipts')
+        attempt.update(state=terminal, settled=True, settled_units=settled(attempt, rows))
         self.report['credit_budget']['blocked'] = False
         try:
             self.save()
@@ -417,6 +429,14 @@ class PaidInvocation:
         self.save()
 
     def failure(self, error):
+        if isinstance(error, Unsupported):
+            record = dict(case=self.report['active_case'], status='not_run', passed=False,
+                          business_passed=False, blocker=error.record, supplier_requests=0, frozen_units=0)
+            self.report.update(record, failure_reason=error.record['code'])
+            self.report['credit_budget']['blocked'] = True
+            self.save()
+            print(json.dumps(record, ensure_ascii=False), flush=True)
+            return
         self.report.update(status='failed', passed=False, error_type=type(error).__name__,
                            failure_reason='original_invocation_failed_or_incomplete')
         self.report['credit_budget']['blocked'] = True

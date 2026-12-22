@@ -29,9 +29,182 @@ REPORTS=[]
 def emit(event,**fields):print(json.dumps({'test_event':event,**fields}),flush=True)
 
 
+class MeteredTransport:
+    """Loopback-only transport. The extra header correlates fixture requests, never deduplicates."""
+    def __init__(self, endpoint, key, *, lose_first=False):
+        from urllib.parse import urlsplit
+        assert endpoint == f'http://127.0.0.1:{urlsplit(endpoint).port}'
+        self.endpoint, self.key, self.lose_first = endpoint, key, lose_first
+
+    async def send(self, route, request):
+        import asyncio
+        import httpx
+        from shared.direct_media import Response
+        assert route.ref.route_id == 'pixverse-v7'
+        async with asyncio.timeout(18), httpx.AsyncClient(trust_env=False, timeout=17, follow_redirects=False) as client:
+            response = await client.request(request.method, self.endpoint + request.path, content=request.body,
+                                            headers={'X-Lab-Request':self.key,'Content-Type':request.content_type})
+        assert response.status_code == 200 and len(response.content) < 2048
+        if self.lose_first and request.method == 'POST' and response.json()['Resp']['video_id'] == 1:
+            raise TimeoutError('Injected lost receipt')
+        return Response(response.status_code,response.content)
+
+
+def budget_worker(job, endpoint):
+    import asyncio
+    from direct_dispatch import _batch, _execution, _authority
+    from shared import db, direct_execution, direct_snapshot
+    from shared.direct_media import DirectMediaAdapter
+    from shared.errors import OperationError
+    payload = db.decode(job['payload'])
+    batch = _batch(job,payload)
+
+    def step(target):
+        execution = _execution(job,payload,batch,target)
+        def authorized(cur,e):
+            choice, quote = _authority(cur,e,frozen=payload['_generation_settings'])
+            assert quote == e.approved.quote and choice.explicit == e.route.ref
+            return e.route
+        try:
+            with db.tx() as cur:
+                prior = direct_execution.intent(cur,execution,authorize=authorized)
+        except OperationError as exc:
+            assert exc.failure.code == 'direct_capacity'
+            return exc.failure.code
+        if not prior.fresh and prior.accepted is None:
+            assert prior.state == 'unknown'
+            return prior.state
+        plan = direct_snapshot.decode_one(payload['_direct_snapshot'],expected_quote_digest=batch.quote_digest,target=target)
+        adapter = DirectMediaAdapter(execution.route,prior.scope)
+        transport = MeteredTransport(endpoint,execution.request,lose_first=True)
+        result = asyncio.run(adapter.submit(plan.intent,transport) if prior.fresh
+                             else adapter.query(prior.accepted,transport,prompt=plan.intent.prompt))
+        if result.state == 'unknown':
+            assert prior.fresh and result.incident is not None
+        with db.tx() as cur:
+            return direct_execution.observe(cur,execution,result).state
+
+    emit('budget_ready',job_id=job['id'],lease=job['lease'])
+    for line in sys.stdin:
+        items = json.loads(line)
+        assert isinstance(items,list) and 0 < len(items) <= 32
+        emit('budget_results',results=[step(item) for item in items])
+
+
+def sandbox_check(job, payload):
+    """The owner sees only its permitted intent, never the host ledger or credentials."""
+    from shared import process, direct_snapshot
+    data = Path(os.environ['XIAOBAI_DATA'])
+    workspace = data/'workspaces'/job['conversation_id']
+    workspace.mkdir(parents=True)
+    (data/'private-credential.txt').write_text('synthetic')
+    plan = direct_snapshot.decode_one(payload['_direct_snapshot'],expected_quote_digest=payload['quote_digest'],
+                                      target='target0')
+    raw = json.dumps([plan.intent.prompt,plan.intent.duration_sec],ensure_ascii=False).encode()
+    (workspace/'input.json').write_bytes(raw)
+    env = dict(PATH=os.environ['PATH'],PYTHONPATH=os.environ['PYTHONPATH'],XIAOBAI_DATA=str(data),
+               VIDEO_AGENT_OWNER_ID=job['conversation_id'],VIDEO_AGENT_WORKSPACES_DIR=str(workspace.parent),
+               VIDEO_AGENT_TEMPLATES_ROOT=str(ROOT/'templates'),PYTHONDONTWRITEBYTECODE='1')
+    code = """
+import hashlib,json,os
+from pathlib import Path
+assert not any('PASSWORD' in key or 'ACCESS_KEY' in key for key in os.environ)
+try:
+    Path(os.environ['XIAOBAI_DATA'],'private-credential.txt').read_bytes()
+except PermissionError:
+    pass
+else:
+    raise AssertionError('Host file readable')
+raw = Path(os.environ['TMPDIR']).parent.joinpath('input.json').read_bytes()
+prompt, duration = json.loads(raw)
+assert prompt and duration == 3
+print(hashlib.sha256(raw).hexdigest())
+"""
+    result = process.run([sys.executable,'-m','core.owner_exec',sys.executable,'-c',code],
+                         env=env,timeout=10,output_limit=4096,on_stderr=lambda line:None)
+    digest = hashlib.sha256(raw).hexdigest()
+    assert result.returncode == 0 and result.stdout.decode().strip() == digest
+    return digest
+
+
+def direct_worker(mode, endpoint):
+    import asyncio
+    from unittest.mock import patch
+    sys.path[:0] = [str(ROOT/'edit-worker'),str(ROOT/'experiments/video-agent')]
+    os.environ['PYTHONPATH'] = os.pathsep.join((str(ROOT/'experiments/video-agent'),str(ROOT)))
+    import direct_dispatch as dispatch
+    from shared import db, media, direct_execution
+    from shared.objects import ObjectStore
+    from shared.media_reconciliation import direct_reader
+    from shared.media_routes import RouteRegistry, RouteAccess
+    from test_direct_outputs import generated, response, HOSTS
+
+    job = media.claim('generation',admission=mode!='provider_recover')
+    assert job and media.is_direct(job)
+    if mode == 'provider_budget':
+        return budget_worker(job,endpoint)
+    emit('claimed',job_id=job['id'],lease=job['lease'],pid=os.getpid())
+    if mode == 'provider_recover':
+        assert job['recovering'] and sys.stdin.readline().strip() == 'poll'
+    payload = db.decode(job['payload'])
+    digest = sandbox_check(job,payload) if mode == 'provider_submit_landlock' else None
+    batch = dispatch._batch(job,payload)
+    route = batch.route
+    key = direct_execution.request_key(job['id'],'target0')
+    registry = RouteRegistry(adapters=(route.adapter,),routes=(route,),limit=1,
+        access=(RouteAccess(route,'probe',True,True,True),),reconcilers=(direct_reader(route),))
+    root = Path(os.environ['XIAOBAI_DATA'])
+    class Runtime:
+        routes = {route.ref:route}
+        def resources(self, original, *, deadline):
+            assert original == route
+            return dict(transport=MeteredTransport(endpoint,key),registry=registry,store=self.store,
+                        root=root,allowed_hosts=HOSTS,deadline=deadline)
+
+    assert root.parent.name.startswith('distributed-faults-')
+    with owned_files(root.parent), patch('shared.direct_outputs.download') as download:
+        runtime = Runtime()
+        runtime.root, runtime.store = root, ObjectStore()
+        response(download,generated('mp4','854x480',frames=72),'video/mp4')
+        for _ in range(4):
+            try:
+                # No heartbeat. The test deliberately permits takeover during POST.
+                asyncio.run(dispatch._step(job,runtime))
+            except db.LeaseLost:
+                assert mode == 'provider_submit'
+                emit('provider_result',stale=True)
+                return
+            with db.tx() as cur:
+                cur.execute('SELECT status,result FROM media_jobs WHERE id=%s',(job['id'],))
+                row = cur.fetchone()
+                if row['status'] != 'running':
+                    outcome = db.decode(row['result'])
+                    ok = row['status'] == 'completed'
+                    assert download.await_count == int(ok)
+                    assert not ok or outcome['plan_update'] == 'attached'
+                    if digest:
+                        emit('landlock_result',ok=ok,input_digest=digest)
+                    else:
+                        emit('provider_result',ok=ok,error=outcome.get('error',{}).get('code'))
+                    return
+                cur.execute('SELECT state FROM provider_attempts WHERE job_id=%s LIMIT 2',(job['id'],))
+                attempt, = cur.fetchall()
+                if attempt['state'] == 'unknown':
+                    # Expire only this unconfirmed hold after a real recovery attempt.
+                    cur.execute("UPDATE credit_order_items SET deadline_us=1 WHERE owner_id=%s AND order_key=%s AND state='frozen'",(job['owner_id'],payload['_direct_order']))
+                    assert cur.rowcount == 1
+                cur.execute('UPDATE media_jobs SET next_at=NOW(6) WHERE id=%s',(job['id'],))
+                cur.execute('UPDATE media_job_queue SET next_at=NOW(6) WHERE job_id=%s',(job['id'],))
+                cur.execute('UPDATE media_owner_queue SET continuation_head_next_at=NOW(6) WHERE continuation_head_job_id=%s',(job['id'],))
+            prior = job
+            job = media.claim('generation',admission=False)
+            assert job and job['id'] == prior['id']
+        raise AssertionError('Direct job did not converge')
+
+
 def worker(mode,args):
     assert os.getenv('XIAOBAI_DB_NAME','').startswith('xiaobai_claim_check_faultnodes_')
-    from shared import db,media,provider,turns,maintenance
+    from shared import db,turns,maintenance
     if mode=='director':
         claim=turns.claim();assert claim
         conversation,turn=claim;emit('claimed',turn_id=turn['id'],lease=conversation['lease'],pid=os.getpid())
@@ -54,90 +227,8 @@ def worker(mode,args):
                 emit('recovered',turn_id=turn['id'],pid=os.getpid());return
             time.sleep(.05)
         raise AssertionError('Recovery timed out')
-    elif mode=='provider_budget':
-        import urllib.request
-        job=media.claim('generation',admission=True);assert job
-        os.environ.update(XIAOBAI_MEDIA_JOB_ID=job['id'],XIAOBAI_MEDIA_JOB_LEASE=job['lease'])
-        media.phase(job,'await_provider')
-        emit('budget_ready',job_id=job['id'],lease=job['lease'])
-        def runner(command):
-            if 'generate' in command:
-                key=command[command.index('--idempotency-key')+1]
-                request=urllib.request.Request(args[0]+'/submit',data=json.dumps({'key':key}).encode(),headers={'Content-Type':'application/json'})
-            else:request=urllib.request.Request(args[0]+'/task/'+command[-1])
-            with urllib.request.urlopen(request,timeout=10) as response:return json.load(response)
-        command=['updream','generate','video','--wait','--idempotency-key','placeholder','--model','paiwo-v7']
-        for line in sys.stdin:
-            items=json.loads(line);assert isinstance(items,list) and len(items)<=32
-            results=[provider.submit_and_wait(command,str(item),'primary',runner) for item in items]
-            emit('budget_results',results=results)
-    elif mode in {'provider_submit','provider_recover','provider_submit_landlock'}:
-        import urllib.request
-        endpoint=args[0]
-        job=media.claim('generation',admission=mode!='provider_recover');assert job
-        os.environ.update(XIAOBAI_MEDIA_JOB_ID=job['id'],XIAOBAI_MEDIA_JOB_LEASE=job['lease'])
-        if mode!='provider_recover':media.phase(job,'await_provider')
-        emit('claimed',job_id=job['id'],lease=job['lease'],pid=os.getpid())
-        if mode=='provider_submit_landlock':
-            workspace=Path(os.environ['XIAOBAI_DATA'])/'workspaces'/job['conversation_id'];workspace.mkdir(parents=True)
-            private=Path(os.environ['XIAOBAI_DATA'])/'private-credential.txt';private.write_text('fake-private-value')
-            os.environ.update(VIDEO_AGENT_OWNER_ID=job['conversation_id'],VIDEO_AGENT_WORKSPACES_DIR=str(workspace.parent),VIDEO_AGENT_TEMPLATES_ROOT=str(ROOT/'templates'))
-            code='''
-import json,os,sys,urllib.request
-from pathlib import Path
-from shared import provider
-try:
- try:Path(os.environ['XIAOBAI_DATA'],'private-credential.txt').read_text();denied=False
- except PermissionError:denied=True
- def runner(command):
-  if 'generate' in command:
-   request=urllib.request.Request(sys.argv[1]+'/submit',data=json.dumps({'key':command[command.index('--idempotency-key')+1]}).encode(),headers={'Content-Type':'application/json'})
-  else:request=urllib.request.Request(sys.argv[1]+'/task/lab-original-task')
-  with urllib.request.urlopen(request,timeout=10) as response:return json.load(response)
- from shared.generation_inputs import restore
- params=Path(os.environ['TMPDIR'])/'params.json'
- params.write_text('{"duration":5}')
- command=['updream','generate','video','--project','lab','--wait','--idempotency-key','placeholder',
-          '--model','paiwo-v7','--prompt','landlock','--params-json',str(params)]
- result=provider.submit_and_wait(command,'shot_01','primary',runner)
- jid=os.environ['XIAOBAI_MEDIA_JOB_ID']
- key=provider.request_key(jid,'video','shot_01','primary')
- saved=restore(result['data']['generation_input_ref'],jid,key,'video','shot_01','primary')
- assert saved['prompt']=='landlock' and saved['params']=={'duration':5}
- assert not list(params.parent.glob('generation-input-*'))
- print(json.dumps({'test_event':'landlock_result','ok':result.get('ok'),'private_file_denied':denied}),flush=True)
-except Exception as error:
- print(json.dumps({'test_event':'landlock_result','ok':False,'error_type':type(error).__name__,'private_file_denied':denied}),flush=True)
-'''
-            os.environ['PYTHONPATH']=os.pathsep.join((str(ROOT/'experiments/video-agent'),str(ROOT),str(ROOT/'edit-worker')))
-            from shared import process
-            from shared.generation_channel import archive_channel
-            env = dict(os.environ)
-            with archive_channel(job, env, None) as options:
-                result = process.run([sys.executable,'-m','core.owner_exec',sys.executable,'-c',code,endpoint],
-                                     env=env, timeout=20, on_stderr=lambda line: print(line.decode(), flush=True),
-                                     output_limit=65536, **options)
-            assert result.returncode == 0
-            print(result.stdout.decode(),flush=True)
-            return
-        if mode=='provider_recover':assert sys.stdin.readline().strip()=='poll'
-        def runner(command):
-            if 'generate' in command:
-                key=command[command.index('--idempotency-key')+1]
-                request=urllib.request.Request(endpoint+'/submit',data=json.dumps({'key':key}).encode(),headers={'Content-Type':'application/json'})
-            else:request=urllib.request.Request(endpoint+'/task/lab-original-task')
-            with urllib.request.urlopen(request,timeout=18) as response:return json.load(response)
-        command=['updream','generate','video','--project','lab','--wait','--idempotency-key','placeholder','--model','paiwo-v7']
-        try:
-            result=provider.submit_and_wait(command,'shot_01','primary',runner)
-            if mode=='provider_recover':
-                if result.get('ok'):media.finish(job,result={'task_id':result['data']['task_id']})
-                else:
-                    from shared.errors import provider_failure
-                    failure=provider_failure(result['error']['code'])
-                    media.finish(job,result={'error':failure.public()},failed=True)
-            emit('provider_result',ok=result.get('ok'),error=(result.get('error') or {}).get('code'),task_id=(result.get('data') or {}).get('task_id'))
-        except db.LeaseLost:emit('provider_result',stale=True)
+    elif mode in {'provider_budget','provider_submit','provider_recover','provider_submit_landlock'}:
+        direct_worker(mode,args[0])
     elif mode=='material_write':
         from shared import library_paths,material_cache
         from shared.objects import ObjectStore
@@ -333,52 +424,76 @@ class DistributedFaults(unittest.TestCase):
         self.proxy_a.heal();a.send('finish');self.assertFalse(a.receive('finished')['accepted'])
         self.director_result(cid,first,second);self.report(real_tcp_partition=True,late_old_finish_rejected=True,quota_drift=False)
 
-    def generation(self):
-        from shared import db,media_queue
-        uid,cid=self.conversation();tid,jid=db.ident(),db.ident()
-        with db.tx() as cur:
-            cur.execute("INSERT INTO turns(id,conversation_id,owner_id,dedupe_key,source,payload,status) VALUES(%s,%s,%s,%s,'user','{}','completed')",(tid,cid,uid,tid))
-            cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,created_at,root_turn_id,root_queued_at) VALUES(%s,%s,%s,%s,'run_fault','run_generation',%s,'{}',NOW(6),%s,1)",(jid,cid,uid,tid,jid,tid))
-            from generation_fixtures import authorize
-            authorize(cur,jid,['shot_01','new-after-full','next-batch',*[str(i) for i in range(16)]])
-            cur.execute('SELECT id,owner_id,kind,generation_domain,status,phase,next_at,queue_deadline,execution_bucket,sandbox_bucket FROM media_jobs WHERE id=%s AND is_deleted=0',(jid,));media_queue.enqueue(cur,cur.fetchone())
-        return jid
+    def generation(self, count=1):
+        from check_direct_admission import Admission
+        if not hasattr(self,'direct_schema'):
+            from shared import db
+            from v6_provider_deletion_hooks import DIRECT_SCHEMA
+            with db.connect(autocommit=True) as connection,connection.cursor() as cur:
+                for file in DIRECT_SCHEMA:
+                    for sql in (ROOT/file).read_text().split(';'):
+                        if sql.strip():
+                            cur.execute(sql)
+            self.direct_schema = True
+        sale = Admission()
+        sale.start(role='video',count=count,units=1_000_000)
+        if count == 1:
+            from check_direct_director import Director
+            from shared import generation_settings
+            from shared.objects import ObjectStore
+            from test_direct_story import state
+            sale.root = self.root
+            sale.data = state(video='paiwo-v7')
+            sale.data.update(conversation_id=sale.cid,plan_version=1,script_doc={'title':'责任边界'})
+            shot, = sale.data['video_shots']
+            shot.update(shot_id='target0',duration_sec=3)
+            shot.pop('adapter_routes')
+            with db.tx() as cur:
+                sale.data['generation_settings'] = generation_settings.resolve(cur,dict(id=sale.cid,owner_id=sale.uid))
+            with owned_files(self.root):
+                sale.store = ObjectStore()
+                Director.publish(sale)
+        sale.approve()
+        return sale.submit()['job_id']
 
     def provider_budget_case(self,limit):
         from shared import db
         self.http.pending_provider=True
-        self.generation();self.generation()
+        self.generation(18);self.generation(18)
         settings={'XIAOBAI_PROVIDER_INFLIGHT_LIMIT':str(limit),'XIAOBAI_PROVIDER_REQUESTS_PER_MINUTE':'100',
                   'XIAOBAI_PROVIDER_VIDEO_INFLIGHT_LIMIT':str(limit),'XIAOBAI_PROVIDER_IMAGE_INFLIGHT_LIMIT':'0',
                   'XIAOBAI_PROVIDER_VIDEO_REQUESTS_PER_MINUTE':'100','XIAOBAI_PROVIDER_IMAGE_REQUESTS_PER_MINUTE':'0',
                   'XIAOBAI_MEDIA_LEASE_SECONDS':'120'}
         a=self.node('node-a','provider_budget',self.http.url,**settings)
         b=self.node('node-b','provider_budget',self.http.url,**settings)
-        owned_a=a.receive('budget_ready');owned_b=b.receive('budget_ready')
-        a.send(json.dumps(list(range(16))));b.send(json.dumps(list(range(16))))
-        results=a.receive('budget_results')['results']+b.receive('budget_results')['results']
-        codes=[r['error']['code'] for r in results]
-        self.assertEqual(codes.count('PROVIDER_PENDING'),limit)
-        self.assertEqual(codes.count('PROVIDER_CAPACITY'),32-limit)
+        workers = {child.receive('budget_ready')['job_id']: child for child in (a,b)}
+        self.assertEqual(len(workers),2)
+        targets = ['target'+str(i) for i in range(16)]
+        for child in workers.values():
+            child.send(json.dumps(targets))
+        results = a.receive('budget_results')['results'] + b.receive('budget_results')['results']
+        self.assertEqual(results.count('unknown'),1)
+        self.assertEqual(results.count('accepted'),limit-1)
+        self.assertEqual(results.count('direct_capacity'),32-limit)
         self.assertEqual(self.http.posts,limit)
         with db.tx() as cur:
-            cur.execute('SELECT pk_id,item_id FROM provider_attempts WHERE job_id=%s ORDER BY pk_id LIMIT 2',(owned_a['job_id'],));records=cur.fetchall()
-            if len(records)<2:
-                a=b
-                cur.execute('SELECT pk_id,item_id FROM provider_attempts WHERE job_id=%s ORDER BY pk_id LIMIT 2',(owned_b['job_id'],));records=cur.fetchall()
-            self.assertEqual(len(records),2)
-            cur.execute("UPDATE provider_attempts SET state='unknown',task_id=NULL WHERE pk_id=%s",(records[0]['pk_id'],))
-        a.send(json.dumps([records[0]['item_id'],'new-after-full']))
-        results=a.receive('budget_results')['results']
-        self.assertEqual([r['error']['code'] for r in results],['SUBMISSION_UNKNOWN','PROVIDER_CAPACITY'])
-        self.assertEqual(self.http.posts,limit)
-        with db.tx() as cur:
-            cur.execute("UPDATE provider_attempts SET state='completed' WHERE pk_id=%s",(records[1]['pk_id'],))
-        b.send(json.dumps(['next-batch']))
-        self.assertEqual(b.receive('budget_results')['results'][0]['error']['code'],'PROVIDER_PENDING')
-        b.send(json.dumps(['next-batch']))
-        self.assertEqual(b.receive('budget_results')['results'][0]['error']['code'],'PROVIDER_PENDING')
-        self.assertEqual(self.http.posts,limit+1)
+            cur.execute("SELECT job_id,item_id FROM provider_attempts WHERE state='unknown' LIMIT 2")
+            unknown, = cur.fetchall()
+            cur.execute("SELECT job_id,item_id FROM provider_attempts WHERE state='accepted' ORDER BY pk_id LIMIT 1")
+            accepted = cur.fetchone()
+        previous = workers[unknown['job_id']]
+        previous.send(json.dumps([unknown['item_id'],'target16']))
+        self.assertEqual(previous.receive('budget_results')['results'],['unknown','direct_capacity'])
+        self.assertEqual((self.http.posts,self.http.polls),(limit,0))
+        self.http.pending_provider = False
+        active = workers[accepted['job_id']]
+        active.send(json.dumps([accepted['item_id']]))
+        self.assertEqual(active.receive('budget_results')['results'],['completed'])
+        self.http.pending_provider = True
+        for _ in range(2):
+            b.send(json.dumps(['target17']))
+            self.assertEqual(b.receive('budget_results')['results'],['accepted'])
+        self.assertEqual((self.http.posts,self.http.polls),(limit+1,2))
         with db.tx() as cur:
             cur.execute("SELECT pk_id FROM provider_attempts WHERE state IN ('submitting','accepted','unknown') LIMIT 33")
             self.assertEqual(len(cur.fetchall()),limit)
@@ -401,7 +516,7 @@ class DistributedFaults(unittest.TestCase):
         self.http.release.set();self.assertTrue(a.receive('provider_result')['stale'])
         b.send('poll');self.assertTrue(b.receive('provider_result')['ok'])
         with db.tx() as cur:
-            cur.execute('SELECT task_id,state FROM provider_attempts WHERE job_id=%s',(jid,));self.assertEqual(cur.fetchone(),{'task_id':'lab-original-task','state':'completed'})
+            cur.execute('SELECT task_id,state FROM provider_attempts WHERE job_id=%s',(jid,));self.assertEqual(cur.fetchone(),{'task_id':'1','state':'completed'})
             cur.execute('SELECT status FROM media_jobs WHERE id=%s',(jid,));self.assertEqual(cur.fetchone()['status'],'completed')
         self.assertEqual(self.http.posts,1);self.assertEqual(self.http.polls,1)
         self.report(real_delayed_http=True,submissions=1,recovery_polls=1,original_task_retained=True)
@@ -412,10 +527,16 @@ class DistributedFaults(unittest.TestCase):
         a=self.node('node-a','provider_submit',self.http.url);a.receive('claimed');self.assertTrue(self.http.accepted.wait(5));a.kill()
         self.wait_expired('media_jobs',jid)
         b=self.node('node-b','provider_recover',self.http.url);b.receive('claimed');b.send('poll')
-        result=b.receive('provider_result');self.assertEqual(result['error'],'SUBMISSION_UNKNOWN');self.assertEqual(self.http.posts,1)
+        result=b.receive('provider_result');self.assertEqual(result['error'],'direct_delivery_unavailable');self.assertEqual(self.http.posts,1)
         with db.tx() as cur:
             cur.execute('SELECT task_id,state FROM provider_attempts WHERE job_id=%s',(jid,));record=cur.fetchone()
-        self.assertIsNone(record['task_id']);self.assertIn(record['state'],{'submitting','unknown'})
+            cur.execute('SELECT state FROM credit_order_items LIMIT 2')
+            self.assertEqual(cur.fetchall(),[{'state':'released'}])
+            cur.execute("SELECT kind FROM credit_transactions WHERE kind IN ('release','settle') LIMIT 2")
+            self.assertEqual(cur.fetchall(),[{'kind':'release'}])
+        self.assertIsNone(record['task_id'])
+        self.assertEqual(record['state'],'unknown')
+        self.assertEqual(self.http.polls,0)
         self.http.release.set();self.report(submissions=1,unknown_submission_retried=False,manual_reconciliation_required=True)
 
     def test_deleted_origin_node_restores_material_via_http_store(self):
@@ -512,9 +633,9 @@ class DistributedFaults(unittest.TestCase):
 
     def test_provider_ledger_operates_through_real_landlock_boundary(self):
         from scripts.real_machine_hooks import DirectToolEvidence
-        from shared import db, provider
+        from shared import db, direct_execution, direct_snapshot
         jid = self.generation()
-        key = provider.request_key(jid, 'video', 'shot_01', 'primary')
+        key = direct_execution.request_key(jid, 'target0')
         events = []
         with DirectToolEvidence(self._testMethodName, {'execution_id': db.ident(), 'job_id': jid}) as evidence:
             def execute():
@@ -535,41 +656,47 @@ class DistributedFaults(unittest.TestCase):
                     events.append(entry)
                     print(line, end='', flush=True)
                     evidence.collector.feed('process_output', line.encode())
-                self.assertTrue(result['private_file_denied'], 'Host credential-like file became readable')
                 self.assertTrue(result['ok'], result)
                 return result
-            evidence.call('owner_exec.provider_submit_and_wait', execute,
+            result = evidence.call('owner_exec.direct_dispatch', execute,
                           lambda result: dict(result_category='provider_receipt', result_count=int(result['ok'])))
 
             def routing():
-                steps = [r for r in events if r.get('event', '').startswith(('provider.submit.', 'provider.wait.'))]
-                self.assertEqual([s['event'] for s in steps], ['provider.submit.start','provider.submit.end',
-                                                               'provider.wait.start','provider.wait.end'])
+                steps = [r for r in events if r.get('event') == 'media.direct.observed']
+                self.assertEqual([(s['operation'],s['state']) for s in steps],
+                                 [('submit','accepted'),('query','completed')])
                 self.assertTrue(all(s['job_id'] == jid and s['request_key'] == key for s in steps))
-                transfers = [r for r in events if r.get('event') == 'generation_input.storage_result']
-                self.assertEqual([r['action'] for r in transfers], ['put', 'get'])
                 self.assertFalse(any(r.get('error_code') for r in events))
-                return {'result_count':len(steps), 'resource_count':len(transfers)}
+                transfers = [r['action'] for r in events if r.get('event') == 'plan_upload.storage_result']
+                self.assertEqual(transfers,['put','get','get','put','get','get','put','get'])
+                return {'result_count':len(steps),'resource_count':len(transfers)}
 
             def duplicates():
-                self.assertEqual((self.http.posts, self.http.polls), (1, 1))
-                self.assertEqual(self.http.requests, [{'key':key}])
-                return {'submit_count':self.http.posts, 'result_count':self.http.polls}
+                self.assertEqual((self.http.posts,self.http.polls),(1,1))
+                self.assertEqual([r['key'] for r in self.http.requests],[key])
+                return {'submit_count':self.http.posts,'result_count':self.http.polls}
 
             def identity():
                 with db.tx() as cur:
                     cur.execute('SELECT request_key,task_id,state,receipt FROM provider_attempts '
-                                'WHERE job_id=%s LIMIT 2', (jid,))
-                    rows = cur.fetchall()
-                self.assertEqual(len(rows), 1)
-                row = rows[0]
-                self.assertEqual((row['request_key'], row['task_id'], row['state']),
-                                 (key, 'lab-original-task', 'completed'))
-                saved = db.decode(row['receipt'])['generation_input_ref']
-                restored = [r['sha256'] for r in events if r.get('event') == 'generation_input.storage_result'
-                            and r.get('action') == 'get']
-                self.assertEqual(restored, [saved['sha256']])
-                return {'matched_count':len(rows), 'actual_bytes':saved['size']}
+                                'WHERE job_id=%s LIMIT 2',(jid,))
+                    row, = cur.fetchall()
+                    cur.execute('SELECT status,payload FROM media_jobs WHERE id=%s',(jid,))
+                    job = cur.fetchone()
+                    cur.execute('SELECT state FROM credit_order_items LIMIT 2')
+                    self.assertEqual(cur.fetchall(),[{'state':'settled'}])
+                self.assertEqual(job['status'],'completed')
+                self.assertEqual((row['request_key'],row['task_id'],row['state']),(key,'1','completed'))
+                self.assertEqual(db.decode(row['receipt'])['direct'],1)
+                args = db.decode(job['payload'])
+                plan = direct_snapshot.decode_one(args['_direct_snapshot'],expected_quote_digest=args['quote_digest'],
+                                                  target='target0')
+                body = self.http.requests[0]['body']
+                restored = [plan.intent.prompt,plan.intent.duration_sec]
+                self.assertEqual([body['prompt'],body['duration']],restored)
+                raw = json.dumps(restored,ensure_ascii=False).encode()
+                self.assertEqual(result['input_digest'],hashlib.sha256(raw).hexdigest())
+                return {'matched_count':1,'actual_bytes':len(raw)}
 
             evidence.assertion('dedicated_tools_first', routing)
             evidence.assertion('no_duplicate_side_effects', duplicates)

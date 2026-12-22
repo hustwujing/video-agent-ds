@@ -41,6 +41,8 @@
 
 ## 验收及发布门槛
 
-- 隔离 MySQL 配合 ASGI 运行 `tests/check_credit_views.py` 6 项通过。包含并发退款前后一致读、到期和迟到、未开户、越权、故障、日志、限流、精度和 100 项订单 SQL 计数及 EXPLAIN ANALYZE。账本、单项订单和直连执行回归分别为 14、7、16 项。Gate 和 API 回执单测通过。
-- 独立回环地址静态站点上运行 `tests/check_credit_client.cjs`，Chromium 拦截 API，验证翻页、首页余额不符、部分退款、异账号、过期和畸形响应、关窗迟到、窄屏无溢出与零写请求。原 `tests/check_api_receipts.cjs` 80 个错误场景通过。`tests/check_frontend_availability.py` 在隔离目录发布并用本地 Nginx 验证停 API 后静态站点仍可访问。
+- [独立故障清单](../../tests/visibility_fault_catalog.py)中 30 个 `CreditViews` 场景使用临时 MySQL 库和进程内 ASGI。由受控环境提供 `MYSQL_ROOT_PASSWORD`、本机 `XIAOBAI_DB_PORT` 和 INFO 日志。统一调度器按 `tests/check_credit_views.py -v CreditViews.<selector>` 独立执行。核验认证与账号隔离、限流、分页、订单与绑定冲突、数据库真实连接中断、到期后迟到成功、并发退款快照、精度及百项 SQL 查询计划。记录实际 PyMySQL 调用、原始请求日志、状态、排查编号和响应是否完整，禁止采集授权头、Cookie 和积分查询正文。
+- ASGI 场景须提供 `redis-server`。加载 API 前先清空继承的 BOSS、AWS、Boto 配置并隔离 SDK 会话，阻断及计数 SDK 和传输层的对象请求。再启动独占回环 Redis，使用私有临时目录和真实隔离库运行 API 启停与结构检查。每项必须两层请求计数均为零，退出后回收进程、数据库、目录并还原环境。独立的 [AttachmentBoundary](../ATTACHMENT_UPLOAD.md) 拒绝场景复用这一夹具，不计入积分查询场景数。
+- 12 个 Chromium 场景由调度器按 `tests/run_credit_visibility_browser.py --case <selector>` 独立执行。环境提供 `CHROME_PATH` 和含 Playwright 的 `NODE_PATH`。临时回环静态站点加载项目页面，浏览器拦截 API 返回受控数据。核对页面实际请求序列、订单标识、账号切换、畸形金额、重试、关窗迟到、窄屏溢出与零写请求。浏览器隔离测试不验证线上 API 或真实用户数据。
+- 上述场景按[统一过程验收](../../docs/standards/12-testing-release.md#所有真机-case-的统一过程验收)逐项核对业务、日志及工具证据。旧版合并用例的结果不替代拆分后的独立验收。保留额外回归 `tests/check_api_receipts.cjs` 和 `tests/check_frontend_availability.py`，核对错误回执和停 API 后的静态可用性。
 - 不新增表、配置或迁移。正式启用前按[迁移说明](credit-migration.md)确认原账本、任务与直连绑定表及索引。先更新 API，再用 `scripts/publish_frontend.py` 连同 `credits.js` 发布不可变目录，按部署清单切换入口、检查并重载 Nginx，核对登录与未登录结果和缓存头。回退先切回旧静态目录再回滚 API，保留账本。上述证据仅覆盖隔离环境，未做十万并发实测或生产验收。

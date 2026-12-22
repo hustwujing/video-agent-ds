@@ -1,4 +1,4 @@
-"""One admitted attachment, a bounded spool and one asynchronous BOSS PUT."""
+"""Bounded transfer helpers and isolated-test-only raw attachment handling."""
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
@@ -9,12 +9,10 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from threading import BoundedSemaphore
-from time import monotonic
 
 from fastapi import HTTPException
 from starlette.requests import ClientDisconnect
 
-from shared import direct_storage
 from shared.error_diagnostics import exception_details, report
 from shared.errors import Failure, OperationError
 from shared.objects import CHUNK, ObjectStore
@@ -23,7 +21,7 @@ from shared.storage_budget import require_space
 
 
 # Additional admission within the existing ordinary request and SQL limits.
-# One local operation per upload. Neither HTTP leg holds a thread while waiting.
+# One bounded operation per upload or attachment control request.
 _LIMIT = min(api_capacity() - allocation('CLUSTER_API_RESERVED_REQUESTS','API_INSTANCE_COUNT'),
              allocation('CLUSTER_API_DB_CONNECTION_LIMIT','API_INSTANCE_COUNT')
              - allocation('CLUSTER_API_DB_CONTROL_RESERVED','API_INSTANCE_COUNT'))
@@ -75,29 +73,12 @@ def _write(file, digest, block):
     digest.update(block)
 
 
-def _store(stack):
-    # Do not allow boto3 credential discovery to contact an instance metadata service.
-    if os.getenv('XIAOBAI_BOS_BUCKET') and not (os.getenv('XIAOBAI_BOS_ACCESS_KEY_ID') and os.getenv('XIAOBAI_BOS_SECRET_ACCESS_KEY')):
-        raise ValueError('fixed private storage credentials required')
+def _archive(path, ref):
     store = ObjectStore.attachments()
-    if store.profile is not None or store.prefix or store.bucket != os.getenv('XIAOBAI_BOS_BUCKET'):
-        raise ValueError('attachment store mismatch')
-    if store.bucket:
-        stack.callback(store.client.close)
-    return store
-
-
-async def _archive(stack, path, ref):
-    timeout = value('TRANSFER_SECONDS')
-    deadline = monotonic() + timeout
-    async with asyncio.timeout(timeout):
-        store = await run_local(_store, stack)
-        if store.bucket:
-            await direct_storage.transfer(store, 'PUT', ref, path, deadline, attachment=True, local=run_local)
-        else:
-            # Isolated tests only. The service refuses startup without a shared bucket.
-            if await run_local(store.put, path, expected=ref) != ref:
-                raise OSError('private attachment identity changed')
+    if store.bucket or store.profile is not None or store.prefix:
+        raise ValueError('Raw attachment handler requires an isolated file fixture')
+    if store.put(path, expected=ref) != ref:
+        raise OSError('Private attachment identity changed')
 
 
 async def _receive(request, root, maximum):
@@ -122,7 +103,7 @@ async def _receive(request, root, maximum):
             await run_local(file.close)
         stage = 'archive'
         ref = {'sha256':digest.hexdigest(), 'size':size}
-        await _archive(stack, path, ref)
+        await run_local(_archive, path, ref)
         return ref
     except (HTTPException, OperationError):
         raise
@@ -144,6 +125,14 @@ async def _receive(request, root, maximum):
 
 
 async def accept(request, *, root, maximum, check_owner, publish):
+    # Service startup already requires BOSS. Restrict this test entry independently
+    # so missing configuration cannot turn the website into an upload relay.
+    if (os.getenv('XIAOBAI_BOS_BUCKET') or os.getenv('XIAOBAI_DB_HOST', '127.0.0.1') != '127.0.0.1'
+            or not os.getenv('XIAOBAI_DB_NAME', '').startswith('xiaobai_claim_check_')):
+        failure = Failure('attachment_direct_required', '不支持通过此入口上传附件',
+                          'input_validation', '请刷新工作台后从对话重新选择文件')
+        request.scope['xiaobai_http_failure'] = failure
+        raise HTTPException(409, failure)
     if not _SLOTS.acquire(blocking=False):
         raise HTTPException(503, Failure('api_upload_capacity', '附件上传名额暂满，本次文件尚未接收',
                                          'admission','请稍后再上传',True),

@@ -179,17 +179,29 @@ class UserCaseJournal(unittest.TestCase):
 
     def test_upload_posts_once_with_digest_only_and_records_asset(self):
         import hashlib
-        self.reply(201,{'id':'d'*32})
+        import live_attachment as direct
         body = b'private-fixture\xff'
-        self.assertEqual(self.client.upload('owned.bin',body),'d'*32)
-        state=json.loads(self.client.journal.path.read_text())
-        record, = state['requests']
-        self.assertEqual(record['method'],'POST')
-        self.assertEqual(record['receipt']['id'],'d'*32)
-        self.assertEqual(record['metadata'],{'bytes':len(body),'sha256':hashlib.sha256(body).hexdigest()})
-        self.assertEqual(record['state'],'received')
-        self.assertNotIn('private-fixture',self.client.journal.path.read_text())
-        self.assertEqual(len(self.calls),1)
+        aid = 'd'*32
+        url = (direct.BOSS_PUBLIC + '/fixture/uploads/direct/' + 'a'*32 +
+               '?partNumber=1&uploadId=owned&X-Amz-SignedHeaders=content-length%3Bhost' +
+               '&X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=' + 'c'*64)
+        self.reply(201, dict(id=aid, part_size=direct.PART, expires_at=int(time.time())+120,
+                             parts=[dict(part_number=1,size=len(body),headers={},url=url)]))
+        self.reply(201, dict(id=aid, name=aid+'-owned.bin'))
+        with patch.object(direct, 'exchange') as send:
+            self.assertEqual(self.client.upload('owned.bin',body), aid)
+            send.assert_called_once_with(url, 'PUT', body, 4096)
+        raw = self.client.journal.path.read_text()
+        state = json.loads(raw)
+        base = '/api/conversations/' + self.client.cid + '/assets/'
+        self.assertEqual([path for method,path,payload in self.calls], [base+'prepare', base+'commit'])
+        self.assertEqual([json.loads(payload) for _,_,payload in self.calls],
+                         [dict(name='owned.bin',size=len(body)), dict(id=aid)])
+        self.assertEqual([row['receipt'] for row in state['requests']], [{'id':aid}]*2)
+        self.assertEqual(state['uploads'][0]['sha256'], hashlib.sha256(body).hexdigest())
+        self.assertEqual(state['uploads'][0]['phase'], 'verified')
+        for value in ('private-fixture', 'X-Amz', 'uploadId', direct.BOSS_PUBLIC):
+            self.assertNotIn(value, raw)
 
     def test_journal_budget_exhaustion_and_changed_identity_stop_before_send(self):
         j=self.client.ensure_journal();j.identity(uid='a'*32)

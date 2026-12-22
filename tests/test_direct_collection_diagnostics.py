@@ -1,0 +1,293 @@
+"""Offline receipt doubles only. No database, provider, storage service or credentials."""
+import asyncio
+from contextlib import nullcontext
+from dataclasses import replace
+from pathlib import Path
+import sys
+import tempfile
+from time import monotonic
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'edit-worker'))
+import direct_dispatch as dispatch
+import direct_generation as worker
+from shared import db, direct_execution as host, media_errors
+from shared.direct_media import Result
+from shared.direct_outputs import CollectionError
+from shared.errors import OperationError
+from test_direct_takes import fixture, state
+
+
+def batch(count):
+    plan = state()
+    first = plan['design_image_stage'][0]
+    plan['design_image_stage'] = [dict(first, design_id=f'd{i:02}') for i in range(count)]
+    job, _ = fixture(plan)
+    job['lease'] = 'c' * 32
+    args = db.decode(job['payload'])
+    return job, args, dispatch._batch(job, args)
+
+
+class Diagnostics(unittest.TestCase):
+    def setUp(self):
+        self.job, self.args, self.batch = batch(10)
+        self.e = self.execution(0)
+        self.scope = host._scope(self.e, 1)
+        self.prior = host.Attempt(False, 'completed', self.scope, None, 'original', False, None)
+        self.cur = Mock(rowcount=1)
+        self.first = media_errors.capture(self.scope, phase='submission', outcome='unknown',
+                                          http_status=None, body={}, transport_issue='timeout').private_record()
+        old = dict(first=self.first, latest=self.first, provider_reported={'succeeded': {'fields': {'quantity': 1}}})
+        self.link = dict(id=99, result_ref='original', diagnostics=db.encode(old), delivery_digest=None)
+        self.original = (dict(pk_id=1, state='completed'), self.link)
+
+    def execution(self, i):
+        return dispatch._execution(self.job, self.args, self.batch, self.batch.targets[i])
+
+    def write(self, incident, prior=None):
+        with patch.object(host, '_job', return_value=self.job), patch.object(host, '_original', return_value=self.original), \
+                patch.object(host, '_clock'):
+            host.note_collection(self.cur, self.e, prior or self.prior, incident)
+        self.link['diagnostics'] = self.cur.execute.call_args.args[1][0]
+        return db.decode(self.link['diagnostics'])
+
+    def publish(self, rows):
+        self.cur.fetchall.return_value = rows
+        return dispatch._failure(self.cur, self.job, self.args, self.batch, self.batch.targets, [])
+
+    def expiry(self, rows, facts):
+        self.cur.fetchall.side_effect = [rows, facts]
+        releases = [dict(target=self.e.target, reason='expired', evidence='deadline.1')]
+        return dispatch._failure(self.cur, self.job, self.args, self.batch, [self.e.target], releases)
+
+    def fact(self, state, *, accepted=False, late_state=None):
+        return dict(pk_id=1, conversation_id=self.e.conversation_id, request_key=self.e.request,
+                    item_id=self.e.target, media_kind=self.batch.domain, marker='1',
+                    state=state, accepted=accepted, late_state=late_state)
+
+    def test_expiry_keeps_only_the_applicable_original_error(self):
+        pending = media_errors.capture(self.scope, phase='status', outcome='pending',
+                                       http_status=None, body={}, transport_issue='timeout').private_record()
+        for state, accepted, incident, effect in (
+                ('unknown', False, self.first, 'unknown'),
+                ('accepted', True, pending, 'accepted'),
+                ('expired_unknown', True, pending, 'accepted')):
+            diagnostic = dict(target=self.e.target, attempt_id=1, diagnostics=db.encode(dict(latest=incident)))
+            public, private = self.expiry([diagnostic], [self.fact(state, accepted=accepted)])
+            self.assertEqual((public['phase'], public['side_effect_state']), (incident['phase'], effect))
+            self.assertEqual(private['reference'], incident['reference'])
+            self.assertEqual(public['reference'], incident['reference'])
+            self.assertIn('到期', public['message'])
+            self.assertIn('解冻', public['message'])
+            self.assertFalse(public['retryable'])
+            self.assertNotIn('等待', public['guidance'])
+        late = self.fact('expired_unknown', accepted=True, late_state='completed')
+        public, _ = self.expiry([diagnostic], [late])
+        self.assertNotEqual(public['reference'], pending['reference'])
+        self.assertEqual(public['side_effect_state'], 'completed')
+        self.assertIn('已完成', public['message'])
+
+    def test_expiry_without_diagnostic_uses_durable_attempt_and_never_claims_a_retry(self):
+        for state, effect in ((None, 'none'), ('submitting', 'unknown'), ('unknown', 'unknown'),
+                              ('accepted', 'accepted'), ('completed', 'completed'), ('rejected', 'none'),
+                              ('cancelled', 'accepted'), ('failed', 'accepted')):
+            facts = [self.fact(state, accepted=effect == 'accepted')] if state else []
+            public, private = self.expiry([], facts)
+            self.assertEqual(public['side_effect_state'], effect)
+            self.assertEqual(public['code'], 'direct_delivery_unavailable')
+            self.assertFalse(public['retryable'])
+            self.assertIsNone(private)
+        foreign = dict(self.fact('accepted', accepted=True), conversation_id='x' * 32)
+        with self.assertRaises(dispatch.credit_ledger.LedgerError):
+            self.expiry([], [foreign])
+
+    def test_collection_keeps_previous_receipt_and_replay_is_idempotent(self):
+        old = db.decode(self.link['diagnostics'])
+        first = media_errors.collection(self.scope, 'download', 'source', 403)
+        self.write(first)
+        self.write(first)
+        self.cur.execute.assert_called_once()
+        for issue in ('format', 'spec'):
+            last = media_errors.collection(self.scope, 'verify', issue, None)
+            updated = self.write(last)
+        self.assertEqual({key: updated[key] for key in old}, old)
+        self.assertEqual(updated['collection']['count'], 3)
+        self.assertEqual(updated['collection']['first']['reference'], first.reference)
+        self.assertEqual(updated['collection']['latest']['reference'], last.reference)
+        public, private = self.publish([dict(target=self.e.target, attempt_id=1, diagnostics=self.link['diagnostics'])])
+        self.assertEqual(public['reference'], first.reference)
+        self.assertEqual(public['side_effect_state'], 'completed')
+        self.assertNotIn('403', public['message'])
+        self.assertEqual(private['collection_operation'], 'download')
+        self.assertEqual(private['http_status'], 403)
+        self.assertEqual(private['collection_count'], 3)
+        self.assertTrue(private['incomplete'])
+        self.assertEqual({r['reference'] for r in private['additional']}, {self.first['reference'], last.reference})
+
+    def test_replaced_delivered_foreign_or_oversize_does_not_modify_receipt(self):
+        issue = media_errors.collection(self.scope, 'verify', 'format', None)
+        for prior in (replace(self.prior, result_ref='other'), replace(self.prior, fresh=True),
+                      replace(self.prior, scope=replace(self.scope, item='other'))):
+            with self.assertRaises(OperationError):
+                self.write(issue, prior)
+        self.link['delivery_digest'] = 'a' * 64
+        with self.assertRaises(OperationError):
+            self.write(issue)
+        self.link.update(delivery_digest=None, diagnostics=db.encode(dict(old='x' * 65500)))
+        with self.assertRaises(ValueError):
+            self.write(issue)
+        self.cur.execute.assert_not_called()
+        for op, reason, status in (('read', 'spec', 503), ('download', 'other', 401), ('download', 'source', True)):
+            with self.assertRaises(ValueError):
+                media_errors.collection(self.scope, op, reason, status)
+
+    def test_multiple_targets_truncate_by_count_and_utf8_bytes_with_first_cause(self):
+        for large in (False, True):
+            rows = []
+            for i, target in enumerate(self.batch.targets[:9 if not large else 7]):
+                scope = host._scope(self.execution(i), i + 1)
+                detail = dict(code='UnknownCause', message='字' * 470 if large else 'private')
+                body = dict(output=detail, error=detail, **detail) if large else detail
+                incident = media_errors.capture(scope, phase='execution', outcome='failed', http_status=200, body=body)
+                rows.append(dict(target=target, attempt_id=i + 1, diagnostics=db.encode(dict(latest=incident.private_record()))))
+            public, private = self.publish(rows)
+            self.assertEqual(private['scope']['item'], rows[0]['target'])
+            self.assertEqual(private['reference'], public['reference'])
+            self.assertEqual(private['causes'][0]['code'], 'UnknownCause')
+            self.assertNotIn('UnknownCause', str(public))
+            self.assertTrue(private['incomplete'])
+            self.assertGreater(len(private['additional']), 0)
+            self.assertLess(len(private['additional']), len(rows) - 1)
+            self.assertLessEqual(len(db.encode(private).encode()), 16384)
+            self.assertEqual(self.cur.execute.call_args.args[1][-1], 9)
+        self.assertEqual(self.cur.execute.call_count, 2)
+
+    def test_bad_scope_omits_only_foreign_item(self):
+        bad = media_errors.collection(replace(self.scope, owner='foreign'), 'verify', 'format', None)
+        good = media_errors.collection(host._scope(self.execution(1), 2), 'verify', 'spec', None)
+        rows = [dict(target=self.batch.targets[i], attempt_id=i+1,
+                     diagnostics=db.encode(dict(collection=dict(first=item.private_record(), count=1))))
+                for i, item in enumerate((bad, good))]
+        with patch.object(dispatch, 'report') as reported:
+            public, private = self.publish(rows)
+        reported.assert_called_once()
+        self.assertEqual(public['reference'], good.reference)
+        self.assertNotIn('foreign', str(private))
+        self.assertTrue(private['incomplete'])
+
+    def test_unreadable_auxiliary_cause_does_not_displace_a_verified_primary(self):
+        current = media_errors.capture(self.scope, phase='execution', outcome='failed', http_status=200,
+                                       body={'code': 'Failure', 'message': 'sample'}).private_record()
+        current['causes'][0]['reason'] = 'retained https://private.invalid/asset?secret=sample'
+        diagnostics = dict(latest=current, first={'version': 999})
+        with patch.object(dispatch, 'report') as reported:
+            public, private = self.publish([dict(target=self.e.target, attempt_id=1, diagnostics=db.encode(diagnostics))])
+        reported.assert_called_once()
+        self.assertEqual(public['reference'], current['reference'])
+        self.assertTrue(private['incomplete'])
+        self.assertEqual(private['causes'][0]['reason_status'], 'filtered')
+        self.assertNotIn('private.invalid', str(private))
+        self.assertNotIn('secret=sample', str(private))
+
+    def test_original_output_collection_error_survives_diagnostic_write_failure(self):
+        error = CollectionError('format')
+        async def fail(*args, before_verify, **kwargs):
+            before_verify()
+            raise error
+
+        compiled = SimpleNamespace(intent=None)
+        plan = SimpleNamespace(compile=lambda: compiled)
+        with tempfile.TemporaryDirectory() as folder, \
+                patch.object(worker, '_prepare', return_value=(compiled, worker.Step(self.prior, None))), \
+                patch.object(worker.direct_archive, 'async_restore_result', return_value=Result('succeeded', artifact=b'x')), \
+                patch.object(worker, 'collect_output', side_effect=fail), patch.object(worker, '_progress'), \
+                patch.object(worker, '_log'), patch.object(worker, 'report') as report, \
+                patch.object(host, 'note_collection', side_effect=db.LeaseLost) as note, \
+                self.assertRaises(CollectionError) as raised:
+            asyncio.run(worker.advance(self.e, plan, authority=None, registry=None, transport=None, store=None,
+                                       root=Path(folder), deadline=monotonic()+15, allowed_hosts=None,
+                                       finalize=None, transaction=nullcontext))
+        self.assertIs(raised.exception, error)
+        note.assert_called_once()
+        self.assertEqual(note.call_args.args[-1].collection_operation, 'verify')
+        report.assert_called_once()
+
+    def test_archive_failure_retains_completed_evidence_usage_and_first_cause(self):
+        result = Result('succeeded', artifact='https://private.invalid/?signature=opaque', usage=(('token', 4),))
+        with tempfile.TemporaryDirectory() as folder, patch.object(worker, '_observe') as observe, \
+                patch.object(worker, '_log'), patch.object(worker.direct_archive, 'async_archive_result',
+                side_effect=TimeoutError('private message')), self.assertRaises(TimeoutError):
+            asyncio.run(worker._save(nullcontext, None, Path(folder), monotonic()+10, self.e, self.prior, result))
+        observe.assert_called_once()
+        saved, ref = observe.call_args.args[-2:]
+        self.assertEqual((saved.state, saved.artifact, saved.usage, ref), ('completed', None, result.usage, None))
+        self.assertEqual(saved.incident.collection_operation, 'receipt_archive')
+        self.assertEqual(saved.incident.collection_issue, 'timeout')
+        self.assertIn('超时', saved.incident.public()['message'])
+        row = dict(pk_id=1, state='submitting')
+        self.link['diagnostics'] = host._diagnostics(self.e, row, self.link, saved)
+        meta = db.decode(host._diagnostics(self.e, row, self.link, saved))
+        self.assertEqual(meta['collection']['count'], 1)
+        self.assertEqual(meta['latest'], db.decode(db.encode(self.first)))
+        self.assertNotIn('private', str(meta))
+        self.assertEqual(meta['collection']['first'], db.decode(db.encode(saved.incident.private_record())))
+
+    def test_missing_sync_original_requires_fenced_recheck(self):
+        finalize = Mock()
+        row = dict(pk_id=1, state='completed', task_id=None)
+        prior = replace(self.prior, result_ref=None)
+        with patch.object(host, '_job') as own, patch.object(host, '_original', return_value=(row, self.link)), \
+                patch.object(host, 'settle') as settle:
+            with self.assertRaises(OperationError):
+                worker._missing_original(nullcontext, self.e, prior, finalize)
+            settle.assert_not_called()
+            self.link['result_ref'] = None
+            own.side_effect = db.LeaseLost
+            with self.assertRaises(db.LeaseLost):
+                worker._missing_original(nullcontext, self.e, prior, finalize)
+            settle.assert_not_called()
+            own.side_effect = None
+            done = worker._missing_original(nullcontext, self.e, prior, finalize)
+            self.assertIs(done.receipt, settle.return_value)
+            self.assertEqual(settle.call_args.kwargs, dict(evidence='missing.' + self.e.request, undeliverable=True))
+            finalize.assert_called_once_with(None, self.e, done.receipt, None)
+
+    def test_invalid_latest_cannot_hide_completed_original(self):
+        row = dict(pk_id=1, state='completed', task_id=None)
+        link = dict(self.link, diagnostics=db.encode(dict(latest={'version':99})), submission_trace='opaque')
+        with patch('shared.error_diagnostics.report') as log:
+            prior = host._resume(self.e, {'cancel_requested':None}, (row, link))
+        log.assert_called_once()
+        self.assertEqual((prior.state, prior.result_ref, prior.incident), ('completed', 'original', None))
+        self.assertFalse(prior.fresh)
+
+    def test_failure_rotates_item_under_original_lease_only(self):
+        route = self.e.route
+        runtime = SimpleNamespace(routes={route.ref:route}, resources=lambda *a, **k:{})
+        selected = self.args, self.batch, self.e.target
+        for error in (CollectionError('timeout'), ConnectionResetError(), db.LeaseLost()):
+            with patch.object(dispatch, '_start', return_value=selected), patch.object(dispatch, '_select') as select, \
+                    patch.object(dispatch, 'report') as report, patch.object(dispatch, 'advance_original', side_effect=error):
+                if isinstance(error, db.LeaseLost):
+                    with self.assertRaises(db.LeaseLost):
+                        asyncio.run(dispatch._step(self.job, runtime))
+                    select.assert_not_called()
+                    report.assert_not_called()
+                else:
+                    asyncio.run(dispatch._step(self.job, runtime))
+                    report.assert_called_once()
+                    select.assert_called_once_with(self.job, self.args, self.batch, after=self.e.target,
+                                                   delay=dispatch.value('MEDIA_RETRY_SECONDS'))
+
+    def test_uncertain_receipt_write_preserves_original_observation_without_claiming_commit(self):
+        with patch.object(host, 'observe', side_effect=OSError('secret')), patch.object(worker, 'report') as report, \
+                patch.object(worker, '_progress') as progress, self.assertRaises(OSError):
+            worker._observe(nullcontext, self.e, self.prior, Result('succeeded', artifact='private-url'), 'original')
+        report.assert_called_once()
+        self.assertEqual(report.call_args.args, ('media.direct.receipt_unconfirmed',))
+        self.assertEqual(report.call_args.kwargs['state'], 'succeeded')
+        self.assertNotIn('secret', str(report.call_args))
+        self.assertNotIn('private-url', str(report.call_args))
+        progress.assert_not_called()

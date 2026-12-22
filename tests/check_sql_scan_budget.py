@@ -5,7 +5,7 @@ import os
 from unittest.mock import patch
 import unittest
 import check_real_machine_expansion as lab
-from shared import db,external_reconciliation,conversation_deletion,model_requests,material_indexer
+from shared import db,direct_execution,conversation_deletion,model_requests,material_indexer
 from api import materials as api
 
 
@@ -46,14 +46,28 @@ class SQLScanBudget(lab.RealMySQL):
         self.assertTrue(actual,plan);self.assertLessEqual(max(actual),17,plan)
 
     def test_provider_state_heads_keep_global_oldest_due_order(self):
+        # The direct sweep merges three bounded state prefixes by original PK.
+        # A later deadline is not an excuse to skip an older qualifying intent.
+        expected = []
         with db.tx() as cur:
-            for i,state in enumerate(('accepted','unknown','submitting')):
-                cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,conversation_id,state,reconcile_at) VALUES(%s,%s,'video','shot',%s,%s,NOW(6)-INTERVAL %s SECOND)",(db.ident(),db.ident(),db.ident(),state,10+i))
             cur.executemany("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,conversation_id,state,reconcile_at) VALUES(%s,%s,'video','shot',%s,'completed',NOW(6)-INTERVAL 1 DAY)",[(db.ident(),db.ident(),db.ident()) for _ in range(1000)])
-        with self.capture() as calls:first=external_reconciliation.claim_provider()
-        self.assertEqual(first['state'],'submitting')
-        self.assertEqual(external_reconciliation.claim_provider()['state'],'unknown')
-        self.assertEqual(external_reconciliation.claim_provider()['state'],'accepted')
+            for state,age in (('submitting',12),('unknown',11),('accepted',-3600),('accepted',10)):
+                jid = db.ident()
+                cur.execute("""INSERT INTO provider_attempts
+                    (job_id,request_key,media_kind,item_id,conversation_id,state,receipt,unconfirmed_until)
+                    VALUES(%s,%s,'video','shot',%s,%s,JSON_OBJECT('direct',1),NOW(6)-INTERVAL %s SECOND)""",
+                    (jid,direct_execution.request_key(jid,'shot'),db.ident(),state,age))
+                if age > 0:
+                    expected.append(cur.lastrowid)
+        with self.capture() as calls, db.tx() as cur:
+            after, released = direct_execution.expire_occupancy(cur)
+        self.assertIsNone(after)
+        self.assertEqual([r['pk_id'] for r in released],expected)
+        with db.tx() as cur:
+            self.assertEqual(direct_execution.expire_occupancy(cur),(None,[]))
+            cur.execute("SELECT state FROM provider_attempts WHERE pk_id>=%s ORDER BY pk_id LIMIT 5",(expected[0],))
+            self.assertEqual([r['state'] for r in cur.fetchall()],
+                             ['expired_unknown','expired_unknown','accepted','expired_unknown'])
         sql,args=next((sql,args) for sql,args in calls if 'UNION ALL' in sql)
         with db.tx() as cur:
             cur.execute('EXPLAIN FORMAT=JSON '+sql,args);plan=next(iter(cur.fetchone().values()))

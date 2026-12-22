@@ -9,6 +9,8 @@ from unittest.mock import patch
 
 from check_direct_execution import (ROOT, accepted, db, expire, host, isolated_schema, ledger,
                                     OperationError, prepare, Result, setup, takeover, tx)
+from credit_case_evidence import CreditEvidence
+from check_credit_ledger import DATABASE
 from shared import direct_order, external_reconciliation as recovery, provider_capacity
 
 
@@ -21,7 +23,9 @@ def attempt(cur, e):
     return cur.fetchone()
 
 
-class Occupancy(unittest.TestCase):
+class Occupancy(CreditEvidence, unittest.TestCase):
+    ledger_database = DATABASE
+
     def setUp(self):
         self.enterContext(isolated_schema())
         self.enterContext(patch.object(db, 'tx', tx))
@@ -90,7 +94,15 @@ class Occupancy(unittest.TestCase):
                     self.assertEqual(audit['late_reconciliation']['status'], 'completed')
                 self.assertEqual(ledger.balance(cur, e.owner_id)['available_units'], 50_000)
                 self.assertEqual(len(ledger.history(cur, e.owner_id)['items']), 3)
-                self.assertEqual(direct_order.customer_item(cur, e.owner_id, 'order', 'one')['stage'], 'expired')
+                customer = direct_order.customer_item(cur, e.owner_id, 'order', 'one')
+                self.assertEqual(customer['stage'], 'expired')
+                self.assertNotIn('attempt_state', customer)
+                details = direct_order.audit_item(cur, e.owner_id, 'order', 'one')
+                self.assertEqual(details['credits'], customer)
+                self.assertEqual(details['attempt_state'], 'expired_unknown')
+                self.assertEqual(details['provider'], 'expired_unknown' if e == unknown else 'completed')
+                self.assertEqual(details['delivery'], 'not_delivered')
+                self.assertEqual(details['platform_cost'], 1 if e == video else None)
         with self.assertRaises(OperationError), tx() as cur:
             host.observe(cur, video, Result('failed', accepted=remote))
         with self.assertRaises(OperationError), tx() as cur:

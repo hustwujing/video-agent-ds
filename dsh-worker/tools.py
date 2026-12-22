@@ -106,7 +106,7 @@ def schema(name, description, properties, required=()):
 
 SCHEMAS = [
     *media_tools.schemas(schema),
-    schema('ask_user', '发卡等待。图/视频用 ref_token，禁止传 cover_ref_token。库内先 catalog_get，角色用 catalog_assets，默认 image/multi。design_review 传 run_id、image，单张也用 selection_mode=multi，ref_token=design:编号，每个设计编号只出现一次，禁用 asset:，最多12项；用户点击确认或明确跳过后才能申请视频。方案剧本确认传 run_id，编剧原稿确认传 script_task_id 和 script_version，二者不能混用，都不是付费授权。换批仅更新原卡。refresh_of、expected_revision 按当前回执核对。',
+    schema('ask_user', '发卡等待。图/视频用 ref_token，禁止传 cover_ref_token。每个库内角色先 catalog_get，逐字复制详情里的 ref_token。指定单一角色和造型只给一项，仍用 catalog_assets/image/multi。design_review 传 run_id、image，单张也用 selection_mode=multi，ref_token=design:编号，每个设计编号只出现一次，禁用 asset:，最多12项；用户点击确认或明确跳过后才能申请视频。方案剧本确认传 run_id，编剧原稿确认传 script_task_id 和 script_version，二者不能混用，都不是付费授权。换批仅更新原卡。refresh_of、expected_revision 按当前回执核对。',
            {'gate_type': {'enum': ['catalog_assets','reference_select','style_select','script_confirm','clarify_choice','design_review']},
             'title': {'type':'string','minLength':1,'maxLength':160},
             'description': {'type':'string','maxLength':2000},
@@ -126,7 +126,7 @@ SCHEMAS = [
            {"stage": {"enum": list(REPORT_STAGES)}}, ["stage"]),
     schema("catalog_search", "检索视频模板、角色、小队和剪辑预设，返回系统 ID。",
            {"query": STRING, "types": IDS, "top_k": INTEGER}, ["query"]),
-    schema("catalog_get", '查详情。实际画风预览用 style:ID，否则文本卡。',
+    schema("catalog_get", '查详情。角色默认造型用返回的 ref_token，其他造型用 style_variants 里的 ref_token，勿自行拼 ID。实际画风预览用 style:ID，否则文本卡。',
            {"type": {"enum": ["blueprint", "character", "style", "editing_preset"]}, "id": STRING}, ["type", "id"]),
     schema("editing_presets", "列出剪辑预设。", {"category": STRING}),
     schema("image_search", "按用途搜图，新词 page=1。异步完成后用 ask_user 展示候选。",
@@ -154,7 +154,7 @@ SCHEMAS = [
             'expected_revision':INTEGER,'ref_id':STRING,'asset_id':STRING,'user_confirmed':BOOLEAN,
             'creative_goal':STRING,'max_shots':INTEGER,'start_sec':NUMBER,'end_sec':NUMBER,
             'question':STRING,'focus':STRING},['action']),
-    schema("director_storyboard_a2a", "多人／长段／自由分镜每次一步。create 可传 reference_images（每项仅 asset_id 或 path），传文本 brief，条件放 context，编剧稿省略 context。反问先查上下文再 ask_user。完成后按回执绑定，传 storyboard_task_id、storyboard_revision。plan_init 必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组；plan_patch 修订必须使用 stage=\"script\"、payload={}，其他修改单独提交。结果未知禁重建重发。",
+    schema("director_storyboard_a2a", "多人／长段／自由分镜每次一步。原创分镜只传 action=create、文本 brief 和 context 对象，画幅、时长、镜头数等条件放 context 内；可选 reference_images（每项仅 asset_id 或 path）。编剧稿改传 script_task_id、script_version，省略 context。反问先查上下文再 ask_user。完成后按回执绑定，传 storyboard_task_id、storyboard_revision。plan_init 必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组；plan_patch 修订必须使用 stage=\"script\"、payload={}，其他修改单独提交。结果未知禁重建重发。",
            {"action": {"enum": ["create", "reply", "revise", "get"]}, "task_id": STRING,
             "expected_revision": INTEGER, "brief": STRING, "message": STRING, "answers": OBJECT,
             "feedback": STRING, "context": OBJECT, "script_task_id": STRING, "script_version": INTEGER,
@@ -180,7 +180,7 @@ SCHEMAS = [
             'script_edits': OBJECT, 'video_specs': WRITER_VIDEO_SPECS}, ['action']),
     schema("plan_init", "topic 立项，asset_ids 选附件。独立分镜照 present_slots 绑定。编剧稿仅绑 required_asset_slots，列表为空时省略 slots。手写 script_doc 概要、script_shots 分镜，禁止自确认。定稿传 storyboard_task_id、storyboard_revision，必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组。其他修改单独提交。混编分段引用，顶层仅补无任务自由段，全片重确认。",
            PLAN),
-    schema("plan_patch", '定妆 stage=add_ref_image，payload={design_id,title,role_tag:角色名,prompt,bind_to_shots:[镜头ID]}。直连视频 bind_uploads 必传 shot_ids，附件用途与解绑见导演规则。普通 bind_uploads 传 asset_ids，音频须填 audio_role，角色干声 voice 可选 shot_ids，背景音乐 bgm 全片一条。直连设计图单张 PNG 参考在 payload 中传 source_refs=[{asset_id:本对话附件ID}]，禁用链接及上传编号。char: 造型须已选。视频按模型（paiwo-v7 支持 21:9）。保留画风不免多外角定妆。勿自行启用 allow_raw_research_characters。分镜修订传 storyboard_task_id、storyboard_revision，stage="script"、payload={}，必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组。其他修改单独提交。其余 stage 见导演规则。',
+    schema("plan_patch", '定妆 stage=add_ref_image，payload={design_id,title,role_tag:角色名,prompt,bind_to_shots:[镜头ID]}。直连视频 bind_uploads 必传 shot_ids，附件用途与解绑见导演规则。普通 bind_uploads 传 asset_ids，音频须填 audio_role，角色干声 voice 可选 shot_ids，背景音乐 bgm 全片一条。直连设计图单张 PNG 参考在 payload 中传 source_refs=[{asset_id:本对话附件ID}]，禁用链接及上传编号。char: 造型须已选。视频按所选通道实际可售规格校验，不支持时先说明限制，禁止自动改选。保留画风不免多外角定妆。勿自行启用 allow_raw_research_characters。分镜修订传 storyboard_task_id、storyboard_revision，stage="script"、payload={}，必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组。其他修改单独提交。其余 stage 见导演规则。',
            {**RUN, "stage": STRING, "payload": OBJECT, "script_version": STRING,
             "storyboard_task_id": STRING, "storyboard_revision": INTEGER}, ["run_id", "stage", "payload"]),
     schema("run_list", "列出本对话计划。", {}),
@@ -248,6 +248,29 @@ def validate(name, args):
             raise ValueError(f"{key} 选项无效；可选值：{allowed}")
         if expected == "array" and "items" in definition and any(type(item) is not types[definition["items"].get("type","string")] for item in value):
             raise ValueError(f"{key} 元素类型无效")
+
+
+def _character_options(result, pack):
+    """Only advertise exact card tokens from the version loaded for this turn."""
+    from shared.catalog_selection import MAX_VARIANTS, parse
+
+    if result.get('pack_id') != pack or result.get('id') != pack:
+        raise ValueError('角色详情未绑定准确角色，请重新核对素材')
+    if result.get('is_index_only'):
+        return {k: v for k, v in result.items() if k != 'ref_token'}
+    variants = result.get('style_variants') or []
+    if (not isinstance(variants, list) or len(variants) > MAX_VARIANTS
+            or any(type(row) is not dict or type(row.get('variant_id')) is not str for row in variants)):
+        raise ValueError('角色造型列表超过确认范围')
+
+    def token(variant):
+        ref = f'char:{pack}#{variant}'
+        if parse(ref) != (pack, variant):
+            raise ValueError('角色造型编号无效')
+        return ref
+
+    return dict(result, ref_token=token('default'),
+                style_variants=[dict(row, ref_token=token(row['variant_id'])) for row in variants])
 
 
 def cancellation_result(status):
@@ -357,6 +380,11 @@ class Tools:
         from working_memory import Memory
         self.memory = Memory(conversation.get('active_run'))
 
+    @property
+    def private_continuation(self):
+        from shared.generation_public import private_continuation
+        return getattr(self, 'source', None) == 'media' and private_continuation(self.request)
+
     def add_input(self, turn):
         with self.input_lock:
             if turn['id'] in self.inputs:
@@ -418,6 +446,9 @@ class Tools:
             'input_validation','根据原错误修改参数，不能原样重复调用')
 
     def call(self,name,args,*,user_script_edit=False):
+        if self.private_continuation:
+            raise OperationError(Failure('generation_diagnostic_read_only', '生成诊断回合不执行工具',
+                                         'authorization', '请仅根据公开错误说明结果，等待用户下一条消息'))
         # A new tool attempt ends the prior correction interval. Only a fresh,
         # retryable side-effect-free failure may open another one.
         self.suppress_assistant=False
@@ -674,6 +705,8 @@ class Tools:
                     result=get_version(args['type'],args['id'],item_id,item['bound_version'])
                 from shared.library_paths import attach_task_refs,current
                 attach_task_refs(current(),'turn',self.turn)
+            if args['type'] == 'character':
+                return _character_options(result, args['id'])
             if args['type'] == 'blueprint':
                 key = args['id']
                 self.originals.pop(key, None)

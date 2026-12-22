@@ -1,5 +1,4 @@
 """Owned video uploaded through the deployed UI's private upload protocol, one conversation per journey."""
-import hashlib
 import json
 from pathlib import Path
 import re
@@ -33,22 +32,26 @@ def clip(directory):
 
 
 def upload(flow, body):
-    receipt = {'name':'original.mp4','size':len(body),'sha256':hashlib.sha256(body).hexdigest(),
-               'phase':'creating_upload'}
-    flow.report['upload'] = receipt
-    flow.save()
-    asset = flow.request('POST', flow.path + '/assets?name=original.mp4', body, expected=(201,))
-    aid = asset.get('id')
-    if not isinstance(aid, str) or not re.fullmatch('[a-f0-9]{32}', aid):
-        raise ValueError('Original upload receipt invalid')
-    receipt.update(phase='verified', asset_id=aid)
-    flow.save()
-    return aid
+    from live_attachment import upload as direct_upload
+    if not 0 < len(body) <= 1048576:
+        raise ValueError('Expected the bounded analysis sample')
+
+    def save(row):
+        flow.report['upload'] = dict(row)
+        flow.save()
+
+    def control(operation, value):
+        return flow.request('POST', flow.path + '/assets/' + operation, value, expected=(201,))
+
+    return direct_upload('original.mp4', body, control=control, save=save,
+                         remaining=lambda: flow.deadline - time.monotonic())
 
 
 def analysis_rows(rows, cid, uid):
     rows('analyses', "SELECT task_id,conversation_id,revision,current_job_id,artifact_revision,"
-         "source->>'$.asset_id' AS asset_id,source->>'$.object_ref.sha256' AS original_hash,"
+         "source->>'$.asset_id' AS asset_id,source->>'$.object_ref.storage' AS original_store,"
+         "source->>'$.object_ref.object_id' AS original_id,source->>'$.object_ref.size' AS original_bytes,"
+         "source->>'$.object_ref.etag' AS original_etag,"
          "observed_source->>'$.object_ref.sha256' AS source_hash,artifact_ref->>'$.sha256' AS artifact_hash "
          "FROM video_analysis_tasks WHERE conversation_id=%s AND owner_id=%s AND is_deleted=0 ORDER BY id LIMIT 3",
          (cid, uid), 2)
@@ -82,7 +85,16 @@ def inspect_analysis(receipts, business, jobs, issues, missing, *, before_downlo
         return
     task = tasks[0]
     models = receipts.get('models', [])
-    if (task['asset_id'] != upload_record.get('asset_id') or task['original_hash'] != upload_record.get('sha256')
+    # Browser uploads bind the original by ETag and immutable object ID. The
+    # worker independently hashes the observed bytes into its own archive.
+    original = (task.get('original_store') == 'bos' and bool(task.get('original_etag'))
+                and re.fullmatch('[a-f0-9]{32}', upload_record.get('object_id') or '')
+                and DIGEST.fullmatch(upload_record.get('sha256') or '')
+                and type(upload_record.get('size')) is int and 0 < upload_record['size'] <= 1048576
+                and task.get('original_id') == upload_record['object_id']
+                and task.get('original_bytes') == str(upload_record['size'])
+                and upload_record.get('confirmed_parts') == upload_record.get('part_count') == 1)
+    if (task['asset_id'] != upload_record.get('asset_id') or not original
             or task['source_hash'] != upload_record.get('sha256') or upload_record.get('phase') != 'verified'
             or task['revision'] != len(actions) or task['current_job_id'] != steps[-1]['job_id']
             or task['artifact_revision'] != (1 if 'query' in actions else len(actions))

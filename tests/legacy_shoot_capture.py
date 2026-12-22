@@ -3,7 +3,9 @@ from collections import Counter
 import json
 from pathlib import Path
 
-from generation_domain_capture import complete_lifecycle
+from generation_domain_capture import verified_jobs
+from material_shoot_direct import settled
+from shared import direct_takes
 from real_edit_acceptance import runner_claim
 from scripts.real_machine_acceptance import REQUIRED_CHECKS
 from shared.runtime_config import value
@@ -11,88 +13,19 @@ from shared.settings import DATA
 from v6_video_acceptance import MediaPoolProof, VideoAudit
 
 
-def delivered_videos(jid, assets, result, requests, expected):
-    """Bind new Takes to their original task. A job can also publish reference videos."""
-    import re
-    completed = [r for r in requests if r.get('state') == 'completed']
-    videos = [v for v in result.get('video_results', []) if v.get('status') == 'completed']
-    wanted = {(r['item_id'], r['task_id']) for r in completed}
-    if (not expected or len(completed) != expected or len(videos) != expected
-            or any(r['job_id'] != jid or not r['task_id'] for r in completed)
-            or len({s for s, _ in wanted}) != expected or len({t for _, t in wanted}) != expected
-            or {(v.get('shot_id'), v.get('task_id')) for v in videos} != wanted):
-        raise ValueError('Completed Takes differ from original provider tasks')
-    selected = []
-    for v in videos:
-        sid, version = v['shot_id'], v.get('version')
-        filename = f'{sid}_v{version}.mp4'
-        if (type(version) is not int or version < 1 or v.get('tech_ok') is not True
-                or v.get('media_job_id') not in (None, jid)
-                or Path(v.get('local_path') or '').name != filename):
-            raise ValueError('Invalid original Take version, job or technical result')
-        pattern = re.escape(jid[:8]) + r'-[0-9]{1,2}-' + re.escape(filename)
-        matches = [asset for asset in assets if re.fullmatch(pattern, asset['name'])]
-        if len(matches) != 1:
-            raise ValueError('Missing or ambiguous asset for original Take')
-        selected.append((matches[0], dict(job_id=jid, shot_id=sid, task_id=v['task_id'], version=version)))
-    if len({asset['id'] for asset, _ in selected}) != expected:
-        raise ValueError('Asset reused across Takes')
-    return selected
-
-
-def cancelled_lifecycle(rows):
-    edges = [r for r in rows if r['event'] in ('job.start','job.deferred','job.end')]
-    if (len(edges) < 2 or len(edges)%2 or edges[0]['event']!='job.start'
-            or edges[0].get('phase')!='queued' or edges[-1]['event']!='job.end'
-            or edges[-1].get('status')!='cancelled'):
-        return False
-    return all(defer['event']=='job.deferred' and defer.get('phase') in ('await_provider','recover_provider')
-               and resume['event']=='job.start' and resume.get('phase')==defer['phase']
-               for defer,resume in zip(edges[1:-1:2],edges[2::2]))
-
-
 def exact_generation(attempt, rows, *, cancelled=False):
-    cid, jid = attempt['cid'], attempt['job_id']
-    requests = attempt['provider_requests']
-    targets = attempt['shot_ids']
-    if cancelled and attempt.get('cancel_intent') != dict(job_id=jid,cid=cid):
-        return False
-    if (not attempt['settled'] or attempt['state'] != ('cancelled' if cancelled else 'completed') or not targets
-            or not attempt.get('approval_id') or not attempt.get('reserved_credits')
-            or Counter(r['item_id'] for r in requests) != Counter(targets)
-            or len({r['task_id'] for r in requests}) != len(targets)
-            or len({r['request_key'] for r in requests}) != len(targets)):
-        return False
-    local = [r for r in rows if r['identities'].get('conversation_id') == cid]
-    lifecycle = cancelled_lifecycle if cancelled else complete_lifecycle
-    if (not lifecycle(local) or any(
-            r['identities'].get('job_id') != jid for r in local
-            if r['event'].startswith(('job.', 'provider.', 'updream.generate.')))):
-        return False
-    events = Counter(r['event'] for r in local)
-    if any(events[event] != len(requests) for event in
-           ('provider.submit.start','provider.submit.end','updream.generate.invoked')):
-        return False
-    for request in requests:
-        task, key = request['task_id'], request['request_key']
-        if (not task or not key or request['state'] != 'completed'
-                or request['conversation_id'] != cid or request['job_id'] != jid):
+    try:
+        requests = attempt['provider_requests']
+        if (not attempt['settled'] or not attempt['reserved_credits'] or not attempt['approval_id']
+                or not attempt['shot_ids'] or bool(attempt.get('cancel_intent')) != cancelled
+                or attempt['settled_units'] != settled(attempt, requests)):
             return False
-        original = [r for r in local if r['identities'].get('request_key') == key]
-        waits = [r for r in original if r['event'] in ('provider.wait.start','provider.wait.end')]
-        if (not waits or len(waits)%2 or any(r['identities'].get('provider_job_id') != task
-                or r['event'] != ('provider.wait.end' if i%2 else 'provider.wait.start')
-                for i,r in enumerate(waits)) or waits[-1].get('status') != 'completed'):
-            return False
-        if (sum(r['event']=='provider.submit.start' for r in original) != 1
-                or sum(r['event']=='updream.generate.invoked' and r.get('invocation_state')=='returned'
-                       and bool(r.get('params_sha256')) for r in original) != 1
-                or sum(r['event']=='provider.submit.end' and r.get('status')=='accepted'
-                       and r['identities'].get('provider_job_id')==task for r in original) != 1
-                or sum(r['event']=='provider.wait.end' and r.get('status')=='completed'
-                       and r['identities'].get('provider_job_id')==task for r in original) != 1):
-            return False
-    return True
+        job = dict(job_id=attempt['job_id'],approval_id=attempt['approval_id'],selected=attempt['shot_ids'],
+                   state=attempt['state'],budget_verified_completed=True,domain='video',artifacts=requests,
+                   provider_receipts=attempt['direct_receipts'])
+        return verified_jobs([job], rows, attempt['cid'])
+    except (ValueError, KeyError, TypeError):
+        return False
 
 
 def restart_inventory(pool, intent):
@@ -139,15 +72,22 @@ class ShootCapture(VideoAudit):
                 or len({a['job_id'] for a in attempts}) != count):
             return False
         jobs = [a['job_id'] for a in attempts]
+        expected_calls = []
+        for index, attempt in enumerate(attempts):
+            identity = (attempt['cid'], attempt['turn_id'])
+            expected_calls.append(('submit_when_admitted', *identity))
+            if duplicate:
+                expected_calls.append(('submit_direct', *identity))
+            if (cancel or change) and index == 0:
+                expected_calls.append(('media.cancel', *identity))
         delivered = jobs[1:] if change else jobs
         if (delivered != result.get('jobs',[result.get('replacement_job_id' if change else 'job_id')])
                 or self.returned != jobs * (2 if duplicate else 1)
-                or [c['name'] for c in self.calls] != ['submit_when_admitted'] * count + ['media.submit'] * int(duplicate)
-                or [(c['conversation_id'],c['turn_id']) for c in self.calls]
-                   != [(a['cid'],a['turn_id']) for a in attempts] * (2 if duplicate else 1)
+                or [(c['name'],c['conversation_id'],c['turn_id']) for c in self.calls] != expected_calls
+                or (cancel or change) and result.get('cancel_outcome') != 'cannot_cancel'
                 or duplicate and attempts[0].get('duplicate_job_id') != jobs[0]):
             return False
-        videos = result.get('videos',[] if cancel else [result])
+        videos = result.get('videos',[result])
         if (len(videos) != sum(len(a['shot_ids']) for a in attempts if a['state']=='completed')
                 or len({v.get('asset_id') for v in videos}) != len(videos)
                 or not all(v.get('asset_id') and v['content']['bytes'] > 0
@@ -159,7 +99,7 @@ class ShootCapture(VideoAudit):
         if (Counter((v.get('job_id'), v.get('shot_id'), v.get('task_id')) for v in videos) != expected
                 or any(type(v.get('version')) is not int or v['version'] < 1 for v in videos)):
             return False
-        tasks = []
+        tasks, prompts = [], []
         for index,attempt in enumerate(attempts):
             cid = attempt['cid']
             owned = [r for r in rows if r['identities'].get('conversation_id') == cid]
@@ -171,11 +111,20 @@ class ShootCapture(VideoAudit):
                     or any(r['event'].startswith(('mcp.','tool.')) and r['source_id'] != 'audit_assertions'
                            for r in owned)):
                 return False
+            for receipt in attempt['direct_receipts']:
+                asset_id = direct_takes.asset_id(attempt['job_id'], receipt['item_id'])
+                if not any(v.get('asset_id')==asset_id and v.get('version')==1
+                           and v.get('job_id')==attempt['job_id'] and v.get('shot_id')==receipt['item_id']
+                           and v.get('task_id')==receipt['task_id'] and v.get('request_key')==receipt['request_key']
+                           and v['content']['sha256']==receipt['delivery_digest'] for v in videos):
+                    return False
+            prompts.append(fixtures[0].get('prompt_sha256'))
             tasks.extend(r['task_id'] for r in attempt['provider_requests'])
         if len(tasks) != len(set(tasks)):
             return False
         if change:
-            return (len(tasks)==2 and tasks[0]==result.get('stopped_provider_task')
+            return (len(tasks)==2 and all(prompts) and len(set(prompts))==2 and result.get('original_job_id')==jobs[0]
+                    and tasks[0]==result.get('original_provider_task')
                     and tasks[1:]==result.get('replacement_provider_tasks'))
         if cancel or self.selector=='paid_restart_after_acceptance':
             return tasks == [result.get('provider_task')]
@@ -206,7 +155,7 @@ class ShootCapture(VideoAudit):
         ids = dict(conversation_id=attempts[0]['cid']) if len(attempts)==1 else dict(request_id=self.run_id)
         refs = {}
         for phase, count in [('submission',len(self.returned)), ('execution',len(attempts)),
-                             ('delivery',len(result.get('videos',[] if self.selector=='paid_cancel_after_acceptance' else [result]))), ('cleanup',len(attempts))]:
+                             ('delivery',len(result.get('videos',[result]))), ('cleanup',len(attempts))]:
             refs[phase] = [self.emit('case.phase', ids, phase=phase,
                                     outcome='completed' if checked else 'not_checked',result_count=count)]
         checks = {}
@@ -239,6 +188,7 @@ class ShootCapture(VideoAudit):
 
 
 def run_verified(budget, selector, logs, action):
+    budget.report['active_case'] = selector
     if not logs:
         result = action()
         budget.result(result)

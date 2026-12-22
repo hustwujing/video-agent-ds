@@ -1,225 +1,130 @@
-"""Real paid-request boundary on owned SQL and storage with a controlled upstream."""
+"""Direct SQL host and immutable video inputs with controlled provider HTTP responses."""
+from dataclasses import replace
 import json
-import os
-from pathlib import Path
-import sys
-import tempfile
 import unittest
-from unittest.mock import patch
 
-import check_provider_deletion
-from generation_fixtures import authorize
-from scripts.real_machine_hooks import DirectToolEvidence
-from shared import db, provider, telemetry
-from shared.errors import media_failure
+from provider_outcome_evidence import DirectOutcomes, provider_evidence, tx
+from check_direct_execution import takeover
+from shared import db, direct_execution as host, direct_snapshot
+from shared.errors import OperationError
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'experiments/video-agent'))
-from core import executor
+POLICY = dict(code='content_policy_violation', message='private upstream reason')
+ORIGINAL = 'owned-task'
 
 
-class VideoModeration(unittest.TestCase):
-    setUp = check_provider_deletion.ProviderDeletion.setUp
-    close_database = check_provider_deletion.ProviderDeletion.close_database
-    fixture = check_provider_deletion.ProviderDeletion.fixture
+class VideoModeration(DirectOutcomes):
+    def accepted(self):
+        e = self.fixture()
+        self.assertEqual(self.step(e, dict(id=ORIGINAL)).attempt.state, 'accepted')
+        return e
 
-    def exercise(self, *, accepted=False, unknown=False, legacy=False):
-        job, _ = self.fixture(state=None, running=True)
-        with db.tx() as cur:
-            scope = authorize(cur,job['id'],['one'],domain='video',phase='smoke')
-        model = scope['generation_settings']['model']
-        item = {'shot_id':'one','shot_state':'generate','duration_sec':5,
-                'prompt':'An empty harbour','ref_images':[],
-                'adapter_routes':{tier:{'model':model,'params':{'duration':5,'aspect_ratio':'16:9'}}
-                                  for tier in ('primary','fallback_1','fallback_2')}}
-        sent, polls, wires = [], [], []
-        def upstream(command):
-            if 'generate' in command:
-                sent.append(command[command.index('--idempotency-key')+1])
-                wires.append((command[command.index('--prompt')+1],
-                              json.loads(Path(command[command.index('--params-json')+1]).read_text())))
-                if accepted:
-                    return {'ok':True,'data':{'task_id':'owned-task'}}
-                if unknown:
-                    return {'ok':False,'error':{'code':'UPSTREAM_ERROR','http_status':503,
-                        'data':{'backend_code':'CONTENT_POLICY'},'message':'controlled ambiguous refusal'}}
-                return {'ok':False,'error':{'code':'CONTENT_POLICY','message':'controlled explicit refusal'}}
-            self.assertEqual(command[-3:],['task','get','owned-task'])
-            polls.append(command[-1])
-            task = {'task_id':'owned-task','status':'running' if len(polls)==1 else 'failed'}
-            if len(polls)>1:
-                task['error'] = {'code':'UPSTREAM_ERROR','data':{'backend_code':'CONTENT_POLICY'}}
-            return {'ok':True,'data':{'task':task}}
+    def terminal(self, e):
+        failure = self.step(e, dict(id=ORIGINAL, status='failed', error=POLICY), phase='execution')
+        self.assertEqual(failure.attempt.state, 'failed')
+        incident = failure.attempt.incident
+        self.assertEqual((incident.failure().code, incident.failure().side_effect_state),
+                         ('provider_content_rejected', 'accepted'))
+        self.assertNotIn(ORIGINAL, json.dumps(incident.public()))
+        self.assertEqual(self.step(e).receipt.reason, 'provider_failed')
+        row = self.read(e)
+        self.assertEqual((row['task_id'], row['state'], row['credit']), (ORIGINAL, 'failed', 'released'))
+        self.assertEqual(row['error_code'], 'provider_content_rejected')
+        self.assertEqual(row['diagnostics']['latest']['causes'][0]['code'], POLICY['code'])
+        self.assertNotIn(POLICY['message'], json.dumps(self.progress_rows(e)))
+        self.assertNotIn(self.original(e).intent.prompt, json.dumps(row))
 
-        identity = {'job_id':job['id'],'conversation_id':job['conversation_id'],'turn_id':job['turn_id']}
-        with tempfile.TemporaryDirectory(dir=os.environ['TMPDIR']) as folder, \
-                patch.object(executor,'default_updream_runner',upstream), \
-                patch.dict(os.environ,XIAOBAI_MEDIA_JOB_ID=job['id'],XIAOBAI_MEDIA_JOB_LEASE=job['lease']), \
-                DirectToolEvidence(self._testMethodName,identity) as evidence:
-            def read():
-                with db.tx() as cur:
-                    cur.execute('SELECT request_key,task_id,state,receipt,error_code FROM provider_attempts '
-                                'WHERE job_id=%s AND is_deleted=0 LIMIT 4',(job['id'],))
-                    rows = list(cur.fetchall())
-                for row in rows:
-                    row['receipt'] = db.decode(row['receipt']) or {}
-                return rows
-            def run(operation, invoke, phase):
-                with telemetry.bind(error_phase=phase,resource_count=len(sent),reason='controlled_video_response'):
-                    return evidence.call(operation,invoke,
-                        lambda value:{'result_category':value['status'],'result_count':len(value['attempts'])},
-                        injection_point=self._testMethodName)
-            result = run('generation.video',lambda:executor._execute_single_video_shot(
-                'owned',Path(folder),item,{},'owned-project',False,upstream),'submission')
-            self.assertEqual(len(sent),1)
-            if accepted:
-                self.assertEqual(result['error']['code'],'PROVIDER_PENDING')
-                originals = read()
-                if legacy:
-                    with db.tx() as cur:
-                        cur.execute("UPDATE provider_attempts SET receipt=JSON_REMOVE(receipt,'$.video_input') "
-                                    "WHERE job_id=%s",(job['id'],))
-                    originals = read()
-                original = originals[0]['receipt'].get('video_input')
-                item['prompt'] = 'A completely different scene'
-                result = run('generation.recover',lambda:executor._recover_original_generation(
-                    Path(folder),item,'video',originals,upstream),'execution')
-                self.assertEqual(result['error']['code'],'TASK_CONTENT_POLICY')
-                self.assertEqual(result['task_id'],'owned-task')
-                self.assertEqual(result['attempts'][0]['model'],model)
-                fingerprint = result['attempts'][0]['input_fingerprint']
-                if not legacy:
-                    self.assertEqual(fingerprint,original['input_fingerprint'])
-                from shared.video_policy import fingerprint as digest
-                self.assertEqual(fingerprint,digest(*wires[0]))
-                self.assertNotEqual(fingerprint,digest(item['prompt'],wires[0][1]))
-            elif unknown:
-                self.assertEqual(result['error']['code'],'SUBMISSION_UNKNOWN')
-                self.assertFalse(result.get('content_policy_blocked'))
-            else:
-                self.assertTrue(result['content_policy_blocked'])
-                self.assertEqual([a['status'] for a in result['attempts']],['failed','skipped','skipped'])
-                self.assertEqual(result['error']['code'],'CONTENT_POLICY')
-            failure = media_failure({'ok':False,'video_results':[result]},'run_generation')
-            self.assertEqual(failure.side_effect_state,'accepted' if accepted else 'unknown' if unknown else 'none')
-            rows = read()
-            def route():
-                self.assertEqual([r['name'] for r in evidence.calls],
-                                 ['generation.video']+(['generation.recover'] if accepted else []))
-                self.assertEqual(polls,['owned-task']*2 if accepted else [])
-                return {'matched_count':len(evidence.calls)}
-            def check_original():
-                key = provider.request_key(job['id'],'video','one','primary')
-                self.assertEqual(sent,[key])
-                self.assertEqual(rows[0]['request_key'],key)
-                self.assertEqual(rows[0]['task_id'],'owned-task' if accepted else None)
-                self.assertEqual(rows[0]['state'],'failed' if accepted else 'unknown' if unknown else 'rejected')
-                self.assertEqual(rows[0]['error_code'],result['error']['code'])
-                self.assertNotIn('harbour',json.dumps(rows[0]['receipt']))
-                return {'matched_count':len(rows)}
-            def duplicates():
-                self.assertEqual(len(rows),1)
-                self.assertEqual(len(sent),1)
-                self.assertEqual(sum(r['event']=='provider.submit.start' for r in evidence.collector.observations),1)
-                return {'submit_count':len(sent)}
-            evidence.assertion('dedicated_tools_first',route)
-            evidence.assertion('original_identity_preserved',check_original)
-            evidence.assertion('no_duplicate_side_effects',duplicates)
-
+    @provider_evidence(calls=3, submits=1, polls=2)
     def test_unchanged_video_blocks_new_intent_but_queries_accepted_sibling(self):
-        job,_ = self.fixture(state=None,running=True)
-        key = provider.request_key(job['id'],'video','mountain-take','fallback_1')
-        with db.tx() as cur:
-            cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,conversation_id,state,task_id) "
-                        "VALUES(%s,%s,'video','mountain-take',%s,'accepted','prior-task')",
-                        (job['id'],key,job['conversation_id']))
-        calls = []
-        def upstream(cmd):
-            calls.append(cmd)
-            self.assertEqual(cmd[-3:],['task','get','prior-task'])
-            return {'ok':True,'data':{'task_id':'prior-task','status':'running'}}
-        with patch.dict(os.environ,XIAOBAI_MEDIA_JOB_ID=job['id'],XIAOBAI_MEDIA_JOB_LEASE=job['lease']), \
-                DirectToolEvidence(self._testMethodName,{'job_id':job['id']}) as evidence:
-            def inspect(tier, duplicate):
-                return provider.submit_and_wait(['updream','generate','video','--wait'],'mountain-take',
-                                                tier,upstream,unchanged=not duplicate,duplicate=duplicate)
-            results = [evidence.call('provider.submit_and_wait',lambda:inspect(tier, duplicate),
-                       lambda reply:{'result_category':'skipped' if reply.get('duplicate_video_route') else reply['error']['code'],'result_count':len(calls)})
-                       for duplicate in (False,True) for tier in ('primary','fallback_1','fallback_2')]
-            def route():
-                self.assertEqual([row['error']['code'] for row in results[:3]],
-                    ['CONTENT_POLICY_UNCHANGED_INPUT','PROVIDER_PENDING','CONTENT_POLICY_UNCHANGED_INPUT'])
-                self.assertEqual(results[3],{'ok':False,'duplicate_video_route':True})
-                self.assertEqual(results[4],results[1])
-                self.assertEqual(results[5],results[3])
-                self.assertEqual([c['name'] for c in evidence.calls],['provider.submit_and_wait']*6)
-                return {'matched_count':len(results)}
-            def original():
-                self.assertEqual(results[1]['error']['data']['task_id'],'prior-task')
-                with db.tx() as cur:
-                    cur.execute('SELECT request_key,task_id,state FROM provider_attempts WHERE job_id=%s LIMIT 2',
-                                (job['id'],))
-                    self.assertEqual(list(cur.fetchall()),[{'request_key':key,'task_id':'prior-task','state':'accepted'}])
-                return {'matched_count':len(calls)}
-            def duplicates():
-                self.assertEqual(len(calls),2)
-                self.assertTrue(all('generate' not in call for call in calls))
-                self.assertFalse(any(r['event']=='provider.submit.start' for r in evidence.collector.observations))
-                return {'result_count':len(calls)}
-            evidence.assertion('dedicated_tools_first',route)
-            evidence.assertion('original_identity_preserved',original)
-            evidence.assertion('no_duplicate_side_effects',duplicates)
+        e = self.accepted()
+        for target in ('other', 'duplicate'):
+            with self.assertRaises(OperationError), tx() as cur:
+                host.intent(cur, replace(e, target=target), authorize=lambda *_:e.route)
+            self.assertEqual(self.step(e, dict(id=ORIGINAL, status='running')).attempt.state, 'accepted')
+        self.assertEqual(self.read(e)['credit'], 'frozen')
 
+    @provider_evidence(calls=4, submits=1, polls=1)
     def test_reconciliation_keeps_original_video_policy_refusal_and_request_key(self):
-        from shared import external_reconciliation as recovery
-        job,key = self.fixture(state='unknown')
-        with patch.dict(os.environ,XIAOBAI_PROVIDER_ACCOUNT_ID='42'):
-            receipt = recovery.lookup_identity('video',key,[])
-        tid = receipt['lookup']['task_id']
-        with db.tx() as cur:
-            cur.execute('UPDATE provider_attempts SET receipt=%s,reconcile_at=NOW(6),'
-                        'unconfirmed_until=NOW(6)+INTERVAL 1 HOUR WHERE job_id=%s',
-                        (db.encode(receipt),job['id']))
-        calls = []
-        def query(command):
-            calls.append(command)
-            self.assertEqual(command[-3:],['task','get',tid])
-            return {'ok':True,'data':{'task_id':tid,'status':'failed',
-                                       'error':{'details':{'backend_code':'CONTENT_POLICY'}}}}
-        with DirectToolEvidence(self._testMethodName,{'job_id':job['id']}) as evidence:
-            outcomes = [evidence.call('provider.reconcile',lambda:recovery.reconcile_provider(query),
-                        lambda done:{'result_category':'checked','matched_count':int(bool(done))},
-                        injection_point=self._testMethodName) for _ in range(2)]
-            def route():
-                self.assertEqual(outcomes,[True,False])
-                self.assertEqual([call['name'] for call in evidence.calls],['provider.reconcile']*2)
-                return {'matched_count':len(evidence.calls)}
-            def original():
-                with db.tx() as cur:
-                    cur.execute('SELECT task_id,request_key,state,error_code FROM provider_attempts '
-                                'WHERE job_id=%s LIMIT 2',(job['id'],))
-                    rows = list(cur.fetchall())
-                self.assertEqual(rows,[{'task_id':tid,'request_key':key,'state':'failed',
-                                        'error_code':'TASK_CONTENT_POLICY'}])
-                return {'matched_count':len(rows)}
-            def duplicates():
-                self.assertEqual(len(calls),1)
-                self.assertNotIn('generate',calls[0])
-                return {'result_count':len(calls)}
-            evidence.assertion('dedicated_tools_first', route)
-            evidence.assertion('original_identity_preserved', original)
-            evidence.assertion('no_duplicate_side_effects', duplicates)
+        e = self.accepted()
+        with tx() as cur:
+            e = takeover(cur, e)
+        self.terminal(e)
+        self.assertFalse(self.step(e).receipt.posted)
+        self.assertEqual(self.read(e)['task_id'], ORIGINAL)
 
+    @provider_evidence(calls=5, submits=2, polls=1, jobs=3)
     def test_same_video_model_aliases_cannot_repeat_policy_rejection(self):
-        self.exercise()
+        # No verified pre-acceptance video moderation envelope exists. A matched
+        # terminal rejection is conclusive and must not enable a model alias.
+        e = self.accepted()
+        self.terminal(e)
+        for model in ('alias-1', 'alias-2'):
+            forged = replace(e.approved.quote, route=replace(e.route, model=model))
+            with self.assertRaises(OperationError), tx() as cur:
+                host.intent(cur, replace(e, approved=replace(e.approved, quote=forged)), authorize=lambda *_:e.route)
 
+        plan = self.original(e)
+        route = replace(plan.route, ref=replace(plan.route.ref, version='v2'))
+        alias = replace(plan, revision=plan.revision+1, route=route)
+        repeated = self.bind_inputs([alias], order_key='second')
+        self.assertNotEqual(repeated.request, e.request)
+        self.assertNotEqual(repeated.input_digest, e.input_digest)
+        self.assertEqual(repeated.approved.quote.video_policy_key, e.approved.quote.video_policy_key)
+        blocked = self.step(repeated)
+        self.assertIsNone(blocked.attempt)
+        self.assertEqual(blocked.receipt.reason, 'undeliverable')
+        with tx() as cur:
+            cur.execute("""SELECT state,amount_units,released_units FROM credit_order_items
+                           WHERE owner_id=%s AND order_key='second' AND target=%s""", (e.owner_id, e.target))
+            row = cur.fetchone()
+            self.assertEqual((row['state'], row['released_units']), ('released', row['amount_units']))
+            cur.execute("""EXPLAIN SELECT id FROM direct_execution_bindings FORCE INDEX(ix_direct_policy_refusal)
+                           WHERE policy_refusal=%s LIMIT 1 FOR SHARE""", (e.approved.quote.video_policy_key,))
+            self.assertEqual(cur.fetchone()['key'], 'ix_direct_policy_refusal')
+        revised = replace(plan, revision=alias.revision+1, intent=replace(plan.intent, prompt='Different scene'))
+        corrected = self.bind_inputs([revised], order_key='third')
+        self.assertEqual(self.step(corrected, dict(id='corrected')).attempt.state, 'accepted')
+
+    @provider_evidence(calls=4, submits=1, polls=2)
     def test_nested_policy_after_acceptance_uses_original_video_input(self):
-        self.exercise(accepted=True)
+        e = self.accepted()
+        self.assertEqual(self.step(e, dict(id=ORIGINAL, status='running')).attempt.state, 'accepted')
+        sent = self.sent[e.job_id, e.request][1]
+        original = self.original(e)
+        changed = replace(original, intent=replace(original.intent, prompt='Different scene'))
+        self.assertNotEqual(changed.compile().quote, e.approved.quote)
+        self.assertEqual(original.intent.prompt, sent['content'][0]['text'])
+        self.assertEqual(original.route.upstream_id, sent['model'])
+        with self.assertRaises(ValueError):
+            direct_snapshot.decode_one(direct_snapshot.encode([changed]), target=e.target,
+                                       expected_quote_digest=e.batch_digest)
+        self.terminal(e)
 
+    @provider_evidence(calls=3, submits=1, polls=1)
     def test_legacy_policy_recovery_uses_immutable_video_archive(self):
-        self.exercise(accepted=True,legacy=True)
+        # Retain the historical selector. The only supported archive now is
+        # the approved direct snapshot, independent of the editable draft.
+        e = self.accepted()
+        self.plans.clear()
+        with tx() as cur:
+            e = takeover(cur, e)
+            cur.execute('SELECT payload FROM media_jobs WHERE id=%s', (e.job_id,))
+            snapshot = db.decode(cur.fetchone()['payload'])['_direct_snapshot']
+        plan, compiled = direct_snapshot.recover_one(snapshot, target=e.target, expected_quote_digest=e.batch_digest)
+        self.assertEqual(compiled.quote, e.approved.quote)
+        self.assertEqual(plan.intent.prompt, self.sent[e.job_id, e.request][1]['content'][0]['text'])
+        self.terminal(e)
 
+    @provider_evidence(calls=2, submits=1)
     def test_ambiguous_policy_metadata_never_releases_video_request(self):
-        self.exercise(unknown=True)
+        e = self.fixture()
+        result = self.step(e, dict(error=POLICY), 503)
+        self.assertEqual(result.attempt.state, 'unknown')
+        self.assertEqual(result.attempt.incident.failure().side_effect_state, 'unknown')
+        self.assertIsNone(self.step(e).receipt)
+        row = self.read(e)
+        self.assertEqual(row['error_code'], 'provider_submission_unknown')
+        self.assertEqual((row['task_id'], row['state'], row['credit']), (None, 'unknown', 'frozen'))
+        self.assertEqual(row['diagnostics']['latest']['causes'][0]['code'], POLICY['code'])
 
 
 if __name__ == '__main__':

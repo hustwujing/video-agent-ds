@@ -14,18 +14,14 @@ if str(EXP_ROOT) not in sys.path:
     sys.path.insert(0, str(EXP_ROOT))
 
 from core.catalog import LocalCatalogProvider
-from core.executor import run_generation
 from core.loader import load_all_blueprints, load_all_characters
-from core.orchestrator import authorize_run_generation
 from core.orchestrator import init_run_plan, patch_run_stage, run_dir_of
-from mock_upload import mock_asset_upload
 from shared.errors import OperationError
 
 
 class TestRobustnessTemplatesAndMonochromeUI(unittest.TestCase):
     def setUp(self) -> None:
         self._created_runs: list[str] = []
-        self.enterContext(mock_asset_upload())
 
     def tearDown(self) -> None:
         for rid in self._created_runs:
@@ -136,30 +132,23 @@ class TestRobustnessTemplatesAndMonochromeUI(unittest.TestCase):
         self.assertIn("胡桃", st2["video_shots"][0]["prompt"])
         self.assertIn("赛博咸鱼", st2["video_shots"][0]["prompt"])
 
-    def test_wan3_auto_degrades_empty_ref2v_to_t2v_cleanly(self) -> None:
-        st = self._init(blueprint_id="free_create", topic="纯文生测试：云海日出列车", max_shots=1, aspect_ratio="21:9")
-        # Clear design dependency & ref_images to verify zero-ref automatic t2v degradation
-        st["design_image_stage"] = []
-        st["video_shots"][0]["depends_on_design_id"] = None
-        st["video_shots"][0]["ref_images"] = []
-        st["video_shots"][0]["prefer_route"] = "fallback_1"
-        from core.orchestrator import save_run_state
-        save_run_state(st)
-
-        captured_params = []
-
-        def fake_runner(cmd):
-            if "--params-json" in cmd:
-                captured_params.append(json.loads(Path(cmd[cmd.index("--params-json") + 1]).read_text(encoding="utf-8")))
-            return {"ok": True, "data": {"task_id": "t-t2v-ok", "node_id": 201, "result_urls": []}}
-
-        authorize_run_generation(st["run_id"], "smoke")
-        res = run_generation(st["run_id"], phase="smoke", confirmed=True, dry_run=False, runner=fake_runner)
-        self.assertTrue(res["ok"])
-        self.assertEqual(captured_params[0]["generate_type"], "t2v")
-        self.assertEqual(captured_params[0]["aspect_ratio"], "21:9")
-        self.assertNotIn("ref_images", captured_params[0])
-        self.assertNotIn("keep_original_sound", captured_params[0])
+    def test_text_only_request_preserves_aspect_without_silent_conversion(self) -> None:
+        from direct_fixtures import adapter, build, state
+        data = state(video="happywan")
+        shot = data["video_shots"][0]
+        shot["duration_sec"] = 2
+        params = shot["adapter_routes"]["primary"]["params"]
+        params["duration"] = 2
+        plan = build(data, "happywan").plans[0]
+        self.assertEqual(plan.intent.mode, "text_to_video")
+        body = json.loads(adapter("happywan").prepare(plan.intent).body)
+        self.assertEqual(body["parameters"]["ratio"], "16:9")
+        self.assertNotIn("keep_original_sound", body["parameters"])
+        self.assertNotIn("media", body["input"])
+        params["aspect_ratio"] = data["aspect_ratio"] = "21:9"
+        with self.assertRaises(ValueError):
+            build(data, "happywan")
+        self.assertEqual(data["aspect_ratio"], "21:9")
 
     def test_multi_template_blend_retrieval_and_actor_disambiguation(self) -> None:
         cat = LocalCatalogProvider()
@@ -367,38 +356,13 @@ class TestRobustnessTemplatesAndMonochromeUI(unittest.TestCase):
                     self.assertEqual(len(refs), 1)
                     self.assertEqual(refs[0]["path"], exp_path)
 
-        # 5) Executor defensive guard deduplicates legacy run_state with 2 conflicting views for the same pack_id
-        from core.orchestrator import load_run_state, save_run_state
-
-        legacy = self._init(blueprint_id="bp_feifan_zhi_ai", variant_id="chorus_highlight_6shot", slot_args={"Slot_B": "char_doubao"}, max_shots=1)
-        s0 = legacy["video_shots"][0]
-        s0["uploaded_clip_url"] = "https://cdn.example/clip.mp4"
-        s0["ref_images"] = [
-            {
-                "pack_id": "char_doubao",
-                "role_tag": "正面",
-                "path": "views/front.png",
-                "uploaded_url": "https://cdn.example/doubao_front_realistic.png",
-            },
-            {
-                "pack_id": "char_doubao",
-                "role_tag": "三视图",
-                "path": "views/three_view.png",
-                "uploaded_url": "https://cdn.example/doubao_three_view_3d.png",
-            },
-        ]
-        save_run_state(legacy)
-        captured: list[dict] = []
-
-        def fake_runner(cmd: list[str]):
-            if "--params-json" in cmd:
-                captured.append(json.loads(Path(cmd[cmd.index("--params-json") + 1]).read_text(encoding="utf-8")))
-            return {"ok": True, "data": {"task_id": "t-dedupe-ok", "node_id": 301, "result_urls": []}}
-
-        authorize_run_generation(legacy["run_id"], "smoke")
-        res = run_generation(legacy["run_id"], phase="smoke", confirmed=True, dry_run=False, runner=fake_runner)
-        self.assertTrue(res["ok"])
-        self.assertEqual(captured[0]["ref_images"], ["https://cdn.example/doubao_three_view_3d.png"])
+        # Ambiguous views cannot be discarded or replaced during paid submission.
+        from shared import direct_story
+        views = [dict(pack_id="char_doubao", path=f"views/{view}.png") for view in ("front", "three_view")]
+        row = {"ref_images": views.copy()}
+        with self.assertRaises(ValueError):
+            direct_story._inputs(row, "video")
+        self.assertEqual(row["ref_images"], views)
 
     def test_deepseek_vision_world_knowledge_omni_add_shots_and_design_qc(self) -> None:
         from core.media_ops import extract_qc_sheet

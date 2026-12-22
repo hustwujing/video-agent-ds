@@ -57,3 +57,11 @@ DeleteObject 和 HeadObject 确认不存在。禁止 SDK 自动重试写入。
 - `tests/check_material_exports.py` 与 `tests/check_material_export_delivery.py` 用隔离 MySQL、临时文件、阻塞管道与 botocore Stubber 验证原件字节、撤销、进程退出、分片回执丢失、同长度损坏、错误对象拒绝与清理配额。仅允许用测试拥有的库和文件。
 - `tests/test_private_export.py` 复核单包 PUT、HEAD、范围 GET、任务授权后 307、精确对象和资源限额。`tests/check_material_exports_client.cjs` 验证同源入口及任务中心，不访问真实对象库。
 - 受控真机入口 `tests/run_real_material_exports.py` 对每份原任务要求同一 Worker 尝试的 pack 开始／已提交日志，拒绝额外转存和清理事件。独立核对 SQL 引用、HEAD、首段 206、完整下载与 SHA-256，并核查测试会话退出。只允许一跳到配置的 BOSS HTTPS 域名、桶和精确键，校验短期签名参数，使用无 Cookie、无代理、无自动重定向的新连接。必须使用原始服务日志，离线测试不能证明线上服务状态或十万用户容量。
+
+- `RM-EXPORT-LIVE-001` 在实际部署库使用选中范围，保留两个自有任务。默认 `RM-EXPORT-LIVE-002` 使用全新隔离小库、独立服务和 BOSS 测试前缀，只创建一个全库任务。两者都要求浏览器实际下载。隔离库成功后只回收本次自造对象、临时 SQL 账号和库。部署库成功包和素材原件不执行该操作。准备、清理和异常保留见[全库导出验收](V6_LIVE_EXPORT_ACCEPTANCE.md)。
+
+## Full archive diagnostics
+
+首次完整下载和交付复核都使用任务已提交的精确 BOSS 引用。每次请求前先检查原件长度与验收预算，要求 HTTP 200，在 1800 秒总时限内每次最多读 1 MiB，累计最多读取原长度加一个溢出探测字节。首次下载以独占方式创建 ZIP，含溢出字节的块不写入。先按请求前的原长度和 SHA-256 区分短读、超长、等长摘要错误，再核对原任务引用仍相同。不得以重取的新摘要代替原摘要。
+
+两次下载失败分别标记 `initial_archive_get` 与 `owned_archive_get`，记录阶段、响应状态、声明长度、实际读取长度和耗时。禁止记录签名地址。单独的分段诊断不能覆盖完整请求或触发重提。离线边界测试见 `tests/test_material_export_journal.py`。实际验收仍需两条导出用例各自的原任务、真实浏览器、BOSS 回读、日志与清理证据。

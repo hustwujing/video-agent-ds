@@ -17,7 +17,7 @@ import test_v6_storyboard_storage as storage_cases
 
 
 class UploadRestoration(unittest.TestCase):
-    slow_server = storage_cases.StorageBoundary.slow_server
+    slow_read = storage_cases.StorageBoundary.slow_read
 
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix='plan-upload-test-')))
@@ -115,15 +115,15 @@ class UploadRestoration(unittest.TestCase):
 
     @uploads(1,1)
     def test_slow_transfer_uses_one_batch_deadline_without_retry(self):
-        requested,disconnected,calls = self.slow_server()
+        requested,calls = self.slow_read()
         self.ref.update(size=100000,sha256='a'*64)
         self.row.update(size_bytes=100000,sha256='a'*64)
         self.save([self.row])
         start=monotonic()
         with self.assertRaises(OperationError) as caught:self.hydrate(deadline=start+1.5)
         self.assertEqual(caught.exception.failure.code,'plan_upload_storage_timeout')
-        self.assertTrue(requested.is_set())
-        self.assertTrue(disconnected.wait(1))
+        self.assertTrue(requested.exists())
+        self.assertIsNotNone(calls[0].poll())
         self.assertEqual(len(calls),1)
         self.assertLess(monotonic()-start,4)
         self.assertFalse((self.root/self.name).exists())
@@ -131,14 +131,14 @@ class UploadRestoration(unittest.TestCase):
 
     @uploads(1,1)
     def test_cancelled_transfer_reaps_process_and_leaves_no_partial_input(self):
-        requested,disconnected,calls = self.slow_server()
+        requested,calls = self.slow_read()
         self.ref.update(size=100000,sha256='b'*64)
         self.row.update(size_bytes=100000,sha256='b'*64)
         self.save([self.row])
         def check():
-            if requested.is_set():raise RuntimeError('owned cancellation')
+            if requested.exists():raise RuntimeError('owned cancellation')
         with self.assertRaisesRegex(RuntimeError,'owned cancellation'):self.hydrate(check=check)
-        self.assertTrue(disconnected.wait(1))
+        self.assertIsNotNone(calls[0].poll())
         self.assertEqual(len(calls),1)
         self.assertFalse((self.root/self.name).exists())
         self.assertEqual(list(self.root.glob('.plan-upload-*')),[])

@@ -37,7 +37,39 @@ def make_offers(*names, **kwargs):
         return pricing.load_offers(runtime.load_catalog())
 
 
+def multi_provider(*, alternate=True, default=True):
+    """Two controlled deployments of the same protocol. No production credentials."""
+    original = offer_pair(active=default)
+    catalog, offer = offer_pair(version='v2', active=alternate, cases=['A2-T1'])
+    catalog.update(provider='test-secondary', endpoint_ref='b'*64, account_scope='test-local',
+                   upstream_id='ep-secondary')
+    offer['prices']['A2-T1']['unit_weight'] = 2
+    catalog['price_version'] = offer['price_version'] = pricing.price_version(
+        'ark-video', ttl_seconds=offer['ttl_seconds'], valid_seconds=offer['valid_seconds'], prices=offer['prices'])
+    offer['binding'] = pricing.binding_digest(RouteAccess(runtime._route(catalog), 'test-sale', True, True, True))
+    rows = {'direct-catalog.json':[catalog, original[0]], 'direct-offers.json':[offer, original[1]]}
+    with patch.object(runtime, '_read', side_effect=rows.__getitem__):
+        return pricing.load_offers(runtime.load_catalog())
+
+
 class OfferTests(unittest.TestCase):
+    def test_same_model_never_falls_back(self):
+        offers = multi_provider()
+        self.assertEqual(set(offers.providers('video','sed2')), {'ark','test-secondary'})
+        self.assertEqual(offers.resolve('video','sed2').route.provider, 'ark')
+        secondary = offers.resolve('video','sed2','test-secondary').route
+        self.assertEqual(secondary.upstream_id, 'ep-secondary')
+        with self.assertRaises(OperationError):
+            multi_provider(default=False).resolve('video','sed2')
+        retired = multi_provider(alternate=False)
+        for name in ('test-secondary', 'unknown', ''):
+            with self.assertRaises(OperationError):
+                retired.resolve('video','sed2',name)
+        original = AcceptedRequest(secondary, 'original', provider_task_id='video')
+        self.assertIs(retired.registry.recover(original), original)
+        with self.assertRaises(OperationError):
+            retired.registry.resolve(RouteChoice(role='video', selection_revision=2, explicit=secondary.ref))
+
     def setUp(self):
         root = Path(__file__).resolve().parents[1] / '.data' / 'tmp'
         root.mkdir(parents=True, exist_ok=True)

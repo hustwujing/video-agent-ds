@@ -9,6 +9,7 @@ import tempfile
 from shared import db,library_paths
 from shared.objects import ObjectStore
 from shared.settings import DATA
+from material_shoot_direct import Unsupported, reshoot_boundary
 
 from run_real_material_shoot import create_case,select_items,submit,wait_job,verify,cleanup,require_enabled
 
@@ -77,8 +78,13 @@ def main():
     try:
         from legacy_shoot_capture import run_verified
         with budget.deadline(args.total_timeout or args.timeout+1800):
+            budget.report['active_case']='paid_upload_reshoot'
+            reshoot_boundary()
             run_verified(budget,'paid_upload_reshoot',args.process_log,shoot)
             budget.finish()
+    except Unsupported as error:
+        budget.failure(error)
+        raise SystemExit(1) from None
     except BaseException as error:
         budget.failure(error);raise
 

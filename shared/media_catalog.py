@@ -41,7 +41,7 @@ class Catalog:
                     preview_only=True, **({'providers': providers} if providers is not None else {}))
 
 
-def available(role, models):
+def available(role, models, *, selected=None, provider=None):
     """Intersect the checked SQL policy with the immutable host snapshot. Empty is a valid outage."""
     offers = direct_channel.current()
     if offers is None or role not in ('image', 'video'):
@@ -51,7 +51,7 @@ def available(role, models):
         if not offers.has_model(role, name):
             continue
         try:
-            result[name] = offers.resolve(role, name)
+            result[name] = offers.resolve(role, name, provider if name == selected else None)
         except OperationError as error:
             if error.failure.code != 'generation_route_unavailable':
                 raise
@@ -64,11 +64,12 @@ def read(cur, parent, role):
         raise OperationError(Failure('media_role_invalid', '请选择图片或视频', 'input_validation'))
     policy = agent_settings.read_policy(cur, role)
     models = agent_policy.checked_models(role, policy['default_model'], policy['allowed_models'])
-    cur.execute('SELECT revision,model FROM conversation_agent_settings '
+    cur.execute('SELECT revision,model,profile FROM conversation_agent_settings '
                 'WHERE conversation_id=%s AND role=%s AND owner_id=%s AND is_deleted=0',
                 (parent['id'], role, parent['owner_id']))
-    selection = cur.fetchone() or {}
+    selection = agent_settings.decode_selection(role, cur.fetchone() or {})
     enabled = value('CONVERSATION_MODEL_OVERRIDES_ENABLED')
-    direct = available(role, models)
+    direct = available(role, models, selected=selection.get('model') if enabled else None,
+                       provider=selection.get('provider') if enabled else None)
     return Catalog(role, tuple(direct if direct is not None else models), policy['default_model'],
                    selection.get('model') if enabled else None, policy['revision'], selection.get('revision', 0), direct)

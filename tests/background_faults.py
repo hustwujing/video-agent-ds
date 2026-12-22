@@ -225,29 +225,6 @@ CASES = {
             ('vision.end','vision_timeout','image_analysis',
              dict(outcome='failed',error_code='vision_timeout',error_type='TimeoutError',error_phase='image_analysis',
                   reason='vision_timeout',phase='waiting_response'))]},
-    'check_external_reconciliation': {
-        'test_404_or_wrong_identity_does_not_prove_rejection_before_deadline': [
-            unconfirmed('NOT_FOUND'), unconfirmed('provider_lookup_identity_mismatch',
-            error_code='provider_lookup_identity_mismatch',error_phase='reconciliation',side_effect_state='unknown',result_count=0)],
-        'test_installed_cli_systemd_environment_without_home_reconciles_original_task': [LOOKUP_FAILED],
-        'test_query_ignores_inherited_operator_cli_configuration': [LOOKUP_FAILED],
-        'test_original_identity_and_expiry_are_committed_before_remote_side_effect': [UNCERTAIN],
-        'test_video_default_one_hour_is_persisted_and_expiry_never_releases_early': [
-            UNCERTAIN, lookup_fault('provider_lookup_identity_missing'),
-            lookup_fault('provider_lookup_identity_missing', expired=True, attempt=2)],
-        'test_unqueryable_request_expires_and_late_receipts_never_reopen_or_resubmit': [
-            lookup_fault('provider_lookup_identity_missing', expired=True)],
-        'test_review_queue_is_bounded_and_preserves_archived_original_identities': [
-            lookup_fault('provider_lookup_identity_missing', expired=True)] * 3,
-        'test_foreign_cancel_cannot_override_unknown_deadline': [
-            lookup_fault('provider_lookup_identity_mismatch', expired=True)],
-        'test_lookup_distinguishes_missing_status_and_identity_from_conflict': [
-            lookup_fault('provider_lookup_' + reason) for reason in
-            ('identity_missing', 'identity_mismatch', 'status_missing', 'status_invalid')],
-        'test_reconciliation_preserves_terminal_code_for_every_resource': [
-            ('provider.reconciliation', 'provider_task_failed', 'reconciliation',
-             dict(media_kind=kind, status='failed', outcome='confirmed', reason=None, attempt=1))
-            for kind in ('image', 'video', 'audio', 'music', 'text') for _ in range(2)]},
     'check_gateway_lifecycle': {
         'test_timeout_cause_scoped_to_original_execution_through_release': [gateway_result(code='model_response_timeout')],
         'test_unknown_blocks_original_and_changed_payload_without_extra_budget': [SANDBOX_UNKNOWN],
@@ -267,6 +244,7 @@ CASES = {
         'test_blocked_read_cancel_kills_child_and_releases_capacity': [PACK],
         'test_revocation_blocks_packaging_and_previously_completed_download': [PACK]},
     'check_material_export_delivery': {
+        'test_corrupt_private_readback_only_cleans_failed_archive': [PACK],
         'test_private_multipart_attempts_have_no_sdk_replay': [
             ('object.access_failed','storage_write_failed','storage_write',
              dict(error_code='storage_write_failed',error_phase='storage_write',error_type='ClientError',http_status=500))]*2},
@@ -330,8 +308,13 @@ def rules(suite, selector):
                 dict(code='waiter_priority_publish_failed', phase='priority_publish', injection_point=selector,
                      min_count=1, max_count=1, expected_data=dict(failed_count=1))]
         if selector == 'test_kill_after_upstream_acceptance_does_not_submit_again':
-            return [dict(code='provider_submission_unknown', phase='reconciliation', injection_point=selector,
-                         min_count=1, max_count=1, expected_data=dict(result_count=0))]
+            return [dict(code='direct_delivery_unavailable', phase='delivery', injection_point=selector,
+                         min_count=1, max_count=1, expected_data=dict(result_count=0)),
+                    dict(code='direct_terminal_failed', phase='delivery', injection_point=selector,
+                         min_count=1, max_count=1, expected_data=dict(failed_count=1))]
+        if selector in ('test_provider_global_budget_8_baseline', 'test_provider_global_budget_30_and_release'):
+            return [dict(code='submission_receipt_timeout', phase='submission', injection_point=selector,
+                         min_count=1, max_count=1, expected_data=dict(failed_count=1))]
 
     if suite == 'check_milvus_bounds':
         code = {'test_omitted_sdk_internal_timeout_is_bounded_by_parent_deadline':'audit_deadline',

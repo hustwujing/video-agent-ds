@@ -1,4 +1,4 @@
-"""Owned SQL/executor evidence; no Agent or real provider is exercised.
+"""Owned SQL/direct adapter evidence; no Agent or real provider is exercised.
 
 Each wrapper observes the existing test calls, then checks original SQL keys and
 measured submissions. It never converts a final business assertion into a claim
@@ -9,136 +9,7 @@ from functools import wraps
 from unittest.mock import patch
 
 from scripts.real_machine_hooks import DirectToolEvidence
-from shared import db, generation_scope, media, provider, telemetry
-
-
-POLICY = {
-    'schema_version': 1, 'log_phases': ['execution'], 'expected_errors': [],
-    'agent_required': False, 'required_reviews': ['process_logs', 'tool_routing'],
-    'missing_evidence': 'needs_review',
-}
-EXPECTED_ERRORS = {
-    'test_per_target_invalidation_preserves_original_approval_history': [
-        {'code': 'approval_scope_fixture_rejected', 'phase': 'approval',
-         'injection_point': 'stale_scope_approval', 'min_count': 2, 'max_count': 2,
-         'expected_data_by_event': {'http.server.end': {'status': 409}}}],
-    'test_failed_parent_keeps_successful_sibling_and_blocks_child': [
-        {'code': 'CONTENT_POLICY', 'phase': 'image_execution',
-         'injection_point': 'test_failed_parent_keeps_successful_sibling_and_blocks_child',
-         'min_count': 1, 'max_count': 1, 'expected_data_by_event': {
-             'provider.submit.end': {'expected_count': 3}}}],
-    'test_unknown_parent_keeps_original_ledger_and_blocks_child': [
-        {'code': code, 'phase': 'image_execution',
-         'injection_point': 'test_unknown_parent_keeps_original_ledger_and_blocks_child',
-         'min_count': 1, 'max_count': 1, 'expected_data_by_event': {event: {'expected_count': 3}}}
-        for code, event in [('PROVIDER_CALL_FAILED', 'provider.submit.end'),
-                            ('WORKER_EXCEPTION', 'generation.image_worker_failed')]],
-}
-
-
-def dependency_evidence(*, attempts, executions, parent_state, repair=False, resume=False):
-    def decorate(method):
-        @wraps(method)
-        def run(case):
-            from core import executor
-            original_fixture, original_run = case.fixture, executor.run_generation
-            with ExitStack() as stack:
-                evidence = job = None
-                outputs = []
-
-                def fixture(*args, **kwargs):
-                    nonlocal evidence, job
-                    case.assertIsNone(job)
-                    value = original_fixture(*args, **kwargs)
-                    job = value[0]
-                    evidence = stack.enter_context(DirectToolEvidence(case._testMethodName, {
-                        'conversation_id': job['conversation_id'], 'turn_id': job['turn_id'],
-                        'job_id': job['id']}))
-                    return value
-
-                def execute(*args, **kwargs):
-                    def summarize(result):
-                        outputs.append(result)
-                        case.assertIsInstance(result['ok'], bool)
-                        values = result.get('design_results', [])
-                        return {'result_category': 'image_batch_completed' if result['ok'] else 'image_batch_blocked',
-                                'result_count': len(values), 'failed_attempt': sum(r.get('status') == 'failed' for r in values)}
-                    # This is the real fixture execution boundary, not a rewrite
-                    # of a runtime record. Existing event-specific fields win.
-                    with telemetry.bind(phase='image_execution', expected_count=len(args[2]),
-                                        reason='owned_dependency_fixture'):
-                        return evidence.call('run_generation', lambda: original_run(*args, **kwargs), summarize,
-                                             injection_point=case._testMethodName)
-
-                case.fixture = fixture
-                if resume:
-                    claim, pause = media.claim, media.pause
-
-                    def reclaim(*args, **kwargs):
-                        return evidence.call('media.claim', lambda: claim(*args, **kwargs),
-                            lambda value: {'result_category':'original_claimed','matched_count':int(value['id']==job['id'])})
-
-                    def defer(*args, **kwargs):
-                        return evidence.call('media.pause', lambda: pause(*args, **kwargs),
-                            lambda _: {'result_category':'await_provider','result_count':1})
-
-                    stack.enter_context(patch.object(media, 'claim', reclaim))
-                    stack.enter_context(patch.object(media, 'pause', defer))
-                stack.enter_context(patch.object(executor, 'run_generation', execute))
-                try:
-                    method(case)
-                    measured = case.dependency_process_facts
-                    with db.tx() as cur:
-                        cur.execute('SELECT item_id,state,task_id,request_key,media_kind FROM provider_attempts '
-                                    'WHERE job_id=%s LIMIT 4', (job['id'],))
-                        rows = cur.fetchall()
-                        cur.execute('SELECT id,conversation_id,turn_id,lease FROM media_jobs WHERE id=%s', (job['id'],))
-                        original = cur.fetchone()
-
-                    def routing():
-                        expected = (['media.claim','run_generation','media.pause'] * 2 +
-                                    ['media.claim','run_generation','run_generation'] if resume else
-                                    ['run_generation'] * executions)
-                        case.assertEqual([c['name'] for c in evidence.calls], expected)
-                        case.assertEqual(len(outputs), executions)
-                        case.assertEqual(measured['child_status'], 'completed' if parent_state == 'completed' else 'pending')
-                        if parent_state != 'completed':
-                            case.assertNotIn('child', measured['submissions'])
-                        return {'result_count': len(outputs), 'expected_count': executions}
-                    evidence.assertion('dedicated_tools_first', routing)
-
-                    def duplicates():
-                        case.assertEqual(sum(measured['submissions'].values()), attempts)
-                        case.assertTrue(all(n == 1 for n in measured['submissions'].values()))
-                        case.assertEqual(len(rows), attempts)
-                        case.assertEqual(len({row['request_key'] for row in rows}), attempts)
-                        case.assertEqual({r['item_id'] for r in rows}, set(measured['submissions']))
-                        if attempts:
-                            case.assertEqual(next(r['state'] for r in rows if r['item_id'] == 'parent'), parent_state)
-                        else:
-                            case.assertEqual(outputs[0]['error']['code'], 'DESIGN_DEPENDENCY_NOT_READY')
-                            case.assertFalse(rows)
-                        return {'submit_count': sum(measured['submissions'].values()), 'resource_count': len(rows),
-                                'expected_count': attempts}
-                    evidence.assertion('no_duplicate_side_effects', duplicates)
-
-                    def identities():
-                        case.assertEqual(original, {k: job[k] for k in ('id', 'conversation_id', 'turn_id', 'lease')})
-                        for row in rows:
-                            case.assertEqual(row['request_key'], provider.request_key(job['id'], 'image', row['item_id'], 'primary'))
-                            if row['state'] == 'completed':
-                                case.assertEqual(row['task_id'], row['item_id'])
-                        if parent_state == 'completed':
-                            case.assertEqual(measured['parent_take_ids'], ['old-parent', 'parent'] if repair else ['parent'])
-                        else:
-                            case.assertFalse(measured['parent_take_ids'])
-                        case.assertEqual(measured['sibling_take_ids'], ['sibling'] if attempts else [])
-                        return {'matched_count': len(rows) + 1, 'expected_count': attempts + 1}
-                    evidence.assertion('original_identity_preserved', identities)
-                finally:
-                    case.fixture = original_fixture
-        return run
-    return decorate
+from shared import db, generation_scope, media, telemetry
 
 
 def scope_evidence(*, concurrent=False):
@@ -246,9 +117,15 @@ def scope_evidence(*, concurrent=False):
                     evidence.assertion('no_duplicate_side_effects', duplicates)
 
                     def identities():
-                        frozen = generation_scope.freeze(generation_scope.prepare(case.state(), {}), 'image', 'design',
-                                                         ['image_a'] if concurrent else ['image_b'])
-                        case.assertEqual(db.decode(approvals[0]['scope']), frozen)
+                        frozen = db.decode(approvals[0]['scope'])
+                        if concurrent:
+                            prepared = generation_scope.prepare(case.states[cid], {})
+                            case.assertTrue(generation_scope.matches(prepared, frozen))
+                            case.assertEqual(frozen['shot_ids'],['image_a'])
+                            case.assertEqual(frozen['quote_digest'],case.sales[cid].batch.quote_digest)
+                        else:
+                            case.assertEqual(frozen,generation_scope.freeze(generation_scope.prepare(case.state(), {}),
+                                                                         'image','design',['image_b']))
                         case.assertEqual(approvals[0]['is_deleted'], 0)
                         case.assertTrue(all(row['conversation_id'] == cid for row in jobs))
                         if concurrent:
@@ -270,11 +147,13 @@ def admission_evidence(*expected, jobs):
     def decorate(method):
         @wraps(method)
         def run(case):
-            from shared import admission
+            import direct_dispatch as dispatch
+            from shared import admission, direct_execution
+            from shared.errors import OperationError
             from provider_outcome_evidence import validation_error
             with ExitStack() as stack:
                 e = stack.enter_context(DirectToolEvidence(case._testMethodName, {'execution_id': db.ident()}))
-                contexts, accepted, polls = {}, {}, []
+                contexts, accepted = {}, {}
                 original = case.approval_context
 
                 def fixture(*args, **kwargs):
@@ -284,6 +163,11 @@ def admission_evidence(*expected, jobs):
                     return actor, params
 
                 def classify(error):
+                    if isinstance(error, OperationError):
+                        failure = error.failure
+                        return dict(error_phase=failure.phase,error_code=failure.code,
+                                    reason='owned_scope_refusal',side_effect_state=failure.side_effect_state,
+                                    data=dict(result_count=0))
                     if isinstance(error, admission.Overloaded):
                         case.assertEqual(error.status, 503)
                         return {'error_phase':'admission', 'error_code':'queue_full', 'reason':'owned_image_queue_full',
@@ -307,14 +191,8 @@ def admission_evidence(*expected, jobs):
                                 case.assertNotIn(aid, accepted)
                                 accepted[aid] = result['job_id']
                                 return result
-                            if name == 'stage_execution':
-                                job = args[0]
-                                case.assertIn(job['id'], accepted.values())
-                            if name == 'submit_and_wait':
-                                def query(argv):
-                                    polls.append(argv)
-                                    return args[3](argv)
-                                return actual(*args[:3], query, **kwargs)
+                            case.assertIn(args[1].job_id,accepted.values())
+                            case.assertIn(args[1].approved.approval_id,accepted)
                             return actual(*args, **kwargs)
                         return e.call(name, invoke, lambda result: {'result_category': name + '_returned',
                                       'result_count': int(result is not None)},
@@ -323,8 +201,10 @@ def admission_evidence(*expected, jobs):
 
                 stack.enter_context(patch.object(case, 'approval_context', fixture))
                 watch(media, 'submit')
-                watch(generation_scope, 'stage_execution')
-                watch(provider, 'submit_and_wait')
+                if '_authority' in expected:
+                    watch(dispatch, '_authority')
+                watch(direct_execution,'intent')
+                watch(direct_execution,'observe')
                 method(case)
                 persisted, attempts = {}, []
                 with db.tx() as cur:
@@ -353,7 +233,7 @@ def admission_evidence(*expected, jobs):
                 def duplicates():
                     case.assertEqual(len(persisted), jobs)
                     case.assertEqual(len(set(accepted.values())), jobs)
-                    case.assertEqual(len(attempts), int('submit_and_wait' in expected))
+                    case.assertEqual(len(attempts), int('observe' in expected))
                     return {'submit_count': len(accepted), 'resource_count': len(attempts)}
                 e.assertion('no_duplicate_side_effects', duplicates)
 
@@ -362,11 +242,12 @@ def admission_evidence(*expected, jobs):
                     case.assertEqual(len(contexts), max(1, jobs))
                     if attempts:
                         jid = next(iter(accepted.values()))
-                        case.assertEqual(attempts, [{'job_id': jid, 'task_id': 'original-paid-task',
-                            'request_key': provider.request_key(jid, 'image', 'image_a', 'primary'), 'state': 'accepted'}])
-                        case.assertEqual([cmd[-3:] for cmd in polls], [['task', 'get', attempts[0]['task_id']]])
-                    else:
-                        case.assertFalse(polls)
+                        case.assertEqual(attempts, [{'job_id': jid, 'task_id': '123',
+                            'request_key': direct_execution.request_key(jid,'shot_01'), 'state': 'accepted'}])
+                        calls = [call.args for call in case.transport.send.await_args_list]
+                        case.assertEqual([req.method for _,req in calls],['POST','GET'])
+                        case.assertEqual(calls[1][1].path,'/video/result/'+attempts[0]['task_id'])
+                        case.assertEqual([route for route,_ in calls],[next(iter(case.sales.values())).batch.route]*2)
                     return {'matched_count': len(persisted), 'expected_count': jobs}
                 e.assertion('original_identity_preserved', identities)
         return run

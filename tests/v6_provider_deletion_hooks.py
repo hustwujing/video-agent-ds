@@ -2,14 +2,15 @@
 from collections import Counter
 from contextlib import contextmanager, ExitStack
 from contextvars import ContextVar
-import os
-import subprocess
+from dataclasses import replace
 from threading import RLock
 from unittest.mock import patch
 
 from fastapi import HTTPException
 from high_risk_process_hooks import OriginalScopeEvidence
-from shared import db, provider, telemetry
+from shared import db, direct_execution as direct, telemetry
+from shared.direct_media import Result
+from shared.media_routes import AcceptedRequest
 from shared.errors import OperationError
 
 
@@ -22,6 +23,46 @@ SELECTORS = {
     'test_index_migration_is_lossless_repeatable_and_rejects_drift',
     'test_delete_enqueue_rolls_back_with_parent',
 }
+
+
+DIRECT_SCHEMA = ('shared/credit_schema.sql', 'shared/direct_execution_schema.sql', 'shared/provider_cost_schema.sql')
+
+
+def execution():
+    """Own one approved video job and one frozen target, before admission."""
+    from check_direct_execution import setup
+    from test_direct_media_adapters import adapter
+    with db.tx() as cur:
+        original = setup(cur)
+    route = adapter('ark-video').route
+    quote = replace(original.approved.quote, route=route)
+    return replace(original, approved=replace(original.approved, quote=quote))
+
+
+def admit(e):
+    with db.tx() as cur:
+        return direct.intent(cur, e, authorize=lambda cursor, original: original.approved.quote.route)
+
+
+def observe(e, result):
+    with db.tx() as cur:
+        return direct.observe(cur, e, result)
+
+
+def accepted(e, task, *, state='accepted', tokens=None):
+    values = {} if tokens is None else dict(reported=(('usage.total_tokens',tokens),), report_source='query')
+    return Result(state, accepted=AcceptedRequest(e.route,e.request,task), **values)
+
+
+def retained(e):
+    with db.tx() as cur:
+        cur.execute("""SELECT p.request_key,p.task_id,p.state,p.is_deleted,b.diagnostics,b.binding
+                       FROM provider_attempts p JOIN direct_execution_bindings b ON b.attempt_id=p.pk_id
+                       WHERE p.job_id=%s AND p.request_key=%s LIMIT 2""", (e.job_id,e.request))
+        row, = cur.fetchall()
+    row['diagnostics'] = db.decode(row['diagnostics']) or {}
+    row['binding'] = db.decode(row['binding'])
+    return row
 
 
 class ConcurrentDeletionEvidence(OriginalScopeEvidence):
@@ -64,7 +105,6 @@ class DeletionEvidence:
         self.case, self.namespace = case, namespace
         self.jobs, self.transport, self.boundaries = {}, [], []
         self.cleanup_calls = 0
-        self.lease_fault_jobs = set()
         self.depth = ContextVar('owned_deletion_boundary_depth', default=0)
         self.stack = ExitStack()
 
@@ -75,17 +115,10 @@ class DeletionEvidence:
         self.install(self.namespace['conversation_deletion'], 'enqueue', 'cleanup.enqueue')
         self.install(self.namespace['conversation_deletion'], 'process_one', 'cleanup.process_one')
         self.install(self.case, 'drain', 'cleanup.drain')
-        self.install(provider, 'submit_and_wait', 'provider.submit_and_wait')
-        self.install(provider, 'remember', 'provider.remember')
-        self.install(provider, 'remember_partial', 'provider.remember_partial')
+        self.install(direct, 'intent', 'direct_execution.intent')
+        self.install(direct, 'observe', 'direct_execution.observe')
+        self.install(direct, 'settle', 'direct_execution.settle')
         self.install(self.namespace['migrate_provider_deletion_guard'], 'apply', 'migration.apply')
-        original = provider.persist_receipt
-        def persist(job, *args, **kwargs):
-            if job['id'] in self.lease_fault_jobs:
-                with telemetry.bind(error_code='lease_lost', error_phase='ownership', result_count=0):
-                    return original(job, *args, **kwargs)
-            return original(job, *args, **kwargs)
-        self.stack.enter_context(patch.object(provider, 'persist_receipt', persist))
         return self
 
     def __exit__(self, *exc):
@@ -104,18 +137,10 @@ class DeletionEvidence:
             if self.depth.get():
                 return original(*args, **kwargs)
             job = None; key = None
-            if operation == 'provider.submit_and_wait':
-                job = self.jobs[os.environ['XIAOBAI_MEDIA_JOB_ID']][0]
-                key = provider.request_key(job['id'], 'video', args[1], args[2])
-                runner = args[3]
-                def transport(command):
-                    action = 'submit' if 'generate' in command else 'wait'
-                    self.case.assertLess(len(self.transport), 32)
-                    self.transport.append((job['id'], key, action, tuple(command)))
-                    return runner(command)
-                args = (*args[:3], transport, *args[4:])
-            elif operation in ('provider.remember', 'provider.remember_partial'):
-                job, key = args[:2]
+            if operation.startswith('direct_execution.'):
+                e = args[1]
+                job, key = self.jobs[e.job_id]
+                self.case.assertEqual(key, e.request)
             elif operation in ('delete_conversation', 'cleanup.enqueue'):
                 cid = args[0] if operation == 'delete_conversation' else args[1]
                 job, key = next(item for item in self.jobs.values() if item[0]['conversation_id'] == cid)
@@ -125,7 +150,7 @@ class DeletionEvidence:
                      'job_id': job['id'], 'request_key': key}
             before_cleanup = self.cleanup_calls
             def summarize(result):
-                value = self.summarize(result)
+                value = self.summarize(result, args[2].incident if operation == 'direct_execution.observe' else None)
                 if operation == 'cleanup.drain':
                     value['result_category'] = 'owned_cleanup_batches_completed'
                     value['result_count'] = self.cleanup_calls - before_cleanup
@@ -144,13 +169,15 @@ class DeletionEvidence:
             self.stack.enter_context(patch.object(target, attribute, invoke))
 
     @staticmethod
-    def summarize(result):
+    def summarize(result, incident):
         summary = {'result_category': 'original_boundary_result', 'result_count': int(result is not None)}
-        if isinstance(result, dict) and isinstance(result.get('error'), dict):
-            code = result['error']['code']
-            summary['failure'] = {'error_code': code, 'error_phase': 'provider_fixture',
-                                  'side_effect_state': 'unknown' if code == 'SUBMISSION_UNKNOWN' else 'none',
-                                  'reason': code}
+        if isinstance(result, direct.Attempt):
+            summary['result_category'] = result.state
+            summary['submit_count'] = int(result.fresh)
+            if incident:
+                failure = incident.failure()
+                summary['failure'] = dict(error_code=failure.code, error_phase=failure.phase,
+                                          reason=failure.code, side_effect_state=failure.side_effect_state)
         return summary
 
     @staticmethod
@@ -158,12 +185,11 @@ class DeletionEvidence:
         if isinstance(error, HTTPException):
             code = 'http_' + str(error.status_code)
         elif isinstance(error, db.LeaseLost): code = 'lease_lost'
-        elif isinstance(error, subprocess.TimeoutExpired): code = 'provider_transport_timeout'
         elif isinstance(error, OperationError): code = error.failure.code
         elif isinstance(error, RuntimeError) and 'index drift' in str(error): code = 'migration_index_drift'
         else: raise error
         effect = error.failure.side_effect_state if isinstance(error, OperationError) else (
-            'unknown' if isinstance(error, (db.LeaseLost, subprocess.TimeoutExpired)) else 'none')
+            'unknown' if isinstance(error, db.LeaseLost) else 'none')
         return {'error_code': code, 'error_phase': 'provider_fixture', 'side_effect_state': effect,
                 'reason': code, 'data': {'result_count': 0}}
 
@@ -189,22 +215,20 @@ class DeletionEvidence:
             case.assertGreater(checked, 0)
             return {'matched_count': checked, 'expected_count': len(self.jobs)}
         def duplicates():
-            submits = [(jid, key) for jid, key, action, _ in self.transport if action == 'submit']
+            submits = [(e.job_id,e.request) for e,req in self.transport if req.method == 'POST']
             case.assertEqual(len(submits), expected_submissions)
             case.assertEqual(len(submits), len(set(submits)))
-            for jid, key, action, command in self.transport:
-                case.assertIn(jid, self.jobs)
-                if action == 'submit':
-                    case.assertEqual(command[command.index('--idempotency-key') + 1], key)
-                with db.tx() as cur:
-                    cur.execute('SELECT request_key,task_id,project_id FROM provider_attempts WHERE job_id=%s AND request_key=%s LIMIT 2', (jid, key))
-                    rows = cur.fetchall()
-                    case.assertEqual(len(rows), 1)
-                    case.assertEqual(rows[0]['request_key'], key)
-                    if action == 'wait':
-                        case.assertEqual(command[-3:], ('task', 'get', rows[0]['task_id']))
-                        if rows[0]['project_id'] is not None:
-                            case.assertEqual(command[command.index('--project') + 1], rows[0]['project_id'])
+            for e, request in self.transport:
+                case.assertIn(e.job_id, self.jobs)
+                row = retained(e)
+                case.assertEqual(row['binding'], e.binding())
+                case.assertEqual(row['request_key'], e.request)
+                path = '/contents/generations/tasks'
+                if request.method == 'GET':
+                    path += '/' + row['task_id']
+                else:
+                    case.assertEqual(request.method, 'POST')
+                case.assertEqual(request.path, path)
             return {'submit_count': len(submits), 'expected_count': expected_submissions,
                     'result_count': len(self.transport)}
         self.evidence.assertion('dedicated_tools_first', routes)
@@ -230,19 +254,18 @@ POLICIES = {'test_api_preserves_pending_requests_and_authorization': {'agent_req
                                                            'log_phases': ['execution'],
                                                            'schema_version': 1},
  'test_archived_terminal_submission_consumes_rate_until_window_expires': {'agent_required': False,
-                                                                          'expected_errors': [{'code': 'PROVIDER_CAPACITY',
-                                                                                               'expected_data': {'result_count': 1},
-                                                                                               'injection_point': 'test_archived_terminal_submission_consumes_rate_until_window_expires',
-                                                                                               'max_count': 1,
+                                                                          'expected_errors': [{'code': 'direct_capacity',
+                                                                                               'phase': 'provider_fixture',
                                                                                                'min_count': 1,
-                                                                                               'phase': 'provider_fixture'},
-                                                                                              {'code': 'INVALID_ARGUMENT',
-                                                                                               'expected_data_by_event': {'provider.submit.end': {'result_count': 0},
-                                                                                                                          'tool.end': {'result_count': 1}},
+                                                                                               'max_count': 1,
                                                                                                'injection_point': 'test_archived_terminal_submission_consumes_rate_until_window_expires',
-                                                                                               'max_count': 2,
-                                                                                               'min_count': 2,
-                                                                                               'phase': 'provider_fixture'}],
+                                                                                               'expected_data': {'result_count': 0}},
+                                                                                              {'code': 'provider_invalid_arguments',
+                                                                                               'phase': 'submission',
+                                                                                               'min_count': 1,
+                                                                                               'max_count': 1,
+                                                                                               'injection_point': 'test_archived_terminal_submission_consumes_rate_until_window_expires',
+                                                                                               'expected_data': {'result_count': 1}}],
                                                                           'log_phases': ['execution'],
                                                                           'schema_version': 1},
  'test_delete_enqueue_rolls_back_with_parent': {'agent_required': False,
@@ -250,19 +273,18 @@ POLICIES = {'test_api_preserves_pending_requests_and_authorization': {'agent_req
                                                 'log_phases': ['execution'],
                                                 'schema_version': 1},
  'test_independent_connections_cannot_exceed_submission_rate': {'agent_required': False,
-                                                                'expected_errors': [{'code': 'PROVIDER_CAPACITY',
-                                                                                     'expected_data': {'result_count': 1},
-                                                                                     'injection_point': 'test_independent_connections_cannot_exceed_submission_rate',
-                                                                                     'max_count': 1,
+                                                                'expected_errors': [{'code': 'direct_capacity',
+                                                                                     'phase': 'provider_fixture',
                                                                                      'min_count': 1,
-                                                                                     'phase': 'provider_fixture'},
-                                                                                    {'code': 'INVALID_ARGUMENT',
-                                                                                     'expected_data_by_event': {'provider.submit.end': {'result_count': 0},
-                                                                                                                'tool.end': {'result_count': 1}},
+                                                                                     'max_count': 1,
                                                                                      'injection_point': 'test_independent_connections_cannot_exceed_submission_rate',
-                                                                                     'max_count': 2,
-                                                                                     'min_count': 2,
-                                                                                     'phase': 'provider_fixture'}],
+                                                                                     'expected_data': {'result_count': 0}},
+                                                                                    {'code': 'provider_invalid_arguments',
+                                                                                     'phase': 'submission',
+                                                                                     'min_count': 1,
+                                                                                     'max_count': 1,
+                                                                                     'injection_point': 'test_independent_connections_cannot_exceed_submission_rate',
+                                                                                     'expected_data': {'result_count': 1}}],
                                                                 'log_phases': ['execution'],
                                                                 'schema_version': 1},
  'test_index_migration_is_lossless_repeatable_and_rejects_drift': {'agent_required': False,
@@ -284,62 +306,54 @@ POLICIES = {'test_api_preserves_pending_requests_and_authorization': {'agent_req
                                                                 'log_phases': ['execution'],
                                                                 'schema_version': 1},
  'test_legacy_archived_unknown_retains_inflight_and_late_acceptance': {'agent_required': False,
-                                                                       'expected_errors': [{'code': 'PROVIDER_CAPACITY',
-                                                                                            'expected_data': {'result_count': 1},
-                                                                                            'injection_point': 'test_legacy_archived_unknown_retains_inflight_and_late_acceptance',
-                                                                                            'max_count': 1,
+                                                                       'expected_errors': [{'code': 'direct_capacity',
+                                                                                            'phase': 'provider_fixture',
                                                                                             'min_count': 1,
-                                                                                            'phase': 'provider_fixture'},
-                                                                                           {'code': 'UPSTREAM_ERROR',
-                                                                                            'expected_data': {'result_count': 0},
-                                                                                            'injection_point': 'test_legacy_archived_unknown_retains_inflight_and_late_acceptance',
                                                                                             'max_count': 1,
-                                                                                            'min_count': 1,
-                                                                                            'phase': 'provider_fixture'},
-                                                                                           {'code': 'lease_lost',
-                                                                                            'expected_data': {'result_count': 0},
                                                                                             'injection_point': 'test_legacy_archived_unknown_retains_inflight_and_late_acceptance',
-                                                                                            'max_count': 2,
-                                                                                            'min_count': 2,
-                                                                                            'phase': 'ownership'},
-                                                                                           {'code': 'lease_lost',
-                                                                                            'expected_data': {'result_count': 0},
-                                                                                            'injection_point': 'test_legacy_archived_unknown_retains_inflight_and_late_acceptance',
-                                                                                            'max_count': 2,
-                                                                                            'min_count': 2,
-                                                                                            'phase': 'provider_fixture'},
-                                                                                           {'code': 'provider_receipt_conflict',
-                                                                                            'expected_data': {'result_count': 0},
-                                                                                            'injection_point': 'test_legacy_archived_unknown_retains_inflight_and_late_acceptance',
-                                                                                            'max_count': 1,
-                                                                                            'min_count': 1,
-                                                                                            'phase': 'provider_fixture'},
-                                                                                           {'code': 'PROVIDER_CALL_FAILED',
-                                                                                            'expected_data': {'result_count': 0},
-                                                                                            'injection_point': 'test_legacy_archived_unknown_retains_inflight_and_late_acceptance',
-                                                                                            'max_count': 2,
-                                                                                            'min_count': 2,
-                                                                                            'phase': 'provider_fixture'},
-                                                                                           {'code': 'provider_transport_timeout',
-                                                                                            'expected_data': {'result_count': 0},
-                                                                                            'injection_point': 'test_legacy_archived_unknown_retains_inflight_and_late_acceptance',
-                                                                                            'max_count': 2,
-                                                                                            'min_count': 2,
-                                                                                            'phase': 'provider_fixture'},
-                                                                                           {'code': 'SUBMISSION_UNKNOWN',
-                                                                                            'expected_data': {'result_count': 1},
-                                                                                            'injection_point': 'test_legacy_archived_unknown_retains_inflight_and_late_acceptance',
-                                                                                            'max_count': 1,
-                                                                                            'min_count': 1,
-                                                                                            'phase': 'provider_fixture'},
-                                                                                           {'code': 'TASK_FAILED',
-                                                                                            'expected_data': {'result_count': 0},
-                                                                                            'expected_data_by_event': {'provider.wait.end': {'result_count': 0},
-                                                                                                                       'tool.end': {'result_count': 1}},
-                                                                                            'injection_point': 'test_legacy_archived_unknown_retains_inflight_and_late_acceptance',
-                                                                                            'max_count': 3,
+                                                                                            'expected_data': {'result_count': 0}},
+                                                                                           {'code': 'provider_submission_unknown',
+                                                                                            'phase': 'submission',
                                                                                             'min_count': 3,
-                                                                                            'phase': 'provider_fixture'}],
+                                                                                            'max_count': 3,
+                                                                                            'injection_point': 'test_legacy_archived_unknown_retains_inflight_and_late_acceptance',
+                                                                                            'expected_data': {'result_count': 1}},
+                                                                                           {'code': 'direct_identity_conflict',
+                                                                                            'phase': 'provider_fixture',
+                                                                                            'min_count': 1,
+                                                                                            'max_count': 1,
+                                                                                            'injection_point': 'test_legacy_archived_unknown_retains_inflight_and_late_acceptance',
+                                                                                            'expected_data': {'result_count': 0}},
+                                                                                           {'code': 'lease_lost',
+                                                                                            'phase': 'provider_fixture',
+                                                                                            'min_count': 2,
+                                                                                            'max_count': 2,
+                                                                                            'injection_point': 'test_legacy_archived_unknown_retains_inflight_and_late_acceptance',
+                                                                                            'expected_data': {'result_count': 0}},
+                                                                                           {'code': 'provider_transport_timeout',
+                                                                                            'phase': 'submit',
+                                                                                            'min_count': 1,
+                                                                                            'max_count': 1,
+                                                                                            'injection_point': 'test_legacy_archived_unknown_retains_inflight_and_late_acceptance',
+                                                                                            'expected_data': {'result_count': 0}},
+                                                                                           {'code': 'provider_transport_timeout',
+                                                                                            'phase': 'query',
+                                                                                            'min_count': 1,
+                                                                                            'max_count': 1,
+                                                                                            'injection_point': 'test_legacy_archived_unknown_retains_inflight_and_late_acceptance',
+                                                                                            'expected_data': {'result_count': 0}},
+                                                                                           {'code': 'provider_task_pending',
+                                                                                            'phase': 'status',
+                                                                                            'min_count': 1,
+                                                                                            'max_count': 1,
+                                                                                            'injection_point': 'test_legacy_archived_unknown_retains_inflight_and_late_acceptance',
+                                                                                            'expected_data': {'result_count': 1}},
+                                                                                           {'code': 'provider_unclassified_error',
+                                                                                            'phase': 'execution',
+                                                                                            'min_count': 1,
+                                                                                            'max_count': 1,
+                                                                                            'injection_point': 'test_legacy_archived_unknown_retains_inflight_and_late_acceptance',
+                                                                                            'expected_data': {'result_count': 1}}],
                                                                        'log_phases': ['execution'],
                                                                        'schema_version': 1},
  'test_queued_and_finalizing_cleanup_preserve_unresolved_context': {'agent_required': False,

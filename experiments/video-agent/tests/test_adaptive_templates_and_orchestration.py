@@ -13,12 +13,9 @@ EXP_ROOT = Path(__file__).resolve().parents[1]
 if str(EXP_ROOT) not in sys.path:
     sys.path.insert(0, str(EXP_ROOT))
 
-from mock_upload import mock_asset_upload
 from core.catalog import LocalCatalogProvider
-from core.executor import _classify_error, run_generation
-from core.loader import TEMPLATES_ROOT, load_adapter_policy, load_blueprint
+from core.loader import TEMPLATES_ROOT, load_blueprint
 from core.media_ops import extract_run_style_frame
-from core.orchestrator import authorize_run_generation
 from core.orchestrator import init_run_plan, load_run_state, patch_run_stage, run_dir_of, save_run_state
 from core.post_assemble import post_assemble
 from core.shot_compiler import estimate_dialogue_timing
@@ -29,7 +26,6 @@ class TestAdaptiveTemplatesAndOrchestration(unittest.TestCase):
     def setUp(self) -> None:
         from exact_algorithm_fixture import bind_exact_algorithm_fixture
         bind_exact_algorithm_fixture(self)
-        self.enterContext(mock_asset_upload())
         self._runs_to_clean: list[str] = []
 
     def tearDown(self) -> None:
@@ -116,12 +112,11 @@ class TestAdaptiveTemplatesAndOrchestration(unittest.TestCase):
         )
         self.assertEqual(st["plan_version"], 2)
 
-        # Complete all design tasks and verify raw character refs are superseded cleanly
-        outputs = {
-            d["design_id"]: {"result_url": f"https://cdn.example/{d['design_id']}.png"}
-            for d in st["design_image_stage"]
-        }
-        st = patch_run_stage(rid, "design_outputs", {"outputs": outputs})
+        # Design creation binds stage identities. Only verified, paid delivery
+        # can supply a Take. A director cannot publish a result by patching.
+        self.assertTrue(st["design_image_stage"])
+        self.assertTrue(all(d["status"] == "pending" for d in st["design_image_stage"]))
+        self.assertEqual(st, load_run_state(rid))
 
         # Audience shots must be switched from reuse_clean -> generate!
         for sid in ("shot_04", "shot_07"):
@@ -229,45 +224,25 @@ class TestAdaptiveTemplatesAndOrchestration(unittest.TestCase):
         # Kept shot_05 (7s) + shot_10 (6s) = ~13s
         self.assertAlmostEqual(report["final_duration_sec"], 13.0, delta=0.8)
 
-    def test_executor_transient_503_retries_same_route_and_remembers_bad_route(self) -> None:
-        policy = load_adapter_policy()
-        action_503 = _classify_error(
-            {"code": "HTTP_503", "http_status": 503, "message": "503 Canvas project resolution timed out"},
-            policy,
-        )
-        self.assertEqual(action_503, "replay_same_key")
-
-        # Verify bad route from v1 is deprioritized on repair
-        st = init_run_plan(
-            blueprint_id="bp_trouble_maker",
-            variant_id="highlight_3shot",
-            slot_args={"Slot_Lead_A": "char_naiwa", "Slot_Lead_B": "char_doubao"},
-            resolution="480p",
-        )
-        rid = st["run_id"]
-        self._runs_to_clean.append(rid)
-        st = load_run_state(rid)
-        sh5 = next(s for s in st["video_shots"] if s["shot_id"] == "shot_05")
-        sh5["attempts"] = [
-            {"route": "primary", "model": "sed2-5", "status": "failed", "action": "switch_fallback", "error": {"code": "CONTENT_POLICY", "message": "CONTENT_POLICY"}}
-        ]
-        sh5["status"] = "pending_repair"
-        save_run_state(st)
-
-        models_tried: list[str] = []
-
-        def mock_runner(cmd: list[str]) -> dict:
-            if "generate" in cmd and "video" in cmd:
-                m = cmd[cmd.index("--model") + 1]
-                models_tried.append(m)
-                return {"ok": True, "data": {"task_id": "t-ok", "url": ""}}
-            return {"ok": True, "data": {}}
-
-        authorize_run_generation(rid, "repair", ["shot_05"])
-        res = run_generation(rid, phase="repair", shot_ids=["shot_05"], dry_run=False, runner=mock_runner)
-        self.assertTrue(res["ok"])
-        # Should try fallback_1 FIRST instead of blindly retrying primary (sed2-5) that failed CONTENT_POLICY!
-        self.assertEqual(models_tried[0], sh5["adapter_routes"]["fallback_1"]["model"])
+    def test_executor_transient_503_keeps_original_request_and_repair_route(self) -> None:
+        import asyncio
+        from direct_fixtures import adapter, build, fake, intents, state
+        api = adapter("ark-video")
+        transport = fake({"error": {"code": "HTTP_503", "message": "gateway timed out"}}, 503)
+        result = asyncio.run(api.submit(next(intents("ark-video")), transport))
+        self.assertEqual(result.state, "unknown")
+        self.assertEqual(result.incident.private_record()["action"], "reconcile_original")
+        transport.send.assert_awaited_once()
+        # Attempt history and creative preferences cannot switch a selected model.
+        data = state()
+        shot = data["video_shots"][0]
+        shot.update(status="pending_repair", prefer_route="fallback_1",
+                    attempts=[dict(route="primary", status="failed", error={"code": "CONTENT_POLICY"})])
+        story = build(data, "ark-video", phase="repair", shot_ids=["s"])
+        self.assertEqual(story.plans[0].route, api.route)
+        shot["adapter_routes"]["fallback_1"] = {"model": "another"}
+        with self.assertRaisesRegex(ValueError, "当前选择的模型"):
+            build(data, "ark-video", phase="repair", shot_ids=["s"])
 
     def test_video_read_rubric_injection_dialogue_match_and_sandbox_env_isolation(self) -> None:
         m_ok = score_dialogue_match("老板：你这瓜保熟吗", "你这瓜保熟吗？")
@@ -339,7 +314,7 @@ class TestAdaptiveTemplatesAndOrchestration(unittest.TestCase):
         spec={'is_rewrite_prop':True,'core_prop_name':'任意全局占位道具','slot_bindings':{},'audio_enabled':False}
         without=build_qc_rubric({'ref_images':[]},spec,{})
         self.assertFalse(any('核心道具清晰呈现' in rule for rule in without['must_replace']))
-        shot={'ref_images':[{'asset_code':'PR_ANY_CONCRETE','owner_name':'本镜实际道具','uploaded_url':'https://example.invalid/ref.png'}]}
+        shot={'ref_images':[{'asset_code':'PR_ANY_CONCRETE','owner_name':'本镜实际道具','stage_ref':'design:prop'}]}
         with_ref=build_qc_rubric(shot,spec,{})
         self.assertIn('核心道具清晰呈现「本镜实际道具」且物理接触自然',with_ref['must_replace'])
         self.assertIn('固定核心道具外形、颜色与结构严格对齐参考图，不得变形为无关物件',with_ref['must_keep'])

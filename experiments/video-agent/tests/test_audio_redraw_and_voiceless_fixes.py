@@ -10,7 +10,6 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 EXP_ROOT = Path(__file__).resolve().parent.parent
 if str(EXP_ROOT) not in sys.path:
@@ -148,70 +147,16 @@ class AudioRedrawAndVoicelessFixesTest(unittest.TestCase):
             self.assertEqual([a["pack_id"] for a in sh["ref_audios"]], ["char_dafeiyu"], sid)
             self.assertIn("[参考音频1]", sh["prompt"], sid)
 
-        # Step 3: Wire-level execution test (design -> smoke) asserting audio_urls & stylized design image are submitted
-        sample_png = _make_sample_png(self.tdir / "stylized.png", "orange")
-        sample_mp4 = _make_sample_mp4(self.tdir / "shot01.mp4", "teal")
-        submitted_video_params: list[dict] = []
-
-        def fake_upload_cached(local_path: Path, cache_path: Path, project_id=None, dry_run=False) -> dict:
-            return {
-                "url": f"https://cdn.example.com/u/{local_path.name}",
-                "asset_id": f"aid_{local_path.stem}",
-                "name": local_path.name,
-                "local_path": str(local_path),
-                "cache_hit": False,
-            }
-
-        def fake_download(url: str, dst: Path, **_kw) -> Path:
-            dst.parent.mkdir(parents=True, exist_ok=True)
-            src = sample_png if dst.suffix.lower() in (".png", ".jpg", ".jpeg", ".webp") else sample_mp4
-            shutil.copy2(src, dst)
-            return dst
-
-        def fake_runner(cmd: list[str]) -> dict:
-            if "generate" in cmd:
-                pfile = Path(cmd[cmd.index("--params-json") + 1])
-                params = json.loads(pfile.read_text(encoding="utf-8"))
-                if "video" in cmd:
-                    submitted_video_params.append(params)
-                    return {
-                        "ok": True,
-                        "data": {
-                            "task": {
-                                "id": "t_vid_1",
-                                "status": "succeeded",
-                                "result_url": "https://cdn.example.com/res/shot01.mp4",
-                            }
-                        },
-                    }
-                return {
-                    "ok": True,
-                    "data": {
-                        "task": {
-                            "id": "t_img_1",
-                            "status": "succeeded",
-                            "result_url": "https://cdn.example.com/res/design_style_char_dafeiyu.png",
-                        }
-                    },
-                }
-            return {"ok": True, "data": {}}
-
-        with mock.patch.object(media_ops, "upload_asset_cached", side_effect=fake_upload_cached), mock.patch.object(
-            executor, "_download_url", side_effect=fake_download
-        ):
-            orchestrator.authorize_run_generation(rid, "design")
-            executor.run_generation(rid, phase="design", runner=fake_runner, auto_create_project=False)
-            orchestrator.authorize_run_generation(rid, "smoke")
-            executor.run_generation(rid, phase="smoke", runner=fake_runner, auto_create_project=False)
-
-        self.assertEqual(len(submitted_video_params), 1)
-        vparams = submitted_video_params[0]
-        self.assertTrue(vparams.get("sound"))
-        self.assertEqual(len(vparams.get("audio_urls") or []), 1)
-        self.assertIn("https://cdn.example.com/u/", vparams["audio_urls"][0])
-        submitted_imgs = vparams.get("ref_images") or vparams.get("image_urls") or []
-        self.assertEqual(len(submitted_imgs), 1)
-        self.assertIn("design_style_char_dafeiyu", submitted_imgs[0])
+        # Preserve both bindings on the authored shot. A multi-ref design and
+        # character voice are not the approved single-attachment video profile.
+        from shared import direct_story
+        shot = st["video_shots"][0]
+        self.assertIn("design:design_style_char_dafeiyu", [r.get("stage_ref") for r in shot["ref_images"]])
+        rendered = executor._submission_prompt(shot, shot["ref_images"], shot["ref_audios"], st)
+        self.assertIn("[参考音频1]", rendered)
+        self.assertIn("[参考图1]", rendered)
+        with self.assertRaises(ValueError):
+            direct_story._inputs(shot, "video")
 
     def test_fix2_world_adapt_rename_keeps_dry_audio_through_script_and_preprocess(self) -> None:
         st = orchestrator.init_run_plan(
@@ -259,16 +204,12 @@ class AudioRedrawAndVoicelessFixesTest(unittest.TestCase):
         self.assertEqual(sh1["ref_audios"][0]["canonical_name"], "赛博大肥鱼")
 
         # media_ops.preprocess_run_media must NOT deactivate the renamed speaker's dry audio
-        def fake_up(lp: Path, cache_path: Path, project_id=None, dry_run=False) -> dict:
-            return {"url": f"https://cdn.example.com/u/{lp.name}", "asset_id": "a1", "name": lp.name, "local_path": str(lp)}
-
-        with mock.patch.object(media_ops, "upload_asset_cached", side_effect=fake_up):
-            media_ops.preprocess_run_media(rid, shot_ids=["shot_01"], upload=True, dry_run=False)
-        st = orchestrator.load_run_state(rid)
-
-        aud0 = st["video_shots"][0]["ref_audios"][0]
-        self.assertFalse(aud0.get("inactive_for_shot"), f"Renamed speaker audio was wrongly deactivated: {aud0}")
-        self.assertTrue(str(aud0.get("uploaded_url") or "").startswith("https://cdn.example.com/u/"))
+        report = media_ops.preprocess_run_media(rid, shot_ids=["shot_01"])
+        self.assertEqual([row["shot_id"] for row in report["audios"]], ["shot_01"])
+        aud0 = orchestrator.load_run_state(rid)["video_shots"][0]["ref_audios"][0]
+        self.assertFalse(aud0.get("inactive_for_shot"))
+        self.assertEqual(aud0["local_path"], sh1["ref_audios"][0]["local_path"])
+        self.assertTrue(Path(aud0["local_path"]).is_file())
 
     def test_fix3_manual_add_ref_image_auto_supersedes_and_remove_refs_preserves_audio(self) -> None:
         st = orchestrator.init_run_plan(
@@ -370,7 +311,7 @@ class AudioRedrawAndVoicelessFixesTest(unittest.TestCase):
         )
         sh7 = next(s for s in st["video_shots"] if s["shot_id"] == "shot_07")
         self.assertTrue(any(a.get("asset_code") == "AUD_NPC_SELLER" for a in sh7["ref_audios"]))
-        media_ops.preprocess_run_media(rid, shot_ids=["shot_07"], upload=True, dry_run=True)
+        media_ops.preprocess_run_media(rid, shot_ids=["shot_07"], dry_run=True)
         st = orchestrator.load_run_state(rid)
         sh7 = next(s for s in st["video_shots"] if s["shot_id"] == "shot_07")
         aud_s7 = next(a for a in sh7["ref_audios"] if a.get("asset_code") == "AUD_NPC_SELLER")
@@ -702,7 +643,7 @@ class AudioRedrawAndVoicelessFixesTest(unittest.TestCase):
         self.assertNotIn("[参考音频1]", sh3["prompt"])
 
         # 3) media_ops.preprocess_run_media MUST respect explicit_ref_audios even when speaker name is a custom alias!
-        media_ops.preprocess_run_media(rid, shot_ids=["shot_02"], upload=True, dry_run=True)
+        media_ops.preprocess_run_media(rid, shot_ids=["shot_02"], dry_run=True)
         st = orchestrator.load_run_state(rid)
         sh2_after = next(s for s in st["video_shots"] if s["shot_id"] == "shot_02")
         self.assertFalse(sh2_after["ref_audios"][0].get("inactive_for_shot"))

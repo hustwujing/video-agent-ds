@@ -8,6 +8,7 @@ from time import monotonic
 from typing import Callable, Any
 
 from . import db, media, telemetry as obs
+from .admission import lock_resource
 from .error_diagnostics import exception_details, report
 from .errors import Cancelled, Failure, OperationError, safe_reason
 from .media_queue import DISCOVERY_KINDS
@@ -140,22 +141,21 @@ def reserve(job: dict, kind: str, payload: dict) -> tuple[str | None, Any]:
             raise OperationError(Failure('discovery_timeout', '本次素材检索已达到执行期限',
                                          'reference_research', '请查看原任务与已返回结果'))
         job['_model_deadline'] = clock_started + float(remaining)
-        # INSERT IGNORE takes a shared duplicate-key lock: competing callers
-        # then upgrading it to FOR UPDATE deadlock. Acquire X directly.
-        cur.execute("INSERT INTO media_admission(resource) VALUES('discovery_model') "
-                    "ON DUPLICATE KEY UPDATE resource=resource")
-        cur.execute("SELECT resource FROM media_admission WHERE resource='discovery_model' FOR UPDATE")
+        def busy(**counts):
+            if review:
+                raise review_error(Failure('video_review_busy', '视频审片模型暂时没有可用名额', 'admission',
+                    '本次审片请求尚未发送，请等待已有请求结束后再决定是否发起新的审片'), job['id'], **counts)
+            raise OperationError(Failure('discovery_model_busy', '检索模型暂时没有可用名额',
+                                         'admission', '请稍后发起检索；原未决请求不会重复提交'))
+
+        if not lock_resource(cur, 'discovery_model'):
+            busy()
         inflight = value('DISCOVERY_MODEL_INFLIGHT_LIMIT')
         pending="(SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_pending) WHERE state=%s LIMIT %s)"
         cur.execute('SELECT COUNT(*) AS n FROM ('+pending+' UNION ALL '+pending+') AS bounded',('started',inflight,'unknown',inflight))
         pending_count=cur.fetchone()['n']
         if pending_count >= inflight:
-            if review:
-                raise review_error(Failure('video_review_busy','视频审片模型暂时没有可用名额','admission',
-                    '本次审片请求尚未发送，请等待已有请求结束后再决定是否发起新的审片'),
-                    job['id'],used=pending_count,limit=inflight)
-            raise OperationError(Failure('discovery_model_busy', '检索模型暂时没有可用名额',
-                                         'admission', '请稍后发起检索；原未决请求不会重复提交'))
+            busy(used=pending_count, limit=inflight)
         rate = value('DISCOVERY_MODEL_REQUESTS_PER_MINUTE')
         cur.execute('SELECT COUNT(*) AS n FROM (SELECT id FROM discovery_model_attempts FORCE INDEX(idx_discovery_rate) '
                     'WHERE ctime>=NOW(6)-INTERVAL 1 MINUTE LIMIT %s) AS bounded', (rate,))

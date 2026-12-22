@@ -1636,7 +1636,7 @@ function renderProgressCardsHtml(tab, jobs) {
         ${renderTaskActivity(job, logs)}
         ${job.text ? `<div class="chat-markdown">${renderMd(job.text)}</div>` : ""}
         ${job.activity ? '' : logs}
-        ${B("cancelJob", job.cancelling ? "取消处理中…" : job.kind === "run_generation" ? "取消生成" : "取消任务",
+        ${B("cancelJob", job.cannotCancel ? "已受理项无法取消" : job.cancelling ? "取消处理中…" : job.kind === "run_generation" ? "取消生成" : "取消任务",
             "outline wide", job.job_id, "", job.cancelling ? "disabled" : "")}
       </article></div>`;
     })
@@ -3374,7 +3374,8 @@ function applyStudioEvent(tab, event, batch = null) {
     }
     case "job.progress": {
       const job = tab.jobs.get(row.job_id);
-      if (job && !job.cancelling && ['queued','running'].includes(job.status)) {
+      const notice = job?.kind === "run_generation" && row.stage === "provider_waiting" && row.cancel_notice === true;
+      if (job && (!job.cancelling || notice) && ['queued','running'].includes(job.status)) {
         if (job.pendingRevision && (row.revision ?? -1) < job.pendingRevision) break;
         if(Number.isFinite(event.seq) && job.lastProgressSeq!=null && event.seq<job.lastProgressSeq)break;
         if(row.revision!=null && job.progressRevision!=null && row.revision<job.progressRevision)break;
@@ -3567,6 +3568,12 @@ function applyGenerationProgress(job, row) {
   // A reclaimed worker may prepare its workspace again while awaiting the same request.
   if (preparing && !target && generationStageLabels.has(job.stage)) return;
   let message = generationStageLabels.get(stage);
+  if (stage === "provider_waiting" && row.cancel_notice === true) {
+    // History may restore only the latest progress, without the cancellation event.
+    job.cancelling = true;
+    job.cannotCancel = true;
+    message = "供应商已受理，无法取消。生成将继续，按交付结果结算";
+  }
   if (stage === "workspace_preparing") message = "正在准备生成所需的素材";
   if (stage === "processing_inputs") message = "正在读取所选素材";
   if (["publishing", "archive_retry", "recovering"].includes(stage)) message = progressText(stage);
@@ -4990,8 +4997,13 @@ case "newChat": {
     case "cancelJob":
       if (tab?.jobs.has(v)) {
         try {
+          const job = tab.jobs.get(v);
           const result = await BackendAdapter.cancelJob(tab.id, v);
-          if (activeTab() === tab) showToast(cancellationMessages[result.status]);
+          if (activeTab() === tab) {
+            if (result.status === "cancelling" && job.kind === "run_generation") {
+              if (tab.jobs.get(v) === job && !job.cannotCancel) showToast("已收到取消请求，已提交的生成任务仍可能继续处理");
+            } else showToast(cancellationMessages[result.status]);
+          }
         } catch (error) {
           showToast(activeTab() === tab ? error.message : "此前对话的取消任务请求 · " + error.message, 6500);
         }

@@ -344,18 +344,28 @@ def history(cur, owner, *, before_id=None, limit=50, with_timestamp=False):
 def expired(cur, *, after=None, limit=50):
     """Internal discovery only. Recheck original facts and fencing before resolve."""
     _positive(limit, MAX_PAGE)
-    deadline, row_id = (0, 0)
+    deadline, row_id, through = 0, 0, None
     if after is not None:
-        if type(after) is not tuple or len(after) != 2:
+        if type(after) is not tuple or len(after) != 3:
             raise ValueError('invalid expiry cursor')
-        deadline, row_id = after
-        _positive(deadline)
+        deadline, row_id, through = after
+        _positive(through)
+        _positive(deadline, through)
         _positive(row_id)
-    cur.execute(f"""SELECT id,owner_id,order_key,target,deadline_us FROM credit_order_items
-                    WHERE state='frozen' AND is_deleted=0 AND deadline_us<={_NOW}
+    # CURRENT_TIMESTAMP is constant within this statement. Carry that first
+    # cutoff even across full pages so new expiries cannot starve earlier failures.
+    cutoff = _NOW if through is None else '%s'
+    bound = () if through is None else (through,)
+    cur.execute(f"""SELECT id,owner_id,order_key,target,amount_units,deadline_us,{cutoff} AS sweep_us
+                    FROM credit_order_items
+                    WHERE state='frozen' AND is_deleted=0 AND deadline_us<={cutoff}
                     AND (deadline_us>%s OR (deadline_us=%s AND id>%s))
-                    ORDER BY deadline_us,id LIMIT %s""", (deadline, deadline, row_id, limit))
+                    ORDER BY deadline_us,id LIMIT %s""", (*bound, *bound, deadline, deadline, row_id, limit))
     return list(cur.fetchall())
+
+
+def expiry_cursor(row):
+    return row['deadline_us'], row['id'], row['sweep_us']
 
 
 def reconcile_expired(transaction, *, lock_original, record_release, budget_seconds, after=None, limit=20):
@@ -403,7 +413,7 @@ def reconcile_expired(transaction, *, lock_original, record_release, budget_seco
             if exc.args[0] not in (1205, 1213):
                 raise
             failures.append((item_id, 'credit_lock_conflict'))
-        cursor = (row['deadline_us'], item_id)
+        cursor = expiry_cursor(row)
     return dict(released=released, skipped=skipped, failures=failures,
                 complete=complete, next_cursor=None if complete else cursor)
 
@@ -530,17 +540,20 @@ def _release_receipt(cur, owner, keys, items, order, job_id, digest, reason, *, 
     return Receipt(reason=reason, entries=tuple(rows), replayed=replayed)
 
 
-def release_unstarted(cur, owner, *, order_key, job_id, approval_id, quote_digest, reason):
-    """Release one untouched direct batch. Caller holds conversation, job and queue locks.
+def release_unstarted(cur, owner, *, order_key, job_id, approval_id, quote_digest, reason, close_queue=None):
+    """Release one untouched direct batch under the conversation and job locks.
 
-    Only call before changing queued status. Roll back the entire business
-    transaction on any exception. A replay never permits another event.
+    The queue owner passes a transaction-local transition: only after proving
+    queued and untouched, and before locking the credit account. Any exception
+    must roll back the whole transaction. A replay never permits another event.
     """
     _write(cur, owner, order_key, job_id, approval_id)
     if (type(quote_digest) is not str or not re.fullmatch('[0-9a-f]{64}', quote_digest)
             or reason not in ('cancelled_before_send', 'expired', 'undeliverable')):
         raise ValueError('invalid unstarted release')
     job, manifest = _queued_manifest(cur, owner, order_key, job_id, approval_id, quote_digest)
+    if close_queue is not None:
+        close_queue()
     account = _account(cur, owner, lock=True)
     items = _original_freeze(cur, owner, order_key, job, approval_id, quote_digest, manifest, account)
     keys = [_digest('queued-release-v1', owner, order_key, job_id, approval_id, item['target']) for item in items]

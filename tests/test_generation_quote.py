@@ -4,14 +4,21 @@ import unittest
 from unittest.mock import patch
 
 import check_direct_director as fixtures
+import check_priority_dispatch as priority
 import direct_sales
 from core import orchestrator
 from scripts.real_machine_hooks import DirectToolEvidence
-from shared import db
+from shared import db, telemetry
 from shared.direct_media import DirectMediaAdapter
 
 
 class GenerationQuote(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        priority.PriorityDispatch.setUpClass.__func__(cls)
+        cls.redis_url = cls.url
+
+    restore_environment = classmethod(priority.PriorityDispatch.restore_environment.__func__)
     close_database = fixtures.Director.close_database
     arrange = fixtures.Director.arrange
     publish = fixtures.Director.publish
@@ -21,6 +28,7 @@ class GenerationQuote(unittest.TestCase):
     def setUp(self):
         fixtures.Director.setUp(self)
         self.arrange()
+        self.trace = self.enterContext(DirectToolEvidence(self._testMethodName, {'execution_id': db.ident()}))
         self.context = self.tools()
         self.submit = self.enterContext(patch.object(DirectMediaAdapter, 'submit', side_effect=AssertionError))
         self.enterContext(patch.object(orchestrator, 'RUNS_ROOT', self.context.root / 'runs'))
@@ -46,12 +54,23 @@ class GenerationQuote(unittest.TestCase):
     def preview(self, phase, target):
         return self.context.call('run_generation', dict(phase=phase, run_id='run', shot_ids=[target], dry_run=True))
 
+    def invalid(self, phase, target, pattern='.+'):
+        def attempt():
+            with self.assertRaisesRegex(ValueError, pattern), telemetry.bind(
+                    error_phase='validation', reason='invalid_target'):
+                self.preview(phase, target)
+
+        self.trace.call('run_generation', attempt,
+                        lambda _: dict(result_category='invalid_target', submit_count=self.submit.call_count),
+                        injection_point='invalid_target')
+        self.submit.assert_not_called()
+
     def observed_quote(self, phase):
         target = self.spec['design_id']
         self.publish_revision()
         original = (self.root / 'recipe.json').read_bytes()
-        with DirectToolEvidence(self._testMethodName, {'execution_id': db.ident()}) as evidence, \
-                patch.object(direct_sales, 'prepare', wraps=direct_sales.prepare) as prepare:
+        evidence = self.trace
+        with patch.object(direct_sales, 'prepare', wraps=direct_sales.prepare) as prepare:
             quote = evidence.call('run_generation', lambda: self.preview(phase, target),
                                   lambda result: dict(result_category='image_quote', result_count=len(result['items'])))
 
@@ -93,16 +112,14 @@ class GenerationQuote(unittest.TestCase):
 
     def test_original_character_must_bind_design_before_image_quote(self):
         self.publish_revision()
-        with self.assertRaises(ValueError):
-            self.preview('design', self.sid)
+        self.invalid('design', self.sid)
         for wrong in ({'shot_id':self.sid}, {'shot_ids':[self.sid]},
                       {'shot_ids':[self.sid], 'bind_to_shots':[self.sid]}):
             with self.assertRaisesRegex(ValueError, 'bind_to_shots'):
                 orchestrator.patch_run_stage('run', 'add_ref_image', {**self.spec, **wrong})
         self.add_design()
         self.publish_revision()
-        with self.assertRaises(ValueError):
-            self.preview('design', self.sid)
+        self.invalid('design', self.sid)
         self.observed_quote('design')
 
     def test_old_budget_snapshot_is_recomputed_without_changing_original_plan(self):
@@ -121,8 +138,7 @@ class GenerationQuote(unittest.TestCase):
         design['status'] = 'completed'
         orchestrator.save_run_state(self.data)
         self.publish_revision()
-        with self.assertRaisesRegex(ValueError, '返修'):
-            self.preview('repair', 'portrait')
+        self.invalid('repair', 'portrait', '返修')
         self.data = orchestrator.patch_run_stage('run', 'qc_repair', dict(
             design_id='portrait', issue='外形需要调整', prompt='蓝色方形机器玩具全身'))
         self.assertEqual(self.data['design_image_stage'][0]['status'], 'pending_repair')

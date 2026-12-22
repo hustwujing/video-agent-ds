@@ -364,13 +364,12 @@ class Generation(unittest.TestCase):
         with patch('shared.direct_archive.archive_result', side_effect=OSError('disk full')):
             with self.assertRaises(OSError):
                 self.step()
-        prior = self.step().attempt
-        self.assertEqual(prior.state, 'completed')
-        self.assertIsNone(prior.result_ref)
+        recovered = self.step()
+        self.assertEqual(recovered.attempt.state, 'completed')
+        self.assertIsNone(recovered.attempt.result_ref)
+        self.assertEqual(recovered.receipt.reason, 'undeliverable')
+        self.assertFalse(self.step().receipt.posted)
         self.assertEqual(self.post.send.call_count, 1)
-        with tx() as cur:
-            expire(cur, self.e)
-        self.assertEqual(self.step().receipt.reason, 'expired')
         self.assertEqual(self.audit()['credits']['bearer'], 'platform')
 
     def test_original_rejection_without_replay(self):

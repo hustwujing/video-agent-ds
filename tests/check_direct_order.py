@@ -8,6 +8,8 @@ from uuid import uuid4
 
 from check_direct_execution import ROOT, accepted, expire, isolated_schema, prepare, setup, tx
 
+from credit_case_evidence import CreditEvidence
+from check_credit_ledger import DATABASE
 from shared import credit_ledger as ledger, direct_execution as host, direct_order
 from shared.direct_media import Result
 
@@ -40,7 +42,9 @@ def refund(cur, e, key, units):
                          settlement_key=key, units=units, actor='fixture', evidence='private-audit')
 
 
-class OrderReadTests(unittest.TestCase):
+class OrderReadTests(CreditEvidence, unittest.TestCase):
+    ledger_database = DATABASE
+
     def test_item_progress_and_no_extra_queries(self):
         with tx() as cur:
             e = setup(cur)

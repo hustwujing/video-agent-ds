@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""平台适配层本地预处理 + 项目隔离哈希上传缓存工具（零第三方依赖，仅依赖 ffmpeg/ffprobe）。
+"""平台适配层本地预处理工具（零第三方依赖，仅依赖 ffmpeg/ffprobe）。
 
 功能：
 1. strip-audio：无损剥离原片音轨（ffmpeg -an -c:v copy），可选同时按 [trim_start_ms, trim_end_ms] 裁剪精华片段；
 2. pad-image：自动检测参考图最小边，小于 min_side（默认 320px）时以纯白边居中扩展至 >= min_side（不拉伸角色比例）；
 3. prepare-plan：读取 execution_plan.json，自动为所有本地就绪的视频切片和角色参考图执行预处理，输出预处理清单；
-4. UploadCache：按 (project_id, sha256) 记录与查询 updream asset upload 结果，自动加短哈希后缀防同目录重名失败。
 """
 
 from __future__ import annotations
@@ -42,14 +41,14 @@ def probe_image_size(path: Path) -> tuple[int, int]:
         ],
         capture_output=True,
         text=True,
-        check=True,
+        check=True, timeout=30,
     )
     w_s, h_s = r.stdout.strip().split("x")
     return int(w_s), int(h_s)
 
 
 def run_ffmpeg(args: list[str]) -> None:
-    r = subprocess.run(["ffmpeg", "-y", *args], capture_output=True, text=True)
+    r = subprocess.run(["ffmpeg", "-y", *args], capture_output=True, text=True, timeout=300)
     if r.returncode != 0:
         raise RuntimeError(f"ffmpeg failed ({r.returncode}):\n{r.stderr[-800:]}")
 
@@ -109,40 +108,6 @@ def prepare_video_clip(
     }
 
 
-class UploadCache:
-    """按 (project_id, sha256) 隔离的本地上传缓存，避免 updream asset upload 同目录重名冲突。"""
-
-    def __init__(self, cache_path: Path) -> None:
-        self.cache_path = cache_path
-        if cache_path.exists():
-            self.data = json.loads(cache_path.read_text(encoding="utf-8"))
-        else:
-            self.data = {"schema_version": "template.upload_cache/v1", "projects": {}}
-
-    def get(self, project_id: str, file_path: Path) -> dict[str, Any] | None:
-        digest = sha256_file(file_path)
-        return self.data.get("projects", {}).get(project_id, {}).get(digest)
-
-    def put(self, project_id: str, file_path: Path, asset_id: str, url: str, remote_name: str) -> dict[str, Any]:
-        digest = sha256_file(file_path)
-        entry = {
-            "sha256": digest,
-            "local_path": str(file_path.resolve()),
-            "remote_name": remote_name,
-            "asset_id": asset_id,
-            "url": url,
-        }
-        self.data.setdefault("projects", {}).setdefault(project_id, {})[digest] = entry
-        self.cache_path.parent.mkdir(parents=True, exist_ok=True)
-        self.cache_path.write_text(json.dumps(self.data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        return entry
-
-    @staticmethod
-    def safe_remote_name(file_path: Path) -> str:
-        short_hash = sha256_file(file_path)[:8]
-        return f"{file_path.stem}_{short_hash}{file_path.suffix}"
-
-
 def prepare_plan_assets(plan_path: Path, work_dir: Path) -> dict[str, Any]:
     plan = json.loads(plan_path.read_text(encoding="utf-8"))
     work_dir.mkdir(parents=True, exist_ok=True)
@@ -167,7 +132,6 @@ def prepare_plan_assets(plan_path: Path, work_dir: Path) -> dict[str, Any]:
                     suffix += f"_{trim_ms[0]}_{trim_ms[1]}"
                 dst = work_dir / "clips" / f"{shot['shot_id']}{suffix}.mp4"
                 info = prepare_video_clip(src, dst, strip_audio=strip_audio, trim_ms=trim_ms)
-                info["recommended_upload_name"] = UploadCache.safe_remote_name(dst)
                 videos_out[shot["shot_id"]] = info
 
         for ri in shot.get("ref_images", []):
@@ -179,7 +143,6 @@ def prepare_plan_assets(plan_path: Path, work_dir: Path) -> dict[str, Any]:
                     dst = work_dir / "images" / f"{ri.get('pack_id', 'ref')}_{src.name}"
                     info = pad_image_min_side(src, dst, min_side=min_side)
                     info["sha256"] = sha256_file(dst)
-                    info["recommended_upload_name"] = UploadCache.safe_remote_name(dst)
                     seen_img_paths[key] = info
                 images_out[key] = seen_img_paths[key]
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import shutil
 import sys
 import unittest
@@ -14,18 +13,15 @@ EXP_ROOT = Path(__file__).resolve().parents[1]
 if str(EXP_ROOT) not in sys.path:
     sys.path.insert(0, str(EXP_ROOT))
 
-from core.executor import run_generation
 from core.loader import load_blueprint
 from core.media_ops import extract_qc_sheet, extract_run_style_frame, preprocess_run_media, probe_media
 from core.orchestrator import authorize_run_generation
 from core.orchestrator import init_run_plan, load_run_state, patch_run_stage, run_dir_of, save_run_state
-from mock_upload import mock_asset_upload
 
 
 class TestOmniRouteAndStyleFrames(unittest.TestCase):
     def setUp(self) -> None:
         self._created_runs: list[str] = []
-        self.enterContext(mock_asset_upload())
 
     def tearDown(self) -> None:
         for rid in self._created_runs:
@@ -205,7 +201,7 @@ class TestOmniRouteAndStyleFrames(unittest.TestCase):
         self.assertEqual(s02_after["depends_on_design_ids"], [])
         self.assertFalse(any(r.get("stage_ref") == "design:scene_melon_stall" for r in s02_after["ref_images"]))
 
-    def test_p0_guardrails_no_t2v_fallback_audio_15s_trim_and_0ref_image_block(self) -> None:
+    def test_p0_guardrails_no_t2v_fallback_no_audio_truncation_and_0ref_image_block(self) -> None:
         st = self._init(
             blueprint_id="free_create",
             slot_args={"Slot_A": "char_naiwa", "Slot_B": "char_doubao"},
@@ -216,7 +212,7 @@ class TestOmniRouteAndStyleFrames(unittest.TestCase):
         rid = st["run_id"]
 
         # 1) Speaker filtering keeps ONLY 奶蛙 audio on shot_01 (avoiding 17.16s > 15s rejection);
-        #    on shot_02 BOTH speak -> auto-trims both audios so total <= 14.5s!
+        #    shot_02 has both speakers. Preprocessing cannot silently trim either source.
         st = patch_run_stage(
             rid,
             "script",
@@ -242,74 +238,26 @@ class TestOmniRouteAndStyleFrames(unittest.TestCase):
         self.assertIn("老板你这瓜保熟吗？", s01["prompt"])
         self.assertEqual(s01["speakers"], ["奶蛙"])
 
-        preprocess_run_media(rid, upload=False, dry_run=True)
+        report = preprocess_run_media(rid, dry_run=True)
         reloaded = load_run_state(rid)
         rs01 = next(s for s in reloaded["video_shots"] if s["shot_id"] == "shot_01")
         rs02 = next(s for s in reloaded["video_shots"] if s["shot_id"] == "shot_02")
         # shot_01: non-speaking char_doubao audio is excluded cleanly at script stage (only active speaker char_naiwa bound)
         self.assertEqual([a.get("pack_id") for a in rs01["ref_audios"]], ["char_naiwa"])
         self.assertFalse(rs01["ref_audios"][0].get("inactive_for_shot"))
-        # shot_02: combined preprocessed audio duration <= 14.5s
-        tot_dur = 0.0
-        for a in rs02["ref_audios"]:
-            p_a = Path(a.get("preprocessed_local") or a["local_path"])
-            tot_dur += probe_media(p_a)["duration_sec"]
-        self.assertLessEqual(tot_dur, 14.5)
-
-        # 2) Fallback on 多图配干声重拍 must NEVER strip ref_images into t2v!
-        for r in rs01["ref_images"]:
-            r["uploaded_url"] = f"https://cdn.example/{r.get('pack_id')}.png"
-        for a in rs01["ref_audios"]:
-            a["uploaded_url"] = f"https://cdn.example/{a.get('pack_id')}.wav"
-        save_run_state(reloaded)
-
-        captured_params: list[dict] = []
-        call_n = 0
-
-        def fail_twice_then_ok(cmd: list[str]):
-            nonlocal call_n
-            if "generate" in cmd:
-                call_n += 1
-                pf = Path(cmd[cmd.index("--params-json") + 1])
-                captured_params.append(json.loads(pf.read_text(encoding="utf-8")))
-                if call_n <= 2:
-                    return {"ok": False, "error": {"code": "INVALID_INPUT", "message": "mock fail to hit fallback_2"}}
-                return {"ok": True, "data": {"task_id": "t-fb2-ok", "node_id": 707, "result_urls": []}}
-            return {"ok": True, "data": {}}
-
-        authorize_run_generation(rid, "smoke", ["shot_01"])
-        res = run_generation(rid, phase="smoke", shot_ids=["shot_01"], confirmed=True, dry_run=False, runner=fail_twice_then_ok)
-        self.assertTrue(res["ok"])
-        self.assertEqual(len(captured_params), 3)
-        # Primary sent ONLY 1 active speaker audio (char_naiwa), NOT char_doubao!
-        after_s01 = next(s for s in load_run_state(rid)["video_shots"] if s["shot_id"] == "shot_01")
-        nw_url = next(a["uploaded_url"] for a in after_s01["ref_audios"] if a.get("pack_id") == "char_naiwa")
-        self.assertEqual(captured_params[0]["audio_urls"], [nw_url])
-        # Fallback_2 MUST stay ref2v AND preserve ref_images!
-        self.assertEqual(captured_params[2]["generate_type"], "ref2v")
-        self.assertEqual(len(captured_params[2]["ref_images"]), 2)
-
-        # 3) Reference image task requiring source_refs halts cleanly if refs fail to resolve/upload (no blind 0-ref T2I!)
-        st_b = load_run_state(rid)
-        st_b["design_image_stage"].append(
-            {
-                "design_id": "bad_unbacked_ref",
-                "title": "缺参考图任务",
-                "optional": False,
-                "enabled": True,
-                "status": "pending",
-                "require_source_refs": True,
-                "ref_images": [{"cloud_asset_id": "pending_upload://missing.png"}],
-                "prompt": "画一张瓜摊图",
-                "adapter_routes": {"primary": {"model": "cheap-banana-2", "params": {}}},
-            }
-        )
-        save_run_state(st_b)
-        authorize_run_generation(rid, "design", ["bad_unbacked_ref"])
-        res_halt = run_generation(rid, phase="design", shot_ids=["bad_unbacked_ref"], confirmed=True, dry_run=False, runner=fail_twice_then_ok)
-        self.assertFalse(res_halt["ok"])
-        self.assertTrue(res_halt["halted"])
-        self.assertEqual(res_halt["error"]["code"], "MISSING_REF_IMAGES")
+        from shared import direct_story
+        self.assertEqual({a["pack_id"] for a in rs02["ref_audios"]}, {"char_naiwa", "char_doubao"})
+        actual = [a["duration_sec"] for a in report["audios"] if a["shot_id"] == "shot_02"]
+        self.assertCountEqual(actual, [probe_media(Path(a["local_path"]))["duration_sec"] for a in rs02["ref_audios"]])
+        self.assertEqual(len(rs01["ref_images"]), 2)
+        # Do not discard voices or images to manufacture a text-only route.
+        for row in (rs01, rs02):
+            with self.assertRaises(ValueError):
+                direct_story._inputs(row, "video")
+        for refs in ([], [{"asset_id": "missing"}]):
+            with self.assertRaises(ValueError):
+                direct_story._inputs(dict(require_source_refs=True, ref_images=refs), "image")
+        self.assertEqual(load_run_state(rid), reloaded)
 
     def test_batch_stays_in_batch_parallel_qc_repair_preserves_dialogue_and_budget_patch(self) -> None:
         st = self._init(
@@ -361,15 +309,16 @@ class TestOmniRouteAndStyleFrames(unittest.TestCase):
         after_b = patch_run_stage(rid, "budget", {"budget_cap": 6000})
         self.assertEqual(after_b["budget_cap"], 6000)
 
-        # Completing batch keeps phase in BATCH (does NOT prematurely lock run_generation into POST!)
-        def ok_runner(cmd: list[str]):
-            return {"ok": True, "data": {"task_id": "t-ok", "node_id": 909, "result_urls": []}}
-
+        # Completing a batch cannot advance to post-production without approval.
+        from direct_fixtures import state, fixture, update
         authorize_run_generation(rid, "batch", ["shot_02"])
-        res_b = run_generation(rid, phase="batch", shot_ids=["shot_02"], confirmed=True, dry_run=False, runner=ok_runner)
-        self.assertTrue(res_b["ok"])
-        self.assertEqual(res_b["run_phase_now"], "BATCH")
         self.assertEqual(load_run_state(rid)["phase"], "BATCH")
+        sample = state()
+        sample["phase"] = "BATCH"
+        job, assets = fixture(sample, "ark-video")
+        completed, _ = update(sample, job, assets)
+        self.assertEqual(completed["phase"], "BATCH")
+        self.assertEqual(completed["video_shots"][0]["status"], "completed")
 
     def test_gateway_model_is_fixed_by_xiaobai_worker_configuration(self) -> None:
         repo=EXP_ROOT.parents[1]

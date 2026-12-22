@@ -41,6 +41,9 @@ V6_BROWSER_POLICIES=literal_policy('tests/run_v6_browser_contracts.py','POLICIES
 V6_SEARCH_ERRORS=literal_policy('tests/v6_search_publication_hooks.py','EXPECTED_ERRORS')
 MEDIA_PLAN_FENCE_ERRORS=literal_policy('tests/check_media_plan_fencing.py','EXPECTED_ERRORS')
 IMAGE_SETTINGS_ERRORS=literal_policy('tests/check_image_settings_tools.py','EXPECTED_ERRORS')
+CONTINUATION_EXPECTED_ERRORS=literal_policy('tests/provider_outcome_evidence.py','CONTINUATION_EXPECTED_ERRORS')
+BATCH_EXPECTED_ERRORS=literal_policy('tests/provider_outcome_evidence.py','BATCH_EXPECTED_ERRORS')
+DIRECT_EXPECTED_ERRORS=literal_policy('tests/provider_outcome_evidence.py','DIRECT_EXPECTED_ERRORS')
 GENERATION_INPUT_ERRORS=literal_policy('tests/check_generation_input_history.py','EXPECTED_ERRORS')
 BOUNDARY_RESPONSE_ERRORS=literal_policy('tests/test_error_boundary_diagnostics.py','EXPECTED_ERRORS')
 ASSET_DIAGNOSTIC_ERRORS=literal_policy('tests/test_provider_asset_diagnostics.py','EXPECTED_ERRORS')
@@ -70,11 +73,58 @@ def methods(path,class_name=None):
 def title(name):return name.removeprefix('test_').replace('_',' ')
 
 
+def register_credit_faults(cases):
+    """Bind each fault to its own command and expected errors without importing live clients."""
+    policies = {}
+    for suite, cls in (
+            ('credit_ledger', 'LedgerTests'), ('credit_grants', 'GrantTests'),
+            ('direct_execution', 'ExecutionTests'), ('direct_order', 'OrderReadTests'),
+            ('direct_bills', 'DirectBills'), ('direct_occupancy', 'Occupancy')):
+        command = f'tests/check_{suite}.py'
+        names = methods(command, cls)
+        if not names:
+            raise ValueError(f'Empty ledger suite {command}')
+        add(cases, 'RM-LEDGER', names, command, 'Owned MySQL ledger and controlled provider facts',
+            ['mysql', 'credit_ledger', 'provider_costs', 'media_scheduler'], 'new')
+        for case in cases[-len(names):]:
+            case.update(suite_args=[cls + '.' + case['selector'], '-v'],
+                        requires_env=['MYSQL_ROOT_PASSWORD'], fidelity='real_dependency_with_fault_injection',
+                        evidence_scope='Isolated SQL transactions. No live provider or commercial billing proof.')
+    for category in ('admission', 'transport', 'visibility'):
+        path = f'tests/{category}_fault_catalog.py'
+        entries = literal_policy(path, 'CASES')
+        rules = literal_policy(path, 'EXPECTED_ERRORS')
+        if not entries or rules.keys() - {entry[2] for entry in entries}:
+            raise ValueError(f'Empty or stale fault catalog {path}')
+        for command, cls, selector, label in entries:
+            key = (command, selector)
+            if key in policies or (cls and selector not in methods(command, cls)):
+                raise ValueError(f'Duplicate or missing fault test {key}')
+            browser = command == 'tests/run_credit_visibility_browser.py'
+            if browser == bool(cls):
+                raise ValueError(f'Invalid command binding {key}')
+            impacts = ['credit_ledger', 'api', 'frontend'] if browser else [
+                'mysql', 'credit_ledger', 'provider', 'media_scheduler']
+            if selector == 'test_online_raw_upload_rejected_before_body':
+                impacts = ['api', 'uploads', 'storage', 'mysql', 'user_visible']
+            add(cases, 'RM-FAULT-' + category.upper(), [selector], command, path, impacts, 'new')
+            cases[-1].update(
+                title=label, suite_args=['--case', selector] if browser else [cls + '.' + selector, '-v'],
+                requires_env=['NODE_PATH', 'CHROME_PATH'] if browser else ['MYSQL_ROOT_PASSWORD'],
+                fidelity='real_dependency_with_fault_injection',
+                evidence_scope=('Chromium and controlled API responses.' if browser else
+                                'Isolated SQL and controlled faults. No live provider billing.'))
+            policies[key] = rules.get(selector, [])
+    return policies
+
+
 def preserve_case_ids(cases):
     """A new alphabetically sorted test must never renumber historical evidence."""
     previous=json.loads((ROOT/'tests/real_machine_cases.json').read_text())['cases']
     def identity(case):
         args=tuple(case.get('suite_args') or [])
+        if case['suite_command']=='tests/run_real_v3_template_shoots.py' and not args:
+            args=('--case', case['selector'])
         if (case['suite_command']=='tests/check_material_exports.py'
                 and case['selector']=='test_real_remote_transfer_cancel_kills_child_and_releases_capacity'):
             return (case['suite_command'],'test_blocked_read_cancel_kills_child_and_releases_capacity',args)
@@ -179,7 +229,8 @@ SOURCE_TODOS_EXTENSIONS = {
 def isolated_extension(case):
     # Each of these modules also contains dedicated fault-injection selectors.
     # Mixing them into another selector's process obscures error attribution.
-    separate = {'tests/check_provider_outcomes.py':'ProviderOutcomes',
+    separate = {'tests/test_generation_quote.py':'GenerationQuote',
+                'tests/check_provider_outcomes.py':'ProviderOutcomes',
                 'tests/check_v6_storyboard_lifecycle.py':'StoryboardLifecycle',
                 'tests/test_v6_storyboard_storage.py':'StorageBoundary'}
     if klass := separate.get(case['suite_command']):
@@ -426,12 +477,14 @@ def build():
         'isolated Chromium complex/error contracts with stubbed API',['browser','user_visible','pagination','media_preview'],'new')
     cases.append({'id':'RM-V3-GESTURE-001','title':'V3 gesture-control foreground overlay produces a playable portrait video',
         'origin':'new','source':'paid V3 exact-package generation and BOSS delivery','selector':'paid_v3_gesture_control','fidelity':'end_to_end_no_mock',
+        'suite_args':['--case','paid_v3_gesture_control'],
         'suite_command':'tests/run_real_v3_template_shoots.py','requires_env':['XIAOBAI_RUN_PAID_MATERIAL_SHOOT'],
         'execution_class':'exclusive',
         'impacts':['materials','provider','storage','media_preview','user_visible'],
         'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
     cases.append({'id':'RM-V3-SEAWATER-001','title':'V3 seawater multi-cast prop rewrite produces a playable landscape video',
         'origin':'new','source':'paid V3 exact-package generation and BOSS delivery','selector':'paid_v3_seawater_filter','fidelity':'end_to_end_no_mock',
+        'suite_args':['--case','paid_v3_seawater_filter'],
         'suite_command':'tests/run_real_v3_template_shoots.py','requires_env':['XIAOBAI_RUN_PAID_MATERIAL_SHOOT'],
         'execution_class':'exclusive',
         'impacts':['materials','provider','storage','media_preview','user_visible'],
@@ -449,7 +502,7 @@ def build():
       ('RM-PAID-DEDUPE-001','duplicate confirmation creates one job and one provider task','paid_duplicate_confirmation',['provider','idempotency','mysql','user_visible']),
       ('RM-PAID-CANCEL-001','cancel after provider acceptance reconciles the original task','paid_cancel_after_acceptance',['provider','cancellation','mysql','user_visible']),
       ('RM-PAID-RESTART-001','generation workers restart after acceptance without resubmission','paid_restart_after_acceptance',['provider','lease','multiprocess','user_visible']),
-      ('RM-PAID-CHANGE-001','generation change of mind stops old task then shoots replacement','paid_generation_change_mind',['provider','cancellation','normal_flow','user_visible']),
+      ('RM-PAID-CHANGE-001','已受理原单按取消能力完成结算，另单拍摄替代方案','paid_generation_change_mind',['provider','cancellation','normal_flow','user_visible']),
       ('RM-PAID-EDIT-RESTART-001','editing workers restart during a live sandbox execution','paid_edit_restart_mid_execution',['sandbox','lease','multiprocess','user_visible']),
       ('RM-PAID-EDIT-CHANGE-001','mid-edit change appends one revision to the same sandbox job','paid_edit_change_mind',['sandbox','normal_flow','retry_policy','user_visible']),
     )
@@ -522,7 +575,7 @@ def build():
         'requires_env':['XIAOBAI_RUN_ULTIMATE_100K'],
         'requires_env_values':{'XIAOBAI_RUN_ULTIMATE_100K':'1'},
         'execution_class':'exclusive',
-        'impacts':['ultimate_100k','capacity','admission','mysql','redis','api','director_scheduler','media_scheduler','provider','browser','user_visible'],
+        'impacts':['ultimate_100k','capacity','admission','mysql','redis','api','director_scheduler','media_scheduler','provider','browser','user_visible','credit_ledger'],
         'load_users':100000,'completed_task_target':3,'next_waiting_user_minimum':1,
         'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace','cpu_memory_db_redis_telemetry','bounded_admission_rejection_reasons']})
     for selector in methods('tests/check_material_incremental.py','MaterialIncremental'):
@@ -926,9 +979,9 @@ def build():
                           'XIAOBAI_REAL_VIDEO_PROCESS_LOGS'],
             requires_env_values={'XIAOBAI_RUN_PAID_MATERIAL_SHOOT':'1'},
             suite_args=['start', '--case', name, '--output', '.data/real-machine-results/v6-real-video-' + name + '.json'],
-            asserts=['original_provider_identity', 'actual_cli_parameters', 'original_take_bytes',
+            asserts=['original_provider_identity', 'direct_profile_and_receipt', 'original_take_bytes',
                      'full_video_decode', 'bounded_quote', 'complete_worker_pool_logs', 'owned_fixture_cleanup'],
-            evidence_scope='actual provider with explicitly authorized direct tools; exact continuation tail or original 45-second file; no autonomous director or semantic quality claim')
+            evidence_scope='Exact original continuation tail or single 45-second file required. If unavailable stop before first purchase and report the original goal unverified.')
     next_suites=(
         ('SCOPE','tests/check_generation_scope.py','GenerationScope',
          ['test_per_target_invalidation_preserves_original_approval_history',
@@ -1271,8 +1324,61 @@ def build():
     add(cases,"RM-CHAT-VIDEO-DURATION",[spec["selector"]],spec["suite_command"],spec["source"],spec["impacts"],"new")
     cases[-1].update(spec)
 
+    add(cases, 'RM-DIRECT-PROVIDER', ['test_same_model_provider_switch_and_original_recovery'],
+        'tests/check_direct_provider_selection.py', 'Owned MySQL, authenticated settings API, director approval and direct dispatch',
+        ['agent_settings','provider','admission','mysql','credit','recovery','user_visible'], 'new')
+    cases[-1].update(requires_env=['MYSQL_ROOT_PASSWORD'], fidelity='real_dependency_with_fault_injection',
+        evidence_scope='Real SQL, approval and dispatch. Two synthetic compatible routes with controlled HTTP, prices and files.')
+
+    credit = 'tests/check_credit_machine.py'
+    names = methods(credit, 'CreditMachine')
+    add(cases, 'RM-CREDIT', names, credit, 'Isolated MySQL credit ledger',
+        ['mysql', 'credit_ledger', 'provider_costs', 'media_scheduler'], 'new')
+    for case in cases[-len(names):]:
+        case['suite_args'] = ['-v']
+        if case['selector'] in {'test_deadlock_after_delivery_before_commit', 'test_order_decision_disconnect', 'test_account_update_disconnect',
+                                'test_ledger_insert_disconnect', 'test_delivery_binding_disconnect',
+                                'test_commit_reply_lost_at_caller', 'test_freeze_rollback_and_replay', 'test_expiry_takeover_and_late_usage',
+                                'test_expiry_then_supplier_charge_and_reversal', 'test_delivery_rollback_and_replay'}:
+            case['fidelity'] = 'real_dependency_with_fault_injection'
+
+    expiry = 'tests/check_credit_expiry.py'
+    names = methods(expiry, 'Expiry')
+    add(cases, 'RM-CREDIT-EXPIRY', names, expiry, 'Disposable MySQL, Redis and credit expiry scheduler',
+        ['mysql','credit_ledger','provider','media_scheduler','deletion'], 'new')
+    for case in cases[-len(names):]:
+        case.update(suite_args=['-v'], fidelity='real_dependency_with_fault_injection',
+                    evidence_scope='Isolated order locks, deadlines, recovery and balances. Synthetic provider observations.')
+    network = 'tests/check_direct_network.py'
+    names = methods(network, 'Loss')
+    add(cases, 'RM-DIRECT-LOSS', names, network, 'MySQL, two workers, TLS relay and controlled provider',
+        ['provider', 'mysql', 'media_scheduler', 'credit_ledger', 'provider_costs'], 'new')
+    for case in cases[-len(names):]:
+        case.update(suite_args=['-v'], fidelity='real_dependency_with_fault_injection',
+                    evidence_scope='Real process loss and transport faults. Late receipts and costs are synthetic.')
+    planning = 'test_two_transports_agree_and_leave_no_jobs'
+    add(cases, 'RM-DIRECT-PLANNING', [planning], 'tests/check_media_planning.py',
+        'Owned MySQL and five read-only APIs via HTTP TestClient and director MCP dispatcher',
+        ['director', 'mysql', 'api', 'provider', 'credits'], 'new')
+    cases[-1].update(suite_args=['PlanningEndpoints.' + planning, '-v'],
+                     fidelity='real_dependency_with_fault_injection',
+                     evidence_scope='Owned settings and isolated session cache, no provider requests.')
+    for route, spec in (('openai-image', 'G1.1'), ('happywan', 'H1-T1'), ('ark-image', 'A1-T1'), ('ark-video', 'A2-T1')):
+        key = route.replace('-', '_')
+        gate = 'XIAOBAI_PAID_' + key.upper()
+        add(cases, 'RM-DIRECT-' + route.upper(), ['managed_' + key], 'tests/run_real_direct_orders.py',
+            'single authorized direct media order via real SQL, Redis, provider and BOSS',
+            ['director', 'provider', 'storage', 'credits', 'delivery', 'user_visible'], 'new')
+        cases[-1].update(title=f'Isolated managed order {route} {spec} and BOSS delivery',
+            suite_args=[route], execution_class='exclusive',
+            requires_env=['XIAOBAI_RUN_PAID_DIRECT_ORDER', 'XIAOBAI_DIRECT_PROBE_CONFIG_DATA',
+                          gate + '_INTENT', gate + '_MAX_CREDITS'],
+            requires_env_values={'XIAOBAI_RUN_PAID_DIRECT_ORDER':'1'},
+            evidence_scope='Actual direct tool calls with isolated catalog approval, SQL, Redis, gateway and BOSS. No autonomous Agent, browser, remote cancellation or cost assurance.')
+
     # Apply the same acceptance contract to every historical and new identity.
     source_todos_cases(cases)
+    fault_policies = register_credit_faults(cases)
     # No fault-injection label grants a blanket exemption for errors.
     for case in cases:
         if case['suite_command'] == 'tests/check_video_moderation.py':
@@ -1298,6 +1404,28 @@ def build():
                 if case['id'].startswith('RM-V6-') else [], 'agent_required':False,
             'required_reviews':['process_logs','tool_routing'], 'missing_evidence':'needs_review'}
         case['asserts']=list(dict.fromkeys([*case['asserts'],'process_log_review','tool_path_review','no_unexplained_errors','no_duplicate_side_effects']))
+        if case['suite_command'] == 'tests/check_direct_provider_selection.py':
+            case['acceptance_policy']['expected_errors'] = [
+                dict(code=code, phase=phase, injection_point=code, min_count=1, max_count=1,
+                     expected_data={'status':status}) for code,phase,status in (
+                         ('agent_settings_request_conflict','agent_settings',409),
+                         ('agent_settings_revision_conflict','agent_settings',409),
+                         ('generation_route_unavailable','authorization',422),
+                         ('agent_provider_invalid','agent_settings',422))]
+        if case['suite_command'] == 'tests/test_generation_quote.py':
+            invalid = {'test_original_character_must_bind_design_before_image_quote':2,
+                       'test_completed_image_repair_is_priced_as_a_new_image':1}.get(case['selector'])
+            if invalid:
+                case['acceptance_policy']['expected_errors'] = [
+                    dict(code='invalid_input', phase='validation', injection_point='invalid_target',
+                         min_count=invalid, max_count=invalid, expected_data={'failed_attempt':1})]
+        if case['suite_command'] == 'tests/check_direct_network.py' and case['selector'] in {
+                'test_connection_lost_before_receipt', 'test_timeout_after_receipt'}:
+            kind = 'TimeoutError' if case['selector'] == 'test_timeout_after_receipt' else 'OSError'
+            case['acceptance_policy']['expected_errors'] = [
+                dict(code=code, phase='submission', injection_point=case['selector'], min_count=1,
+                     max_count=1, expected_data={'submit_count': 1})
+                for code in (kind, 'provider_submission_unknown')]
         if case['suite_command'] == 'tests/check_cache_side_effects.py':
             faults = {
                 'test_cold_package_survives_downloading_and_ready_report_failures': 2,
@@ -1441,6 +1569,10 @@ def build():
             policies=runpy.run_path(str(ROOT/'scripts/v4_live_denials.py'))['POLICIES']
             case['acceptance_policy'].update(agent_required=True,expected_errors=[policies[case['selector']]])
         if case['suite_command']=='tests/run_real_material_exports.py':
+            if case['selector']=='live_material_export_all':
+                case.update(source='Owned small library, isolated API, export worker, browser and real BOSS',
+                            evidence_scope='Full-library selection and verification on a generated library. No production volume claim.',
+                            requires_env=['XIAOBAI_RUN_REAL_MATERIAL_EXPORT','MYSQL_ROOT_PASSWORD'])
             case['acceptance_policy']['expected_errors']=[dict(code='session_not_found',
                 phase='authorization', injection_point='revoked_export_session',
                 min_count=1, max_count=1, expected_data={'status':401})]
@@ -1475,6 +1607,26 @@ def build():
         if case['suite_command'].startswith('tests/check_'):
             case['acceptance_policy']['expected_errors'].extend(
                 BACKGROUND_RULES(Path(case['suite_command']).stem, case['selector']))
+        if case['suite_command'] == 'tests/check_external_reconciliation.py':
+            case.update(source='Disposable MySQL and direct reconciliation with controlled original responses',
+                evidence_scope='Real SQL deadlines and lease transitions. Controlled async reader responses and isolated migration.')
+            case['acceptance_policy']['expected_errors'] = []
+        if case['suite_command'] in ('tests/check_provider_outcomes.py', 'tests/check_video_moderation.py'):
+            case.update(source='Isolated MySQL and direct provider adapters',
+                        evidence_scope='Original request and ledger, controlled HTTP responses without paid submissions.')
+            case['acceptance_policy']['expected_errors'] = DIRECT_EXPECTED_ERRORS[case['selector']]
+        if case['suite_command'] == 'tests/check_v6_continuation_execution.py':
+            case.update(source='Director tools, isolated SQL, workspace and controlled direct HTTP',
+                evidence_scope='Reject unsupported continuation before quoting, preserve independently authorized originals during recovery.')
+            case['acceptance_policy']['expected_errors'] = CONTINUATION_EXPECTED_ERRORS[case['selector']]
+        if case['suite_command'] in ('tests/check_generation_batch.py', 'tests/check_generation_cancellation.py'):
+            case.update(source='Disposable SQL, real direct worker leases and controlled HTTP and object responses',
+                evidence_scope='Approved individual orders, cancellation and recovery. No implicit dependent paid orders.')
+            case['acceptance_policy']['expected_errors'] = BATCH_EXPECTED_ERRORS[case['selector']]
+        if case['suite_command'] == 'tests/check_image_dependencies.py':
+            case.update(source='Owned MySQL, frozen design scope, concurrent intents and controlled provider results',
+                evidence_scope='Direct orders require explicit delivered assets and separate child approval. No implicit DAG dispatch or legacy polling.')
+            case['acceptance_policy']['expected_errors'] = []
         if case['suite_command'] == 'tests/test_real_video_edit.py' and case['selector'] in {
                 'test_green_first_frame_is_rejected', 'test_green_frame_at_cut_is_rejected'}:
             case['fidelity'] = 'real_dependency_with_fault_injection'
@@ -1489,6 +1641,9 @@ def build():
         if case['suite_command']=='tests/check_live_export_contract.py':
             case['acceptance_policy'].update(LIVE_EXPORT_CONTRACT_POLICY)
             case['impacts']=list(dict.fromkeys([*case['impacts'],'materials','mysql','storage','deletion']))
+        fault_key = (case['suite_command'], case['selector'])
+        if fault_key in fault_policies:
+            case['acceptance_policy']['expected_errors'] = fault_policies[fault_key]
     cases=preserve_case_ids(cases)
     original=sum(case['origin']=='existing' for case in cases);new=sum(case['origin']=='new' for case in cases)
     if original!=61:raise RuntimeError('Original case identities changed')

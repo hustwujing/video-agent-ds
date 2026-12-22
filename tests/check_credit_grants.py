@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 import check_credit_ledger as fixture
 from scripts import credit_grants as grants
+from credit_case_evidence import CreditEvidence
 from shared import credit_ledger as ledger, db
 from shared.credit_pricing import CreditPolicy
 from shared.credit_settlement import DeliveryState, ProviderState
@@ -34,7 +35,9 @@ def invoke(batch, *args):
     return status, json.loads(output.getvalue())
 
 
-class GrantTests(unittest.TestCase):
+class GrantTests(CreditEvidence, unittest.TestCase):
+    ledger_database = fixture.DATABASE
+
     def setUp(self):
         self.assertEqual(os.environ.get('XIAOBAI_DB_NAME'), fixture.DATABASE)
         self.owners = sorted(uuid.uuid4().hex for _ in range(3))
@@ -61,6 +64,9 @@ class GrantTests(unittest.TestCase):
                 self.assertNotEqual(invoke(data)[0], 0)
             self.assertNotEqual(invoke(self.batch, '--apply', 'a'*64)[0], 0)
             connect.assert_not_called()
+        with fixture.tx() as cur:
+            cur.execute('SELECT 1 FROM credit_accounts WHERE owner_id IN (%s,%s,%s) LIMIT 1', self.owners)
+            self.assertIsNone(cur.fetchone())
 
     def test_inactive_and_exact_id(self):
         with fixture.tx() as cur:
@@ -181,6 +187,38 @@ class GrantTests(unittest.TestCase):
             cur.execute("UPDATE credit_transactions SET is_deleted=1 WHERE owner_id=%s", (self.owners[0],))
         self.assertEqual(invoke(self.batch, '--verify')[1]['error'], 'ledger_mismatch')
 
+    def test_direct_delivery_mismatch_and_overdue(self):
+        owner = self.owners[0]
+        self.assertEqual(invoke(self.batch, '--apply', self.preview())[0], 0)
+        policy = CreditPolicy(unit_weight=1, reference_weight=0, minimum=0)
+        with fixture.tx() as cur:
+            ledger.freeze(cur, owner, 'direct.test', approval_id=owner, job_id=owner, quote_digest='1'*64,
+                          items=[ledger.Item(t, 'video', policy, 3, 0, 120) for t in ('one', 'two')])
+            cur.execute("UPDATE credit_order_items SET deadline_us=1 WHERE owner_id=%s AND target='two'", (owner,))
+        status, report = invoke(self.batch, '--verify')
+        self.assertEqual(status, 0, report)
+        self.assertEqual(report['audit']['overdue_items'], 1)
+        self.assertEqual(report['audit']['overdue_units'], '30000')
+        with fixture.tx() as cur:
+            ledger.resolve(cur, owner, 'done', target='one', order_key='direct.test', job_id=owner,
+                           provider=ProviderState.COMPLETED, delivery=DeliveryState.PUBLISHING,
+                           quantity=2, evidence='delivery')
+        self.assertEqual(invoke(self.batch, '--verify')[1]['error'], 'ledger_mismatch')
+        with fixture.tx() as cur:
+            cur.execute("SELECT id,target FROM credit_order_items WHERE owner_id=%s LIMIT 2", (owner,))
+            items = cur.fetchall()
+            cur.executemany("""INSERT INTO direct_execution_bindings
+                (job_id,target,attempt_id,credit_item_id,remote_identity,submission_lease_hash,binding,
+                 submission_trace,account_scope,result_ref,delivery_digest,delivery_evidence)
+                VALUES (%s,%s,%s,%s,%s,%s,JSON_OBJECT(),%s,'scope','ref',%s,'delivery')""",
+                [(owner, r['target'], r['id'], r['id'], db.fingerprint(r['id']), 'f'*64, str(uuid.uuid4()), 'a'*64)
+                 for r in items])
+        self.assertEqual(invoke(self.batch, '--verify')[1]['error'], 'ledger_mismatch')
+        with fixture.tx() as cur:
+            cur.execute("""UPDATE direct_execution_bindings SET delivery_evidence=NULL,delivery_digest=NULL
+                           WHERE job_id=%s AND target='two'""", (owner,))
+        self.assertEqual(invoke(self.batch, '--verify')[0], 0)
+
     def test_real_order_refund_and_drift(self):
         owner = self.owners[0]
         digest = self.preview()
@@ -212,6 +250,7 @@ if __name__ == '__main__':
         cursor.execute(f'CREATE DATABASE {database} CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci')
         try:
             with fixture.tx() as cur:
+                cur.execute((ROOT / 'shared/direct_execution_schema.sql').read_text())
                 schema = (ROOT / 'shared/schema.sql').read_text()
                 cur.execute(next(sql for sql in schema.split(';') if 'CREATE TABLE IF NOT EXISTS accounts (' in sql))
                 for sql in (ROOT / 'shared/credit_schema.sql').read_text().split(';'):

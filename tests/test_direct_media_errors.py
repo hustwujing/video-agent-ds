@@ -122,6 +122,22 @@ class DirectMediaErrors(unittest.TestCase):
         self.assertEqual(cause['reason_status'], 'truncated')
         self.assertEqual(len(cause['reason']), 480)
 
+    def test_protocol_finding_survives_recovery_without_becoming_a_wire_error(self):
+        incident = capture({}, status=200, outcome='pending', phase='status',
+                           adapter_issue='task_identity_mismatch')
+        public, private = self.projections(incident)
+        self.assertEqual(private['adapter_issue'], 'task_identity_mismatch')
+        self.assertEqual(private['cause_evidence'], 'absent')
+        self.assertEqual(public['side_effect_state'], 'accepted')
+        self.assertNotIn('task_identity_mismatch', str(public))
+        for value in ('VendorCode', 'https://private.invalid', [], False):
+            with self.assertRaises(ValueError):
+                errors.restore(dict(private, adapter_issue=value), SCOPE)
+        with self.assertRaises(ValueError):
+            errors.restore(dict(private, http_status=None, transport_issue='timeout'), SCOPE)
+        del private['adapter_issue']
+        self.assertIsNone(errors.restore(private, SCOPE).adapter_issue)
+
     def test_mismatched_scope_cannot_read_or_replay(self):
         err = capture({'code': 'InvalidParameter'})
         for key in fields(SCOPE):

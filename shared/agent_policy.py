@@ -12,6 +12,7 @@ from . import agent_builtin_profiles
 
 ROLES = ('script_writer', 'storyboard', 'video_analysis', 'image', 'video')
 PROMPT_ROLES = frozenset(('script_writer', 'storyboard', 'video_analysis'))
+PROVIDER_PATTERN = re.compile(r'[a-z][a-z0-9_-]{0,47}')
 MODEL_PATTERN = re.compile(r'[A-Za-z0-9_.:/-]{1,120}')
 ID_PATTERN = re.compile(r'[0-9a-f]{32}')
 DEFAULT_MODELS = {
@@ -38,6 +39,13 @@ def model_name(model):
     if not isinstance(model, str) or not MODEL_PATTERN.fullmatch(model):
         raise rejected('agent_model_invalid', '模型名称格式无效')
     return model
+
+
+def provider_name(role, model, provider):
+    if (role not in ('image', 'video') or not model or type(provider) is not str
+            or not PROVIDER_PATTERN.fullmatch(provider)):
+        raise rejected('agent_provider_invalid', '请同时选择可用的生成模型和供应商')
+    return provider
 
 
 def identifier(ident):
@@ -176,6 +184,8 @@ def effective(role, policy, selection=None, profile=None):
                          'selection_revision': selection.get('revision', 0),
                          'profile': chosen_profile, 'profile_name': profile_name,
                          'prompt_ref': prompt_ref})
+    if value('CONVERSATION_MODEL_OVERRIDES_ENABLED') and selection.get('provider') is not None:
+        snapshot['provider'] = provider_name(role, selection.get('model'), selection['provider'])
     raw = json.dumps(snapshot, ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False)
     snapshot['settings_hash'] = hashlib.sha256(raw.encode()).hexdigest()
     return snapshot

@@ -24,6 +24,9 @@ class GenerationDomainBudget(unittest.TestCase):
             flow = entry.Canary('video_repair', self.output, max_credits=limit)
             flow.case = {'cid': 'owned-cid', 'tid': 'original-turn', 'lease': 'original-lease'}
             flow.report['run_id'] = 'original-run'
+            flow.repair = Mock()
+            profile = dict(model='sed2',provider='ark',price_version='test')
+            flow.report['profiles'] = [dict(profile,domain='video',targets=['original-shot'])]
             flow.save()
             @contextmanager
             def workspace():
@@ -33,20 +36,26 @@ class GenerationDomainBudget(unittest.TestCase):
             def approval(rid, args):
                 self.assertTrue(json.loads(self.output.read_text())['credit_budget']['blocked'])
                 calls['approvals'].append((rid, args))
+                price = next(price_iter)
+                item = dict(id='original-shot',credits=price,mode='text_to_video',resolution='480p',
+                            aspect_ratio='16:9', duration_sec=4, enable_audio=False)
                 return {'approval_id': 'approval-' + str(len(calls['approvals'])),
-                        'quote': {'domain': 'video', 'estimated_credits': next(price_iter)}}
+                        'quote': dict(profile,domain='video',estimated_credits=price,items=[item],
+                                      direct=True,phase=args['phase'])}
             context = Mock(); context.approval.side_effect = approval
             stack.enter_context(patch.object(entry, 'Tools', return_value=context))
             stack.enter_context(patch.object(entry, 'run_cli', return_value={}))
             stack.enter_context(patch.object(entry, 'read_state', return_value={}))
             stack.enter_context(patch.object(entry, 'confirm_fixture_script'))
             cur = Mock()
-            cur.fetchone.return_value = {'scope': {}, 'status': 'pending'}
+            cur.fetchone.return_value = {'scope': dict(direct_batch={},domain='video',shot_ids=['original-shot']),
+                                          'status': 'pending'}
+            cur.rowcount = 1
             def execute(sql, params):
                 saved = json.loads(self.output.read_text())
                 attempt = saved['jobs'][-1]
                 self.assertEqual(attempt['approval_id'], 'approval-' + str(len(calls['approvals'])))
-                self.assertEqual(attempt['reserved_credits'], attempt['quote']['estimated_credits'])
+                self.assertEqual(entry.credit_units(attempt['reserved_credits']), entry.credit_units(attempt['quote']['estimated_credits']))
                 self.assertTrue(saved['credit_budget']['blocked'])
                 calls['sql'].append(sql)
             cur.execute.side_effect = execute
@@ -116,6 +125,14 @@ class GenerationDomainBudget(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, 'remaining'):self.generate(flow)
             self.assertEqual(sender.call_count, 2)
             self.assertEqual(self.output.stat().st_mode & 0o777, 0o600)
+
+    def test_direct_decimal_prices_reserve_exact_units(self):
+        with self.flow(10, ['0.0001', '9.9999']) as (flow, calls, sender, _):
+            self.generate(flow)
+            self.assertEqual(flow.remaining_credits(), '9.9999')
+            self.generate(flow, 'repair')
+            self.assertEqual(flow.report['credit_budget']['reserved_credits'], 10)
+            self.assertEqual(sender.call_count, 2)
 
     def test_unknown_submit_keeps_reservation_and_original_identity_without_retry(self):
         with self.flow(10, [4]) as (flow, calls, sender, _):
@@ -247,6 +264,7 @@ class GenerationDomainBudget(unittest.TestCase):
             flow = Mock(); flow.remaining_credits.side_effect = [10, 6]
             with self.subTest(name=name), patch.object(entry.sys, 'argv',
                     ['entry', '--case', name, '--output', str(self.output), '--max-credits', '10']), \
+                    patch('generation_domain_direct.unsupported_goal', return_value=None), \
                     patch.object(entry, 'require_enabled'), patch.object(entry, 'Canary', return_value=flow) as constructor:
                 entry.main()
             constructor.assert_called_once_with(name, self.output, max_credits=10)

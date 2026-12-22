@@ -73,6 +73,7 @@ class Sale:
         direct_references.verify(cur,batch.owner_id,batch.conversation_id,self.references())
         selected = agent_settings.resolve(cur, parent, batch.domain)
         if (selected != frozen.get('generation_settings') or selected['model'] != batch.route.model
+                or selected.get('provider', batch.route.provider) != batch.route.provider
                 or selected['selection_revision'] != batch.selection_revision):
             raise _changed()
         terms = credit_ledger._terms(batch.owner_id, batch.items)
@@ -89,14 +90,19 @@ class Sale:
             raise _changed()
         # The encoded JSON size and MySQL binary JSON size can differ. Every
         # admitted order must fit the recovery reads even at the largest setting.
-        cur.execute("""SELECT JSON_STORAGE_SIZE(j.payload) AS job_bytes,
-                              JSON_STORAGE_SIZE(a.scope) AS approval_bytes
-                       FROM media_jobs j JOIN approvals a ON a.consumed_job_id=j.id
-                       WHERE j.id=%s AND a.id=%s AND j.is_deleted=0 AND a.is_deleted=0""",
-                    (job_id, approval))
-        sizes = cur.fetchone()
-        if (not sizes or sizes['job_bytes'] > OPTIONS['GENERATION_INPUT_MAX_BYTES'][2]
-                or sizes['approval_bytes'] > OPTIONS['GENERATION_SCOPE_MAX_BYTES'][2]):
+        cur.execute("""SELECT JSON_STORAGE_SIZE(payload) AS job_bytes
+                       FROM media_jobs WHERE id=%s AND conversation_id=%s AND owner_id=%s
+                       AND is_deleted=0""", (job_id, parent['id'], parent['owner_id']))
+        job = cur.fetchone()
+        cur.execute("""SELECT JSON_STORAGE_SIZE(scope) AS approval_bytes FROM approvals
+                       WHERE id=%s AND conversation_id=%s AND consumed_job_id=%s
+                       AND is_deleted=0""", (approval, parent['id'], job_id))
+        consumed = cur.fetchone()
+        if (not job or not consumed or type(job['job_bytes']) is not int
+                or type(consumed['approval_bytes']) is not int):
+            raise _changed()
+        if (job['job_bytes'] > OPTIONS['GENERATION_INPUT_MAX_BYTES'][2]
+                or consumed['approval_bytes'] > OPTIONS['GENERATION_SCOPE_MAX_BYTES'][2]):
             raise ValueError('生成输入过大，请减少本批目标数')
         key = 'direct.' + approval
         receipt = credit_ledger.freeze(cur, parent['owner_id'], key, approval_id=approval, job_id=job_id,

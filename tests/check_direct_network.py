@@ -9,6 +9,7 @@ from dataclasses import replace
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
+import logging
 import multiprocessing
 import os
 from pathlib import Path
@@ -23,11 +24,12 @@ import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
+from scripts.real_machine_hooks import DirectToolEvidence
 import check_direct_generation as fixture
 import check_credit_ledger
 from check_direct_execution import tx, isolated_schema, expire
 from direct_generation import advance
-from shared import db, direct_execution as host, direct_order, media
+from shared import telemetry, db, direct_execution as host, direct_order, media
 from shared.direct_media import Result
 from shared.direct_media_http import HTTPS
 from shared.media_reconciliation import CANDIDATE_POLICIES, direct_reader
@@ -74,6 +76,7 @@ class _Relay(_Endpoint):
                 upstream.request('POST', self.path, body=data)
                 with upstream.getresponse() as response:
                     relay.receipt = json.loads(response.read(512))
+        relay.delivered.value = len(relay.posts)
         relay.ready.set()
         if relay.stall:
             # Hold the acknowledgement until the client deadline or SIGKILL.
@@ -112,7 +115,27 @@ def claim():
         return media.claim('generation', admission=False)
 
 
-def worker(database, e, plan, directory, port, recovering, seconds):
+def worker(database, e, plan, directory, port, recovering, seconds, scope, delivered, log_path):
+    # Keep the original structured events and add the controlled relay boundary
+    # at the time of failure. The runner independently collects stderr.
+    def correlate(record):
+        data = json.loads(record.getMessage())
+        if data['event'] in ('media.transport_failed', 'media.provider.error'):
+            if data['event'] == 'media.transport_failed':
+                data.setdefault('error_code', data['error_type'])
+            data.update(injection_point=scope['case'], submit_count=delivered.value)
+            data.setdefault('error_phase', 'submission')
+            data.setdefault('reason', data['error_code'])
+        record.msg = telemetry.packed({**scope, **data})
+        return True
+
+    telemetry.configure()
+    telemetry.log.addFilter(correlate)
+    telemetry.log.addHandler(logging.FileHandler(log_path, mode='x'))
+    run_worker(database, e, plan, directory, port, recovering, seconds)
+
+
+def run_worker(database, e, plan, directory, port, recovering, seconds):
     if not re.fullmatch('xiaobai_claim_check_credits_[a-f0-9]{16}', database):
         raise RuntimeError('isolated MySQL required')
     check_credit_ledger.DATABASE = database
@@ -159,7 +182,8 @@ class Loss(unittest.TestCase):
     def start(self, e, plan, relay, *, recovering=False, seconds=6):
         child = multiprocessing.get_context('spawn').Process(
             target=worker, args=(check_credit_ledger.DATABASE, e, plan, self.root, relay.server_port,
-                                 recovering, seconds))
+                                 recovering, seconds, relay.scope, relay.delivered,
+                                 self.root / (e.job_id + str(recovering))))
         child.start()
 
         def cleanup():
@@ -188,16 +212,27 @@ class Loss(unittest.TestCase):
                            VALUES(%s,'generation',%s,'leased',NOW(6),%s,NOW(6)+INTERVAL 1 MINUTE)""",
                         (e.job_id, e.owner_id, e.lease))
 
+        trace = self.enterContext(DirectToolEvidence(
+            self._testMethodName, dict(execution_id=uuid4().hex, job_id=e.job_id)))
+
+        def launch(recovering):
+            return trace.call('direct.recover' if recovering else 'direct.submit',
+                lambda: self.start(e, plan, relay, recovering=recovering,
+                                   seconds=6 if recovering else (10 if kill else 1.5)),
+                lambda child: dict(result_category='spawned', resource_count=int(child.pid is not None)))
+
         def audit():
             with tx() as cur:
                 return direct_order.audit_item(cur, e.owner_id, e.order_key, e.target)
 
         with endpoint(_Provider) as vendor, endpoint(_Relay, self.tls) as relay:
+            relay.scope = dict(case=self._testMethodName, **trace.identities)
+            relay.delivered = multiprocessing.get_context('spawn').Value('i', 0)
             vendor.identity = uuid4().hex
             relay.origin = vendor.server_address
             relay.forward = forward
             relay.stall = kill or forward
-            first = self.start(e, plan, relay, seconds=10 if kill else 1.5)
+            first = launch(False)
             self.assertTrue(relay.ready.wait(timeout=6))
             before = audit()
             self.assertEqual(before['credits']['frozen_units'], 3_000_000)
@@ -214,12 +249,22 @@ class Loss(unittest.TestCase):
             with tx() as cur:
                 cur.execute('UPDATE media_jobs SET lease_until=NOW(6) WHERE id=%s', (e.job_id,))
                 cur.execute('UPDATE media_job_queue SET lease_until=NOW(6) WHERE job_id=%s', (e.job_id,))
-            second = self.start(e, plan, relay, recovering=True)
+            second = launch(True)
             second.join(timeout=8)
             self.assertEqual(second.exitcode, 0)
+            for recovering in (False, True):
+                path = self.root / (e.job_id + str(recovering))
+                self.assertLess(path.stat().st_size, 256 * 1024)
+                for line in path.read_bytes().splitlines(keepends=True):
+                    trace.collector.feed('process_output', line)
             self.assertIsNone(claim())
-            self.assertEqual(len(relay.posts), 1)
-            self.assertEqual(vendor.posts, relay.posts if forward else [])
+
+            def submissions():
+                self.assertEqual(len(relay.posts), 1)
+                self.assertEqual(vendor.posts, relay.posts if forward else [])
+                return dict(submit_count=len(relay.posts), matched_count=len(vendor.posts))
+
+            trace.assertion('no_duplicate_side_effects', submissions)
             state = 'unknown'
             expected = dict(before['credits'], stage='provider_unconfirmed',
                             stage_message='生成结果尚未确认，请勿重复提交')
@@ -228,8 +273,13 @@ class Loss(unittest.TestCase):
                 cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND ref_type='job' "
                             "AND ref_id=%s AND kind='job.progress' AND is_deleted=0 ORDER BY seq LIMIT 3",
                             (e.conversation_id, e.job_id))
-                self.assertEqual([db.decode(event['payload'])['stage'] for event in cur.fetchall()],
-                                 ['provider_submitting', 'provider_unconfirmed'])
+                stages = [db.decode(event['payload'])['stage'] for event in cur.fetchall()]
+
+            def transitions():
+                self.assertEqual(stages, ['provider_submitting', 'provider_unconfirmed'])
+                return dict(matched_count=len(stages))
+
+            trace.assertion('dedicated_tools_first', transitions)
             with self.assertRaises(db.LeaseLost), tx() as cur:
                 host.settle(cur, e, evidence='stale')
             with tx() as cur:
@@ -267,9 +317,16 @@ class Loss(unittest.TestCase):
             self.assertEqual(after['credits']['net_units'], 0)
             self.assertEqual(after['credits']['released_units'], 3_000_000)
             self.assertEqual(after['credits']['bearer'], 'platform')
-            with tx() as cur:
-                self.assertEqual(fixture.ledger.balance(cur, e.owner_id)['available_units'], 4_000_000)
-                self.assertFalse(host.settle(cur, next_e, evidence='expired').posted)
+
+            def identity():
+                self.assertEqual(next_e.job_id, e.job_id)
+                self.assertNotEqual(next_e.lease, e.lease)
+                with tx() as cur:
+                    self.assertEqual(fixture.ledger.balance(cur, e.owner_id)['available_units'], 4_000_000)
+                    self.assertFalse(host.settle(cur, next_e, evidence='expired').posted)
+                return dict(result_count=after['credits']['released_units'])
+
+            trace.assertion('original_identity_preserved', identity)
             print(f'PASS kill={kill} gateway={len(relay.posts)} provider={len(vendor.posts)} '
                   f'recovered={state} user=0 released=300 cost={after["platform_cost"]}', flush=True)
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import shutil
 import sys
 import unittest
@@ -13,18 +12,14 @@ if str(EXP_ROOT) not in sys.path:
     sys.path.insert(0, str(EXP_ROOT))
 
 from core.catalog import LocalCatalogProvider
-from core.executor import run_generation
 from core.loader import TEMPLATES_ROOT
-from core.media_ops import _safe_remote_asset_name, sha256_file
-from core.orchestrator import authorize_run_generation
+from core.media_ops import sha256_file
 from core.orchestrator import init_run_plan, patch_run_stage, run_dir_of
 from core.uploads import delete_upload, register_upload_file
-from mock_upload import mock_asset_upload
 
 
 class TestV2PolicyAndUploads(unittest.TestCase):
     def setUp(self) -> None:
-        self.enterContext(mock_asset_upload())
         self.created_runs: list[str] = []
         self.created_uploads: list[str] = []
 
@@ -89,7 +84,7 @@ class TestV2PolicyAndUploads(unittest.TestCase):
         self.assertEqual(visual_only["asset_readiness"], "ready")
         self.assertFalse(visual_only["supports_dub_reshoot"])
 
-    def test_executor_enforces_live_constraints_node_reuse_and_image_alias(self) -> None:
+    def test_repair_never_truncates_images_or_replaces_an_active_task(self) -> None:
         rid = "test_v2_exec_constraints"
         self.created_runs.append(rid)
         st = init_run_plan(
@@ -98,42 +93,20 @@ class TestV2PolicyAndUploads(unittest.TestCase):
             slot_args={"Slot_B": "char_genshin_hutao"},
             run_id=rid,
         )
-        # Attach 55 fake ref images + 1 fake audio on primary (paiwo-v7 ref2v) to test live clamping (<=30) & node reuse
+        from shared import direct_story
         s07 = next(s for s in st["video_shots"] if s["shot_id"] == "shot_07")
-        s07["prefer_route"] = "primary"
-        s07["uploaded_clip_url"] = "https://cdn.example/clip07.mp4"
-        s07["ref_images"] = [{"uploaded_url": f"https://cdn.example/img{i}.png"} for i in range(55)]
-        s07["ref_audios"] = [{"uploaded_url": "https://cdn.example/aud1.wav"}]
-        s07["node_id"] = "998877"
-        from core.orchestrator import save_run_state
-        save_run_state(st)
-
-        captured_cmds: list[list[str]] = []
-        captured_params: list[dict] = []
-
-        def fake_runner(cmd: list[str]) -> dict:
-            captured_cmds.append(cmd)
-            if "--params-json" in cmd:
-                pf = cmd[cmd.index("--params-json") + 1]
-                captured_params.append(json.loads(Path(pf).read_text(encoding="utf-8")))
-            return {
-                "ok": True,
-                "data": {"task_id": "t_paiwo-v7_ok", "node_id": "998877", "result_urls": []},
-            }
-
-        authorize_run_generation(rid, "repair", ["shot_07"])
-        res = run_generation(rid, phase="repair", shot_ids=["shot_07"], confirmed=True, dry_run=False, runner=fake_runner)
-        self.assertTrue(res["ok"])
-        # Must reuse existing node_id via --node 998877 on qc_repair
-        self.assertIn("--node", captured_cmds[0])
-        self.assertEqual(captured_cmds[0][captured_cmds[0].index("--node") + 1], "998877")
-        self.assertEqual(captured_cmds[0][captured_cmds[0].index("--model") + 1], "paiwo-v7")
-        # paiwo-v7 ref2v clamps ref_images to <=30, uses lowercase 720p, supports audio_urls, and omits prompt_extend!
-        self.assertEqual(len(captured_params[0]["ref_images"]), 30)
-        self.assertEqual(captured_params[0]["resolution"], "720p")
+        s07.update(status="pending_repair", ref_images=[{"asset_id": f"{i:032x}"} for i in range(55)],
+                   ref_audios=[{"asset_id": "a"*32}])
+        self.assertEqual(direct_story.select(st, "repair", ["shot_07"]), ("video", ("shot_07",)))
+        with self.assertRaises(ValueError):
+            direct_story._inputs(s07, "video")
+        self.assertEqual(len(s07["ref_images"]), 55)
+        self.assertEqual(s07["ref_audios"], [{"asset_id": "a"*32}])
         self.assertEqual(st["budget"]["resolution"], "720p")
-        self.assertEqual(captured_params[0]["audio_urls"], ["https://cdn.example/aud1.wav"])
-        self.assertNotIn("prompt_extend", captured_params[0])
+        s07["active_task_id"] = "existing"
+        with self.assertRaises(ValueError):
+            direct_story.select(st, "repair", ["shot_07"])
+        self.assertEqual(s07["active_task_id"], "existing")
 
     def test_user_upload_slot_binding_and_free_create(self) -> None:
         sample_img = TEMPLATES_ROOT / "characters" / "char_naiwa" / "views" / "front.png"
@@ -200,8 +173,9 @@ class TestV2PolicyAndUploads(unittest.TestCase):
         # Disk name is short deterministic upl_<10hex>.png, display name capped <= 48 chars
         self.assertLessEqual(len(Path(up1["local_path"]).name), 24)
         self.assertLessEqual(len(up1["filename"]), 52)
-        remote_name = _safe_remote_asset_name(Path(up1["local_path"]), sha256_file(Path(up1["local_path"])))
-        self.assertLessEqual(len(remote_name), 64)
+        digest = sha256_file(Path(up1["local_path"]))
+        self.assertEqual(up1["sha256"], digest)
+        self.assertEqual(Path(up1["local_path"]).name, f"upl_{digest[:10]}.png")
 
         # Re-uploading same file renamed to 艾拉莉亚.png MUST update display filename
         up2 = register_upload_file(sample_img, filename="艾拉莉亚.png", role_tag="角色参考图")

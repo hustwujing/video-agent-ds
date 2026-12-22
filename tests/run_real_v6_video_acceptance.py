@@ -11,8 +11,8 @@ import os
 from pathlib import Path
 import tempfile
 
-from v6_video_acceptance import (SELECTORS, VideoAudit, MediaPoolProof, continuation_binding, digest,
-                                frozen_parameters, media_file, original_receipt, require, MAX_MEDIA_BYTES)
+from v6_video_acceptance import (SELECTORS, VideoAudit, MediaPoolProof, digest,
+                                media_file, require, MAX_MEDIA_BYTES)
 
 
 def load_journal(path):
@@ -113,46 +113,40 @@ def pending_child(saved, state, parent_shot, *, repair=False):
     return targets[1]
 
 
-def require_original_lookup(reply, task_id, *, diagnostic=None):
-    from shared import provider
-    from core.executor import _extract_result_url
-    data, returned_id = provider.task_data(reply)
-    task = data.get('task') if isinstance(data.get('task'), dict) else data
-    status = str(task.get('status') or '').lower()
-    matched = returned_id == task_id
-    known = provider.SUCCESS | provider.TERMINAL_ERROR | {'pending', 'queued', 'running', 'processing', 'creating'}
-    safe_status = status if status in known else 'missing_or_unrecognized'
-    ok = reply.get('ok') if type(reply.get('ok')) is bool else None
-    if diagnostic is not None:
-        diagnostic.update(ok=ok, status=safe_status, task_match=matched)
-    if not (ok is True and matched and status in provider.SUCCESS):
-        raise ObservationValidationError('original_provider_not_positively_completed',
-                                         {'ok': ok, 'status': safe_status, 'task_match': matched},
-                                         f'Original supplier task is not positively completed: ok={ok}, status={safe_status}, task_match={matched}')
-    url = _extract_result_url(data)
-    require(url, 'Original supplier lookup has no media URL')
-    return url
+class UnavailableProfile(ValueError):
+    pass
 
 
-def save_lookup_receipt(output, attempt, reply):
-    """Private original response; never expose prompts/URLs through public diagnostics."""
-    import uuid
-    import hashlib
-    raw = (json.dumps(reply, ensure_ascii=False, separators=(',', ':')) + '\n').encode()
-    require(len(raw) <= 512 * 1024, 'Original supplier lookup receipt exceeds 512 KiB')
-    directory = output.with_suffix('.provider-receipts')
-    directory.mkdir(mode=0o700, exist_ok=True)
-    require(not directory.is_symlink(), 'Original supplier receipt directory must not be a symlink')
-    path = directory / (uuid.uuid4().hex + '.json')
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, 'wb') as stream:
-        stream.write(raw); stream.flush(); os.fsync(stream.fileno())
-    directory_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+def direct_preflight(case):
+    """Qualify the whole original workflow before creating even its first fixture."""
+    from shared import direct_channel, direct_story
+    from shared.direct_media import MediaIntent
+    from shared.errors import OperationError
+
+    offer = direct_channel.current().resolve('video', 'sed2')
+    seconds = 45 if case == 'duration45' else 5
     try:
-        os.fsync(directory_fd)
-    finally:
-        os.close(directory_fd)
-    attempt['lookup_receipt'] = {'path': str(path), 'sha256': hashlib.sha256(raw).hexdigest(), 'bytes': len(raw)}
+        if case == 'continuation':
+            direct_story._inputs({'continue_from_shot': 'shot_01'}, 'video')
+        offer.policy_for(MediaIntent('text_to_video', '固定机位拍摄窗边的花瓶', '480p', '16:9',
+                                     duration_sec=seconds, enable_audio=False))
+    except (ValueError, OperationError) as error:
+        reason = '45 秒单片' if case == 'duration45' else '5 秒原片及尾帧接续'
+        raise UnavailableProfile(f'当前直连未开放{reason}，未创建账号、冻结积分或提交生成。原付费目标未验证。') from error
+
+
+def original_direct_receipt(attempt, rows):
+    from shared import direct_execution
+    targets = attempt.get('selected')
+    require(isinstance(targets, list) and len(targets) == 1 and attempt.get('domain') == 'video',
+            'One original video target is required')
+    key = direct_execution.request_key(attempt['job_id'], targets[0])
+    matched = len(rows) == 1 and rows[0].get('request_key') == key
+    if not matched or rows[0].get('state') != 'completed' or not rows[0].get('task_id'):
+        raise ObservationValidationError('original_provider_not_positively_completed',
+                                         {'request_match': matched, 'receipt_count': len(rows)},
+                                         'Missing or unconfirmed original direct video receipt')
+    return rows[0]
 
 
 @contextmanager
@@ -371,103 +365,37 @@ def workflow_class():
             return row
 
         def verify_original(self, attempt):
-            from shared import provider, external_reconciliation
-            from shared.video_continuation import selected_take
-            from shared.transfers import download
-            jid, sid = attempt['job_id'], attempt['selected'][0]
-            if getattr(self, 'observation_only', False):
+            from generation_domain_direct import originals, verify_takes
+            observed = getattr(self, 'observation_only', False)
+            if observed:
                 self.report['observation']['stage'] = 'original_identity_read'
-            require(len(attempt['selected']) == 1, 'One target per supplier request is required')
             with db.connect() as connection, connection.cursor() as cur:
+                cur.execute('START TRANSACTION READ ONLY')
                 cur.execute('SELECT username FROM accounts WHERE id=%s AND is_deleted=0', (self.case['uid'],))
                 account = cur.fetchone()
                 require(account and account['username'] == 'real-material-' + self.case['uid'][:12],
                         'Only original artificial test accounts may be observed')
-                cur.execute('SELECT owner_id,conversation_id,run_id,status FROM media_jobs WHERE id=%s', (jid,))
-                job = cur.fetchone()
-                require(job and job['owner_id'] == self.case['uid'] and job['conversation_id'] == self.case['cid']
-                        and job['run_id'] == self.report['run_id'] and job['status'] == 'completed', 'Original media job is not owned/completed')
-                cur.execute('SELECT job_id,conversation_id,media_kind,item_id,request_key,state,task_id,project_id,receipt '
-                            'FROM provider_attempts FORCE INDEX(uk_provider_request) WHERE job_id=%s ORDER BY request_key LIMIT 3', (jid,))
-                rows = cur.fetchall()
-            with self.workspace() as (root, manifest):
-                def original_file(path):
-                    path = Path(path)
-                    require(path.resolve().is_relative_to(root.resolve()), 'Artifact escapes original workspace')
-                    key = path.relative_to(root).as_posix()
-                    ref = manifest.get(key)
-                    require(ref and 0 < ref['size'] <= MAX_MEDIA_BYTES, 'Original immutable object reference missing or oversized')
-                    path.parent.mkdir(parents=True, exist_ok=True)
-                    self.store.get(ref, path)
-                    require(digest(path) == ref['sha256'], 'Original immutable object digest differs')
-                    return path
-                state = read_state(root, self.report['run_id'])
-                if getattr(self, 'observation_only', False):
-                    self.report['observation']['stage'] = 'original_artifact_verification'
-                shot = next(row for row in state['video_shots'] if row['shot_id'] == sid)
-                take = original_video_take(shot)
-                key = provider.request_key(jid, 'video', sid, 'primary')
-                row = original_receipt(rows, job_id=jid, cid=self.case['cid'], shot_id=sid, request_key=key, take=take)
-                receipt = db.decode(row['receipt']) or {}
-                path = original_file(take['local_path'])
-                require(path.resolve().is_relative_to(root.resolve()), 'Original Take escapes owned workspace')
-                expected = 45 if self.name == 'duration45' else float(shot['duration_sec'])
-                artifact = media_file(path, expected)
-                # Compare original delivered supplier bytes, never a stitched/retimed assembly.
-                command = external_reconciliation.lookup_command(row)
-                require(command and command[-1] == row['task_id'], 'Original provider lookup identity unavailable')
-                if getattr(self, 'observation_only', False):
-                    self.report['observation'].update(stage='original_provider_query', task_id=row['task_id'])
-                    self.save()
-                reply = external_reconciliation.query(command)
-                save_lookup_receipt(self.output, attempt, reply)
-                if getattr(self, 'observation_only', False):
-                    self.report['observation']['stage'] = 'original_provider_receipt_verification'
-                self.save()
-                lookup_diagnostic = attempt.setdefault('lookup_observation', {})
-                result_url = require_original_lookup(reply, row['task_id'], diagnostic=lookup_diagnostic)
-                remote = root / 'verified-original-provider.mp4'
-                download(result_url, remote, MAX_MEDIA_BYTES)
-                require(digest(remote) == artifact['sha256'], 'Delivered Take differs from original supplier file')
-                params_path = root / 'runs' / self.report['run_id'] / 'params' / (sid + '_primary.json')
-                params_ref = manifest.get(params_path.relative_to(root).as_posix())
-                require(params_ref and 0 < params_ref['size'] <= 1024**2,
-                        'Original immutable supplier parameters missing or oversized')
-                params_path = original_file(params_path)
-                params = json.loads(params_path.read_text())
-                require(params.get('duration') == expected, 'Prepared supplier duration differs')
-                frozen = frozen_parameters(receipt, take, params, jid, key, sid)
-                attempt.update(provider_request_key=key, provider_task_id=row['task_id'], artifact=artifact,
-                               workspace_params={'sha256': digest(params_path), 'size': params_path.stat().st_size},
-                               wire_expected={'job_id': jid, 'request_key': key, 'task_id': row['task_id'],
-                                              'duration': expected, 'generate_type': params['generate_type'],
-                                              'ref_images': params.get('ref_images', []),
-                                              **frozen})
-                if shot.get('continue_from_shot'):
-                    parent = next(item for item in state['video_shots'] if item['shot_id'] == shot['continue_from_shot'])
-                    parent_take = selected_take(parent)
-                    binding = {**(shot.get('continuation_binding') or {}), **(take.get('continuation_binding') or {})}
-                    require(binding and receipt.get('continuation'), 'Original continuation evidence missing')
-                    require(binding.get('media_job_id') == receipt['continuation'].get('media_job_id') == jid
-                            and binding.get('source_shot_id') == shot['continue_from_shot'],
-                            'Continuation evidence is not bound to the exact original child job and parent shot')
-                    tail = original_file(root / 'runs' / self.report['run_id'] / binding['tail_path'])
-                    require(tail.resolve().is_relative_to(root.resolve()), 'Tail escapes owned workspace')
-                    attempt['continuation'] = continuation_binding(binding, receipt['continuation'], parent_take,
-                                                                   original_file(parent_take['local_path']), tail)
-                    from core.media_ops import extract_tail_frame, ensure_min_image_side
-                    extracted = root / 'independently-extracted-tail.png'
-                    extract_tail_frame(Path(parent_take['local_path']), extracted, tail_offset_sec=.08)
-                    recomputed = Path(ensure_min_image_side(extracted, root / 'independently-padded-tail.png', min_side=320)['dst'])
-                    require(digest(recomputed) == binding['tail_sha256'], 'Persisted tail is not the actual original parent tail')
-                    require(params.get('ref_images'), 'Supplier request lacks original tail reference')
-                    matched = 0
-                    for index, url in enumerate(params['ref_images']):
-                        require(index < 8, 'Too many provider image references')
-                        image = root / ('verified-provider-reference-' + str(index))
-                        download(url, image, 20 * 1024**2)
-                        matched += digest(image) == binding['tail_sha256']
-                    require(matched == 1, 'Actual supplier references must contain exactly the original tail bytes')
+                rows, assets = originals(cur, self.case, self.report['run_id'], attempt)
+                receipt = original_direct_receipt(attempt, rows)
+                connection.rollback()
+            if observed:
+                self.report['observation']['stage'] = 'original_artifact_verification'
+            attempt['provider_receipts'] = rows
+            with self.workspace() as (root, _):
+                history = self.report['jobs'] if attempt in self.report['jobs'] else [attempt]
+                verify_takes(read_state(root, self.report['run_id']), attempt, history)
+            asset, = assets
+            with tempfile.TemporaryDirectory(dir=DATA / 'tmp') as folder:
+                ref = db.decode(asset['object_ref'])
+                require(0 < ref['size'] <= MAX_MEDIA_BYTES, 'Original direct asset exceeds bound')
+                path = Path(folder) / 'original.mp4'
+                self.store.get(ref, path)
+                artifact = media_file(path, 45 if self.name == 'duration45' else 5)
+                require(artifact['sha256'] == receipt['delivery_digest'], 'Original delivery digest differs')
+                attempt['artifact'] = artifact
+            # A decoded parent alone is never evidence of a dependent child.
+            require(self.name != 'continuation' or attempt['selected'] == [self.report.get('parent_shot_id')],
+                    'Direct child reference binding cannot be certified')
             attempt['verified'] = True
             self.save()
 
@@ -502,12 +430,15 @@ def main():
             'stop_on_unknown': True, 'process_status': 'not_run'}))
         return
     require(args.output is not None, 'An explicit private invocation journal is required')
-    if args.action in {'start', 'observe'}:
-        require(bool(os.getenv('UPDREAM_API_KEY', '').strip()),
-                'Original media CLI credentials are missing: load UPDREAM_API_KEY from the actual media service environment; operator HOME credentials are not used')
     if args.action == 'start':
         from run_real_material_shoot import require_enabled
         require_enabled()
+        try:
+            direct_preflight(args.case)
+        except UnavailableProfile as error:
+            from generation_domain_direct import record_blocker
+            record_blocker(args.output, SELECTORS[args.case], dict(code='unavailable_video_profile',
+                                                                   reason=str(error), stage='video'))
         if args.max_credits is None:
             raw_budget = os.getenv('XIAOBAI_REAL_VIDEO_MAX_CREDITS', '')
             require(raw_budget.isdigit() and len(raw_budget) <= 12, 'Explicit total quote budget is missing or invalid')

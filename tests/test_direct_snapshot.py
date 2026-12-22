@@ -40,6 +40,26 @@ def rehash(snapshot):
 
 
 class Snapshot(unittest.TestCase):
+    def test_video_rejection_identity_preserved_in_authorized_snapshot(self):
+        original = plan('ark-video')
+        compiled = original.compile()
+        key = compiled.quote.video_policy_key
+        self.assertRegex(key, r'^[0-9a-f]{64}$')
+        alias = replace(original, revision=10, selection_revision=7,
+                        route=replace(original.route, ref=replace(original.route.ref, version='v2')))
+        for candidate in (original, alias):
+            quote = candidate.compile().quote
+            self.assertEqual(quote.video_policy_key, key)
+            snapshot = codec.encode([candidate])
+            _, recovered = codec.recover_one(snapshot, expected_quote_digest=compile_batch([candidate]).quote_digest,
+                                             target=candidate.target)
+            self.assertEqual(quote, recovered.quote)
+        self.assertNotEqual(alias.compile().quote.quote_digest, compiled.quote.quote_digest)
+        for changed in (replace(alias, target='other'), replace(alias, run_id='other'),
+                        replace(alias, intent=replace(alias.intent, prompt='Changed prompt'))):
+            self.assertNotEqual(changed.compile().quote.video_policy_key, key)
+        self.assertIsNone(plan().compile().quote.video_policy_key)
+
     def test_missing_unknown_fields_sensitive_content_and_oversize(self):
         first = plan()
         for prompt in ('https://private.invalid/image?k=123', 'Authorization: Bearer fake', 'api_key=example',

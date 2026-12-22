@@ -150,13 +150,19 @@ class TestOrchestratorV2(unittest.TestCase):
                 "bind_to_shots": [beat_01["shot_id"]],
             },
         )
-        st_2c = patch_run_stage(
-            st_2c["run_id"],
-            "design_outputs",
-            {"outputs": {"scene_rain_street": {"result_url": "https://cdn.example/kf1.png"}}},
-        )
+        # The author only binds an identity. Verified delivery later binds its local Take.
         kf_ref = next(r for r in st_2c["video_shots"][0]["ref_images"] if r.get("stage_ref") == "design:scene_rain_street")
-        self.assertEqual(kf_ref["uploaded_url"], "https://cdn.example/kf1.png")
+        self.assertFalse(kf_ref.get("local_path"))
+        self.assertIn("scene_rain_street", st_2c["video_shots"][0]["depends_on_design_ids"])
+        from direct_fixtures import fixture, state, update
+        sample = state()
+        sample["design_image_stage"][0]["design_id"] = "scene_rain_street"
+        sample["video_shots"][0]["ref_images"] = [dict(kf_ref)]
+        job, assets = fixture(sample)
+        completed, files = update(sample, job, assets)
+        bound = completed["video_shots"][0]["ref_images"][0]
+        self.assertEqual(bound["local_path"], completed["design_image_stage"][0]["local_path"])
+        self.assertEqual(list(files.values()), [assets["scene_rain_street"]["object_ref"]])
 
         # Class 3 sets 4-direction metadata cleanly and surfaces missing local scene views without leaking pending_upload://
         st_3 = self._init(blueprint_id="bp_dafeiyu_pet_comedy", variant_id="short_2scene")

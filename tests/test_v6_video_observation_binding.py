@@ -161,8 +161,7 @@ class ObservationMaterialBinding(unittest.TestCase):
                 raise RuntimeError('https://private.invalid/?token=do-not-persist')
         argv = ['entry', 'observe', '--case', 'continuation', '--output', str(original),
                 '--observation-output', str(output)]
-        with patch.dict(os.environ, {'UPDREAM_API_KEY': 'offline-contract-placeholder'}), \
-                patch.object(entry, 'workflow_class', return_value=Flow), patch.object(sys, 'argv', argv):
+        with patch.object(entry, 'workflow_class', return_value=Flow), patch.object(sys, 'argv', argv):
             with self.assertRaises(RuntimeError):entry.main()
         observed = json.loads(output.read_text())
         self.assertEqual(original.read_bytes(), before)
@@ -176,43 +175,39 @@ class ObservationMaterialBinding(unittest.TestCase):
         self.assertNotIn('private.invalid', output.read_text())
         self.assertEqual(observed['observation']['new_submissions'], 0)
 
-    def test_original_lookup_failure_persists_safe_actual_fields_without_response_text(self):
-        from run_real_v6_video_acceptance import require_original_lookup, ObservationValidationError
-        diagnostic = {}
-        reply = {'ok': True, 'data': {'task_id': 'different', 'status': 'processing',
-                                     'private_text': 'never persist this response body'}}
-        with patch.object(sys, 'path', [str(Path(__file__).resolve().parents[1] / 'experiments/video-agent'), *sys.path]), \
-                self.assertRaises(ObservationValidationError) as raised:
-            require_original_lookup(reply, 'original-task', diagnostic=diagnostic)
-        self.assertEqual(diagnostic, {'ok': True, 'status': 'processing', 'task_match': False})
-        self.assertEqual(raised.exception.data, diagnostic)
-        self.assertEqual(raised.exception.reason, 'original_provider_not_positively_completed')
-        self.assertNotIn('private_text', json.dumps(diagnostic))
+    def test_original_direct_failure_never_persists_arbitrary_response(self):
+        from run_real_v6_video_acceptance import original_direct_receipt, ObservationValidationError
+        attempt = dict(job_id='job', domain='video', selected=['one'])
+        with self.assertRaises(ObservationValidationError) as raised:
+            original_direct_receipt(attempt, [dict(request_key='other', private_text='never persist')])
+        self.assertEqual(raised.exception.data, dict(request_match=False, receipt_count=1))
 
 
 class VideoCredentialPreflight(unittest.TestCase):
-    def test_missing_credentials_reject_start_and_observe_before_any_journal_or_fixture(self):
+    def test_unsupported_profiles_record_no_submission_before_fixture(self):
         import run_real_v6_video_acceptance as entry
-        with tempfile.TemporaryDirectory(dir=DATA / 'tmp') as folder:
+        from test_direct_offers import make_offers
+        from shared import direct_channel
+        with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
-            for action in ('start', 'observe'):
-                for credential in (None, '', ' \t\n'):
-                    with self.subTest(action=action, credential_state='absent' if credential is None else 'blank'), \
-                            patch.dict(os.environ), patch.object(entry, 'workflow_class') as workflow, \
-                            patch.object(entry, 'load_journal') as load, \
-                            patch.object(socket, 'create_connection', side_effect=AssertionError('No network')):
-                        if credential is None:os.environ.pop('UPDREAM_API_KEY', None)
-                        else:os.environ['UPDREAM_API_KEY'] = credential
-                        argv = ['entry', action, '--case', 'continuation', '--output', str(root / 'journal.json'),
-                                '--observation-output', str(root / 'observation.json')]
-                        with patch.object(sys, 'argv', argv), self.assertRaisesRegex(ValueError, 'Original media CLI credentials are missing'):
-                            entry.main()
-                        workflow.assert_not_called(); load.assert_not_called()
-                        self.assertEqual(list(root.iterdir()), [])
+            for name in ('duration45', 'continuation'):
+                journal = root / (name + '.json')
+                argv = ['entry', 'start', '--case', name, '--output', str(journal)]
+                with patch('run_real_material_shoot.require_enabled'), patch.object(sys, 'argv', argv), \
+                        patch.object(direct_channel, '_current', make_offers('ark-video')), \
+                        patch.object(entry, 'workflow_class') as workflow, self.assertRaises(SystemExit):
+                    entry.main()
+                workflow.assert_not_called()
+                result = json.loads(journal.read_text())
+                self.assertEqual(result['status'], 'not_run')
+                self.assertFalse(result['passed'])
+                self.assertEqual(result['supplier_requests'], 0)
+                self.assertEqual(result['frozen_units'], 0)
+                self.assertIn('未验证', result['blocker']['reason'])
 
     def test_plan_and_close_do_not_require_supplier_credentials(self):
         import run_real_v6_video_acceptance as entry
-        with patch.dict(os.environ, {'UPDREAM_API_KEY': ''}):
+        with patch.object(socket, 'create_connection', side_effect=AssertionError('No network')):
             output = io.StringIO()
             with patch.object(sys, 'argv', ['entry', 'plan', '--case', 'duration45']), redirect_stdout(output):
                 entry.main()

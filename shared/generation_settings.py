@@ -6,6 +6,7 @@ import re
 
 from . import agent_policy, agent_settings, db, direct_channel
 from .generation_profiles import IMAGE, VIDEO
+from .errors import OperationError
 
 
 IMAGE_SETTINGS_VERSION = 1
@@ -35,6 +36,9 @@ def validate(settings):
 def validate_role(role, snapshot):
     fields = {'role', 'model', 'policy_revision', 'selection_revision', 'profile',
               'profile_name', 'prompt_ref', 'settings_hash'}
+    if type(snapshot) is dict and 'provider' in snapshot:
+        agent_policy.provider_name(role, snapshot.get('model'), snapshot['provider'])
+        fields.add('provider')
     if (role not in {'image', 'video'} or not isinstance(snapshot, dict) or set(snapshot) != fields
             or snapshot['role'] != role or snapshot['profile'] is not None or snapshot['prompt_ref'] is not None
             or not isinstance(snapshot['model'], str)
@@ -52,22 +56,76 @@ def resolve(cur, parent):
     return validate({role: agent_settings.resolve(cur, parent, role) for role in ('image', 'video')})
 
 
+def _sample_bounds(model, samples):
+    from .media_capabilities import CANDIDATE_PROMPT_LIMIT
+    seconds = [s['duration_sec'] for s in samples]
+    return dict(model=model, min_sec=min(seconds), max_sec=max(seconds),
+                max_prompt_length=CANDIDATE_PROMPT_LIMIT,
+                aspect_ratios=list(dict.fromkeys(s['aspect_ratio'] for s in samples)))
+
+
 def video_capabilities(snapshot):
     snapshot = validate_role('video', snapshot)
     offers = direct_channel.current()
     if offers is not None:
-        from .media_capabilities import CANDIDATE_PROMPT_LIMIT
-        samples = offers.resolve('video', snapshot['model']).samples
-        seconds = [s['duration_sec'] for s in samples]
-        return dict(model=snapshot['model'], min_sec=min(seconds), max_sec=max(seconds),
-                    max_prompt_length=CANDIDATE_PROMPT_LIMIT,
-                    aspect_ratios=list(dict.fromkeys(s['aspect_ratio'] for s in samples)))
+        samples = offers.resolve('video', snapshot['model'], snapshot.get('provider')).samples
+        return _sample_bounds(snapshot['model'], samples)
+    return _profile_bounds(snapshot)
+
+
+def _profile_bounds(snapshot):
     spec = VIDEO[snapshot['model']]
     bounds = re.fullmatch(r'round_clamp_(\d+)_(\d+)', spec['duration_mode'])
     if not bounds:
         raise ValueError('所选视频模型缺少明确的镜头时长范围')
     return {'model':snapshot['model'], 'min_sec':int(bounds[1]), 'max_sec':int(bounds[2]),
             'max_prompt_length':spec['max_prompt_length'], 'aspect_ratios':list(spec['aspect_ratios'])}
+
+
+def video_plan_constraints(snapshot):
+    """Creative guidance only. A plan is never proof of availability or authorization."""
+    snapshot = validate_role('video', snapshot)
+    offers = direct_channel.current()
+    if offers is not None:
+        try:
+            offer = offers.resolve('video', snapshot['model'], snapshot.get('provider'))
+        except OperationError as error:
+            if error.failure.code != 'generation_route_unavailable':
+                raise
+        else:
+            samples = [{k: row[k] for k in ('mode', 'duration_sec', 'resolution', 'aspect_ratio',
+                        'enable_audio', 'reference_images', 'reference_audios', 'reference_videos')}
+                       for row in offer.samples]
+            return dict(_sample_bounds(snapshot['model'], samples), planning_only=False,
+                        samples=samples, settings_hash=snapshot['settings_hash'])
+    return dict(_profile_bounds(snapshot), planning_only=True, samples=[], settings_hash=snapshot['settings_hash'])
+
+
+def storyboard_durations(snapshot, constraints):
+    """Replay the original creative bounds in the child, without resolving current sales."""
+    snapshot = validate_role('video', snapshot)
+    profile = _profile_bounds(snapshot)
+    if constraints is not None and type(constraints) is not dict:
+        raise ValueError('分镜约束类型无效')
+    if constraints is None or 'planning_only' not in constraints:
+        # Legacy sessions were validated by the isolated compiler against the profile.
+        return profile['min_sec'], profile['max_sec'], None
+    if (constraints.get('model') != snapshot['model']
+            or constraints.get('settings_hash') != snapshot['settings_hash']
+            or type(constraints['planning_only']) is not bool or type(constraints.get('samples')) is not list):
+        raise ValueError('分镜约束与原视频设置不一致')
+    rows = constraints['samples']
+    if constraints['planning_only']:
+        if rows or any(constraints.get(k) != v for k, v in profile.items()):
+            raise ValueError('仅创作的分镜不能声明或变更可售组合')
+        return profile['min_sec'], profile['max_sec'], None
+    if not rows or any(type(row) is not dict or type(row.get('duration_sec')) is not int
+                       or not profile['min_sec'] <= row['duration_sec'] <= profile['max_sec'] for row in rows):
+        raise ValueError('分镜镜头时长与原计划不一致')
+    durations = frozenset(row['duration_sec'] for row in rows)
+    if (constraints.get('min_sec'), constraints.get('max_sec')) != (min(durations), max(durations)):
+        raise ValueError('分镜时长边界与原规格不一致')
+    return min(durations), max(durations), durations
 
 
 def allowed(cur, role, snapshot):
@@ -105,7 +163,7 @@ def video_options(snapshot, modes=()):
     offers = direct_channel.current()
     if offers is not None:
         model = validate_role('video', snapshot)['model']
-        samples = offers.resolve('video', model).samples
+        samples = offers.resolve('video', model, snapshot.get('provider')).samples
         aliases = {'文生视频': 'text_to_video', 't2v': 'text_to_video',
                    'i2v': 'image_to_video', 'ref2v': 'reference_to_video'}
         selected = {aliases.get(mode, mode) for mode in modes}

@@ -36,6 +36,7 @@ class BuiltinReference(BaseModel):
 class Selection(Write):
     expected_revision: int = Field(ge=0, lt=2147483647)
     model: str | None = Field(default=None, max_length=120)
+    provider: str | None = Field(default=None, min_length=1, max_length=48)
     profile: ProfileReference | BuiltinReference | None = None
 
 
@@ -131,16 +132,17 @@ def read_selection(cid: str, role: Role, uid: str = Depends(owner)):
         cur.execute('SELECT revision,model,profile FROM conversation_agent_settings '
             'WHERE conversation_id=%s AND role=%s AND owner_id=%s AND is_deleted=0', (cid, role, uid))
         selected = cur.fetchone() or {'revision': 0, 'model': None, 'profile': None}
-        selected['profile'] = db.decode(selected['profile'])
+        selected = settings.decode_selection(role, selected)
     # Keep obsolete selections visible for reset. Never rewrite global policy
     # with just the currently sellable subset when an administrator edits it.
     can_manage = uid in policy.admin_ids()
-    if role in ('image', 'video') and direct_channel.current() is not None:
+    if role in ('image', 'video') and (offers := direct_channel.current()) is not None:
         models = policy.checked_models(role, current['default_model'], current['allowed_models'])
         direct = media_catalog.available(role, models)
         if can_manage:
             current['managed_models'] = models
-        current['allowed_models'] = list(direct)
+        current['provider_options'] = {m: list(peers) for m in models if (peers := offers.providers(role, m))}
+        current['allowed_models'] = list(current['provider_options'])
         current['providers'] = {k: v.route.provider for k, v in direct.items()}
     return {'role': role, 'owner_id': uid, 'selection': selected, 'policy': public(current),
             'builtin_profiles': policy.agent_builtin_profiles.entries(role),

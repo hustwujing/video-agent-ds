@@ -90,7 +90,7 @@ class TemplateCleanCheckout(unittest.TestCase):
         path.write_text(json.dumps(content))
         result = self.run_validator()
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('model_adapter_policy.json 须为 v2', result.stdout)
+        self.assertIn('model_adapter_policy.json 须为 v3', result.stdout)
 
     def test_existing_local_packs_are_not_mistaken_for_clean_checkout(self):
         path = self.root / 'characters' / 'invalid'

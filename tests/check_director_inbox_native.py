@@ -94,7 +94,8 @@ class NativeInbox(unittest.TestCase):
             server = ThreadingHTTPServer(('127.0.0.1', 0), Stub)
             threading.Thread(target=server.serve_forever, daemon=True).start()
             with protocol_only_ledger(), patch.dict(os.environ, {'DEEPSEEK_API_KEY': 'local-stub-only',
-                    'DEEPSEEK_BASE_URL': f'http://127.0.0.1:{server.server_port}'}):
+                    'DEEPSEEK_BASE_URL': f'http://127.0.0.1:{server.server_port}',
+                    'XIAOBAI_DSH_MODEL': 'deepseek-chat', 'XIAOBAI_LIBRARY_SYNC_ENABLED': '0'}):
                 pool = Pool(root, str(root / 'unused.sock'))
                 runtime = pool.turn({'session_id': 'native-inbox'})
                 try:

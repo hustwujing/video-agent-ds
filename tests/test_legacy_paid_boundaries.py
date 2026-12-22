@@ -170,14 +170,8 @@ class LegacyPaidBoundaries(unittest.TestCase):
             self.assertLessEqual((self.root/str(index)).stat().st_size,2)
         self.assertEqual(self.flow.report['downloads']['reserved_bytes'],6)
 
-    def test_assets_and_allocations_reject_sentinel_before_remote_work(self):
-        cur=Mock();cur.fetchall.return_value=[{'object_ref':{},'media_type':'video/mp4'}]*33
-        with self.assertRaisesRegex(RuntimeError,'count'):shoot.original_video_assets(cur,self.case,'e'*32)
-        sql,args=cur.execute.call_args.args
-        self.assertIn('LIMIT 33',sql);self.assertNotIn('media_type LIKE',sql)
-        self.assertEqual(args,(self.case['cid'],'eeeeeeee-%'))
-        cur.fetchall.return_value=[{'object_ref':None,'media_type':'video/mp4'}]
-        with self.assertRaisesRegex(RuntimeError,'16 KiB'):shoot.original_video_assets(cur,self.case,'e'*32)
+    def test_allocations_reject_sentinel_before_remote_work(self):
+        cur=Mock()
         cur.fetchall.return_value=[{'state':'retired'}]*65
         with self.assertRaisesRegex(RuntimeError,'allocation'):matrix.allocation_rows(cur,'e'*32)
         sql,args=cur.execute.call_args.args
@@ -220,28 +214,28 @@ class LegacyPaidBoundaries(unittest.TestCase):
         def tx():yield cur
         (self.root/'tmp').mkdir()
         self.flow.report['attempts'].append(dict(job_id='e'*32,cid=self.case['cid'],shot_ids=['shot']))
-        settled = [dict(job_id='e'*32,conversation_id=self.case['cid'],item_id='shot',state='completed',
-                        task_id='task',request_key='original')]
-        job = dict(status='completed',result=dict(provider_attempts=settled,video_results=[
-            dict(shot_id='shot',task_id='task',status='completed',local_path='shot_v1.mp4',tech_ok=True,version=1)]))
+        receipt=dict(job_id='e'*32,shot_id='shot',task_id='task',request_key='original',version=1)
+        job = dict(status='completed',result=dict(video_results=[
+            dict(shot_id='shot',asset_id=rows[0]['id'],status='completed')]))
+        self.enterContext(patch.object(shoot,'original_deliveries',return_value=[(rows[0],receipt)]))
         with patch.object(shoot.db,'tx',tx),patch.object(shoot,'DATA',self.root),patch.object(objects,'ObjectStore') as store:
             store.return_value.iter_bytes.side_effect=lambda *args: (chunk for chunk in (body,))
-            cur.fetchall.side_effect=[rows,refs,packages,settled]
+            cur.fetchall.side_effect=[refs,packages]
             result=shoot.verify(self.case,'e'*32,job,
                                 expected_entities=('original_blueprint','original_character'),minimum_packages=2,portrait=False,budget=self.flow)
             self.assertEqual(result['content'],{'bytes':len(body),'sha256':ref['sha256']})
             self.assertEqual(result['video_packets'],12)
             self.assertEqual((result['width'],result['height']),(32,16))
-            cur.fetchall.side_effect=[rows,refs,packages,settled]
+            cur.fetchall.side_effect=[refs,packages]
             with self.assertRaisesRegex(RuntimeError,'portrait'):
                 shoot.verify(self.case,'e'*32,job,portrait=True,budget=self.flow)
-            cur.fetchall.side_effect=[rows,refs*33]
+            cur.fetchall.side_effect=[refs*33]
             before=store.return_value.iter_bytes.call_count
             with self.assertRaisesRegex(RuntimeError,'package count'):
                 shoot.verify(self.case,'e'*32,job,budget=self.flow)
             self.assertEqual(store.return_value.iter_bytes.call_count,before)
             for bad_items in (packages[:1],packages+[packages[0]]):
-                cur.fetchall.side_effect=[rows,refs,bad_items]
+                cur.fetchall.side_effect=[refs,bad_items]
                 with self.assertRaisesRegex(RuntimeError,'package identity'):
                     shoot.verify(self.case,'e'*32,job,budget=self.flow)
                 self.assertEqual(store.return_value.iter_bytes.call_count,before)

@@ -56,7 +56,9 @@ def read_private(path):
 
 
 class Journal:
-    def __init__(self, output, scope):
+    def __init__(self, output, scope, *, execution_id=None):
+        if execution_id is not None and (scope != 'all' or not ID.fullmatch(execution_id)):
+            raise ValueError('Invalid isolated export execution')
         if scope not in {'selected', 'all'}:
             raise ValueError('Invalid export scope')
         self.output = Path(output).absolute()
@@ -68,7 +70,7 @@ class Journal:
         self.directory = self.output.with_suffix(self.output.suffix + '.owned')
         self.directory.mkdir(mode=0o700, parents=False, exist_ok=False)
         sync_directory(self.directory.parent)
-        self.state = {'execution_id': db.ident(), 'scope': scope, 'requests': [], 'owner_id': None,
+        self.state = {'execution_id': execution_id or db.ident(), 'scope': scope, 'requests': [], 'owner_id': None,
                       'business_passed': False, 'cleanup_complete': False, 'sequence': 0}
         self.credentials = {'username': 'real-export-' + db.ident()[:12], 'password': db.ident()}
         write_new(self.directory / 'registration.json', self.credentials)
@@ -329,8 +331,14 @@ def log_argument(raw):
 
 class ExportEvidence(DirectToolEvidence):
     """Correlate the owned job and the original logout probe with captured services."""
-    def __init__(self, selector, journal, logs):
-        if set(role for role, _ in logs) != ROLES or not 4 <= len(logs) <= 24 or len({p for _, p in logs}) != len(logs):
+    def __init__(self, selector, journal, logs, *, isolated=False):
+        from scripts import export_session
+        if isolated:
+            work = export_session.directory(journal.state['execution_id'])
+            if (selector != 'live_material_export_all' or journal.state['scope'] != 'all'
+                    or logs != [(role, work / (role + '.log')) for role in export_session.ROLES]):
+                raise ValueError('Export logs must belong to the isolated all-library session')
+        elif set(role for role, _ in logs) != ROLES or not 4 <= len(logs) <= 24 or len({p for _, p in logs}) != len(logs):
             raise ValueError('All four bounded service log roles are required')
         super().__init__(selector, {'execution_id': journal.state['execution_id']})
         self.journal = journal

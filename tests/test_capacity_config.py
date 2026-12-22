@@ -97,6 +97,30 @@ class CapacityConfigTests(unittest.TestCase):
                     'XIAOBAI_PROVIDER_IMAGE_'+suffix:'2','XIAOBAI_PROVIDER_VIDEO_'+suffix:'2'}):
                 with self.assertRaisesRegex(ValueError,'domain budgets'):validate()
 
+    def test_lease_must_cover_two_full_heartbeats(self):
+        for key in ('XIAOBAI_MEDIA_LEASE_SECONDS', 'XIAOBAI_DSH_LEASE_SECONDS'):
+            for duration in (19, 20, 21):
+                with self.subTest(key=key, duration=duration), patch.dict('os.environ', {key:str(duration)}, clear=True):
+                    if duration == 21:
+                        validate()
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'twice'):
+                            validate()
+
+    def test_direct_occupancy_covers_transport_and_original_lookup(self):
+        for domain in ('IMAGE', 'VIDEO'):
+            key = f'XIAOBAI_PROVIDER_{domain}_UNKNOWN_RELEASE_SECONDS'
+            for transfer, lookup, release, valid in ((115, 20, 60, False), (115, 20, 115, False),
+                                                      (115, 20, 116, True), (10, 60, 70, False), (10, 60, 71, True)):
+                env = {key:str(release), 'XIAOBAI_TRANSFER_SECONDS':str(transfer),
+                       'XIAOBAI_EXTERNAL_RECONCILE_REQUEST_SECONDS':str(lookup)}
+                with self.subTest(domain=domain, release=release), patch.dict('os.environ', env, clear=True):
+                    if valid:
+                        validate()
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'unknown release'):
+                            validate()
+
     def test_category_thread_budgets_are_separate(self):
         with patch.dict('os.environ',{'XIAOBAI_MEDIA_WORKER_COUNT':'2',
              'XIAOBAI_CLUSTER_GENERATION_ADMISSION_SLOTS':'2',
@@ -111,9 +135,42 @@ class CapacityConfigTests(unittest.TestCase):
             with self.assertRaises(ValueError): validate()
         with patch.dict('os.environ',{'XIAOBAI_SSE_RETRY_SECONDS':'60','XIAOBAI_BROWSER_SSE_RETRY_MS':'30000'}):
             with self.assertRaises(ValueError): validate()
+
     def test_harness_count_must_cover_workers(self):
-        with patch.dict('os.environ', {'XIAOBAI_DSH_WORKER_COUNT':'4','XIAOBAI_CLUSTER_DSH_HARNESS_COUNT':'3'}):
-            with self.assertRaises(ValueError): validate()
+        env = {'XIAOBAI_DSH_WORKER_COUNT': '4', 'XIAOBAI_CLUSTER_DIRECTOR_CONCURRENCY': '4',
+               'XIAOBAI_CLUSTER_DSH_HARNESS_COUNT': '3'}
+        with patch.dict('os.environ', env, clear=True), self.assertRaisesRegex(ValueError, 'CLUSTER_DSH_HARNESS_COUNT'):
+            validate()
+
+    def test_director_count_and_turn_slots_cannot_disable_all_claims(self):
+        from shared.runtime_config import value
+
+        with patch.dict('os.environ', {'XIAOBAI_DSH_WORKER_COUNT': '0'}, clear=True):
+            with self.assertRaisesRegex(ValueError, 'DSH_WORKER_COUNT'):
+                value('DSH_WORKER_COUNT')
+            with self.assertRaisesRegex(ValueError, 'DSH_WORKER_COUNT'):
+                validate()
+        env = {'XIAOBAI_DSH_WORKER_COUNT': '4', 'XIAOBAI_CLUSTER_DIRECTOR_CONCURRENCY': '3',
+               'XIAOBAI_CLUSTER_DSH_HARNESS_COUNT': '4'}
+        with patch.dict('os.environ', env, clear=True), self.assertRaisesRegex(ValueError, 'CLUSTER_DIRECTOR_CONCURRENCY'):
+            validate()
+
+    def test_director_equal_and_uneven_shares_still_check_relay_capacity(self):
+        from shared.runtime_config import allocation
+
+        for slots, harnesses, expected in ((4, 4, (1, 1)), (7, 9, (1, 2)), (9, 7, (2, 1))):
+            env = {'XIAOBAI_DSH_WORKER_COUNT': '4', 'XIAOBAI_CLUSTER_DIRECTOR_CONCURRENCY': str(slots),
+                   'XIAOBAI_CLUSTER_DSH_HARNESS_COUNT': str(harnesses)}
+            with self.subTest(slots=slots), patch.dict('os.environ', env, clear=True):
+                validate()
+                actual = tuple(allocation(key, 'DSH_WORKER_COUNT') for key in
+                               ('CLUSTER_DIRECTOR_CONCURRENCY', 'CLUSTER_DSH_HARNESS_COUNT'))
+                self.assertEqual(actual, expected)
+                if expected == (2, 1):
+                    with patch.dict('os.environ', XIAOBAI_DSH_PROXY_ENTRY_LIMIT=str(harnesses)):
+                        with self.assertRaisesRegex(ValueError, 'Director relay entry budget'):
+                            validate()
+
     def test_integer_shares_preserve_cluster_total(self):
         for total in (0, 1, 3, 8, 90):
             for count in (1, 2, 3, 10):

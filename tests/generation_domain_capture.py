@@ -23,44 +23,43 @@ def complete_lifecycle(rows):
 
 
 def verified_jobs(jobs, rows, conversation):
-    if not 1 <= len(jobs) <= 2:
+    if not 1 <= len(jobs) <= 2 or any(len({j[k] for j in jobs}) != len(jobs) for k in ('job_id','approval_id')):
         return False
-    owned = [r for r in rows if r['identities'].get('conversation_id') == conversation]
-    submitted = [r for r in owned if r['event'] == 'provider.submit.end']
-    if {r['identities'].get('job_id') for r in submitted} != {j['job_id'] for j in jobs}:
+    observed, finish = 'media.direct.observed', 'media.direct.finishing'
+    owned = [r for r in rows if r['identities'].get('conversation_id') == conversation
+             and r['event'] in (observed, finish)]
+    if {r['identities'].get('job_id') for r in owned} != {j['job_id'] for j in jobs}:
         return False
-    tasks = set()
+    tasks, requests = set(), set()
     for job in jobs:
         receipts = job['provider_receipts']
-        if (not job['budget_verified_completed'] or not job['artifacts'] or job['state'] != 'completed'
-                or not receipts or Counter(job['selected']) != Counter(r['item_id'] for r in receipts)
+        if (not job['budget_verified_completed'] or not receipts or len(job['artifacts']) != len(receipts)
+                or job['state'] != 'completed' or job['domain'] not in {'image','video'}
+                or Counter(job['selected']) != Counter(r['item_id'] for r in receipts)
                 or any(r['state'] != 'completed' or r['media_kind'] != job['domain'] for r in receipts)):
             return False
         local = [r for r in owned if r['identities'].get('job_id') == job['job_id']]
-        events = Counter(r['event'] for r in local)
-        if (not complete_lifecycle(local)
-                or events['provider.submit.start'] != len(receipts)
-                or events['provider.submit.end'] != len(receipts)):
+        if (not local or local[-1]['event'] != finish or local[-1].get('status') != 'completed'
+                or any(r['event'] != observed for r in local[:-1])
+                or {r['identities'].get('request_key') for r in local[:-1]} != {r['request_key'] for r in receipts}):
             return False
-        accepted = [r for r in local if r['event'] == 'provider.submit.end' and r.get('status') == 'accepted']
         for receipt in receipts:
-            task = receipt['task_id']
-            if not task or task in tasks:
+            key, task = receipt['request_key'], receipt['task_id']
+            if not key or key in requests:
                 return False
-            tasks.add(task)
-            matches = [r for r in accepted if r['identities'].get('provider_job_id') == task]
-            if len(matches) != 1:
-                return False
-            key = matches[0]['identities'].get('request_key')
-            if not key:
-                return False
-            original = [r for r in local if r['identities'].get('request_key') == key]
-            if (sum(r['event'] == 'provider.submit.start' for r in original) != 1
-                    or sum(r['event'] == 'provider.submit.end' for r in original) != 1
-                    or sum(r['event'] == 'provider.wait.end' and r.get('status') == 'completed'
-                           and r['identities'].get('provider_job_id') == task for r in original) != 1):
-                return False
-    return all(len({j[key] for j in jobs}) == len(jobs) for key in ('approval_id', 'job_id'))
+            requests.add(key)
+            events = [(r.get('operation'), r.get('state')) for r in local[:-1]
+                      if r['identities'].get('request_key') == key]
+            if job['domain'] == 'image':
+                if task is not None or events != [('submit','completed')]:
+                    return False
+            else:
+                if (not task or task in tasks or len(events) < 2 or events[0] != ('submit','accepted')
+                        or events[-1] != ('query','completed')
+                        or any(pair != ('query','accepted') for pair in events[1:-1])):
+                    return False
+                tasks.add(task)
+    return True
 
 
 class DomainCapture(VideoAudit):

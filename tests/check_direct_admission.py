@@ -10,7 +10,6 @@ from pymysql.cursors import DictCursor
 from fastapi import HTTPException
 from shared import direct_execution as host
 from shared.direct_media import Result
-from api import main
 import check_provider_deletion as fixtures
 from shared import credit_ledger, db, direct_admission, generation_scope, generation_settings, media, turns
 from shared.credit_pricing import CreditPolicy
@@ -22,7 +21,19 @@ from shared.media_routes import RouteAccess, RouteChoice, RouteRegistry
 from test_direct_media_adapters import adapter, intents, PROMPT
 
 
+def decide(*args):
+    # Import only after the owning case has established its isolated environment.
+    from api import main
+    return main.decide(*args)
+
+
 class Admission(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        from tests.run_pagination_check import isolated_storage
+        cls.enterClassContext(isolated_storage())
+
     close_database = fixtures.ProviderDeletion.close_database
 
     def setUp(self):
@@ -35,12 +46,13 @@ class Admission(unittest.TestCase):
                     if statement.strip():
                         cur.execute(statement)
 
-    def start(self, *, role='image', units=100_000, count=2):
-        self.uid, self.cid = db.ident(), db.ident()
+    def start(self, *, role='image', units=100_000, count=2, existing_owner=None):
+        self.uid, self.cid = existing_owner or db.ident(), db.ident()
         self.phase = 'design' if role == 'image' else 'batch'
         targets = ['target'+str(i) for i in range(count)]
         with db.tx() as cur:
-            cur.execute("INSERT INTO accounts(id,username,password_hash) VALUES (%s,%s,'unused')", (self.uid,self.uid))
+            if existing_owner is None:
+                cur.execute("INSERT INTO accounts(id,username,password_hash) VALUES (%s,%s,'unused')", (self.uid,self.uid))
             cur.execute("INSERT INTO conversations(id,owner_id,title,session_id,workspace) VALUES (%s,%s,'test',%s,'{}')",
                         (self.cid,self.uid,self.cid))
             settings = generation_settings.resolve(cur, dict(id=self.cid, owner_id=self.uid))
@@ -53,7 +65,8 @@ class Admission(unittest.TestCase):
             generation_scope.sync(cur,self.cid,prepared)
             cur.execute("INSERT INTO creative_plans(conversation_id,run_id,plan_version,content_hash,script_doc,confirmed_hash) "
                         "VALUES (%s,'run',1,%s,'{}',%s)", (self.cid,'c'*64,'c'*64))
-            credit_ledger.grant(cur,self.uid,'test',units=units,actor='fixture',evidence='start')
+            if existing_owner is None:
+                credit_ledger.grant(cur,self.uid,'test',units=units,actor='fixture',evidence='start')
             db.enqueue(cur,self.cid,'request','user',{'text':'test'})
         self.conv,self.turn = turns.claim()
         name = 'ark-image' if role=='image' else 'pixverse-v7'
@@ -78,7 +91,7 @@ class Admission(unittest.TestCase):
         self.assertNotIn(PROMPT, str(response))
         turns.finish(self.conv,self.turn)
         for _ in range(2):
-            self.assertEqual(main.decide(self.cid,self.aid,'approved',self.uid)['status'],'approved')
+            self.assertEqual(decide(self.cid,self.aid,'approved',self.uid)['status'],'approved')
         self.conv,self.turn = turns.claim()
         self.assertEqual(self.turn['source'],'approval')
 
@@ -114,7 +127,7 @@ class Admission(unittest.TestCase):
             a,b = pool.map(send,range(2))
         self.assertEqual(a,b)
         self.assertEqual(a,self.submit())
-        self.assertEqual('approved',main.decide(self.cid,self.aid,'approved',self.uid)['status'])
+        self.assertEqual('approved',decide(self.cid,self.aid,'approved',self.uid)['status'])
         self.check_state(1,20_000)
         with db.tx() as cur:
             cur.execute('SELECT * FROM media_jobs WHERE id=%s',(a['job_id'],))
@@ -217,6 +230,8 @@ class Admission(unittest.TestCase):
             calls = []
             execute = DictCursor.execute
             def count(cur, sql, *args, **kwargs):
+                if 'JSON_STORAGE_SIZE' in sql.upper():
+                    self.assertNotRegex(sql.upper(), r'\bJOIN\b')
                 calls.append(sql)
                 return execute(cur, sql, *args, **kwargs)
             with patch.object(DictCursor, 'execute', count):
@@ -259,11 +274,11 @@ class Admission(unittest.TestCase):
         self.start()
         aid = self.offer()['approval_id']
         with self.assertRaises(HTTPException):
-            main.decide(self.cid,aid,'approved',db.ident())
+            decide(self.cid,aid,'approved',db.ident())
         with db.tx() as cur:
             cur.execute("UPDATE approvals SET scope=JSON_SET(scope,'$.direct_expires_us',1) WHERE id=%s",(aid,))
         with self.assertRaises(HTTPException) as error:
-            main.decide(self.cid,aid,'approved',self.uid)
+            decide(self.cid,aid,'approved',self.uid)
         self.assertEqual(error.exception.status_code,409)
 
 

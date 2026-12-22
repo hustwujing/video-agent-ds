@@ -1,16 +1,21 @@
 """Actual SQL scope publication and consent fencing, without cloud submissions."""
+import asyncio
 from copy import deepcopy
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 from threading import Barrier
 import unittest
 from unittest.mock import patch
 
 import check_v4_discovery_queue as fixtures
-from shared import db, generation_scope
+sys.path.insert(0, str(fixtures.ROOT/'edit-worker'))
+import direct_dispatch as dispatch
+from shared import db, direct_execution, generation_scope
+from shared.errors import OperationError
 from v6_scope_dependency_hooks import scope_evidence, admission_evidence, release_evidence
 
 
@@ -243,30 +248,75 @@ class GenerationScope(OwnedRedis, unittest.TestCase):
                     with_ref=scope.freeze(scope.prepare(restored,manifest,root),'video','smoke',['shot_01'])
                     self.assertFalse(scope.matches(scope.prepare(restored,changed_manifest,root),with_ref))
 
-    def approval_context(self,domain='image'):
+    def approval_context(self, domain='image', *, pair=False):
         import check_v4_interactions
-        from shared import media_queue, generation_scope
-        actor=check_v4_interactions.Interactions.actor(self)
-        cid,_,tid,lease=actor
-        phase='design' if domain=='image' else 'smoke'
-        names=['image_a'] if domain=='image' else ['shot_01']
-        prepared=generation_scope.prepare(self.state(),{})
-        frozen=generation_scope.freeze(prepared,domain,phase,names)
-        aid=db.ident()
+        from shared import credit_ledger, direct_admission, direct_story, generation_settings, media_queue
+        from shared.credit_pricing import CreditPolicy
+        from shared.media_reconciliation import direct_reader
+        from shared.media_routes import RouteAccess, RouteChoice, RouteRegistry
+        from test_direct_media_adapters import adapter
+        from test_direct_story import state as plan
+        from v6_provider_deletion_hooks import DIRECT_SCHEMA
+
+        if not hasattr(self, 'sales'):
+            self.sales, self.states = {}, {}
+            self.enterContext(patch.dict(os.environ, XIAOBAI_IMAGE_MODEL='seedream-5.0-pro',
+                XIAOBAI_IMAGE_ALLOWED_MODELS='seedream-5.0-pro', XIAOBAI_VIDEO_MODEL='paiwo-v7',
+                XIAOBAI_VIDEO_ALLOWED_MODELS='paiwo-v7'))
+            with db.connect(autocommit=True) as connection, connection.cursor() as cur:
+                cur.execute('SELECT DATABASE() AS db')
+                self.assertEqual(cur.fetchone()['db'], self.name)
+                for filename in DIRECT_SCHEMA:
+                    for statement in (fixtures.ROOT / filename).read_text().split(';'):
+                        if statement.strip():
+                            cur.execute(statement)
+        actor = check_v4_interactions.Interactions.actor(self)
+        cid, uid, _, _ = actor
+        phase = 'design' if domain == 'image' else 'batch' if pair else 'smoke'
+        names = ['image_a'] if domain == 'image' else ['shot_01','shot_02'] if pair else ['shot_01']
+        route = adapter('ark-image' if domain == 'image' else 'pixverse-v7').route
+        registry = RouteRegistry(adapters=(route.adapter,),routes=(route,),limit=1,
+            access=(RouteAccess(route,'probe',True,True,True),),reconcilers=(direct_reader(route),))
+        state = plan(video='paiwo-v7')
+        with db.tx() as cur:
+            settings = generation_settings.resolve(cur,dict(id=cid,owner_id=uid))
+        state.update(run_id='scope_run',plan_version=1,generation_settings=settings,
+                     script_doc={'title':'walk','shots_outline':[]})
+        state['design_image_stage'][0]['design_id']='image_a'
+        state['design_image_stage'].append(dict(deepcopy(state['design_image_stage'][0]),design_id='image_b'))
+        shot = state['video_shots'][0]
+        shot.pop('adapter_routes')
+        shot.update(shot_id='shot_01',duration_sec=3)
+        if pair:
+            state['video_shots'].append(dict(deepcopy(shot),shot_id='shot_02'))
+        policy = CreditPolicy(unit_weight=1,reference_weight=0,minimum=0)
+        story = direct_story.build(state, {}, fixtures.ROOT, run_id='scope_run', phase=phase, shot_ids=names,
+            owner_id=uid,conversation_id=cid,route=route,policy_for=lambda intent,reference_images: policy,ttl_seconds=120)
+        choice = RouteChoice(role=domain,selection_revision=settings[domain]['selection_revision'],explicit=route.ref)
+        sale = direct_admission.Sale.from_plans(story.plans,registry,choice)
+        self.sales[cid], self.states[cid] = sale, state
+        aid = db.ident()
+        prepared = generation_scope.prepare(state,{})
         with db.tx() as cur:
             cur.execute('SELECT * FROM media_jobs WHERE conversation_id=%s LIMIT 1',(cid,))
             old=cur.fetchone();media_queue.cancel_queued(cur,old)
             cur.execute("UPDATE media_jobs SET status='completed',phase='done' WHERE id=%s",(old['id'],))
             generation_scope.sync(cur,cid,prepared)
+            if pair:
+                from shared import script_confirmation
+                script_confirmation.sync(cur,cid,script_confirmation.prepare(state))
+                cur.execute('UPDATE creative_plans SET confirmed_hash=content_hash WHERE conversation_id=%s',(cid,))
+            credit_ledger.grant(cur,uid,'fixture',units=100_000,actor='fixture',evidence='owned_scope')
+            frozen = dict(story.frozen,**sale.batch.scope(),direct_plan_version=1,
+                          direct_expires_us=credit_ledger._clock(cur)+300_000_000)
             cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope,status) "
                         "VALUES(%s,%s,'scope_run',%s,%s,'explicit fixture consent',%s,'approved')",
                         (aid,cid,phase,aid,db.encode(frozen)))
-        args={'phase':phase,'shot_ids':names,'approval_id':aid}
-        return actor,args
+        return actor,dict(phase=phase,shot_ids=names,approval_id=aid)
 
     def submit(self,actor,args):
         from shared import media
-        return media.submit(actor[0],actor[3],actor[2],'run_generation','scope_run',args)
+        return media.submit(actor[0],actor[3],actor[2],'run_generation','scope_run',args,direct=self.sales[actor[0]])
 
     @scope_evidence(concurrent=True)
     def test_image_before_script_consent_and_duplicate_concurrent_submit_consumes_once(self):
@@ -285,15 +335,18 @@ class GenerationScope(OwnedRedis, unittest.TestCase):
     @admission_evidence('submit', 'submit', jobs=0)
     def test_video_requires_script_consent_and_bad_scope_never_consumes(self):
         actor,args=self.approval_context('video')
-        for bad in ({**args,'shot_ids':['image_a']},args):
-            with self.assertRaises(ValueError):self.submit(actor,bad)
+        with self.assertRaises(OperationError) as mismatch:
+            self.submit(actor,{**args,'shot_ids':['image_a']})
+        self.assertEqual(mismatch.exception.failure.code,'generation_reconfirmation_required')
+        with self.assertRaisesRegex(ValueError,'剧本'):
+            self.submit(actor,args)
         with db.tx() as cur:
             cur.execute('SELECT status,consumed_job_id FROM approvals WHERE id=%s',(args['approval_id'],))
             self.assertEqual(cur.fetchone(),{'status':'approved','consumed_job_id':None})
 
     @admission_evidence('submit', 'submit', 'submit', jobs=2)
     def test_full_image_queue_rolls_back_consumption_then_accepts_after_release(self):
-        from shared import admission, media, media_queue
+        from shared import admission, credit_ledger, media
         first,first_args=self.approval_context();second,args=self.approval_context()
         with patch.dict(os.environ,{'XIAOBAI_QUEUE_IMAGE_GENERATION_LIMIT':'1'}):
             original=self.submit(first,first_args)
@@ -301,33 +354,39 @@ class GenerationScope(OwnedRedis, unittest.TestCase):
             with db.tx() as cur:
                 cur.execute('SELECT status,consumed_job_id FROM approvals WHERE id=%s',(args['approval_id'],))
                 self.assertEqual(cur.fetchone(),{'status':'approved','consumed_job_id':None})
-                cur.execute('SELECT * FROM media_jobs WHERE id=%s',(original['job_id'],))
-                media_queue.cancel_queued(cur,cur.fetchone())
-                cur.execute("UPDATE media_jobs SET status='completed',phase='done' WHERE id=%s",(original['job_id'],))
+                self.assertEqual(credit_ledger.balance(cur,second[1])['frozen_units'],0)
+                self.assertEqual(media.cancel(cur,first[0],original['job_id']),'cancelled')
+                self.assertEqual(credit_ledger.balance(cur,first[1])['frozen_units'],0)
             self.assertEqual(self.submit(second,args)['status'],'queued')
 
-    @admission_evidence('submit', 'stage_execution', 'stage_execution', 'stage_execution', jobs=1)
+    @admission_evidence('submit', '_authority', '_authority', '_authority', jobs=1)
     def test_private_execution_projection_ignores_forged_json_and_survives_progress(self):
-        from shared import generation_scope as scope, media
-        actor,args=self.approval_context();submitted=self.submit(actor,args)
-        job=media.claim('image_generation',admission=True)
+        from shared import media
+        actor,args = self.approval_context()
+        state = self.states[actor[0]]
+        state['generation_auth'] = {'scope':'batch','approved_shot_ids':['foreign']}
+        state['generation_execution'] = {'domain':'video','shot_ids':['foreign']}
+        submitted = self.submit(actor,args)
+        job = media.claim('image_generation',admission=True)
         self.assertEqual(job['id'],submitted['job_id'])
-        with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder);target=root/'runs'/'scope_run'/'run_state.json'
-            target.parent.mkdir(parents=True)
-            state=self.state();state['generation_auth']={'scope':'batch','approved_shot_ids':['foreign']}
-            target.write_text(json.dumps(state))
-            scope.stage_execution(job,root,{})
-            staged=json.loads(target.read_text())
-            self.assertEqual(staged['generation_auth']['scopes']['image']['approved_design_ids'],['image_a'])
-            self.assertNotIn('video',staged['generation_auth']['scopes'])
-            staged['design_image_stage'][0].update(status='running',active_task_model='provider-model',node_id='original')
-            target.write_text(json.dumps(staged));scope.stage_execution(job,root,{})
-            scope.clear_execution(root,'scope_run')
-            self.assertNotIn('generation_auth',json.loads(target.read_text()))
-            staged['design_image_stage'][0]['prompt']='new unapproved input'
-            target.write_text(json.dumps(staged))
-            with self.assertRaises(ValueError):scope.stage_execution(job,root,{})
+        payload = db.decode(job['payload'])
+        batch = dispatch._batch(job,payload)
+        self.assertEqual((batch.domain,batch.targets),('image',('image_a',)))
+        self.assertNotIn('foreign',str(payload))
+        original = dispatch._execution(job,payload,batch,'image_a')
+
+        def verify():
+            with db.tx() as cur:
+                generation_scope.sync(cur,actor[0],generation_scope.prepare(state,{}))
+            with db.tx() as cur:
+                choice,quote = dispatch._authority(cur,original,frozen=payload['_generation_settings'])
+                self.assertEqual((choice.explicit,quote),(batch.route.ref,batch.quotes[0]))
+        verify()
+        state['design_image_stage'][0].update(status='running',active_task_model='provider-model',node_id='original')
+        verify()
+        state['design_image_stage'][0]['prompt']='new unapproved input'
+        with self.assertRaisesRegex(ValueError,'生成内容'):
+            verify()
 
     @release_evidence
     def test_batch_material_release_is_scoped_idempotent_and_transactional(self):
@@ -361,43 +420,59 @@ class GenerationScope(OwnedRedis, unittest.TestCase):
                 rows={row['task_id']:(row['active'],row['is_deleted']) for row in cur.fetchall()}
                 self.assertEqual(rows,{a:(0,0),b:(0,0),c:(1,0)})
 
-    @admission_evidence('submit', 'submit_and_wait', 'submit_and_wait', 'stage_execution', 'submit_and_wait', jobs=1)
+    @admission_evidence('submit', 'intent', 'observe', 'intent', 'observe', 'intent', 'intent', jobs=1)
     def test_provider_original_receipt_survives_scope_change_and_forbids_new_paid_target(self):
-        from shared import generation_scope as scope, media, provider
-        actor,args=self.approval_context();self.submit(actor,args)
-        job=media.claim('image_generation',admission=True)
-        key=provider.request_key(job['id'],'image','image_a','primary')
+        from shared import media
+        from shared.direct_media import DirectMediaAdapter, Response
+        from test_direct_media_adapters import fake
+        actor,args = self.approval_context('video',pair=True)
+        submitted = self.submit(actor,args)
+        job = media.claim('generation',admission=True)
+        self.assertEqual(job['id'],submitted['job_id'])
+        payload = db.decode(job['payload'])
+        batch = dispatch._batch(job,payload)
+        first,second = [dispatch._execution(job,payload,batch,t) for t in batch.targets]
+        sale = self.sales[actor[0]]
+
+        def authorize(cur, execution):
+            choice, quote = dispatch._authority(cur,execution,frozen=payload['_generation_settings'])
+            return sale.registry.authorize_submission(choice,approved=execution.approved,
+                scope_digest=quote.scope_digest,quote_digest=quote.quote_digest, video_policy_key=quote.video_policy_key)
+
+        self.transport = fake({})
+        self.transport.send.side_effect = [Response(200,json.dumps(dict(ErrCode=0,Resp=row)).encode())
+                                           for row in (dict(video_id=123),dict(id=123,status=5))]
         with db.tx() as cur:
-            cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,conversation_id,state,task_id) "
-                        "VALUES(%s,%s,'image','image_a',%s,'accepted','original-paid-task')",(job['id'],key,actor[0]))
-            state=self.state();state['design_image_stage'][0]['prompt']='changed input'
-            scope.sync(cur,actor[0],scope.prepare(state,{}))
-        calls=[]
-        def query(cmd):
-            calls.append(cmd)
-            self.assertEqual(cmd[-3:],['task','get','original-paid-task'])
-            return {'ok':True,'data':{'status':'running','task_id':'original-paid-task'}}
-        with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':job['id'],'XIAOBAI_MEDIA_JOB_LEASE':job['lease']}):
-            self.assertEqual(provider.poll_existing('image_a','primary','image',query)['error']['code'],'PROVIDER_PENDING')
+            fresh = direct_execution.intent(cur,first,authorize=authorize)
+        self.assertTrue(fresh.fresh)
+        adapter = DirectMediaAdapter(first.route,fresh.scope)
+        state = self.states[actor[0]]
+        from shared.direct_story import _video
+        shot = state['video_shots'][0]
+        intent = _video(state,shot,shot['prompt'])
+        result = asyncio.run(adapter.submit(intent,self.transport))
+        self.assertEqual(result.state,'accepted')
+        with db.tx() as cur:
+            direct_execution.observe(cur,first,result)
+            shot['prompt'] = 'changed input'
+            generation_scope.sync(cur,actor[0],generation_scope.prepare(state,{}))
+        with patch.dict(os.environ, XIAOBAI_GENERATION_SCOPE_TARGET_LIMIT='1'):
             with self.assertRaises(ValueError):
-                provider.submit_and_wait(['updream','generate','image','--wait','--idempotency-key','unused'],'image_b','primary',query)
-        self.assertEqual(len(calls),1)
-        with tempfile.TemporaryDirectory() as folder:
-            root=Path(folder);target=root/'runs'/'scope_run'/'run_state.json'
-            target.parent.mkdir(parents=True);target.write_text(json.dumps(state))
-            with patch.dict(os.environ, XIAOBAI_GENERATION_SCOPE_TARGET_LIMIT='1'):
-                with self.assertRaises(ValueError):
-                    scope.prepare(state, {}, root)
-                scope.stage_execution(job,root,{})
-                restored = json.loads(target.read_text())
-                self.assertEqual(len(scope.prepare(restored, {}, root, retained=True)['targets']['image']), 2)
-            self.assertTrue(job['recovery_only'])
-            with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':job['id'],'XIAOBAI_MEDIA_JOB_LEASE':job['lease'],
-                                       'XIAOBAI_MEDIA_RECOVERY_ONLY':'1'}):
-                refused=provider.submit_and_wait(['updream','generate','image','--wait','--idempotency-key','unused'],
-                                                'image_b','primary',query)
-                self.assertEqual(refused['error']['code'],'GENERATION_NOT_SUBMITTED')
-            self.assertEqual(len(calls),1)
+                generation_scope.prepare(state,{})
+            self.assertEqual(len(generation_scope.prepare(state,{},retained=True)['targets']['video']),2)
+            with db.tx() as cur:
+                prior = direct_execution.intent(cur,first,authorize=authorize,recovery_only=True)
+            self.assertFalse(prior.fresh)
+            result = asyncio.run(adapter.query(prior.accepted,self.transport,prompt=intent.prompt))
+            self.assertEqual(result.state,'pending')
+            with db.tx() as cur:
+                direct_execution.observe(cur,first,result)
+        with self.assertRaisesRegex(ValueError,'生成内容'), db.tx() as cur:
+            direct_execution.intent(cur,second,authorize=authorize)
+        with self.assertRaises(OperationError) as refused, db.tx() as cur:
+            direct_execution.intent(cur,second,authorize=authorize,recovery_only=True)
+        self.assertEqual(refused.exception.failure.code,'direct_identity_conflict')
+        self.assertEqual(self.transport.send.await_count,2)
 
 
 if __name__=='__main__':unittest.main(verbosity=2)

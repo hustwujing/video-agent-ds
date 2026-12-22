@@ -39,14 +39,16 @@ def reference_receipts():
 
 def analysis_business():
     return {'business_passed':True, 'requests':[{'turn_id':TID}], 'verified_results':['c'*64],
-            'upload':{'asset_id':UID, 'sha256':'a'*64, 'phase':'verified'}}
+            'upload':{'asset_id':UID, 'sha256':'a'*64, 'phase':'verified', 'size':123,
+                      'object_id':'d'*32, 'confirmed_parts':1, 'part_count':1}}
 
 
 def analysis_receipts():
     return {'conversation_id':CID,'kind':'analysis',
             'turns':[{'id':TID,'conversation_id':CID,'status':'completed'}],
             'jobs':[{'id':JID,'conversation_id':CID,'turn_id':TID,'kind':'reference_analyze','phase':'done','status':'completed'}],
-            'analyses':[{'conversation_id':CID,'task_id':TASK,'asset_id':UID,'object_id':UID,'source_hash':'a'*64,
+            'analyses':[{'conversation_id':CID,'task_id':TASK,'asset_id':UID,'original_store':'bos','source_hash':'a'*64,
+                         'original_id':'d'*32,'original_bytes':'123','original_etag':'tag',
                          'revision':1,'artifact_revision':1,'current_job_id':JID,'artifact_hash':'b'*64}],
             'analysis_steps':[{'conversation_id':CID,'task_id':TASK,'job_task':TASK,'job_id':JID,'action':'create',
                    'job_action':'create','revision':1,'job_revision':'1','result_hash':'c'*64,'artifact_hash':'b'*64,
@@ -416,7 +418,8 @@ class WorkflowReceiptSQL(RealMySQL):
         task, mid, jid, aid, group, gate = [db.ident() for _ in range(6)]
         with db.tx() as cur:
             if kind == 'analysis':
-                source = db.encode({'asset_id':UID,'object_ref':{'object_id':UID}})
+                source = db.encode({'asset_id':UID,'object_ref':{'storage':'bos','object_id':'d'*32,
+                                                                    'size':123,'etag':'tag'}})
                 observed = {'object_ref':{'sha256':'a'*64}}
                 payload = db.encode({'_analysis':{'task_id':task,'revision':1,'action':'create','observed_source':observed,
                                                   'slots':{'0':'f'*64},'prepared':{'metadata':{}}}})
@@ -504,6 +507,7 @@ class WorkflowReceiptSQL(RealMySQL):
         from types import SimpleNamespace
         from shared import objects
         from live_generation_workflow import artifact, job_for
+        from shared.direct_takes import asset_id
         with tempfile.TemporaryDirectory() as folder, patch.object(objects,'DATA',Path(folder)), \
                 patch.dict(os.environ, {'XIAOBAI_BOS_BUCKET':''}):
             flow = SimpleNamespace(cid=cid, directory=Path(folder), report={'run_id':'fixture'})
@@ -517,14 +521,14 @@ class WorkflowReceiptSQL(RealMySQL):
                             "status,summary,scope) VALUES(%s,%s,'fixture','design',%s,%s,'consumed','test','{}')",
                             (aid,cid,jid,aid))
                 cur.execute("INSERT INTO assets(id,conversation_id,name,media_type,object_ref) "
-                            "VALUES(%s,%s,%s,'image/png',%s)", (db.ident(),cid,jid[:8]+'-0-robot.png',db.encode(ref)))
+                            "VALUES(%s,%s,%s,'image/png',%s)", (asset_id(jid,'robot'),cid,asset_id(jid,'robot')+'-robot.png',db.encode(ref)))
             with patch.object(db,'connect',measured):
                 self.assertEqual(job_for(flow,aid),jid)
-                detail = artifact(flow,{'job_id':jid,'domain':'image'},'robot.png')
+                detail = artifact(flow,{'job_id':jid,'domain':'image','target':'robot'},'robot.png')
                 self.assertEqual(detail['sha256'],ref['sha256'])
                 self.assertTrue(detail['full_decode'])
             with self.assertRaisesRegex(ValueError,'delivered artifact'):
-                artifact(flow,{'job_id':jid,'domain':'image'},'other.png')
+                artifact(flow,{'job_id':jid,'domain':'image','target':'robot'},'other.png')
         for kind in ('storyboard', 'reference', 'writer', 'analysis'):
             uid, cid, tid, gate = self.seed(kind)
             foreign, foreign_cid, _, _ = self.conversation()

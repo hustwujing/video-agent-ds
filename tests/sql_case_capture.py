@@ -139,7 +139,8 @@ class Profile:
             self.active = True
             name = getattr(self.owner, 'name', '')
             if name == os.getenv('XIAOBAI_DB_NAME') and name.startswith(
-                    ('xiaobai_claim_check_expand_', 'xiaobai_claim_check_v4_discovery_')):
+                    ('xiaobai_claim_check_expand_', 'xiaobai_claim_check_v4_discovery_',
+                     'xiaobai_claim_check_provider_delete_')):
                 self.database = name.encode()
         elif code.co_name == 'execute' and module == 'pymysql.cursors':
             if self.active:

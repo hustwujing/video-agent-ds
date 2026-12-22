@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from check_credit_ledger import DATABASE, connect, tx
+from credit_case_evidence import CreditEvidence
 from shared import credit_ledger as ledger, db, direct_execution as host, media_errors
 from shared.credit_pricing import CreditPolicy
 from shared.direct_media import Result
@@ -71,7 +72,9 @@ def expire(cur, execution):
     cur.execute('UPDATE credit_order_items SET deadline_us=1 WHERE owner_id=%s', (execution.owner_id,))
 
 
-class ExecutionTests(unittest.TestCase):
+class ExecutionTests(CreditEvidence, unittest.TestCase):
+    ledger_database = DATABASE
+
     def test_concurrent_intent_and_unknown(self):
         with tx() as cur:
             e = setup(cur)

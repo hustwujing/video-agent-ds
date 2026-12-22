@@ -1,6 +1,6 @@
 # 直连产物私有归档
 
-本层供受信媒体 Worker 使用，生产入口未开启。[原始回执](direct-adapters.md)、[收集与复验](direct-outputs.md)、交付、核销是独立步骤。生产桶使用[异步 BOSS 传输](../../shared/direct_storage.py)及BOSS 默认运行前缀。仅离线同步接口和无桶夹具使用[不可变传输子进程](../../shared/storyboard_storage.py)。沿用现有凭证和数据结构，无用户可访问的新下载入口。不得使用公开附件桶。
+本层供受信媒体 Worker 使用，入口按[发布范围](README.md)开放。[原始回执](direct-adapters.md)、[收集与复验](direct-outputs.md)、交付、核销是独立步骤。生产桶使用[异步 BOSS 传输](../../shared/direct_storage.py)及BOSS 默认运行前缀。仅离线同步接口和无桶夹具使用[不可变传输子进程](../../shared/storyboard_storage.py)。沿用现有凭证和数据结构，无用户可访问的新下载入口。不允许切换至其他桶。当前桶的地址持有人可能读取，禁止向无关方披露。
 
 | 事实 | 宿主恢复动作 |
 | --- | --- |

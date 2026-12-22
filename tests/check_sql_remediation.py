@@ -211,7 +211,9 @@ class Remediation(lab.RealMySQL):
         with patch.dict(os.environ,XIAOBAI_BOS_BUCKET=''), TemporaryDirectory(dir=web.DATA/'tmp') as local:
             private = web.ObjectStore()
             private.local = Path(local)
-            with patch.object(web.ObjectStore,'attachments',return_value=private):
+            with ThreadPoolExecutor(max_workers=web.private_upload._LIMIT) as pool, \
+                    patch.object(web.private_upload, '_POOL', pool), \
+                    patch.object(web.ObjectStore,'attachments',return_value=private):
                 aid = asyncio.run(web.upload(cid,request,'local.bmp',uid=uid))['id']
         with patch.object(web,'ObjectStore') as store:
             store.attachments.return_value.put.return_value = {'sha256':'b'*64,'size':12}

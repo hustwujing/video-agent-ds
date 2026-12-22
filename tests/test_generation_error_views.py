@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from api import history, main, studio
 from api.event_reads import EventPage
@@ -101,6 +101,73 @@ class ErrorViews(unittest.TestCase):
         self.assertIn('不自动重发', text)
         context.suppress_assistant = True
         self.assertIsNone(render('private', context))
+
+    def test_direct_private_continuation_cannot_echo_original_cause(self):
+        with patch.object(sys, 'path', [str(Path('dsh-worker').resolve()), *sys.path]):
+            render = runpy.run_path('dsh-worker/main.py')['public_assistant_text']
+        incident = self.diagnostic('Private vendor detail')
+        request = dict(kind='run_generation', status='failed', job_id='job',
+                       result=dict(error=incident.public(), phase='design', delivered=[], released=['item']),
+                       untrusted_diagnostic=incident.private_record())
+        context = SimpleNamespace(source='media', request=request)
+        for status, result, expected in (
+                ('failed', request['result'], incident.failure().message),
+                ('failed', None, '核对原任务'),
+                ('cancelled', {}, '已取消'),
+                ('completed', dict(plan_update='unavailable'), '对话附件')):
+            with self.subTest(status=status):
+                context.request = dict(request, status=status, result=result)
+                before = deepcopy(context.request)
+                text = render('Private vendor detail. SERVICE_UNAVAILABLE 500044', context)
+                self.safe(text)
+                self.assertNotIn('500044', text)
+                self.assertIn(expected, text)
+                self.safe(view.event('turn.queued', dict(context.request, source='media')))
+                self.assertEqual(context.request, before)
+        context.request = dict(kind='run_generation', status='completed', result={})
+        self.assertEqual(render('已完成交付', context), '已完成交付')
+
+    def test_private_generation_input_is_one_turn_only_and_cannot_publish_tool_text(self):
+        from threading import RLock
+        from shared import turns
+        from shared.errors import OperationError
+        with patch.object(sys, 'path', [str(Path('dsh-worker').resolve()), *sys.path]):
+            main = runpy.run_path('dsh-worker/main.py')
+        tools = object.__new__(main['Tools'])
+        tools.source = 'media'
+        runtime = Mock(inbox_lock=RLock())
+        turn = dict(source='media', payload=db.encode(self.body))
+        self.assertIn('Private vendor detail', turns.input_text(turn))
+        inbox = main['Inbox'](runtime, {}, turn)
+        inbox.tools = tools
+        for request in (self.body, dict(kind='run_generation', result=self.result)):
+            tools.request = request
+            self.assertTrue(tools.private_continuation)
+            for name in ('ask_user', 'run_generation', 'plan_patch'):
+                with self.assertRaises(OperationError) as denied:
+                    tools.call(name, {'text':'Private vendor detail'})
+                self.assertEqual(denied.exception.failure.code, 'generation_diagnostic_read_only')
+                self.safe(denied.exception.failure.message)
+            with patch('shared.director_inbox.reserve') as reserve, patch.object(main['obs'], 'event'):
+                inbox.drain()
+                reserve.assert_not_called()
+                self.assertIsNone(main['_checkpoint'](runtime, None, {}, turn, tools))
+        runtime.append.assert_not_called()
+        runtime.checkpoint.assert_not_called()
+        tools.request = dict(kind='run_generation', result={})
+        self.assertFalse(tools.private_continuation)
+        with patch.dict(main['_checkpoint'].__globals__, report_progress=Mock()):
+            main['_checkpoint'](runtime, None, {'session_id':'owned'}, turn, tools)
+        runtime.checkpoint.assert_called_once_with('owned', None)
+
+    def test_generation_failure_keeps_attachments_warning_without_private_details(self):
+        data = dict(self.result, plan_update='unavailable', message='Private vendor detail')
+        public = view.result('run_generation', data)
+        self.assertEqual(public, view.result('run_generation', public))
+        for text in (public['message'], view.failure_summary(dict(self.body, result=data))):
+            self.safe(text)
+            self.assertIn('对话附件', text)
+            self.assertIn('暂时不可用', text)
 
     def diagnostic(self, reason):
         scope = media_errors.Scope('account', 'job', 'target', 'version', 'attempt', 'request', 'route')

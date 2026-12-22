@@ -1,5 +1,6 @@
 import json
-import subprocess
+import asyncio
+from time import monotonic
 import tempfile
 import unittest
 from pathlib import Path
@@ -8,13 +9,21 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from core import executor, orchestrator
+from direct_fixtures import ROOT, build, fake, state as fixture_state
+from core import orchestrator
+from shared import direct_story, generation_scope
+from shared.direct_outputs import collect_output
+from shared.direct_media import DirectMediaAdapter
+from shared.media_errors import Scope
+from test_direct_outputs import HOSTS, URL, generated, response
 from scripts.real_machine_hooks import DirectToolEvidence
 
 
 class PlannedDurationTests(unittest.TestCase):
     def setUp(self):
-        self.directory = tempfile.TemporaryDirectory()
+        scratch = ROOT / ".data" / "tmp"
+        scratch.mkdir(parents=True, exist_ok=True)
+        self.directory = tempfile.TemporaryDirectory(dir=scratch)
         self.addCleanup(self.directory.cleanup)
         roots = patch.object(orchestrator, "RUNS_ROOT", Path(self.directory.name))
         roots.start()
@@ -43,7 +52,7 @@ class PlannedDurationTests(unittest.TestCase):
             self.check_duration_requests(run_id, checked, evidence)
 
     def check_duration_requests(self, run_id, checked, evidence):
-        results, downloads = [], []
+        results = []
         for state, shot_id, duration in checked:
             with self.subTest(shot_id=shot_id, duration=duration):
                 shot = next(sh for sh in state["video_shots"] if sh["shot_id"] == shot_id)
@@ -54,63 +63,75 @@ class PlannedDurationTests(unittest.TestCase):
                 self.assertEqual(seq["target_duration_ms"], duration * 1000)
                 self.assertEqual(shot["dialogue_timing"]["current_duration_sec"], duration)
                 self.assertFalse(shot["dialogue_timing"]["needs_split"])
-                submitted = []
-                task = f"owned-{shot_id}-{duration}"
-                url = f"https://owned.invalid/{task}.mp4"
+                def project():
+                    scope = generation_scope.freeze(generation_scope.prepare(state, {}), "video", "smoke", [shot_id])
+                    self.assertEqual(scope["run_id"], run_id)
+                    return scope, shot["adapter_routes"]["primary"]["params"]["duration"]
 
-                def transfer(source, destination, limit, *, progress):
-                    self.assertEqual(source, url)
-                    subprocess.run([
-                        "ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
-                        f"color=size=32x32:rate=1:duration={duration}", "-threads", "1",
-                        "-c:v", "libx264", "-f", "mp4", str(destination),
-                    ], check=True, timeout=20)
-                    size = destination.stat().st_size
-                    self.assertLessEqual(size, limit)
-                    progress.update(phase="completed", received_bytes=size, expected_bytes=size)
-                    return size
+                scope, requested = evidence.call("freeze_duration", project,
+                    lambda row: dict(result_category="planned", result_revision=state["plan_version"]))
+                self.assertEqual(requested, duration)
+                self.assertEqual(scope["shot_ids"], [shot_id])
+                results.append((state["plan_version"], shot_id, requested, scope["target_hashes"][shot_id]))
 
-                def record_request(cmd):
-                    params_path = Path(cmd[cmd.index("--params-json") + 1])
-                    submitted.append(json.loads(params_path.read_text())["duration"])
-                    return {"ok": True, "data": {"task_id": task, "node_id": 1, "result_urls": [url]}}
-
-                # Prefer a shorter fallback to exercise the real route loop and command builder.
-                shot["prefer_route"] = "fallback_2"
-                # Each plan revision is a separate submission with its own durable task ID.
-                root = Path(self.directory.name) / task
-                with (patch.object(orchestrator, "RUNS_ROOT", root),
-                      patch("shared.transfers.download", side_effect=transfer) as download):
-                    orchestrator.save_run_state(state)
-                    result = evidence.call("execute_single_video_shot", lambda: executor._execute_single_video_shot(
-                        run_id, root / run_id, shot, orchestrator.load_adapter_policy(),
-                        None, False, record_request, state_snapshot=state,
-                    ), lambda row: {"result_category": row["status"], "submit_count": len(submitted)})
-                    stored = orchestrator.load_run_state(run_id)
-                    current = next(s for s in stored["video_shots"] if s["shot_id"] == shot_id)
-                    self.assertEqual(current["active_task_id"], task)
-                downloads.append(download.call_count)
-                results.append((task, shot_id, duration, result))
-                self.assertEqual(result["status"], "completed")
-                self.assertEqual(submitted, [duration])
-                self.assertEqual(result["attempts"][0]["error"]["code"], "UNSUPPORTED_DURATION")
+        # A second, independent in-memory plan supplies a verified direct profile.
+        # The original long dialogue shots retain their exact plans, never a 4s replacement.
+        def compile_sample():
+            sample = orchestrator.init_run_plan(
+                blueprint_id="free_create", _persist=False, run_id="sample", resolution="480p",
+                aspect_ratio="16:9", enable_audio=False, conversation_id="b"*32,
+                generation_settings=fixture_state()["generation_settings"],
+                script_shots=[dict(duration_sec=4, visual_action="圆球滚动", dialogue_mode="none")],
+            )
+            return build(sample, "ark-video", run_id="sample", phase="smoke").plans[0].compile()
+        compiled = evidence.call("compile_video_profile", compile_sample,
+            lambda row: dict(result_category="compiled", result_count=row.item.quantity))
+        api = DirectMediaAdapter(compiled.quote.route, Scope(
+            "a"*32, "sample", compiled.item.target, compiled.quote.scope_digest,
+            "attempt", "request", compiled.quote.route.ref.version))
+        task = "owned-sample"
+        submission = fake({"id": task})
+        receipt = evidence.call("submit_sample", lambda: asyncio.run(api.submit(compiled.intent, submission)),
+            lambda row: dict(result_category=row.state, submit_count=submission.send.await_count))
+        status = fake({"id": task, "status": "succeeded", "content": {"video_url": URL}, "duration": 4})
+        result = evidence.call("query_original", lambda: asyncio.run(api.query(
+            receipt.accepted, status, prompt=compiled.intent.prompt)),
+            lambda row: dict(result_category=row.state, result_count=status.send.await_count))
+        with patch("shared.direct_outputs.download") as download:
+            response(download, generated("mp4", "864x496", frames=96), "video/mp4")
+            output = evidence.call("collect_output", lambda: asyncio.run(collect_output(
+                api, compiled.intent, result, Path(self.directory.name), allowed_hosts=HOSTS, deadline=monotonic()+20)),
+                lambda row: dict(result_category="verified", result_count=row.frames))
 
         def verify_route():
-            self.assertEqual(len(results), len(checked))
-            for _, _, duration, result in results:
-                self.assertEqual(result["route_used"], "primary")
-                self.assertEqual(result["duration_actual_sec"], duration)
-                self.assertGreater(Path(result["local_path"]).stat().st_size, 0)
+            self.assertEqual([(shot_id, seconds) for _, shot_id, seconds, _ in results],
+                             [(shot_id, seconds) for _, shot_id, seconds in checked])
+            route, request = submission.send.await_args.args
+            self.assertEqual(route, compiled.quote.route)
+            self.assertEqual([call["name"] for call in evidence.calls], ["freeze_duration"] * len(checked) +
+                             ["compile_video_profile", "submit_sample", "query_original", "collect_output"])
+            self.assertEqual(request.method, "POST")
+            self.assertEqual(json.loads(request.body)["duration"], 4)
+            self.assertEqual((output.duration_us, output.frames, output.has_audio), (4_000_000, 96, False))
+            self.assertGreater(output.path.stat().st_size, 0)
             return {"result_count": len(results)}
 
         def verify_identity():
-            for task, shot_id, _, result in results:
-                self.assertEqual((result["task_id"], result["shot_id"]), (task, shot_id))
+            self.assertEqual(len({row[3] for row in results}), len(checked))
+            self.assertEqual(result.accepted, receipt.accepted)
+            self.assertEqual(result.accepted.provider_task_id, task)
+            query = status.send.await_args.args[1]
+            self.assertEqual(query.method, "GET")
+            self.assertTrue(query.path.endswith("/" + task))
+            self.assertEqual(orchestrator.load_run_state(run_id)["plan_version"], results[-1][0])
             return {"matched_count": len(results)}
 
         def verify_downloads():
-            self.assertEqual(downloads, [1] * len(checked))
-            return {"resource_count": sum(downloads)}
+            submission.send.assert_awaited_once()
+            status.send.assert_awaited_once()
+            download.assert_awaited_once()
+            self.assertEqual(download.await_args.args[0], URL)
+            return {"resource_count": download.await_count}
 
         evidence.assertion("dedicated_tools_first", verify_route)
         evidence.assertion("original_identity_preserved", verify_identity)
@@ -130,20 +151,23 @@ class PlannedDurationTests(unittest.TestCase):
         self.assertFalse(shot["dialogue_timing"]["needs_split"])
         self.assertEqual(shot["dialogue_timing"]["recommended_duration_sec"], 22)
 
-        # Automatic original-clip routes may provide an explicit-time alternative.
-        shot["duration_explicit"] = True
-        shot["prefer_route"] = "fallback_2"
-        route = shot["adapter_routes"]["fallback_2"]
-        route["model"] = "sed2-5"
-        route["params"]["duration"] = -1
-        trace = self.enterContext(DirectToolEvidence(self._testMethodName, {'run_id':state['run_id']}))
-        result = trace.call('execute_single_video_shot', lambda: executor._execute_single_video_shot(
-            state["run_id"], Path(self.directory.name), shot, orchestrator.load_adapter_policy(),
-            None, True, self.fail, state_snapshot=state,
-        ), lambda row: dict(result_category=row['route_used'], result_count=int(row['params']['duration']==22)))
-        self.confirm_plan(trace, state, ['execute_single_video_shot'])
-        self.assertEqual(result["route_used"], "fallback_2")
-        self.assertEqual(result["params"]["duration"], 22)
+        # Keep authored duration, even if one historical route used automatic timing.
+        trace = self.enterContext(DirectToolEvidence(self._testMethodName, {"run_id": state["run_id"]}))
+        selected = trace.call("select_video_target", lambda: direct_story.select(state, "smoke", ["shot_01"]),
+                              lambda row: dict(result_category=row[0], result_count=len(row[1])))
+        self.assertEqual(selected, ("video", ("shot_01",)))
+        self.assertEqual(shot["duration_sec"], 22)
+        self.assertEqual(shot["adapter_routes"]["primary"]["params"]["duration"], 22)
+        self.assertEqual(orchestrator._calc_duration(22, "auto_minus_one", low_credit=True), 22)
+        # An auto-duration sentinel cannot override the exact selected direct profile.
+        def check_conflict():
+            sample = fixture_state()
+            sample["video_shots"][0]["adapter_routes"]["primary"]["params"]["duration"] = -1
+            with self.assertRaisesRegex(ValueError, "分镜与拍摄规格"):
+                build(sample, "ark-video")
+            return dict(result_category="conflict_rejected", result_count=0)
+        trace.call("check_route_duration", check_conflict, dict)
+        self.confirm_plan(trace, state, ["select_video_target", "check_route_duration"])
 
     def confirm_plan(self, trace, state, names):
         def route():

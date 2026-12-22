@@ -49,7 +49,7 @@ def validate_receipt(method, path, status, payload):
         identifier = 'id'
     elif re.fullmatch(r'/api/conversations/[^/]+/(messages|interactions/[^/]+/responses)', path):
         identifier = 'turn_id'
-    elif re.fullmatch(r'/api/conversations/[^/]+/assets', path.partition('?')[0]):
+    elif re.fullmatch(r'/api/conversations/[^/]+/assets(?:/prepare|/commit)?', path.partition('?')[0]):
         identifier = 'id'
     if identifier and (not isinstance(payload.get(identifier), str)
                        or not re.fullmatch(r'[0-9a-f]{32}', payload[identifier])):

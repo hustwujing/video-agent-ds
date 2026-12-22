@@ -144,6 +144,8 @@ def run_once(*, after=None, limit=20, budget_seconds=2):
             else:
                 released += posted
                 skipped += int(not posted)
-        cursor = (row['deadline_us'], row['id'])
+        cursor = ledger.expiry_cursor(row)
     return dict(released=released, skipped=skipped, failures=failures,
+                page_items=len(rows), page_units=sum(r['amount_units'] for r in rows),
+                page_max_overdue_seconds=(rows[0]['sweep_us']-rows[0]['deadline_us']) // 1_000_000 if rows else 0,
                 complete=complete, next_cursor=None if complete else cursor)

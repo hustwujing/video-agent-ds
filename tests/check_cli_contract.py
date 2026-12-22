@@ -32,7 +32,7 @@ class CLIContract(unittest.TestCase):
                 ['reference-discover','reference-analyze','reference-analyze'],
             'test_reference_analysis_uses_original_deadline_including_preparation':['reference-analyze']*2,
             'test_run_scoped_media_commands_keep_their_plan_identity':
-                ['run-generation','media-preprocess','extract-qc','video-read','extract-style-frame','post-assemble'],
+                ['media-preprocess','extract-qc','video-read','extract-style-frame','post-assemble'],
             'test_expired_or_unidentified_analysis_never_stages_or_launches_cli':['worker.deadline']*2,
             'test_real_owner_cli_preserves_argument_diagnostic':['core.owner_exec'],
         }[self._testMethodName]
@@ -81,7 +81,6 @@ main()
         with tempfile.TemporaryDirectory(dir=DATA/'tmp', prefix='cli-contract-') as directory:
             with patch.object(worker, 'stage_workspace'), patch.object(worker.media, 'inputs', return_value=[]), \
                     patch.object(worker.media, 'progress'), patch.object(worker.media, 'phase'), \
-                    patch.object(worker.provider, 'recorded_project', return_value=None), \
                     patch('shared.generation_scope.stage_execution'), \
                     patch.object(worker, 'run_cli', side_effect=self.parse):
                 return worker.process({'id':'owned-job', 'kind':kind, 'conversation_id':'owned-conversation',
@@ -135,7 +134,11 @@ main()
             self.assertTrue(analyze['user_confirmed'])
 
     def test_run_scoped_media_commands_keep_their_plan_identity(self):
-        cases = {'run_generation':{'phase':'design'}, 'media_preprocess':{}, 'extract_qc':{},
+        with self.assertRaisesRegex(ValueError, '异步直连执行器'):
+            self.dispatch('run_generation', {'phase':'design'})
+        with self.assertRaisesRegex(ValueError, '通用执行池'):
+            worker.execute_pinned_job({'kind':'run_generation'})
+        cases = {'media_preprocess':{}, 'extract_qc':{},
                  'video_read':{'source':'owned-shot'}, 'extract_style_frame':{'source':'owned-shot'},
                  'post_assemble':{}}
         for kind, payload in cases.items():

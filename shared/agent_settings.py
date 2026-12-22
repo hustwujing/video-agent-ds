@@ -107,6 +107,19 @@ def read_profile(cur, owner_id, role, reference, *, archived=False):
     return row
 
 
+def decode_selection(role, row):
+    # The profile column is a role-specific reference. Media never reads
+    # prompt profiles and prompt roles cannot select a media provider.
+    selected = dict(row, profile=db.decode(row.get('profile')))
+    ref = selected['profile']
+    if role in ('image', 'video') and ref is not None:
+        if type(ref) is not dict or set(ref) != {'provider'}:
+            raise policy.rejected('agent_provider_invalid', '会话供应商设置无效，请重新选择')
+        selected['provider'] = policy.provider_name(role, row.get('model'), ref['provider'])
+        selected['profile'] = None
+    return selected
+
+
 def resolve(cur, conversation, role, *, check_policy=None):
     """Caller holds an authorized parent snapshot; fixed single-role indexed reads."""
     role = policy.role_name(role)
@@ -116,8 +129,7 @@ def resolve(cur, conversation, role, *, check_policy=None):
     cur.execute('SELECT revision,model,profile FROM conversation_agent_settings '
                 'WHERE conversation_id=%s AND role=%s AND owner_id=%s AND is_deleted=0',
                 (conversation['id'], role, conversation['owner_id']))
-    selected = cur.fetchone() or {}
-    selected['profile'] = db.decode(selected.get('profile'))
+    selected = decode_selection(role, cur.fetchone() or {})
     profile = None
     if value('USER_PROMPT_PROFILES_ENABLED') and selected.get('profile'):
         profile = read_profile(cur, conversation['owner_id'], role, selected['profile'])
@@ -136,8 +148,7 @@ def writer_settings(cur, conversation):
     selections = {r.pop('role'):r for r in cur.fetchall()}
     result = {}
     for role in roles:
-        selected = selections.get(role, {})
-        selected['profile'] = db.decode(selected.get('profile'))
+        selected = decode_selection(role, selections.get(role, {}))
         profile = None
         if value('USER_PROMPT_PROFILES_ENABLED') and selected['profile']:
             profile = read_profile(cur, conversation['owner_id'], role, selected['profile'])
@@ -145,12 +156,15 @@ def writer_settings(cur, conversation):
     return result
 
 
-def save_selection(owner_id, cid, role, *, model, profile, expected_revision, request_id):
+def save_selection(owner_id, cid, role, *, model, profile, expected_revision, request_id, provider=None):
     role = policy.role_name(role)
     model = policy.model_name(model) if model is not None else None
     profile = policy.profile_reference(profile)
     expected_revision = _revision(expected_revision)
-    digest = _request(request_id, ['conversation', cid, role, model, profile, expected_revision])
+    if role in ('image', 'video') and profile is not None:
+        raise policy.rejected('agent_profile_role_invalid', '生成模型不接受提示词偏好')
+    reference = profile if provider is None else {'provider': policy.provider_name(role, model, provider)}
+    digest = _request(request_id, ['conversation', cid, role, model, reference, expected_revision])
     with db.tx() as cur:
         conversation = parent(cur, owner_id, cid, lock=True)
         _account(cur, owner_id)
@@ -164,11 +178,13 @@ def save_selection(owner_id, cid, role, *, model, profile, expected_revision, re
         current = read_policy(cur, role)
         exact_profile = read_profile(cur, owner_id, role, profile)
         snapshot = policy.effective(role, current,
-            {'revision': expected_revision + 1, 'model': model, 'profile': profile}, exact_profile)
+            {'revision': expected_revision + 1, 'model': model, 'profile': profile, 'provider': provider}, exact_profile)
         offers = direct_channel.current()
+        if provider is not None and offers is None:
+            raise policy.rejected('agent_provider_invalid', '当前供应商目录不可用')
         if offers is not None and role in ('image', 'video'):
             # This also checks the actual default on reset. A committed receipt above stays replayable.
-            offers.resolve(role, snapshot['model'])
+            offers.resolve(role, snapshot['model'], provider)
         cur.execute('SELECT revision FROM conversation_agent_settings '
                     'WHERE conversation_id=%s AND role=%s AND is_deleted=0 FOR UPDATE', (cid, role))
         row = cur.fetchone()
@@ -177,12 +193,12 @@ def save_selection(owner_id, cid, role, *, model, profile, expected_revision, re
         if row:
             cur.execute('UPDATE conversation_agent_settings SET revision=%s,model=%s,profile=%s '
                         'WHERE conversation_id=%s AND role=%s AND revision=%s AND is_deleted=0',
-                        (expected_revision + 1, model, db.encode(profile) if profile else None,
+                        (expected_revision + 1, model, db.encode(reference) if reference else None,
                          cid, role, expected_revision))
         else:
             cur.execute('INSERT INTO conversation_agent_settings(conversation_id,owner_id,role,revision,model,profile) '
                         'VALUES(%s,%s,%s,1,%s,%s)',
-                        (conversation['id'], owner_id, role, model, db.encode(profile) if profile else None))
+                        (conversation['id'], owner_id, role, model, db.encode(reference) if reference else None))
         return _receipt(cur, owner_id, cid, request_id, digest, snapshot)
 
 

@@ -47,7 +47,9 @@ function identity(index){
     const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
     await page.goto(fixture.base+'/?conversation='+who.cid);
     await page.waitForSelector(`[data-job-card="${completed.job_id}"]`);
-    assert((await page.locator(`[data-job-card="${completed.job_id}"]`).innerText()).includes('终极压力测试产物'));
+    const card=await page.locator(`[data-job-card="${completed.job_id}"]`).innerText();
+    assert(card.includes('已完成'));
+    if(completed.kind==='sandbox')assert(card.includes('终极压力测试产物'));
     await page.reload();await page.waitForSelector(`[data-job-card="${completed.job_id}"]`);
     // The asset endpoint is queried from the terminal card's public event data.
     const completedEvent=await page.evaluate(job=>activeTab().history.find(item=>item.jobId===job),completed.job_id);

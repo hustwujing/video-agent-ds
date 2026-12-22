@@ -13,7 +13,7 @@ from unittest.mock import patch
 from shared.settings import DATA, ROOT, MAX_INPUT_FILES
 
 sys.path.insert(0, str(ROOT / 'experiments/video-agent'))
-from core import orchestrator, shot_compiler, video_read
+from core import loader, orchestrator, shot_compiler, video_read
 
 
 def blueprint():
@@ -176,18 +176,26 @@ class NonCharacterSlots(unittest.TestCase):
     def test_generated_audit_refreshes_legacy_rubric_without_rewriting_history(self):
         (DATA / 'tmp').mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(dir=DATA / 'tmp') as directory, \
-                patch.object(orchestrator, 'RUNS_ROOT', Path(directory)):
-            shot = legacy_shot(); clip = Path(directory) / 'owned.mp4'; clip.write_bytes(b'owned metadata-only fixture')
-            shot.update(generated_local_path=str(clip), source_clip_local=str(clip),
+                patch.object(orchestrator, 'RUNS_ROOT', Path(directory)), \
+                patch.object(loader, 'RUNS_ROOT', Path(directory)):
+            shot = legacy_shot()
+            clip = Path(directory) / 'owned.mp4'
+            original = Path(directory) / 'source.mp4'
+            clip.write_bytes(b'owned metadata-only fixture')
+            original.write_bytes(b'owned template fixture')
+            shot['takes'][0]['local_path'] = str(clip)
+            shot.update(active_take_index=0, generated_local_path=str(clip), source_clip_local=str(original),
                         qc_rubric={'must_replace': ['锁定角色「散热风扇」的五官']})
             state = {'schema_version': 'video_agent.run_state/v6', 'shooting_ruleset': orchestrator.SHOOTING_RULESET,
                      'run_id': 'owned_run', 'video_shots': [shot], 'qc_reports': [{'verdict': 'fail'}]}
             path = orchestrator.save_run_state(state); before = path.read_bytes()
-            _, context = video_read._resolve_video_target('owned_run', 'owned_shot', source_kind='generated')
+            generated, context = video_read._resolve_video_target('owned_run', 'owned_shot', source_kind='generated')
+            self.assertEqual(generated, clip)
             required = '\n'.join(context['qc_rubric']['must_replace'])
             self.assertIn('道具「散热风扇」', required)
             self.assertNotIn('锁定角色「散热风扇」', required)
-            _, source = video_read._resolve_video_target('owned_run', 'owned_shot', source_kind='source')
+            selected, source = video_read._resolve_video_target('owned_run', 'owned_shot', source_kind='source')
+            self.assertEqual(selected, original)
             self.assertIsNone(source['qc_rubric'])
             self.assertEqual(path.read_bytes(), before)
 

@@ -148,6 +148,23 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  await send(progress('provider_waiting','shot_02',72));
  assert.match(await step.innerText(),/已收到取消请求/);
  assert.equal(await since(),String(origin+65000));
+ await send(progress('provider_waiting','shot_02',73,{cancel_notice:'true'}));
+ await send(progress('provider_failed','shot_02',74,{cancel_notice:true}));
+ assert.match(await step.innerText(),/已收到取消请求/);
+ const notice=progress('provider_waiting','shot_02',75,{cancel_notice:true,stage_started_at:origin+61000});
+ await send(notice);
+ await send(event('job.cancel_requested',{kind:'run_generation',at:origin+76000}));
+ await send(progress('provider_waiting','shot_02',77));
+ assert.match(await step.innerText(),/第2镜.*无法取消.*按交付结果结算/);
+ assert.equal(await since(),String(origin+61000));
+ assert.doesNotMatch(await details.innerText(),/private|secret|取消处理中/);
+ // The bounded history context can omit the earlier cancel_requested event.
+ historyEvents.push(notice);
+ await page.reload();await page.waitForFunction(()=>activeTab()?.lastSyncedAt);
+ assert.match(await step.innerText(),/第2镜.*无法取消.*按交付结果结算/);
+ assert.equal(await since(),String(origin+61000));
+ assert(await details.getByRole('button',{name:'已受理项无法取消'}).isDisabled());
+ assert.doesNotMatch(await details.innerText(),/private|secret|取消处理中/);
  await send(event('job.cancelled',{kind:'run_generation',result:{message:'生成任务已取消'}}));
  await send(progress('provider_waiting','shot_02',80));
  assert.equal(await details.count(),0,'late progress revived a cancelled request');

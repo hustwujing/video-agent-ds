@@ -66,7 +66,7 @@ class DesignSettings(unittest.TestCase):
         images.apply(sheet, {}, self.state)
         self.assertEqual(sheet['aspect_ratio'], '16:9')
         route = {'model': 'owned', 'params': {'size': '1K', 'quality': 'medium'},
-                 'updream_field_map': {'aspect_ratio_field': 'shape', 'resolution_field': 'size',
+                 'plan_fields': {'aspect_ratio_field': 'shape', 'resolution_field': 'size',
                                       'quality_field': 'quality', 'ref_images_field': 'images'}}
         _, actual = images.route_params(sheet, route, {}, '9:16', ['https://example.invalid/owned'])
         self.assertEqual(actual, {'shape': '16:9', 'size': '1K', 'quality': 'medium',

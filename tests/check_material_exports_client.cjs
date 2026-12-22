@@ -1,5 +1,6 @@
 /* Real Chromium contract with controlled HTTP responses; not a live API claim. */
 const {chromium}=require('playwright');
+const {redirectedDownload}=require('./material_export_browser_download.cjs');
 const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const path=require('node:path');
@@ -7,10 +8,14 @@ const http=require('node:http');
 const {begin}=require('./browser_contract_trace.cjs');
 (async()=>{
  const root=path.resolve(__dirname,'../frontend');
- let ownedPath=null,downloads=0;
+ let ownedPath=null,redirects=0,downloads=0;
  const server=http.createServer((request,response)=>{
   // Native new-window downloads may bypass Playwright page.route in Chromium.
   if(request.method==='GET'&&ownedPath&&request.url===ownedPath){
+   redirects++;
+   response.writeHead(307,{Location:privateObject,'Cache-Control':'no-store'}).end();return;
+  }
+  if(request.method==='GET'&&request.url==='/private/owned.zip'){
    downloads++;
    response.writeHead(200,{'Content-Disposition':'attachment; filename="owned.zip"','Content-Type':'application/zip'});
    response.end(Buffer.from('PK-owned-test'));return;
@@ -21,6 +26,7 @@ const {begin}=require('./browser_contract_trace.cjs');
   response.setHeader('Content-Type',name.endsWith('.js')?'application/javascript':name.endsWith('.css')?'text/css':'text/html');response.end(fs.readFileSync(file));
  });
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const privateObject='http://127.0.0.1:'+server.address().port+'/private/owned.zip';
  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox','--no-proxy-server','--host-resolver-rules=MAP export.insecure.test 127.0.0.1']});
  try{
   const page=await browser.newPage({viewport:{width:1440,height:1050},hasTouch:true}),errors=[];page.setDefaultTimeout(20000);
@@ -125,8 +131,8 @@ const {begin}=require('./browser_contract_trace.cjs');
   await page.locator('#open-export-center').click();
   await page.locator('#export-center [data-download]:visible').waitFor();
   assert.equal(await page.locator('#export-center [data-download]').getAttribute('href'),'.'+ownedPath);
-  const downloadEvent=page.waitForEvent('download');await page.locator('#export-center [data-download]').click();
-  const download=await downloadEvent;assert.equal(download.url(),base+ownedPath);assert.equal(detailReads,1);
+  const download=await redirectedDownload(page,page.locator('#export-center [data-download]'),base+ownedPath);
+  assert.equal(download.url(),privateObject);assert.equal(detailReads,1);assert.equal(redirects,1);
   assert.equal(downloads,1);assert.equal(download.suggestedFilename(),'owned.zip');
   assert.deepEqual(fs.readFileSync(await download.path()),Buffer.from('PK-owned-test'));
   verify(finish3,2,1,0,1);

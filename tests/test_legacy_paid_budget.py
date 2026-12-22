@@ -37,12 +37,12 @@ class LegacyPaidBudget(unittest.TestCase):
 
     def test_gesture_and_multi_actor_fixtures_keep_the_selected_material_identity(self):
         gesture = next(row for row in templates.SCENARIOS if row['selector']=='paid_v3_gesture_control')
-        for scenario in (gesture, matrix.GESTURE, matrix.TROUBLE):
+        for scenario in (gesture, matrix.TROUBLE):
             self.assertIn('大肥鱼', scenario['topic'])
             self.assertEqual(scenario['characters'][0], 'char_dafeiyu')
             self.assertEqual(tuple(scenario['slots'].values()), scenario['characters'])
         self.assertEqual(matrix.TROUBLE['characters'], ('char_dafeiyu', 'char_doubao'))
-        self.assertNotEqual(matrix.GESTURE['characters'], matrix.SINGLE['characters'])
+        self.assertNotEqual(gesture['characters'], matrix.SINGLE['characters'])
 
     def flow(self, limit=10):
         return journal.PaidInvocation(self.output, limit)
@@ -66,13 +66,13 @@ class LegacyPaidBudget(unittest.TestCase):
             self.assertTrue(json.loads(flow.output.read_text())['credit_budget']['blocked'])
             price = next(prices)
             response = {'approval_id': ('%032x' % (len(records['quotes']) + 1)), 'status': 'pending',
-                        'quote': {'domain': 'video', 'phase': phase, 'estimated_credits': price,
+                        'quote': {'domain': 'video', 'direct': True, 'supports_cancel': False, 'phase': phase, 'estimated_credits': price,
                                   'items': [{'id': shot, 'credits': price if index == 0 else 0}
                                             for index, shot in enumerate(shots)]}}
             records['quotes'].append(response)
             return response
         cur = Mock(); cur.rowcount = 1
-        cur.fetchone.return_value = {'scope': {'domain': 'video', 'shot_ids': ['shot_01']}, 'status': 'pending'}
+        cur.fetchone.return_value = {'quote_digest':'d'*64,'scope': {'domain': 'video', 'direct_batch': {'fixture': True}, 'quote_digest':'d'*64, 'shot_ids': ['shot_01']}, 'status': 'pending'}
         def execute(sql, args):
             saved = json.loads(flow.output.read_text())
             if 'approvals' in sql:
@@ -87,11 +87,13 @@ class LegacyPaidBudget(unittest.TestCase):
         def send(case, rid, args):
             saved = json.loads(flow.output.read_text())
             self.assertEqual(saved['attempts'][-1]['args'], args)
-            self.assertEqual(saved['attempts'][-1]['dedupe_key'], shoot.db.fingerprint([case['tid'], 'run_generation', rid, args]))
+            self.assertEqual(saved['attempts'][-1]['dedupe_key'], shoot.db.fingerprint(['direct-admission-v1',case['uid'],case['cid'],rid,args,'d'*64]))
             records['submit'].append((case.copy(), rid, args.copy()))
             return {'job_id': '%032x' % (100 + len(records['submit']))}
         with ExitStack() as stack:
             stack.enter_context(patch.object(shoot, 'confirm_fixture_script'))
+            stack.enter_context(patch.object(shoot, 'validate_quote'))
+            records['grant'] = stack.enter_context(patch('direct_fixture_credits.grant_for_case'))
             quote = stack.enter_context(patch.object(shoot, 'generation_approval', side_effect=approval))
             stack.enter_context(patch.object(shoot.db, 'tx', transaction))
             stack.enter_context(patch.object(shoot.db, 'fence', side_effect=lambda *a: {'owner_id': flow.current['identity']['uid'], 'director_turn_id':flow.current['identity']['tid']}))
@@ -103,9 +105,13 @@ class LegacyPaidBudget(unittest.TestCase):
 
     def terminal_rows(self, flow, jid, state='completed'):
         attempt = flow.attempt(jid)
+        from shared import direct_execution
+        from shared.credit_pricing import credit_units
         rows = [{'job_id': jid, 'conversation_id': attempt['cid'], 'item_id': 'shot_01',
-                 'request_key': 'original-request', 'task_id': 'original-task', 'state': state, 'error_code': None}]
+                 'request_key': direct_execution.request_key(jid,'shot_01'), 'task_id': 'original-task', 'state': state, 'error_code': None}]
         attempt['provider_requests'] = rows
+        attempt['direct_receipts'] = [dict(rows[0], media_kind='video', delivery_digest='f'*64,
+            charged_target='shot_01', settled_units=credit_units(attempt['quote']['estimated_credits']))]
         return rows
 
     def test_missing_invalid_budget_all_entrypoints_fail_before_fixture(self):
@@ -188,17 +194,28 @@ class LegacyPaidBudget(unittest.TestCase):
     def test_duplicate_confirmation_is_same_call_identity_and_one_reservation(self):
         flow = self.flow(); case = self.fixture(flow)
         with self.transport(flow) as (plan, manifest, calls, _, sender, _):
-            def duplicate(cid, lease, turn, kind, rid, args):
+            def duplicate(original, rid, args):
                 saved = json.loads(flow.output.read_text())['attempts'][0]
                 self.assertTrue(saved['duplicate_confirmation_intent'])
-                self.assertEqual((cid, lease, turn, kind, rid, args),
-                                 (case['cid'], case['lease'], case['tid'], 'run_generation', plan['run_id'], calls['submit'][0][2]))
+                self.assertEqual((original, rid, args), (case, plan['run_id'], calls['submit'][0][2]))
                 return {'job_id': saved['job_id']}
-            with patch.object(shoot.media, 'submit', side_effect=duplicate) as replay:
+            with patch.object(shoot, 'submit_direct', side_effect=duplicate) as replay:
                 shoot.submit(case, plan, manifest, 'shot_01', replay=True, budget=flow)
+            calls['grant'].assert_called_once_with(case['uid'],4)
             self.assertEqual(sender.call_count, 1); self.assertEqual(replay.call_count, 1)
             self.assertEqual(flow.report['credit_budget']['reserved_credits'], 4)
             self.assertEqual(len(flow.report['attempts']), 1)
+
+    def test_changed_digest_after_quote_prevents_approval_and_submit(self):
+        flow = self.flow()
+        case = self.fixture(flow)
+        with self.transport(flow) as (plan, manifest, calls, _, sender, cur):
+            cur.fetchone.return_value['scope']['quote_digest'] = 'e'*64
+            with self.assertRaisesRegex(ValueError,'scope changed'):
+                shoot.submit(case,plan,manifest,'shot_01',budget=flow)
+            sender.assert_not_called()
+            self.assertFalse(any('UPDATE approvals' in sql for sql,_ in calls['sql']))
+            self.assertTrue(flow.report['credit_budget']['blocked'])
 
     def test_quote_reservation_fsync_failure_prevents_approval_and_submit(self):
         flow = self.flow(); case = self.fixture(flow)
@@ -311,7 +328,7 @@ class LegacyPaidBudget(unittest.TestCase):
         self.assertEqual(tool.approval.call_args.args[1]['shot_ids'], ['shot_01'])
 
     def test_all_nine_matrix_selectors_remain_executable_under_explicit_window(self):
-        fake = Mock()
+        fake = Mock(report={})
         fake.deadline.side_effect = lambda seconds: nullcontext()
         invoked = []
         def action(name):
@@ -324,6 +341,7 @@ class LegacyPaidBudget(unittest.TestCase):
             for name in ('normal','trouble_batch','trouble_sequential','cancelled','restarted','generation_changed','sandbox_case'):
                 stack.enter_context(patch.object(matrix,name,side_effect=action(name)))
             stack.enter_context(patch.object(matrix,'require_enabled'))
+            stack.enter_context(patch.object(matrix,'template_boundary'))
             stack.enter_context(patch.object(journal,'PaidInvocation',return_value=fake))
             stack.enter_context(patch.object(sys,'argv',['entry','--max-credits','10','--allow-service-restart']))
             inspect = stack.enter_context(patch.object(matrix,'worker_snapshot'))
@@ -474,7 +492,13 @@ class LegacyPaidBudget(unittest.TestCase):
             jid = shoot.submit(case,plan,manifest,'shot_01',budget=flow)
         flow.record_cancel(jid)
         with self.assertRaisesRegex(RuntimeError,'repeat'): flow.record_cancel(jid)
-        flow.settle(jid,'cancelled',rows=self.terminal_rows(flow,jid))
+        rows = self.terminal_rows(flow,jid)
+        with self.assertRaisesRegex(RuntimeError,'Unverified'):
+            flow.settle(jid,'cancelled',rows=rows)
+        with self.assertRaisesRegex(ValueError,'unsupported cancellation'):
+            flow.settle(jid,'completed',rows=rows)
+        flow.attempt(jid).update(cancel_outcome='cannot_cancel', accepted_request=dict(rows[0],state='accepted'))
+        flow.settle(jid,'completed',rows=rows)
         with patch.object(shoot,'cleanup',return_value=True): flow.cleanup(case)
         flow.result({'case':'controlled_cancel','passed':True});flow.finish()
         saved=json.loads(flow.output.read_text())
@@ -500,20 +524,28 @@ class LegacyPaidBudget(unittest.TestCase):
             flow.settle(jid,'completed',rows=self.terminal_rows(flow,jid,'rejected'))
         self.assertTrue(flow.report['credit_budget']['blocked'])
 
+    def test_fixed_point_provider_quote_never_rounds_or_casts_through_float(self):
+        self.assertEqual(journal.quoted_credits('200.0000'), 200)
+        for raw in (0, '0.0000', '200.0001', '1.0e2', '20.00000', True, 20.0, -1):
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                journal.quoted_credits(raw)
+
     def test_malformed_quote_stops_before_any_paid_submission(self):
         from copy import deepcopy
         flow=self.flow();case=self.fixture(flow)
         attempt=flow.begin(case,'run-original',{},'smoke',['shot_01'])
-        original={'approval_id':'c'*32,'status':'pending','quote':{'domain':'video','phase':'smoke',
+        original={'approval_id':'c'*32,'status':'pending','quote':{'domain':'video','phase':'smoke','direct':True,'supports_cancel':False,
                   'estimated_credits':4,'items':[{'id':'shot_01','credits':4}]}}
-        variants=[{'status':'approved'}, {'quote':{**original['quote'],'estimated_credits':True}},
+        variants=[{'status':'approved'}, {'quote':{**original['quote'],'direct':False}},
+                  {'quote':{**original['quote'],'supports_cancel':None}}, {'quote':{**original['quote'],'estimated_credits':True}},
                   {'quote':{**original['quote'],'items':[None]}},
                   {'quote':{**original['quote'],'items':[{'id':'other','credits':4}]}},
                   {'quote':{**original['quote'],'items':[{'id':'shot_01','credits':3}]}},
                   {'quote':{**original['quote'],'domain':'image'}}]
         for delta in variants:
             with self.subTest(delta=delta):
-                with self.assertRaises(ValueError): flow.reserve(attempt,{**deepcopy(original),**delta},{})
+                with self.assertRaises(ValueError): flow.reserve(attempt,{**deepcopy(original),**delta},
+                    dict(approval_id=original['approval_id'], phase='smoke', shot_ids=['shot_01']))
                 self.assertEqual(flow.report['credit_budget']['reserved_credits'],0)
                 self.assertTrue(flow.report['credit_budget']['blocked'])
 
@@ -536,28 +568,30 @@ class LegacyPaidBudget(unittest.TestCase):
 
 class ActualCompilerQuote(unittest.TestCase):
     def test_real_local_compiler_dry_run_quote_matches_budget_protocol(self):
-        # Reuse owned local metadata/object fixture; actual Tools.quote and CLI run.
-        # SQL approval boundary remains controlled and is NOT a cloud approval test.
-        import test_continuation_quote as existing
-        fixture=existing.ContinuationQuote('test_external_completed_parent_quote_uses_only_metadata')
-        fixture.setUp();self.addCleanup(fixture.doCleanups)
-        with patch.object(journal.db,'tx',side_effect=AssertionError('offline SQL')):
-            quote=fixture.quote()
-        self.assertTrue(fixture.raw[-1]['ok']);self.assertTrue(fixture.raw[-1]['dry_run'])
-        self.assertEqual(quote['phase'],'batch')
-        self.assertEqual(quote['estimated_credits'],sum(item['credits'] for item in quote['items']))
+        from shared.direct_admission import Sale, public_quote
+        from shared.media_routes import RouteChoice
+        from test_direct_offers import make_offers
+        from test_direct_story import build, state
+
+        offers = make_offers('ark-video')
+        offer = offers.resolve('video', 'sed2')
+        choice = RouteChoice(role='video', explicit=offer.route.ref, selection_revision=3)
+        with patch.object(journal.db, 'tx', side_effect=AssertionError('offline SQL')):
+            story = build(state(), 'ark-video', route=offer.route, policy_for=offer.policy_for)
+            sale = Sale.from_plans(story.plans, offers.registry, choice)
+            quote = public_quote(sale, None, 'batch')
+        self.assertEqual(quote['estimated_credits'], '4.0000')
+        self.assertEqual(quote['items'][0]['credits'], quote['estimated_credits'])
         with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1]/'.data') as folder:
-            root=Path(folder)
-            with patch.object(journal,'DATA',root),redirect_stdout(io.StringIO()):
-                flow=journal.PaidInvocation(root/'quote.json',quote['estimated_credits'])
-                values={key:shoot.db.ident() for key in journal.IDENTITY_FIELDS[:-1]}
-                values['username']='real-material-'+values['uid'][:12]
-                with patch.object(shoot,'create_case',return_value=values),patch.object(journal,'identity',return_value=values):
-                    case=flow.create_case([])
-                attempt=flow.begin(case,fixture.rid,fixture.context.manifest,'batch',[fixture.child])
-                flow.reserve(attempt,{'approval_id':'c'*32,'status':'pending','quote':{**quote,'domain':'video'}},
-                             {'approval_id':'c'*32,'phase':'batch','shot_ids':[fixture.child]})
-                self.assertEqual(flow.report['credit_budget']['reserved_credits'],quote['estimated_credits'])
+            root = Path(folder)
+            with patch.object(journal, 'DATA', root), redirect_stdout(io.StringIO()):
+                flow = journal.PaidInvocation(root/'quote.json', 4)
+                with patch.object(shoot, 'create_case', side_effect=lambda items, original_identity: original_identity):
+                    case = flow.create_case([])
+                attempt = flow.begin(case, 'run', {}, 'batch', ['s'])
+                flow.reserve(attempt, {'approval_id':'c'*32,'status':'pending','quote':quote},
+                             {'approval_id':'c'*32,'phase':'batch','shot_ids':['s']})
+                self.assertEqual(flow.report['credit_budget']['reserved_credits'], 4)
 
 
 if __name__ == '__main__': unittest.main()

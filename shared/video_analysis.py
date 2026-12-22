@@ -167,8 +167,8 @@ def bind(cur, parent, jid, prepared, operation, source=None):
     # its settings hash. Only a new revision may adopt a different video model.
     recommendation = None
     if prepared['action'] != 'query':
-        from .generation_settings import video_capabilities
-        capabilities = video_capabilities(agent_settings.resolve(cur, parent, 'video'))
+        from .generation_settings import video_plan_constraints
+        capabilities = video_plan_constraints(agent_settings.resolve(cur, parent, 'video'))
         recommendation = {key: capabilities[key] for key in ('model', 'min_sec', 'max_sec')}
     return {'task_id':task_id,'revision':revision,'action':prepared['action'], 'operation':operation,
             'video_recommendation':recommendation,

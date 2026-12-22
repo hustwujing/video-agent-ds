@@ -83,19 +83,40 @@ class ProviderHTTP:
             def log_message(self,*args):
                 pass
             def do_POST(self):
+                self.connection.settimeout(5)
                 size=int(self.headers.get('Content-Length',0))
                 assert 0<size<4096
                 value=json.loads(self.rfile.read(size))
-                key=value['key']
+                key=self.headers['X-Fixture-Key']
+                assert len(key)==64
                 with owner.lock:
                     owner.keys.append(key)
-                self.reply({'ok':True,'data':{'task_id':'ultimate-'+key[:24],'node_id':'controlled'}})
+                if self.path=='/images/generations':
+                    assert value['prompt']=='蓝色色块' and value['size']=='2048x2048'
+                    data=dict(data=[dict(url='https://output.invalid/fixture/image',size=value['size'],output_format='jpeg')])
+                else:
+                    assert self.path=='/contents/generations/tasks'
+                    assert value['duration']==4 and value['content'][0]['text']=='蓝色色块'
+                    data=dict(id='ultimate-'+key[:24])
+                self.reply(json.dumps(data).encode(),'application/json')
             def do_GET(self):
-                task=self.path.rsplit('/',1)[-1]
-                self.reply({'ok':True,'data':{'task_id':task,'task':{'id':task,'status':'completed'}}})
-            def reply(self,value):
-                data=json.dumps(value).encode()
+                from test_direct_outputs import generated
+                self.connection.settimeout(15)
+                key=self.headers['X-Fixture-Key']
+                with owner.lock:
+                    assert key in owner.keys
+                if self.path=='/fixture/image':
+                    self.reply(generated('mjpeg','2048x2048'),'image/jpeg')
+                elif self.path=='/fixture/video':
+                    self.reply(generated('mp4','864x496',frames=97),'video/mp4')
+                else:
+                    task='ultimate-'+key[:24]
+                    assert self.path=='/contents/generations/tasks/'+task
+                    data=dict(id=task,status='succeeded',content=dict(video_url='https://output.invalid/fixture/video'))
+                    self.reply(json.dumps(data).encode(),'application/json')
+            def reply(self,data,mime):
                 self.send_response(200)
+                self.send_header('Content-Type',mime)
                 self.send_header('Content-Length',str(len(data)))
                 self.end_headers()
                 self.wfile.write(data)
@@ -236,16 +257,22 @@ def execute_canary(conversation,turn,kind,directory):
             assets=cur.fetchall()
         def route():
             names=[call['name'] for call in evidence.calls]
-            expected=(['workspace.publish_fixture'] if kind!='sandbox' else [])+['media.submit','media.claim']
-            expected+=['sandbox.local_process'] if kind=='sandbox' else ['provider.submit_and_wait','media.local_fixture']
-            expected+=['objects.put','media.finish']
+            expected=(['media.submit','media.claim','sandbox.local_process','objects.put','media.finish']
+                      if kind=='sandbox' else ['workspace.publish_fixture','direct.approve','direct.enqueue',
+                                               'media.claim','direct.dispatch','objects.get'])
             assert names==expected,(names,expected)
             return {'matched_count':len(names),'expected_count':len(expected)}
         evidence.assertion('dedicated_tools_first',route)
         def unique():
             count=0 if kind=='sandbox' else 1
             assert len(attempts)==count and len({row['request_key'] for row in attempts})==count
-            assert all(row['state']=='completed' and row['task_id'] for row in attempts)
+            if count:
+                attempt, = attempts
+                assert attempt['state']=='completed' and attempt['request_key']==result['request_key']
+                if kind=='video':
+                    assert attempt['task_id']=='ultimate-'+result['request_key'][:24]
+                else:
+                    assert attempt['task_id'] is None
             assert len(assets)==1 and job['status']=='completed' and job['phase']=='done'
             return {'submit_count':len(attempts),'expected_count':count,'resource_count':len(assets)}
         evidence.assertion('no_duplicate_side_effects',unique)
@@ -264,7 +291,7 @@ def execute_canary(conversation,turn,kind,directory):
 
 def _execute_canary(conversation,turn,kind,directory,evidence):
     """Exercise real domain submission/claims/receipt/asset/cleanup transactions."""
-    from shared import db,media,media_queue,provider
+    from shared import db,media,media_queue,direct_admission
     from shared.objects import ObjectStore
     cid=conversation['id']
     lease=conversation['lease']
@@ -275,14 +302,14 @@ def _execute_canary(conversation,turn,kind,directory,evidence):
         accepted=evidence.call('media.submit',lambda:media.submit(cid,lease,tid,'agent_edit',None,args),
                                lambda result:{'result_category':'accepted','result_count':int(bool(result.get('job_id')))})
     else:
-        phase='design' if kind=='image' else 'smoke'
-        aid=db.ident()
+        import ultimate_direct
+        phase='design' if kind=='image' else 'batch'
         shot='shot_01'
         # Publish a real current-protocol plan before any browser can discover the run.
         # This explicit approval is confined to the disposable lab, never a user grant.
         def publish_fixture():
             from shared import script_confirmation,generation_scope,generation_settings,workspace_projection,materials
-            from shared.business import run_cli
+            from shared import run_state
             # The browser resolves immutable conversation pins, including the
             # two real runtime packages, even with the test Indexer disabled.
             with db.tx() as cur:
@@ -306,30 +333,16 @@ def _execute_canary(conversation,turn,kind,directory,evidence):
             workspace=directory/'workspace'/cid
             run=workspace/'runs'/'ultimate'
             run.mkdir(parents=True)
-            state={'schema_version':generation_scope.RUN_STATE_SCHEMA,
-                'shooting_ruleset':generation_scope.SHOOTING_RULESET,
-                'run_id':'ultimate','plan_version':1,'mode':'free_create','blueprint_id':'free_create',
-                'blueprint_title':'受控容量验收计划','bound_characters':[],
-                'design_image_stage':[],'video_shots':[],'post_assembly':{},
-                'script_doc':{'title':'压力测试已确认剧本',
-                              'shots_outline':[{'shot_id':shot,'dialogue':'','visual':'蓝色色块'}]}}
-            if kind=='image':
-                state['design_image_stage']=[{'design_id':shot,'prompt':'蓝色色块',
-                    'title':'容量验收图片','status':'pending','takes':[]}]
-            else:
-                state['video_shots']=[{'shot_id':shot,'index':1,'duration_sec':0.4,
-                    'title':'容量验收视频','visual':'蓝色色块','prompt':'蓝色色块',
-                    'status':'pending','shot_state':'generate','takes':[],'input_mode':'prompt_only'}]
+            state=ultimate_direct.plan(kind,cid,shot)
             with db.tx() as cur:
                 db.fence(cur,cid,lease)
                 state['generation_settings']=generation_settings.resolve(cur,conversation)
             atomic(run/'run_state.json',state)
-            model=run_cli(['run-view','--run-id','ultimate'],workspace)
+            model=run_state.read(run/'run_state.json')
             assert model['run_id']=='ultimate' and model['plan_version']==1
             manifest=ObjectStore().snapshot(workspace,portable=True)
             prepared=script_confirmation.prepare(state)
             generation=generation_scope.prepare(state,manifest,workspace)
-            scope=generation_scope.freeze(generation,kind,phase,[shot])
             with db.tx() as cur:
                 cur.execute('SELECT DATABASE() AS name')
                 assert cur.fetchone()['name'].startswith('xiaobai_claim_check_ultimate_')
@@ -346,14 +359,12 @@ def _execute_canary(conversation,turn,kind,directory,evidence):
                 cur.execute('UPDATE creative_plans SET confirmed_hash=content_hash '
                             'WHERE conversation_id=%s AND run_id=%s',(cid,'ultimate'))
                 generation_scope.sync(cur,cid,generation)
-                cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope,status) "
-                            "VALUES(%s,%s,'ultimate',%s,%s,'isolated test authorization',%s,'approved')",
-                            (aid,cid,phase,aid,db.encode(scope)))
-            return manifest
-        evidence.call('workspace.publish_fixture',publish_fixture,
-                      lambda result:{'result_category':'published_plan','resource_count':len(result)})
-        args={'phase':phase,'approval_id':aid,'shot_ids':[shot]}
-        accepted=evidence.call('media.submit',lambda:media.submit(cid,lease,tid,'run_generation','ultimate',args),
+            return state,manifest,workspace
+        fixture=evidence.call('workspace.publish_fixture',publish_fixture,
+                              lambda result:{'result_category':'published_plan','resource_count':len(result[1])})
+        sale,aid=evidence.call('direct.approve',lambda:ultimate_direct.approve(conversation,turn,kind,phase,shot,*fixture),
+                               lambda result:{'result_category':'approved','result_count':len(result[0].batch.targets)})
+        accepted=evidence.call('direct.enqueue',lambda:direct_admission.enqueue(cid,lease,tid,aid,phase,sale),
                                lambda result:{'result_category':'accepted','result_count':int(bool(result.get('job_id')))})
     role={'sandbox':'editing','image':'image_generation','video':'generation'}[kind]
     # Each controlled executor has only its own eligible job of this role while
@@ -361,60 +372,46 @@ def _execute_canary(conversation,turn,kind,directory,evidence):
     job=evidence.call('media.claim',lambda:until(lambda:media.claim(role,admission=True),10,'Media job was not claimable'),
                       lambda result:{'result_category':'claimed','result_count':int(bool(result.get('lease')))})
     assert job['id']==accepted['job_id'],'Controlled executor claimed another actor job'
+    if kind!='sandbox':
+        def claim_next():
+            return until(lambda:media.claim(role,admission=False),10,'Direct continuation not claimable')
+        result=evidence.call('direct.dispatch',lambda:ultimate_direct.execute(job,sale,directory,claim_next),
+                             lambda r:{'result_category':'delivered','result_count':r['steps'],
+                                       'actual_bytes':r['ref']['size']})
+        output=directory/result['file']
+        evidence.call('objects.get',lambda:ObjectStore().get(result['ref'],output),
+                      lambda r:{'result_category':'verified_object','actual_bytes':output.stat().st_size})
+        return result
     media.started(job)
-    media.progress(job,'agent_running' if kind=='sandbox' else 'provider_waiting')
+    media.progress(job,'agent_running')
     directory.mkdir(parents=True,exist_ok=True)
-    if kind=='sandbox':
-        output=directory/'result.csv'
-        evidence.call('sandbox.local_process',lambda:subprocess.run([str(PYTHON),'-c',"import csv,sys;from pathlib import Path;Path(sys.argv[1]).write_text('owner,total\\n'+sys.argv[2]+',6\\n')",str(output),cid],check=True,timeout=10),
-                      lambda result:{'result_category':'local_artifact','result_count':int(output.is_file()),'actual_bytes':output.stat().st_size})
-        mime='text/csv'
-    else:
-        os.environ.update(XIAOBAI_MEDIA_JOB_ID=job['id'],XIAOBAI_MEDIA_JOB_LEASE=job['lease'])
-        def runner(command):
-            if 'generate' in command:
-                key=command[command.index('--idempotency-key')+1]
-                return json.loads(request(os.environ['ULTIMATE_PROVIDER_URL'],'/submit',body={'key':key}))
-            task=command[command.index('--task')+1] if '--task' in command else command[-1]
-            return json.loads(request(os.environ['ULTIMATE_PROVIDER_URL'],'/task/'+task))
-        snapshot=db.decode(job['payload'])['_generation_settings']
-        assert snapshot['role']==kind
-        result=evidence.call('provider.submit_and_wait',lambda:provider.submit_and_wait(
-            ['updream','generate',kind,'--model',snapshot['model'],'--prompt','蓝色色块','--project','ultimate','--wait','--idempotency-key','placeholder'],'shot_01','primary',runner),
-            lambda result:{'result_category':'controlled_provider_receipt','result_count':int(bool(result.get('ok')))})
-        assert result.get('ok'),result
-        output=directory/('result.png' if kind=='image' else 'result.mp4')
-        command=['ffmpeg','-v','error','-threads','1','-f','lavfi','-i','color=c=blue:s=96x64:r=5','-t','0.4']
-        command+=['-frames:v','1','-threads','1'] if kind=='image' else ['-c:v','libx264','-threads','1','-pix_fmt','yuv420p']
-        evidence.call('media.local_fixture',lambda:subprocess.run(command+['-y',str(output)],check=True,timeout=15),
-                      lambda result:{'result_category':'local_artifact','result_count':int(output.is_file()),'actual_bytes':output.stat().st_size})
-        mime='image/png' if kind=='image' else 'video/mp4'
+    output=directory/'result.csv'
+    evidence.call('sandbox.local_process',lambda:subprocess.run([str(PYTHON),'-c',"import csv,sys;from pathlib import Path;Path(sys.argv[1]).write_text('owner,total\\n'+sys.argv[2]+',6\\n')",str(output),cid],check=True,timeout=10),
+                  lambda result:{'result_category':'local_artifact','result_count':int(output.is_file()),'actual_bytes':output.stat().st_size})
+    mime='text/csv'
     ref=evidence.call('objects.put',lambda:ObjectStore().put(output),
                       lambda result:{'result_category':'stored_object','actual_bytes':result['size']})
-    cleanup=None
-    if kind=='sandbox':
-        with db.tx() as cur:
-            media.owned(cur,job,lock=True)
-            cur.execute('UPDATE media_jobs SET allocation_deadline=UNIX_TIMESTAMP()+60 WHERE id=%s AND is_deleted=0',(job['id'],))
+    with db.tx() as cur:
+        media.owned(cur,job,lock=True)
+        cur.execute('UPDATE media_jobs SET allocation_deadline=UNIX_TIMESTAMP()+60 WHERE id=%s AND is_deleted=0',(job['id'],))
     terminal=evidence.call('media.finish',lambda:media.finish(job,result={'title':'终极压力测试产物','controlled_executor':True},outputs=[(output.name,mime,ref)]),
                            lambda result:{'result_category':result,'result_count':int(result=='completed')})
     assert terminal=='completed'
-    if kind=='sandbox':
-        with db.tx() as cur:
-            cur.execute('SELECT * FROM media_jobs WHERE id=%s AND is_deleted=0 FOR UPDATE',(job['id'],))
-            row=cur.fetchone()
-            cur.execute("SELECT SUM(active_count) AS active_count FROM media_resource_usage WHERE resource='sandbox' AND is_deleted=0")
-            before=cur.fetchone()['active_count']
-            assert row['phase']=='cleanup' and before>0,'Completed sandbox released capacity before cleanup'
-            # The local execution process has exited. Preserve published artifacts
-            # while releasing the same domain cleanup projection.
-            media_queue.cleanup_done(cur,row)
-            cur.execute("UPDATE media_jobs SET phase='done' WHERE id=%s AND is_deleted=0",(job['id'],))
-            cur.execute("SELECT SUM(active_count) AS active_count FROM media_resource_usage WHERE resource='sandbox' AND is_deleted=0")
-            after=cur.fetchone()['active_count']
-            assert after==before-1
-            db.event(cur,row['conversation_id'],'job.cleanup.completed',{'job_id':row['id']},row['turn_id'])
-            cleanup={'before':before,'after':after,'finished_at':time.time()}
+    with db.tx() as cur:
+        cur.execute('SELECT * FROM media_jobs WHERE id=%s AND is_deleted=0 FOR UPDATE',(job['id'],))
+        row=cur.fetchone()
+        cur.execute("SELECT SUM(active_count) AS active_count FROM media_resource_usage WHERE resource='sandbox' AND is_deleted=0")
+        before=cur.fetchone()['active_count']
+        assert row['phase']=='cleanup' and before>0,'Completed sandbox released capacity before cleanup'
+        # The local execution process has exited. Preserve published artifacts
+        # while releasing the same domain cleanup projection.
+        media_queue.cleanup_done(cur,row)
+        cur.execute("UPDATE media_jobs SET phase='done' WHERE id=%s AND is_deleted=0",(job['id'],))
+        cur.execute("SELECT SUM(active_count) AS active_count FROM media_resource_usage WHERE resource='sandbox' AND is_deleted=0")
+        after=cur.fetchone()['active_count']
+        assert after==before-1
+        db.event(cur,row['conversation_id'],'job.cleanup.completed',{'job_id':row['id']},row['turn_id'])
+        cleanup={'before':before,'after':after,'finished_at':time.time()}
     return {'job_id':job['id'],'kind':kind,'ref':ref,'file':output.name,'cleanup':cleanup}
 
 
@@ -652,13 +649,15 @@ def run(preflight=False, *, mixed=None):
     try:
         environment={key:val for key,val in os.environ.items() if key in {'PATH','LANG','LC_ALL','TZ','CHROME_PATH','NODE_PATH'}
                      or key.startswith('XIAOBAI_DB_')}
-        environment.update(PYTHONPATH=str(ROOT),XIAOBAI_DATA=str(work),XIAOBAI_DB_NAME=name,
+        environment.update(PYTHONPATH=str(ROOT),XIAOBAI_DATA=str(work),XIAOBAI_DB_HOST='127.0.0.1',XIAOBAI_DB_NAME=name,
             XIAOBAI_DB_USER='root',XIAOBAI_DB_PASSWORD=os.environ['MYSQL_ROOT_PASSWORD'],
             XIAOBAI_LIBRARY_SYNC_ENABLED='0',XIAOBAI_API_INSTANCE_COUNT='2',XIAOBAI_API_DEPLOYMENT_COUNT='1',
             XIAOBAI_REDIS_PREFIX='ultimate:'+nonce+':',XIAOBAI_DSH_WORKER_COUNT='3',
             XIAOBAI_REDIS_CLUSTER_MODE='0',
             XIAOBAI_CLUSTER_DIRECTOR_CONCURRENCY='3',XIAOBAI_CLUSTER_DSH_HARNESS_COUNT='3',XIAOBAI_QUEUE_DIALOGUE_LIMIT='3',
             XIAOBAI_SECURE_COOKIE='0',XIAOBAI_COOKIE_PATH='/',XIAOBAI_SERVICE='ultimate-test',
+            XIAOBAI_IMAGE_MODEL='seedream-5.0-pro',XIAOBAI_IMAGE_ALLOWED_MODELS='seedream-5.0-pro',
+            XIAOBAI_VIDEO_MODEL='sed2',XIAOBAI_VIDEO_ALLOWED_MODELS='sed2',
             XIAOBAI_SANDBOX_MODEL_DEEPSEEK='controlled',XIAOBAI_SANDBOX_HARNESSES='deepseek',
             ULTIMATE_WORK=str(work),ULTIMATE_EXECUTION_ID=nonce)
         environment.setdefault('NODE_PATH',str(ROOT/'.data/browser-test/node_modules'))
@@ -669,12 +668,14 @@ def run(preflight=False, *, mixed=None):
         for folder in ('tmp','objects'):
              (work/folder).mkdir()
         admin=pymysql.connect(host=os.getenv('XIAOBAI_DB_HOST','127.0.0.1'),port=int(os.getenv('XIAOBAI_DB_PORT','13307')),
-                              user='root',password=previous['MYSQL_ROOT_PASSWORD'],autocommit=True)
+                              user='root',password=previous['MYSQL_ROOT_PASSWORD'],autocommit=True,
+                              connect_timeout=5,read_timeout=30,write_timeout=10)
         with admin.cursor() as cur:
             cur.execute('CREATE DATABASE `'+name+'` CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci')
         created=True
         with db.connect(autocommit=True) as connection,connection.cursor() as cur:
-            for file in ('shared/schema.sql','shared/material_schema.sql'):
+            for file in ('shared/schema.sql','shared/material_schema.sql','shared/credit_schema.sql',
+                         'shared/direct_execution_schema.sql','shared/provider_cost_schema.sql'):
                 for statement in (ROOT/file).read_text().split(';'):
                     if statement.strip():
                         cur.execute(statement)
@@ -743,6 +744,7 @@ def run(preflight=False, *, mixed=None):
         until(lambda:json.loads(request(base,'/healthz'))['status']=='ok',10,'Ingress startup')
         if mixed:
             mixed.exercise(base,api_ports,environment,processes,log_paths,api_ready,report)
+            report['provider_requests']=len(provider_http.keys)
             report['status']='workload_completed'
             return
         executors=[]
@@ -759,6 +761,10 @@ def run(preflight=False, *, mixed=None):
             child=server_process(argv,environment,work/f'load-{group}.log')
             processes.append(child)
             actor_processes.append(child)
+        if not preflight:
+            from credit_arrival import run_credit_load, verify_overlap
+            credit_results = run_credit_load(work, previous, start)
+            atomic(work/'ledger-review.json', credit_results)
         for child in actor_processes:
             child.wait(timeout=45)
             assert child.returncode==0,'Load child failed'
@@ -783,6 +789,9 @@ def run(preflight=False, *, mixed=None):
         assert len(observed)==users and len({row[2] for row in observed})==users,'Ingress did not observe every unique actor'
         report['ingress_arrival_window_seconds']=round(max(row[0] for row in observed)-min(row[0] for row in observed),3)
         assert report['ingress_arrival_window_seconds']<=10,'Actual ingress arrival window exceeded 10 seconds'
+        if not preflight:
+            arrivals = [stamp for stamp, _, _ in observed]
+            report['credit_work_in_ingress_window'] = verify_overlap(credit_results, min(arrivals), max(arrivals))
         seeded=[]
         for candidate in (row for row in rows if row['status'] in (429,503)):
             if len(list(work.glob('claimed-*.json')))>=3:
@@ -836,6 +845,7 @@ def run(preflight=False, *, mixed=None):
         assert min(row['at'] for row in report['replacement'])>=min(row['resource_released_at'] for row in report['completed'])
         report['provider_requests']=len(provider_http.keys)
         assert len(provider_http.keys)==len(set(provider_http.keys))==2
+        assert set(provider_http.keys)=={r['request_key'] for r in report['completed'] if r['kind']!='sandbox'}
         report['redis']={key:redis_client.info().get(key) for key in ('used_memory','connected_clients','total_commands_processed','evicted_keys')}
         assert report['redis']['evicted_keys']==0
         report['http_users']=users

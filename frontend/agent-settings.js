@@ -25,7 +25,7 @@ const AgentSettingsUI = (() => {
     const root=host.querySelector('[data-agent-editor]'), retained=readDraft();
     const state={cid,role:retained?.cid===cid?retained.role:'script_writer',mode:'conversation',
       data:null,profiles:[],after:0,cursors:[],next:null,busy:false,error:'',notice:'',pending:null,
-      model:'',profile:'',name:'',text:'',editing:null,personalEdit:null,allowed:'',defaultModel:'',profileName:'default',
+      model:'',provider:'',profile:'',name:'',text:'',editing:null,personalEdit:null,allowed:'',defaultModel:'',profileName:'default',
       policyRevision:null,selectionRevision:null};
     let epoch=0, drafts=retained;
     const alive=()=>root.isConnected && root===host.querySelector('[data-agent-editor]');
@@ -33,7 +33,7 @@ const AgentSettingsUI = (() => {
     function remember() {
       if (!state.data || !alive()) return false;
       const saved={mode:state.mode,
-        model:state.model,profile:state.profile,name:state.name,text:state.text,editing:state.editing,personalEdit:state.personalEdit,
+        model:state.model,provider:state.provider,profile:state.profile,name:state.name,text:state.text,editing:state.editing,personalEdit:state.personalEdit,
         allowed:state.allowed,defaultModel:state.defaultModel,profileName:state.profileName,pending:state.pending,
         policyRevision:state.policyRevision,selectionRevision:state.selectionRevision};
       const sameScope=drafts?.cid===cid && drafts.owner===state.data.owner_id;
@@ -67,10 +67,24 @@ const AgentSettingsUI = (() => {
         builtins.map(item=>option(profileKey(item.reference),`${item.label}（内置）`,state.profile)).join('')+
         current.map(item=>option(`${item.profile_id}:${item.version}`,`${item.name} · 版本 ${item.version}`,state.profile)).join('');
       const models=data.policy.allowed_models || [], providers=data.policy.providers;
-      const label=model=>providers?.[model]?`${model} · ${providers[model]}`:model;
-      const blockedDefault=!!providers&&!models.includes(data.policy.default_model);
-      const unavailable=!!providers&&!models.includes((data.model_overrides_enabled&&state.model)||data.policy.default_model);
-      const modelOptions=option('',`使用默认：${label(data.policy.default_model)}${blockedDefault?'（已不可选）':''}`,state.model,blockedDefault)+
+      const active=(data.model_overrides_enabled&&state.model)||data.policy.default_model;
+      const chosen=data.model_overrides_enabled?state.provider:'';
+      const choices=data.policy.provider_options?.[active]||[];
+      const native=providers?.[active];
+      const label=(model, showChoice=true)=>{
+        const name=(showChoice&&state.model===model&&chosen)||providers?.[model];
+        return name?`${model} · ${name}`:model;
+      };
+      const blockedDefault=!!providers&&!providers[data.policy.default_model];
+      const unavailable=!!providers&&(!models.includes(active)||(chosen?!choices.includes(chosen):!native));
+      const picker=data.model_overrides_enabled&&providers&&(choices.length>1||chosen||(!native&&choices.length))?
+        `<label>本会话供应商<select data-agent-field="provider">
+           ${option('',native?`默认 · ${native}`:'请选择供应商',chosen,!native)}
+           ${choices.map(name=>option(name,name,chosen)).join('')}
+           ${chosen&&!choices.includes(chosen)?option(chosen,`${chosen}（已不可选）`,chosen,true):''}
+         </select></label><p class="micro">选择供应商会固定当前模型。切换后请重新报价并确认，已提交的任务仍由原供应商处理。</p>`:'';
+
+      const modelOptions=option('',`使用默认：${label(data.policy.default_model,false)}${blockedDefault?'（已不可选）':''}`,state.model,blockedDefault)+
         models.map(model=>option(model,label(model),state.model)).join('')+
         (state.model&&!models.includes(state.model)?option(state.model,`${state.model}（已不可选，请重新选择）`,state.model,true):'');
       let body=state.mode==='admin'?`<p class="micro">管理员设置影响后续新任务；移除模型会阻止该模型的新请求，原结果仍可读取。</p>
@@ -79,13 +93,13 @@ const AgentSettingsUI = (() => {
           ${promptRole(state.role)?`<label>默认偏好名称<input data-agent-field="profileName" maxlength="80" value="${esc(state.profileName)}"></label>
           <label>默认创作偏好（留空恢复内置）<textarea data-agent-field="text" maxlength="262144">${esc(state.text)}</textarea></label>`:''}
           ${button('savePolicy','保存全局设置')}`:
-        `<label>本会话模型<select data-agent-field="model" ${data.model_overrides_enabled?'':'disabled'}>${modelOptions}</select></label>
+        `<label>本会话模型<select data-agent-field="model" ${data.model_overrides_enabled?'':'disabled'}>${modelOptions}</select></label>${picker}
           ${!data.model_overrides_enabled?'<p class="micro">会话模型选择已关闭，新任务采用默认模型。</p>':''}
-          ${unavailable?`<p class="micro">${models.length&&data.model_overrides_enabled?'当前模型已不可用，请选择可用模型后再保存。':'当前没有可选的生成模型，请联系管理员。'}</p>`:''}
+          ${unavailable?`<p class="micro">${models.length&&data.model_overrides_enabled?'当前模型或供应商已不可用，请重新选择后再保存。':'当前没有可选的生成模型，请联系管理员。'}</p>`:''}
           ${promptRole(state.role)?`<label>创作偏好<select data-agent-field="profile" ${data.profiles_enabled?'':'disabled'}>${profileOptions}</select></label>
           <p class="micro">每页展示有限的个人版本，可翻页查找；历史版本不会自动改为最新版。</p>
           ${button('previous','上一页',!state.cursors.length)} ${button('next','下一页',!state.next)}`:''}
-          <p>${button('saveSelection','保存本会话设置',unavailable||(!data.model_overrides_enabled&&!data.profiles_enabled))}</p>
+          <p>${button('saveSelection','保存本会话设置',unavailable||(!data.model_overrides_enabled&&(!promptRole(state.role)||!data.profiles_enabled)))}</p>
           ${promptRole(state.role)?`<hr><p><b>个人创作偏好</b></p>
           ${button('newProfile','新建偏好',!data.profiles_enabled)} ${button('editProfile',state.profile.startsWith('builtin:')?'预览内置并另存':'查看或编辑所选版本',!state.profile)}
           <label>名称<input data-agent-field="name" maxlength="80" value="${esc(state.name)}"></label>
@@ -106,7 +120,7 @@ const AgentSettingsUI = (() => {
         if (!alive()||token!==epoch)return;
         state.data=data;state.profiles=page.items;state.next=page.next_cursor;
         state.policyRevision=data.policy.revision;state.selectionRevision=data.selection.revision;
-        state.model=data.selection.model||'';
+        state.model=data.selection.model||'';state.provider=data.selection.provider||'';
         state.profile=profileKey(data.selection.profile);
         state.defaultModel=data.policy.default_model;state.allowed=(data.policy.managed_models||data.policy.allowed_models).join('\n');
         state.profileName=data.policy.profile_name;state.mode='conversation';state.name='';state.text='';state.editing=null;
@@ -114,7 +128,7 @@ const AgentSettingsUI = (() => {
         if (drafts?.cid!==cid || drafts.owner!==data.owner_id) drafts=null;
         const draft=restore?drafts?.drafts[state.role]:null;
         if (draft) {
-          for(const key of ['model','profile','name','text','editing','personalEdit','allowed','defaultModel','profileName','pending','policyRevision','selectionRevision'])state[key]=draft[key]??state[key];
+          for(const key of ['model','provider','profile','name','text','editing','personalEdit','allowed','defaultModel','profileName','pending','policyRevision','selectionRevision'])state[key]=draft[key]??state[key];
           if(data.policy.managed_models&&draft.mode!=='admin')state.allowed=data.policy.managed_models.join('\n');
           if(draft.mode==='admin'&&data.can_manage)state.mode='admin';
           else if(draft.mode==='admin') {
@@ -157,6 +171,7 @@ const AgentSettingsUI = (() => {
           if(path.endsWith('/profiles'))return typeof row.profile_id==='string' && !!row.profile_id.trim() &&
             (!body.profile_id || row.profile_id===body.profile_id) && row.role===body.role &&
             row.version===body.expected_version+1;
+          if(body.provider&&(row.provider!==body.provider||row.model!==body.model))return false;
           const revision=path.startsWith('conversations/')?row.selection_revision:row.revision;
           return row.role===path.split('/').at(-1) && revision===body.expected_revision+1;
         },
@@ -187,7 +202,9 @@ const AgentSettingsUI = (() => {
     }
     root.addEventListener('input',event=>{
       const key=event.target.dataset.agentField;
-      if(['model','profile','name','text','allowed','defaultModel','profileName'].includes(key)){
+      if(['model','provider','profile','name','text','allowed','defaultModel','profileName'].includes(key)){
+        if(key==='model'&&event.target.value!==state.model)state.provider='';
+        if(key==='provider'&&event.target.value&&!state.model)state.model=state.data.policy.default_model;
         state[key]=event.target.value;remember();
         // Keep the active input and focus while making persistence failure visible.
         const alert=root.querySelector('[role="alert"]');if(alert)alert.textContent=state.error;
@@ -200,7 +217,7 @@ const AgentSettingsUI = (() => {
         state.role=role;state.data=null;state.after=0;state.cursors=[];state.next=null;state.notice='';
         void load({restore:true});
       }
-      else if(['profile','model'].includes(event.target.dataset.agentField))render();
+      else if(['profile','model','provider'].includes(event.target.dataset.agentField))render();
     });
     root.addEventListener('click',async event=>{
       const action=event.target.closest('[data-agent]')?.dataset.agent;
@@ -243,6 +260,7 @@ const AgentSettingsUI = (() => {
           await write(`conversations/${encodeURIComponent(cid)}/agent-settings/${state.role}`,'PUT',{
             expected_revision:state.selectionRevision,
             model:state.data.model_overrides_enabled?state.model||null:null,
+            ...(state.data.model_overrides_enabled&&!promptRole(state.role)&&state.provider?{provider:state.provider}:{}),
             profile:state.data.profiles_enabled?profileRef():null});
         }else if(action==='saveProfile'){
           textLimit();if(!state.name.trim()||!state.text.trim())throw new Error('请填写名称和创作要求。');

@@ -13,16 +13,14 @@ import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from run_real_v6_video_acceptance import (load_journal, main, original_video_take, pending_child, require_original_lookup,
-                                         save_lookup_receipt, workflow_class)
+from run_real_v6_video_acceptance import (load_journal, main, original_video_take, pending_child, original_direct_receipt,
+                                         workflow_class)
 from v6_video_acceptance import (SELECTORS, VideoAudit, MediaPoolProof, continuation_binding, digest,
                                 frozen_parameters, media_file, original_receipt, wire_evidence)
 
 
 class VideoAcceptanceContract(unittest.TestCase):
     def setUp(self):
-        credentials = patch.dict(os.environ, {'UPDREAM_API_KEY': 'offline-contract-placeholder'})
-        credentials.start(); self.addCleanup(credentials.stop)
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
@@ -157,7 +155,7 @@ class VideoAcceptanceContract(unittest.TestCase):
         argv = ['entry', 'start', '--case', 'continuation', '--output', str(self.root / 'child.json'),
                 '--parent-journal', str(original), '--parent-shot', 'parent', '--max-credits', '5',
                 '--process-log', str(self.root / 'service.log'), '--retain-fixture']
-        with patch('run_real_material_shoot.require_enabled'), patch.object(sys, 'argv', argv), \
+        with patch('run_real_material_shoot.require_enabled'), patch.object(entry, 'direct_preflight'), patch.object(sys, 'argv', argv), \
                 patch.object(entry, 'workflow_class', return_value=Mock(return_value=flow)), \
                 patch.object(entry, 'MediaPoolProof'), patch.object(entry, 'VideoAudit', return_value=audit):
             audit.call.side_effect = lambda ids, operation, action, summarize: action()
@@ -170,29 +168,15 @@ class VideoAcceptanceContract(unittest.TestCase):
             with self.assertRaises(FileExistsError):main()
             self.assertEqual(flow.generate.call_count, 1, 'An already claimed original parent may not submit twice')
 
-    def test_lookup_keeps_flat_nested_exact_completion_and_private_original_receipt(self):
-        # Shape of the independently observed original task, without its private content.
-        data = {'status': 'completed', 'task_id': 'original-task',
-                'result_urls': ['https://example.invalid/original.mp4'],
-                'result': {'videos': [{'video_url': 'https://example.invalid/original.mp4'}]}}
-        for body in (data, {'task': data}):
-            self.assertEqual(require_original_lookup({'ok': True, 'data': body}, 'original-task'), data['result_urls'][0])
-        for reply in ({'ok': False, 'data': data}, {'ok': True, 'data': {**data, 'status': 'processing'}},
-                      {'ok': True, 'data': {**data, 'task_id': 'different'}},
-                      {'ok': True, 'data': {**data, 'status': 'https://secret.invalid/body'}}):
-            with self.assertRaisesRegex(ValueError, 'ok=.*status=.*task_match=') as error:
-                require_original_lookup(reply, 'original-task')
-            self.assertNotIn('secret', str(error.exception))
-        attempt = {}; output = self.root / 'journal.json'
-        reply = {'ok': True, 'data': data}
-        save_lookup_receipt(output, attempt, reply)
-        path = Path(attempt['lookup_receipt']['path']); raw = path.read_bytes()
-        self.assertEqual(json.loads(raw), reply)
-        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
-        self.assertEqual(attempt['lookup_receipt']['sha256'], digest(path))
-        save_lookup_receipt(output, attempt, reply)
-        self.assertEqual(path.read_bytes(), raw, 'Later observations must not overwrite the original reply')
-        with self.assertRaises(ValueError):save_lookup_receipt(output, {}, {'body': 'x' * (512 * 1024)})
+    def test_confirmed_original_receipt_required(self):
+        from shared.direct_execution import request_key
+        attempt = dict(job_id='job', selected=['target'], domain='video')
+        row = dict(request_key=request_key('job', 'target'), state='completed', task_id='original')
+        self.assertEqual(original_direct_receipt(attempt, [row]), row)
+        for rows in ([], [row, row], [dict(row, task_id='')], [dict(row, request_key='another')],
+                     [dict(row, state='accepted')]):
+            with self.assertRaisesRegex(ValueError, 'unconfirmed'):
+                original_direct_receipt(attempt, rows)
 
     def test_recompile_preserves_unhydrated_parent_object_manifest_and_take(self):
         from shared import db, generation_scope, objects, script_confirmation, workspace_projection, business
@@ -291,8 +275,8 @@ class VideoAcceptanceContract(unittest.TestCase):
             self.verify_receipt([self.receipt, self.receipt])
 
     def test_full_selected_take_keeps_frozen_metadata_and_rejects_ambiguity(self):
-        take = dict(self.take, local_path='owned.mp4', generation_input_ref={'sha256':'a'*64},
-                    submitted_prompt='original', model='test')
+        take = dict(self.take, local_path='owned.mp4', input_history_status='recorded',
+                    prompt='original', model='test', route_used='ark-video')
         shot = dict(status='completed', active_take_index=0, takes=[take], shot_id='shot_01')
         self.assertIs(original_video_take(shot), take)
         for changed in (dict(shot, takes=[take,take]),dict(shot,active_take_index=1),
@@ -300,38 +284,47 @@ class VideoAcceptanceContract(unittest.TestCase):
             with self.assertRaises(ValueError):
                 original_video_take(changed)
 
-    def test_wire_digest_uses_the_original_frozen_cli_file(self):
-        from functools import partial
-        from shared import generation_inputs, provider
-        from shared.objects import ObjectStore
-        job, shot = 'a' * 32, 'shot_01'
-        key = provider.request_key(job, 'video', shot, 'primary')
-        params = {'ref_images': ['图一', '图二'], 'generate_type': 'ref2v', 'duration': 5}
-        workspace = self.root / 'planned.json'
-        workspace.write_text(json.dumps(params, ensure_ascii=False, indent=2))
-        command = ['updream', 'generate', 'video', '--model', 'owned', '--prompt', '花瓶',
-                   '--params-json', str(workspace)]
-        self.enterContext(patch.dict(os.environ, {'XIAOBAI_BOS_BUCKET': ''}))
-        store = ObjectStore()
-        store.local = self.root / 'objects'
-        with generation_inputs.prepared(command, job, key, 'video', shot, 'primary',
-                                        store=store, directory=self.root) as (ref, frozen):
-            sent = Path(frozen[frozen.index('--params-json') + 1]).read_bytes()
-        self.assertNotEqual(sent, workspace.read_bytes())
-        receipt = {'generation_input_ref': ref}
-        take = dict(receipt, model='owned', submitted_prompt='花瓶')
-        restore = partial(generation_inputs.restore, store=store, directory=self.root)
-        with patch.object(generation_inputs, 'restore', restore):
-            proof = frozen_parameters(receipt, take, params, job, key, shot)
-            self.assertEqual(proof, dict(params_bytes=len(sent), params_sha256=hashlib.sha256(sent).hexdigest()))
-            for changed in (dict(params, duration=6), dict(params, ref_images=['图二', '图一']), None):
-                with self.assertRaises(ValueError):
-                    frozen_parameters(receipt, take, changed, job, key, shot)
-            for changed in (dict(take, model='other'), dict(take, submitted_prompt='other'), {}):
-                with self.assertRaises(ValueError):
-                    frozen_parameters(receipt, changed, params, job, key, shot)
+    def test_wire_digest_uses_the_original_approved_snapshot_and_exact_post(self):
+        import asyncio
+        from dataclasses import replace
+
+        from shared import direct_snapshot, direct_takes
+        from shared.direct_batch import compile_batch
+        from shared.direct_media import DirectMediaAdapter
+        from shared.media_errors import Scope
+        from test_direct_media_adapters import fake
+        from test_direct_snapshot import plan
+
+        video = plan('ark-video')
+        job, shot = 'a'*32, video.target
+        snapshot = direct_snapshot.encode([video])
+        options = dict(expected_quote_digest=compile_batch([video]).quote_digest, job_id=job,
+                       shot_id=shot, expected_seconds=4)
+        _, take = direct_takes._record(video.run_id, shot, 1, 'mp4', job, video.route.model,
+                                       video.route.ref.route_id, video.intent.prompt, {})
+        scope = Scope(video.owner_id, job, shot, str(video.revision), 'attempt', take['task_id'],
+                      video.route.ref.version)
+        transport = fake({'id': 'accepted-1'})
+        asyncio.run(DirectMediaAdapter(video.route, scope).submit(video.intent, transport))
+        transport.send.assert_awaited_once()
+        route, sent = transport.send.await_args.args
+        proof = frozen_parameters(snapshot, take, route, sent, **options)
+        self.assertEqual(proof, dict(params_bytes=len(sent.body), params_sha256=hashlib.sha256(sent.body).hexdigest()))
+        for changed in (None, replace(sent, method='GET'), replace(sent, path='/other'),
+                        replace(sent, body=sent.body+b' '), replace(sent, content_type='text/plain')):
             with self.assertRaises(ValueError):
-                frozen_parameters(receipt, take, params, job, key, 'shot_02')
+                frozen_parameters(snapshot, take, route, changed, **options)
+        for field in ('model', 'prompt', 'route_used', 'task_id', 'media_job_id', 'input_history_status'):
+            with self.assertRaises(ValueError):
+                frozen_parameters(snapshot, {**take, field: 'other'}, route, sent, **options)
+        for changed in (dict(options, expected_quote_digest='0'*64), dict(options, shot_id='other'),
+                        dict(options, job_id='b'*32), dict(options, expected_seconds=45)):
+            with self.assertRaises(ValueError):
+                frozen_parameters(snapshot, take, route, sent, **changed)
+        with self.assertRaises(ValueError):
+            frozen_parameters(snapshot, take, replace(route, account_scope='other'), sent, **options)
+        with self.assertRaises(ValueError):
+            frozen_parameters({}, take, route, sent, **options)
 
     def test_actual_wire_requires_original_command_parameters_and_acceptance(self):
         self.assertTrue(wire_evidence(self.records(), [self.expected])['complete'])

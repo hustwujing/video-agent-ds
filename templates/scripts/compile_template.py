@@ -2,7 +2,7 @@
 """统一三类视频 Agent 模板两阶段编译器（v2.1）：
 
 支持两种模式：
-1. compile（默认，兼容旧 CLI 参数）：
+1. compile（默认）：
    将模型无关的 v2 模板 × 共享角色/小队库 × 平台模型适配层 编译为干净、无伪 URI 污染的
    `template.execution_plan/v2`（同时可选生成初始运行态 `run_state.json`）。
    - Prompt 内严禁出现任何 `pending_upload://` / `local://` / 本地路径，全部统一映射为
@@ -15,7 +15,7 @@
 
 2. hydrate（二阶段动态回填）：
    在 LLM 编剧输出 JSON 与定妆生图阶段返回真实资产后，把台词/时间码剧本/方向视角切换/字幕事件
-   与定妆图真实 URL 回填到 `execution_plan.json`，产出零占位、可直接投喂 `updream generate` 的终版计划。
+   与定妆图真实 URL 回填到 `execution_plan.json`，产出待平台校验、报价与用户确认的计划。
 """
 
 from __future__ import annotations
@@ -263,17 +263,17 @@ def _pick_views(char: dict[str, Any], rec_tags: list[str], max_views: int = 2) -
 
 def _build_image_routes(policy: dict[str, Any], route_key: str, aspect_ratio: str) -> dict[str, Any]:
     raw = policy["image_routes"][route_key]
-    global_img_map = policy["updream_field_map"]["image"]
+    global_img_map = policy["plan_fields"]["image"]
     out: dict[str, Any] = {}
     for tier in ("primary", "fallback_1", "fallback_2"):
         rc = raw[tier]
-        fmap = rc.get("updream_field_map") or global_img_map
+        fmap = rc.get("plan_fields") or global_img_map
         params = dict(rc.get("params", {}))
         params[fmap.get("aspect_ratio", "ratio")] = aspect_ratio
         out[tier] = {
             "model": rc["model"],
             "params": params,
-            "updream_field_map": fmap,
+            "plan_fields": fmap,
         }
     return out
 
@@ -295,8 +295,8 @@ def _resolve_video_routes(
     is_short = gen_mode == "原片视觉换角" and duration_sec < short_thresh
 
     source_chain = bucket["short_clip_chain"] if (is_short and "short_clip_chain" in bucket) else bucket
-    cli_video_map = policy["updream_field_map"]["video"]["by_generate_type"]
-    ref_limits = policy["updream_field_map"]["model_reference_limits"]
+    video_fields = policy["plan_fields"]["video"]["by_generate_type"]
+    ref_limits = policy["plan_fields"]["model_reference_limits"]
     low_bal_cfg = policy["low_credit_explicit_duration"]
     low_bal_mode = low_bal_cfg["fallback_duration_mode"]
 
@@ -327,7 +327,7 @@ def _resolve_video_routes(
         resolved[tier] = {
             "model": rc["model"],
             "params": params,
-            "updream_field_map": rc.get("updream_field_map") or cli_video_map.get(rc["generate_type"], {}),
+            "plan_fields": rc.get("plan_fields") or video_fields.get(rc["generate_type"], {}),
             "reference_limits": ref_limits.get(rc["model"], {}),
             "routed_by": f"risk={risk_bucket}, short_clip={is_short}, low_credit_explicit_duration={low_balance}",
         }
@@ -445,6 +445,8 @@ def compile_template(
     prompts_cfg = _load_json(blueprint_dir / bp["files"]["prompts"])["prompt_templates"]
     timeline = _load_json(blueprint_dir / bp["files"]["timeline"])
     policy = _load_json(ADAPTER_POLICY_PATH)
+    if policy.get("schema_version") != "platform.model_adapter_policy/v3":
+        raise ValueError("模板编译需要 v3 方案字段配置")
     styles_map = {s["style_id"]: s for s in _load_json(SHARED_DIR / "styles.json")["styles"]}
     sub_map = {s["style_id"]: s for s in _load_json(SHARED_DIR / "subtitles.json")["styles"]}
     sfx_map = {s["asset_id"]: s for s in _load_json(SHARED_DIR / "audio_sfx.json")["items"]}
@@ -1463,9 +1465,7 @@ def compile_template(
             "target_total_duration_ms": tl_variant["target_total_duration_ms"],
         },
         "runtime_policies": {
-            "error_handling": policy["error_handling_policy"],
             "low_credit_explicit_duration": policy["low_credit_explicit_duration"],
-            "canvas_sync": policy["canvas_sync_policy"],
             "run_state_contract": policy["run_state_contract"],
         },
         "script_stage": script_stage,

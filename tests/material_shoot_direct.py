@@ -1,0 +1,211 @@
+"""Direct media boundary for owned template and generation-control canaries."""
+import asyncio
+import time
+
+from shared import db, direct_channel, direct_execution, direct_takes, direct_video_refs, direct_story
+from shared.credit_pricing import credit_units
+from shared.errors import OperationError
+
+CONTROL = dict(mode='text_to_video', duration_sec=4, resolution='480p',
+               aspect_ratio='16:9', enable_audio=False)
+
+
+class Unsupported(RuntimeError):
+    """A capability boundary prevents the original assertion. Never a passing result."""
+    def __init__(self, code, reason, required):
+        self.record = dict(code=code, reason=reason, required=required, stage='before_generation')
+        super().__init__(reason)
+
+
+def available(required):
+    try:
+        catalog = direct_channel.current()
+        if catalog is None:
+            raise Unsupported('direct_catalog_unavailable', '直连生成目录尚未就绪，未下单', required)
+        offer = catalog.resolve('video', 'sed2', 'ark')
+    except OperationError as error:
+        raise Unsupported(error.failure.code, '未开放 sed2 直连报价', required) from error
+    if not any(all(row.get(k) == v for k, v in required.items()) for row in offer.samples):
+        raise Unsupported('direct_profile_unavailable', '原视频规格未开放报价，保留原目标未下单', required)
+    return offer
+
+
+def template_boundary(scenario):
+    required = {k:scenario[k] for k in ('aspect_ratio', 'enable_audio')}
+    if scenario['blueprint'] == 'bp_gesture_control_dance':
+        # The historical gesture_7s variant's selected shot_01 is five seconds.
+        required['duration_sec'] = 5
+    available(required)
+    if scenario['blueprint'] == 'bp_seawater_filter_rewrite':
+        dialogue = '这次不要兑换券，我们现在就启动海水过滤器！'
+        try:
+            direct_story._video(required, dict(shot_id=scenario['shot_id'], dialogue_text=dialogue), scenario['topic'])
+        except ValueError as error:
+            raise Unsupported('direct_dialogue_unavailable', str(error),
+                              dict(required, dialogue=True, prop='PR_FILTER_BLUE_CLEAN_DESIGN')) from error
+    if scenario.get('slots'):
+        try:
+            direct_story._inputs({'slot_bindings':scenario['slots']}, 'video')
+        except ValueError as error:
+            raise Unsupported('direct_character_binding_unavailable', str(error),
+                              dict(required, blueprint=scenario['blueprint'], slots=sorted(scenario['slots']))) from error
+
+
+def source_clip_boundary():
+    required = dict(aspect_ratio='16:9', enable_audio=True, source_clip_local=True,
+                    blueprint='bp_huaqiang_maigua', shot_id='shot_03')
+    try:
+        direct_story._inputs(required, 'video')
+    except ValueError as error:
+        raise Unsupported('direct_source_clip_unavailable', str(error), required) from error
+    available(dict(aspect_ratio='16:9', enable_audio=True))
+
+
+def reshoot_boundary():
+    # Validate the selector grammar before creating or uploading any test data.
+    try:
+        direct_video_refs.request(dict(shot_ids=['shot_01'], video_reference_asset_id='1'*32,
+                                       image_reference_asset_id='2'*32), limit=1)
+    except ValueError as error:
+        raise Unsupported('direct_combined_visual_unavailable', str(error),
+                          dict(reference_video='MP4', character_reference='PNG')) from error
+
+
+def settings(case):
+    from shared import agent_settings, generation_settings
+    with db.tx() as cur:
+        choice = generation_settings.resolve(cur, db.fence(cur, case['cid'], case['lease']))['video']
+    if choice['model'] != 'sed2' or choice.get('provider', 'ark') != 'ark':
+        agent_settings.save_selection(case['uid'], case['cid'], 'video', model='sed2', provider='ark',
+                                      profile=None, expected_revision=choice['selection_revision'],
+                                      request_id=db.ident())
+    with db.tx() as cur:
+        return generation_settings.resolve(cur, db.fence(cur, case['cid'], case['lease']))
+
+
+def validate_quote(quote, plan, targets):
+    choices = plan['generation_settings']['video']
+    offer = direct_channel.current().resolve('video', choices['model'], choices.get('provider'))
+    route = offer.route
+    expected = {row['shot_id']:row for row in plan['video_shots'] if row['shot_id'] in targets}
+    if (quote.get('direct') is not True or quote.get('supports_cancel') is not route.reconciliation.supports_cancel
+            or {k:quote.get(k) for k in ('model', 'provider', 'price_version')} != dict(
+                model=route.model, provider=route.provider, price_version=route.price_version)
+            or [row['id'] for row in quote['items']] != sorted(targets) or sorted(expected) != sorted(targets)):
+        raise ValueError('Original direct generation profile changed')
+    for item in quote['items']:
+        row = expected[item['id']]
+        intent = direct_story._video(plan, row, row['prompt'])
+        spec = {key:getattr(intent, key) for key in CONTROL}
+        if (any(item.get(key) != val for key, val in spec.items()) or not any(
+                all(sample.get(k) == item.get(k) for k in spec) for sample in offer.samples)):
+            raise ValueError('Direct quote differs from the original shot')
+
+
+def ledger(cur, uid, attempt):
+    """Each synthetic owner has exactly one approved, fully delivered order."""
+    cur.execute("""SELECT account_version,kind,units,available_after,frozen_after,order_key,target
+                   FROM credit_transactions FORCE INDEX(idx_credit_history)
+                   WHERE owner_id=%s AND is_deleted=0 ORDER BY id LIMIT 6""",(uid,))
+    rows = list(cur.fetchall())
+    order = 'direct.'+attempt['approval_id']
+    prices = {item['id']:credit_units(item['credits']) for item in attempt['quote']['items']}
+    total = sum(prices.values())
+    if (len(rows) != len(prices)+2 or len(rows) > 5 or total != credit_units(attempt['reserved_credits'])
+            or [r['kind'] for r in rows] != ['grant','freeze']+['settle']*len(prices)
+            or any(row['account_version'] != i for i,row in enumerate(rows, 1))
+            or any(row['order_key'] != order for row in rows[1:])
+            or any(row['units'] != total for row in rows[:2])
+            or (rows[0]['available_after'],rows[0]['frozen_after']) != (total,0)
+            or any(row['available_after'] != 0 for row in rows[1:])
+            or rows[1]['frozen_after'] != total
+            or {r['target']:r['units'] for r in rows[2:]} != prices):
+        raise ValueError('Original grant, freeze or settlement ledger changed')
+    frozen = total
+    for row in rows[2:]:
+        frozen -= row['units']
+        if row['frozen_after'] != frozen:
+            raise ValueError('Outstanding credit balance after direct delivery')
+    return rows
+
+
+def original_deliveries(budget, case, jid, result):
+    """Bind the order, provider request, current Take, SQL asset and delivery hash."""
+    from generation_domain_direct import originals
+    from shared import direct_workspace
+    from shared.objects import ObjectStore
+    from shared.runtime_config import value
+    attempt = budget.attempt(jid)
+    check = dict(attempt, domain='video', selected=attempt['shot_ids'], result=result)
+    targets = check['selected']
+    with db.tx() as cur:
+        receipts, assets = originals(cur, case, attempt['run_id'], check)
+        attempt['credit_transactions'] = ledger(cur, case['uid'], attempt)
+        cur.execute("""SELECT id FROM media_jobs WHERE id=%s AND conversation_id=%s AND dedupe_key=%s
+                       AND is_deleted=0 AND (cancel_requested IS NOT NULL)=%s LIMIT 1""",
+                    (jid, case['cid'], attempt['dedupe_key'],int(bool(attempt.get('cancel_intent')))))
+        if not cur.fetchone():
+            raise ValueError('Original job key or cancellation status changed')
+        cur.execute("""SELECT workspace FROM conversations WHERE id=%s AND owner_id=%s AND lease=%s
+                       AND lease_until>NOW(6) AND is_deleted=0 AND active_run=%s LIMIT 1""",
+                    (case['cid'], case['uid'], case['lease'], attempt['run_id']))
+        current = cur.fetchone()
+        if not current:
+            raise ValueError('The owned workspace is unavailable')
+        ref = db.decode(current['workspace'])['runs/' + attempt['run_id'] + '/run_state.json']
+    state = asyncio.run(direct_workspace.read_state(ObjectStore(), ref, deadline=time.monotonic()+value('TRANSFER_SECONDS')))
+    if state['run_id'] != attempt['run_id']:
+        raise ValueError('Published workspace run changed')
+    shots = {s['shot_id']:s for s in state['video_shots']}
+    if len(shots) != len(state['video_shots']):
+        raise ValueError('Duplicate direct shot in workspace')
+    receipt_by_item = {r['item_id']:r for r in receipts}
+    delivered = []
+    videos = result.get('video_results', [])
+    if len(videos) != len(targets):
+        raise ValueError('Wrong number of real video deliveries')
+    for target in targets:
+        receipt = receipt_by_item[target]
+        asset_id = direct_takes.asset_id(jid, target)
+        asset, = [a for a in assets if a['id'] == asset_id]
+        video, = [v for v in videos if v.get('shot_id') == target]
+        shot = shots[target]
+        take, = shot['takes']
+        if (video.get('status') != 'completed' or video.get('asset_id') != asset_id
+                or shot.get('status') != 'completed' or shot.get('active_take_index') != 0
+                or take['version'] != 1 or take['asset_id'] != asset_id or take['media_job_id'] != jid
+                or take['task_id'] != receipt['request_key'] or take['sha256'] != receipt['delivery_digest']):
+            raise ValueError('Original paid video does not match its Take')
+        delivered.append((asset, dict(job_id=jid, shot_id=target, task_id=receipt['task_id'],
+                                      request_key=receipt['request_key'], version=take['version'])))
+    attempt['direct_receipts'] = receipts
+    budget.save()
+    return delivered
+
+
+def settled(attempt, rows):
+    expected = {item['id']:credit_units(item['credits']) for item in attempt['quote']['items']}
+    receipts = attempt.get('direct_receipts', [])
+    if (len(rows) != len(receipts) or len(rows) != len(expected)
+            or sorted(r['item_id'] for r in rows) != sorted(expected)
+            or sorted(r['item_id'] for r in receipts) != sorted(expected)):
+        raise ValueError('Original direct payment receipts missing or duplicated')
+    for row in rows:
+        target = row['item_id']
+        original, = (r for r in receipts if r['item_id'] == target)
+        if (row['job_id'] != attempt['job_id'] or row['conversation_id'] != attempt['cid']
+                or original['request_key'] != direct_execution.request_key(attempt['job_id'], target)
+                or any(row[k] != original[k] for k in ('task_id', 'request_key', 'state', 'conversation_id'))
+                or original['media_kind'] != 'video' or original['state'] != 'completed'
+                or not original['task_id'] or not original['delivery_digest']
+                or original['charged_target'] != target or original['settled_units'] != expected[target]):
+            raise ValueError('Original task or settled user credits changed')
+    if attempt.get('cancel_intent'):
+        accepted = attempt.get('accepted_request', {})
+        if (len(rows) != 1 or attempt['quote'].get('supports_cancel') is not False
+                or attempt.get('cancel_intent') != {'job_id':attempt['job_id'], 'cid':attempt['cid']}
+                or attempt.get('cancel_outcome') != 'cannot_cancel' or accepted.get('state') != 'accepted'
+                or any(accepted.get(k) != rows[0][k] for k in (
+                    'job_id', 'conversation_id', 'item_id', 'task_id', 'request_key'))):
+            raise ValueError('Cannot confirm original unsupported cancellation and delivery')
+    return sum(expected.values())

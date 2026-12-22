@@ -1,6 +1,23 @@
 # V6 接续与 45 秒真实供应商验收入口
 
-当前接续子镜 Case 已复用唯一原父 Take 完成真实供应商核验、自有清理及独立过程审查，外层 1 passed、0 failed、0 needs_review；首次父查询失败的原报告保留。45 秒独立付费 Case 的唯一原请求已完成，实际时长 45.041667 秒、全文件解码与清理通过；过程因日志轮转和观察上限仍为 needs_review，[保全字节分页复核](V6_DURATION45_OFFLINE_REVIEW.md)已完成，有限范围内 0 错误，但原 stdout 等缺口使整体仍为 needs_review。既有 `duration_audio` 的 22 秒结果不能覆盖 45 秒；隔离接续回归的受控供应商也不能作为真实云可用性证据。
+直连版本按原规格先核查路由和价格。当前可售的 4 秒静音文生视频不能替代 45 秒原片或 5 秒父片加尾帧接续。未开放时在创建用户和首次付费前终止，原付费目标不计通过。恢复只核对平台的原审批、扣款、请求、Take 和对象摘要，不能从历史供应商账号恢复。开放新规格前还需重新核对真实请求和接续字节的采集契约。
+
+## 直连原件与证据映射
+
+| 已退役接口 | 当前取证和拒绝条件 |
+| --- | --- |
+| `generation_inputs.prepared/restore` 的命令、临时参数文件和原件索引 | 服务器用 `shared.direct_snapshot.encode` 将受限计划写入 `media_jobs.payload._direct_snapshot`。恢复时单独取原审批摘要，按目标调用 `decode_one`。重新授权读取对应原件，逐项核对绑定、版本、摘要和字节。缺原件、跨目标或摘要不符拒绝新发。 |
+| `generation_channel` 子进程文件描述符 | 宿主按原批次、作业和目标构建执行身份，适配器直接构造请求。并发目标共享只读快照，禁止通过子进程、外部地址或传入参数恢复。只查已发原单时 `recover_one` 可核对元数据，不授权重发。 |
+| `video_policy.original` 回读命令推断审核输入 | 视频审批绑定 `direct_plan.video_policy_key`，从审批输入和引用身份重算。拒绝记录不能授权新的请求。 |
+| Take 上的旧参数引用和提交提示词 | `direct_takes` 写入原作业、平台请求键、模型、路线与提示词。作业及目标重算请求键，受理与费用仍核对独立原单。 |
+
+`test_generation_inputs` 和 `test_generation_channel` 离线核查快照边界及并发隔离。`v6_video_acceptance.frozen_parameters` 用同一批准快照重建视频协议请求，与传输层捕获的原始请求逐字节比对，只输出长度和摘要。模拟传输不证明真实受理。历史 `wire_evidence` 只用于保全日志的离线复核，不作为直连证据。当前真实入口仍要求原单和完整产物字节核验，不得以较短规格或离线样本替代上述付费目标。此次移除旧恢复入口不新增数据库结构和部署配置。
+
+## 切换前的历史记录
+
+以下记录仅用于追溯旧验收结果，旧命令不能用于本次直连验证。
+
+切换前接续子镜 Case 已复用唯一原父 Take 完成真实供应商核验、自有清理及独立过程审查，外层 1 passed、0 failed、0 needs_review；首次父查询失败的原报告保留。45 秒独立付费 Case 的唯一原请求已完成，实际时长 45.041667 秒、全文件解码与清理通过；过程因日志轮转和观察上限仍为 needs_review，[保全字节分页复核](V6_DURATION45_OFFLINE_REVIEW.md)已完成，有限范围内 0 错误，但原 stdout 等缺口使整体仍为 needs_review。既有 `duration_audio` 的 22 秒结果不能覆盖 45 秒；隔离接续回归的受控供应商也不能作为真实云可用性证据。
 
 入口为 [run_real_v6_video_acceptance.py](../tests/run_real_v6_video_acceptance.py)，辅助检查为 [v6_video_acceptance.py](../tests/v6_video_acceptance.py)。只复用原测试账号、严格确认、`Tools.approval`、`media.submit` 和 `provider_attempts`，不增产品队列、供应商路由或配置。原 [Canary](../tests/run_real_generation_domains.py) 新增可选准确目标与报价上限；原调用默认行为保留。
 
@@ -112,12 +129,6 @@ PYTHONPATH=.:tests:dsh-worker:experiments/video-agent \
 新观察文件在查询前记录原 journal SHA256、`observation_only`、未完成状态和零新提交；清除复制来的旧 `verified/business_passed/error` 判定。无论成功或异常都保存本次状态、准确阶段及已验证原 job/task 身份。已知素材阻断记录固定原因及 package_count/reporter_configured；原供应商完成判定保留安全 `ok/status/task_match`，未知状态只写固定分类。其他异常只记录异常类型、阶段与最多 8192 字节诊断前缀 SHA256/长度/截断标志，不保存异常正文或签名 URL；该摘要不是服务日志哈希。原 journal 字节不变，单次观察完成也不补造原过程证据。
 
 `test_v6_video_observation_binding.py` 使用开启 `XIAOBAI_LIBRARY_SYNC_ENABLED=1` 的真实本地包缓存、文件租约、ObjectStore 和 portable metadata hydrate；SQL 边界是拒绝所有非 SELECT 的离线夹具，不冒充真实 MySQL/云验证。覆盖准确版本不随 current revision 变化、缺引用/撤销/reporter 拒绝、异常清理、实际 workspace 接线和失败报告隐私/原 journal 保留。相邻离线视频契约共同回归，不执行生产 observe、不查询供应商、不新建云任务。
-
-### 原 CLI 凭据前置检查
-
-`start` 与 `observe` 在创建 fixture、journal、观察文件或提交/查询供应商之前要求非空 `UPDREAM_API_KEY`（空白字符同样拒绝），错误只说明缺少原媒体 CLI 凭据，不输出凭据值。执行时加载与实际 `media-worker` 完全相同的私有服务环境后再设置验收服务标识；不能借用操作者 HOME 中的登录账户。`external_reconciliation.query` 使用独立临时 HOME，原任务查询依赖显式环境凭据。`plan` 与 `close` 不新增此要求；已有付费授权、原身份核验及清理门槛保持不变。
-
-`b8f9e45` 后一次原父观察已完成素材 hydrate，但因验收进程未加载媒体服务凭据，原查询返回 `AUTH_INVALID`；该回复及失败报告保留。这是验收环境缺失，不能推断生产生成凭据故障，也不能覆盖原失败。新前置检查仅判断凭据是否存在，不发网络探测、不保证凭据有效。离线测试验证缺失/空串/空白在任何新文件或 fixture 前拒绝，且 plan/close 不被该检查阻断。
 
 ### 2026-12-15 真实执行记录
 

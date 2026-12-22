@@ -66,6 +66,8 @@ def latest(cur, cid, jid):
     if not isinstance(stage, str) or stage not in _STAGES:
         return {'stage': 'preparing' if not row else 'running'}
     result = {'stage': stage}
+    if stage == 'provider_waiting' and data.get('cancel_notice') is True:
+        result['cancel_notice'] = True
     started = data.get('stage_started_at') or data.get('observed_at') or data.get('at')
     if type(started) is int and started > 0:
         result['stage_started_at'] = started

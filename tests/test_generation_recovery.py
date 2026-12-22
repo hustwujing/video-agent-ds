@@ -1,5 +1,6 @@
 """Original-order recovery across lost responses, worker exits and interrupted delivery."""
 import asyncio
+from contextlib import nullcontext
 from dataclasses import replace
 import os
 from pathlib import Path
@@ -7,11 +8,12 @@ import sys
 import tempfile
 from time import monotonic
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'edit-worker'))
 import direct_dispatch
+import direct_generation
 from shared import db, direct_execution as host
 from shared.direct_archive import archive_result, restore_result
 from shared.direct_media import DirectMediaAdapter, Result
@@ -32,6 +34,7 @@ class OriginalRecovery(unittest.IsolatedAsyncioTestCase):
         job['lease'] = 'c'*32
         args = db.decode(job['payload'])
         batch = direct_dispatch._batch(job, args)
+        self.job, self.args, self.batch = job, args, batch
         self.execution = direct_dispatch._execution(job, args, batch, 's')
         route = batch.route
         self.registry = RouteRegistry(routes=(route,), adapters=(route.adapter,), limit=1,
@@ -106,6 +109,43 @@ class OriginalRecovery(unittest.IsolatedAsyncioTestCase):
             self.assertIn('PrivateCause', str(result.incident.private_record()))
             self.assertNotIn('PrivateCause', str(result.incident.public()))
             self.assertNotIn(PROMPT, str(result.incident.public()))
+
+    async def test_completed_without_valid_output_preserves_scope_and_reference(self):
+        result = await self.query(fake(dict(id='123', status='succeeded', duration=8,
+                                            content=dict(video_url=URL))))
+        self.assertEqual(result.state, 'completed')
+        attempt = self.prior.scope.attempt
+        diagnostics = host._diagnostics(self.execution, dict(pk_id=attempt, state='accepted'),
+                                        dict(diagnostics=db.encode({}), observed_at_us=123), result)
+        cur = Mock()
+        cur.fetchall.return_value = [dict(target='s', attempt_id=attempt, diagnostics=diagnostics)]
+        public, private = direct_dispatch._failure(cur, self.job, self.args, self.batch, ['s'], [])
+        self.assertEqual(public['code'], 'artifact_collection_failed')
+        self.assertEqual(public['side_effect_state'], 'completed')
+        self.assertIn('已解冻', public['message'])
+        self.assertEqual(public['reference'], result.incident.reference)
+        self.assertEqual(private['adapter_issue'], 'video_spec_mismatch')
+        self.assertEqual(private['action'], 'recover_original_result')
+        self.assertFalse(private['allow_resubmit'])
+        self.assertNotIn('video_spec_mismatch', str(public))
+        self.assertNotIn(URL, str(private))
+
+    async def test_failed_diagnostic_log_does_not_skip_or_repeat_original_receipt(self):
+        result = await self.query(fake(dict(id='999', status='failed', error=dict(message='foreign'))))
+        self.assertEqual(result.incident.adapter_issue, 'task_identity_mismatch')
+        self.assertNotIn('foreign', str(result.incident.private_record()))
+        cursor = object()
+        with patch('shared.telemetry.event', side_effect=OSError('sink failed')) as log, \
+                patch.object(host, 'observe', return_value=self.prior) as observe, \
+                patch.object(direct_generation, '_progress') as progress:
+            step = await direct_generation._save(lambda: nullcontext(cursor), None, None, end(),
+                                                 self.execution, self.prior, result)
+        self.assertIs(step.attempt, self.prior)
+        observe.assert_called_once_with(cursor, self.execution, result, result_ref=None)
+        progress.assert_called_once()
+        self.assertEqual([call.args[0] for call in log.call_args_list],
+                         ['media.provider.error', 'media.direct.diagnostic_failed', 'media.direct.observed'])
+        self.assertNotIn('sink failed', str(log.call_args_list))
 
     async def test_original_success_binds_only_returned_artifact(self):
         result = await self.query(fake(dict(id='123', status='succeeded', content=dict(video_url=URL))))

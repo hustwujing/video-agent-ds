@@ -145,22 +145,55 @@ class MediaClaim(QueueProcessMixin, unittest.TestCase):
                         self.assertEqual(row[field],expected,field)
 
     def test_generation_submit_uses_conversation_owner(self):
-        owner=self.owner();cid,tid,lease=self.conversation(owner);aid=db.ident()
-        from shared import generation_scope
-        from test_generation_settings import settings
-        prepared=generation_scope.prepare({'run_id':'run','plan_version':1,
-            'generation_settings':settings(),
-            'design_image_stage':[{'design_id':'image_01','prompt':'owned image'}]}, {})
-        scope=generation_scope.freeze(prepared,'image','design',['image_01'])
+        from pathlib import Path
+        from shared import credit_ledger, direct_admission, direct_story, generation_scope, generation_settings
+        from shared.media_routes import RouteChoice
+        from test_direct_offers import make_offers
+        from test_direct_story import state
+
+        # This suite owns a queue-only schema. Install the actual credit ledger in its disposable DB.
+        root = Path(__file__).resolve().parents[1]
+        with db.connect(autocommit=True) as connection, connection.cursor() as cur:
+            cur.execute('SELECT DATABASE() AS name')
+            self.assertEqual(cur.fetchone()['name'],os.environ['XIAOBAI_DB_NAME'])
+            for sql in (root/'shared/credit_schema.sql').read_text().split(';'):
+                if sql.strip():
+                    cur.execute(sql)
+        self.enterContext(patch.dict(os.environ,XIAOBAI_IMAGE_MODEL='seedream-5.0-pro',
+                                     XIAOBAI_IMAGE_ALLOWED_MODELS='seedream-5.0-pro'))
+        owner = self.owner()
+        cid,tid,lease = self.conversation(owner)
+        data = state()
+        data['design_image_stage'][0]['design_id'] = 'image_01'
         with db.tx() as cur:
-            generation_scope.sync(cur,cid,prepared)
-            cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,status,summary,scope) VALUES(%s,%s,'run','design',%s,'approved','approved',%s)",(aid,cid,db.fingerprint(scope),db.encode(scope)))
-        result=media.submit(cid,lease,tid,'run_generation','run',{'approval_id':aid,'phase':'design','shot_ids':['image_01']})
+            data['generation_settings'] = generation_settings.resolve(cur,dict(id=cid,owner_id=owner))
+            credit_ledger.grant(cur,owner,'fixture',units=100_000,actor='fixture',evidence='queue_owner')
+        offers = make_offers('ark-image')
+        offer = offers.resolve('image','seedream-5.0-pro')
+        story = direct_story.build(data,{},root,run_id='run',phase='design',shot_ids=['image_01'],
+            owner_id=owner,conversation_id=cid,route=offer.route,policy_for=offer.policy_for,ttl_seconds=offer.ttl_seconds)
+        choice = RouteChoice(role='image',explicit=offer.route.ref,
+                             selection_revision=data['generation_settings']['image']['selection_revision'])
+        sale = direct_admission.Sale.from_plans(story.plans,offers.registry,choice)
+        with db.tx() as cur:
+            generation_scope.sync(cur,cid,generation_scope.prepare(data,{}))
+        card = direct_admission.request(cid,lease,tid,'design',sale,valid_seconds=offer.valid_seconds)
+        aid = card['approval_id']
+        with db.tx() as cur:
+            cur.execute("UPDATE approvals SET status='approved' WHERE id=%s AND conversation_id=%s AND status='pending'",
+                        (aid,cid))
+            self.assertEqual(cur.rowcount,1)
+        result = direct_admission.enqueue(cid,lease,tid,aid,'design',sale)
+        self.assertEqual(result,direct_admission.enqueue(cid,lease,tid,aid,'design',sale))
         with db.tx() as cur:
             cur.execute('SELECT owner_id,payload FROM media_jobs WHERE id=%s',(result['job_id'],))
-            job=cur.fetchone()
+            job = cur.fetchone()
             self.assertEqual(job['owner_id'],owner)
-            self.assertEqual(db.decode(job['payload'])['_generation_settings'],scope['generation_settings'])
+            self.assertEqual(db.decode(job['payload'])['_generation_settings'],story.frozen['generation_settings'])
+            cur.execute('SELECT owner_id,job_id FROM credit_orders WHERE owner_id=%s AND order_key=%s',
+                        (owner,'direct.'+aid))
+            self.assertEqual(cur.fetchone(),dict(owner_id=owner,job_id=result['job_id']))
+            self.assertEqual(credit_ledger.balance(cur,owner)['frozen_units'],10_000)
 
     def test_candidate_order_matches_previous_for_every_role_and_phase(self):
         with db.tx() as cur:

@@ -1,5 +1,4 @@
 """Opt-in owned API journeys. A pending quote is never an authorization."""
-import hashlib
 import json
 from pathlib import Path
 import re
@@ -13,28 +12,60 @@ STAGES = {'design':('image',), 'design_video':('image','video'),
           'delivery':('image','video','post'), 'recovery':('image','video')}
 PHASES = {'image':{'design'}, 'video':{'smoke','batch'}, 'post':{'post'}}
 ID = re.compile('[a-f0-9]{32}')
+SHA = re.compile('[a-f0-9]{64}')
+MODELS = {'image':'seedream-5.0-pro', 'video':'sed2'}
+ROUTES = {'image':'ark-image', 'video':'ark-video'}
 PROMPT = ('做一个原创玩具短片。先用一张 clarify_choice 单选卡让我确认主角，两个选项标题分别为小青和小橙。'
           '小青是青色金属玩具机器人，小橙是橙色木质玩具机器人。等我选择再立项。'
-          '9:16，5 秒单镜头，主角在白色桌面上挥手，无对白、不加音乐。不要搜索或调用沙箱。'
-          '选好后建一个 free_create 方案，含一张原创角色定妆图，绑定给唯一镜头。'
-          '先发方案剧本确认卡，确认后单独申请这张定妆图的报价。生成后发 design_review 让我选。'
+          '16:9，480p，4 秒静音单镜头，主角在白色桌面上挥手，无对白、不加音乐。不要搜索或调用沙箱。'
+          '选好后建一个 free_create 方案，含一张原创角色定妆图，定妆图单独指定 1:1、2K（2048×2048），使用 seedream-5.0-pro，质量保持默认。'
+          '先发方案剧本确认卡，确认后单独申请这张定妆图的报价。生成后先用 extract_qc 验图，再发 design_review 让我选。'
           '每个生成阶段等我点批准，不自动跳过确认。')
 PROMPTS = {name:PROMPT + ('选定后停下，不申请视频。' if name == 'design' else
-    '选定后用该图申请 paiwo-v7 的一次 5 秒视频报价。' +
+    '选定后只用原图作为唯一参考，申请 sed2 一次 4 秒 480p 16:9 静音图生视频报价。不接受改图、裁切或文生视频。' +
     ('拍完再申请整片合片确认，合片交付后停止。' if name == 'delivery' else '视频完成后停止，不合片。'))
     for name in STAGES}
 
 
+def blocker(kind):
+    """No live account, fee or restart when the approved source cannot be used."""
+    if kind == 'design':
+        return None
+    from shared.media_capabilities import capabilities
+    profile = capabilities('video', MODELS['video'], route=ROUTES['video'])
+    spec = profile['reference_profiles']['image_to_video']['visual']
+    if (spec['width'], spec['height']) != (2048, 2048):
+        return dict(code='incompatible_original_design', expected='2048x2048',
+                    accepted=f"{spec['width']}x{spec['height']}", media_type=spec['media_type'],
+                    max_bytes=spec['max_bytes'], stage='video_reference')
+    # A compatible shape alone would not make a stage_ref an authorized asset.
+    return dict(code='design_reference_binding_unverified', stage='video_reference')
+
+
 def paid_rows(rows, cid):
-    rows('providers', 'SELECT job_id,conversation_id,request_key,media_kind,item_id,task_id,state,'
-         "JSON_EXTRACT(receipt,'$.generation_input_ref') AS input_ref FROM provider_attempts "
-         'FORCE INDEX(ix_provider_conversation) WHERE conversation_id=%s LIMIT 4', (cid,), 3)
+    providers = rows('providers', 'SELECT pk_id,job_id,conversation_id,request_key,media_kind,item_id,task_id,state,'
+                     "receipt->>'$.direct' AS direct FROM provider_attempts "
+                     'FORCE INDEX(ix_provider_conversation) WHERE conversation_id=%s LIMIT 4', (cid,), 3)
+    for index, attempt in enumerate(providers):
+        # Project only hashes and settlement state. Never save raw snapshots,
+        # private endpoint identities or the provider's result envelope.
+        bound = rows(f'binding_{index}', "SELECT id,job_id,target,credit_item_id,delivery_digest,"
+                     "binding->>'$.input_digest' AS input_digest,binding->>'$.batch_digest' AS batch_digest "
+                     "FROM direct_execution_bindings FORCE INDEX(uk_direct_attempt) "
+                     "WHERE attempt_id=%s AND is_deleted=0 LIMIT 1", (attempt['pk_id'],), 1)
+        if bound:
+            attempt.update(bound_id=bound[0]['id'], binding=bound[0])
+            items = rows(f'item_{index}', 'SELECT target,state,amount_units,order_key,media,quantity,reference_images '
+                         'FROM credit_order_items WHERE id=%s AND is_deleted=0 LIMIT 1',
+                         (bound[0]['credit_item_id'],), 1)
+            if items:
+                attempt['settlement'] = items[0]
     rows('approvals', 'SELECT id,conversation_id,run_id,phase,status,consumed_job_id,scope FROM approvals '
          'FORCE INDEX(ix_approval_conv) WHERE conversation_id=%s AND is_deleted=0 LIMIT 5', (cid,), 4)
     rows('quotes', "SELECT ref_id,turn_id,JSON_EXTRACT(payload,'$.quote') AS quote FROM conversation_events "
          "FORCE INDEX(ix_event_kind) WHERE conversation_id=%s AND kind='approval.required' AND is_deleted=0 "
          'ORDER BY seq LIMIT 5', (cid,), 4)
-    rows('links', "SELECT id,run_id,generation_domain,JSON_UNQUOTE(JSON_EXTRACT(payload,'$.approval_id')) AS approval_id,JSON_EXTRACT(payload,'$.shot_ids') AS targets "
+    rows('links', "SELECT id,run_id,generation_domain,JSON_UNQUOTE(JSON_EXTRACT(payload,'$.approval_id')) AS approval_id,JSON_EXTRACT(payload,'$.shot_ids') AS targets,JSON_UNQUOTE(JSON_EXTRACT(payload,'$.quote_digest')) AS quote_digest "
          'FROM media_jobs FORCE INDEX(uk_media_dedupe) WHERE conversation_id=%s AND is_deleted=0 LIMIT 5', (cid,), 4)
     rows('decisions', 'SELECT gate_id,request_id FROM interaction_receipts FORCE INDEX(idx_interaction_receipt_page) '
          'WHERE conversation_id=%s AND is_deleted=0 LIMIT 6', (cid,), 5)
@@ -69,17 +100,39 @@ def original_quote(receipts, rid, domain, target, approval):
             and all(obj.get('domain') == domain and obj.get('phase') == approval['phase'] for obj in (quote, scope)),
             'Approval phase, target or domain mismatch')
     item = exact(quote.get('items') or [], 'quoted item')
-    amount = quote.get('estimated_credits')
-    require(item.get('id') == target and type(amount) is int and type(item.get('credits')) is int
-            and amount == item['credits'] and (amount == 0 if domain == 'post' else amount > 0), 'Invalid quote total')
+    from shared.credit_pricing import credit_units, format_credits
+    amount = quote['estimated_credits']
     model = quote.get('model')
-    if domain != 'post':
-        require(model and model == scope['generation_settings']['model'], 'Quote model mismatch')
-    if domain == 'video':
-        require(model == 'paiwo-v7' and item.get('seconds') == 5, 'Unexpected video model or duration')
+    require(item.get('id') == target and type(item.get('credits')) is type(amount)
+            and item['credits'] == amount, 'Invalid item total')
+    extra = {}
+    if domain == 'post':
+        require(type(amount) is int and amount == 0, 'Assembly cannot incur a generation fee')
+    else:
+        units = credit_units(amount)
+        require(type(amount) is str and amount == format_credits(units) and units > 0
+                and quote.get('direct') is True and model == MODELS[domain] == scope['generation_settings']['model']
+                and quote.get('price_version') and quote.get('provider')
+                and scope['direct_batch']['units'] == str(units) and SHA.fullmatch(scope['quote_digest'])
+                and type(quote.get('expires_at')) is int
+                and quote['expires_at'] == scope['direct_expires_us']//1000,
+                'Unbound direct quote or invalid exact amount')
+        extra = dict(quote_digest=scope['quote_digest'], provider=quote['provider'],
+                     price_version=quote['price_version'], expires_at=quote['expires_at'])
+        if domain == 'image':
+            require(item['mode'] == 'text_to_image' and item['resolution'] == '2048x2048'
+                    and item['aspect_ratio'] == '1:1' and not item.get('quality')
+                    and not item.get('references') and not item.get('reference_asset_id'), 'Unexpected image profile')
+        else:
+            require(item['mode'] == 'image_to_video' and item.get('duration_sec') == 4
+                    and item.get('enable_audio') is False and item['resolution'] == '480p'
+                    and item['aspect_ratio'] == '16:9', 'Unexpected video profile')
+            ref = exact(item.get('references') or [], 'original reference image')
+            require(ref.get('kind') == 'image' and ID.fullmatch(ref.get('asset_id') or ''), 'Original design missing')
+            extra['reference_asset_id'] = ref['asset_id']
     return {'approval_id':aid, 'domain':domain, 'phase':approval['phase'], 'target':target,
             'quote_sha256':db.fingerprint(quote), 'scope_sha256':db.fingerprint(scope),
-            'model':model, 'credits':amount, 'quote_turn':event['turn_id']}
+            'model':model, 'credits':amount, 'quote_turn':event['turn_id'], **extra}
 
 
 def approve(flow, stage):
@@ -89,12 +142,18 @@ def approve(flow, stage):
             'Invalid authorization budget or stage')
     require(all(a.get('verified') and a['approval_id'] != stage['approval_id'] for a in attempts)
             and STAGES[flow.kind][len(attempts)] == stage['domain'], 'Previous stage not reconciled or duplicate approval')
-    total = sum(a['credits'] for a in attempts) + stage['credits']
-    require(type(stage['credits']) is int and total <= ceiling and
-            (stage['credits'] == 0 if stage['domain'] == 'post' else stage['credits'] > 0),
+    from shared.credit_pricing import credit_units, format_credits
+    amount = credit_units(stage['credits'])
+    total = sum(credit_units(a['credits']) for a in attempts) + amount
+    require(total <= credit_units(ceiling) and (amount == 0 if stage['domain'] == 'post' else amount > 0),
             'Cumulative quote over budget or invalid amount')
+    if stage['domain'] != 'post':
+        require(stage['expires_at'] > time.time_ns()//1_000_000, 'Quote expired before approval')
+        require(stage['provider'] == report['providers'][stage['domain']], 'Provider changed before approval')
+    if stage['domain'] == 'video':
+        require(stage['reference_asset_id'] == attempts[0]['artifact']['asset_id'], 'Design asset changed')
     attempts.append(stage)
-    report['reserved_credits'] = total
+    report['reserved_credits'] = format_credits(total)
     stage['status'] = 'approval_intent'
     flow.save()
     # The original approval ID is the API idempotency key. Do not retry, even on HTTP timeout.
@@ -134,11 +193,13 @@ def targets(flow):
     state, sha = compiled_state(flow, flow.report['run_id'])
     design = exact(state.get('design_image_stage') or [], 'planned design')
     shot = exact(state['video_shots'], 'planned shot')
-    require(shot['shot_state'] == 'generate' and shot['duration_sec'] == 5
+    require(shot['shot_state'] == 'generate' and shot['duration_sec'] == 4 and state.get('aspect_ratio') == '16:9'
+            and state.get('resolution') == '480p' and design.get('aspect_ratio') == '1:1'
             and '小青' in json.dumps([design.get('prompt'),state['script_doc']], ensure_ascii=False),
             'Unexpected original character or duration')
     did = design['design_id']
-    require(any(r.get('stage_ref') == 'design:' + did for r in shot['ref_images']), 'Design not bound to original shot')
+    if flow.kind != 'design':
+        require(any(r.get('stage_ref') == 'design:' + did for r in shot['ref_images']), 'Design not bound to original shot')
     return {'image':did,'video':shot['shot_id'],'post':'post'}, sha
 
 
@@ -160,17 +221,25 @@ def job_for(flow, aid):
 
 
 def artifact(flow, stage, filename=None):
-    from shared import db, process
+    from shared import db, direct_takes, process
     from shared.objects import ObjectStore
     jid = stage['job_id']
     media_type = 'image/' if stage['domain'] == 'image' else 'video/'
     with db.tx() as cur:
-        cur.execute('SELECT id,name,media_type,object_ref FROM assets FORCE INDEX(uk_asset_conversation_name) '
-                    'WHERE conversation_id=%s AND name LIKE %s AND is_deleted=0 LIMIT 17', (flow.cid, jid[:8] + '-%'))
-        rows = cur.fetchall()
-    require(len(rows) <= 16, 'Unexpected delivery count')
-    asset = exact([r for r in rows if r['media_type'].startswith(media_type)
-                   and (not filename or r['name'].endswith('-' + filename[:120]))], 'delivered artifact')
+        if stage['domain'] == 'post':
+            cur.execute('SELECT id,name,media_type,object_ref FROM assets FORCE INDEX(uk_asset_conversation_name) '
+                        'WHERE conversation_id=%s AND name LIKE %s AND is_deleted=0 LIMIT 17', (flow.cid, jid[:8]+'-%'))
+            rows = cur.fetchall()
+            require(len(rows) <= 16, 'Unexpected delivery count')
+            asset = exact([r for r in rows if r['media_type'].startswith(media_type)
+                           and filename and r['name'].endswith('-'+filename[:120])], 'assembly artifact')
+        else:
+            aid = direct_takes.asset_id(jid, stage['target'])
+            cur.execute('SELECT id,name,media_type,object_ref FROM assets FORCE INDEX(uk_asset_id) '
+                        'WHERE id=%s AND conversation_id=%s AND is_deleted=0 LIMIT 1', (aid,flow.cid))
+            asset = cur.fetchone()
+            require(asset and asset['media_type'].startswith(media_type)
+                    and asset['name'] == aid+'-'+filename, 'Wrong delivered artifact')
     ref = db.decode(asset['object_ref'])
     require(0 < ref['size'] <= (20 * 1024**2 if media_type == 'image/' else MAX_MEDIA_BYTES), 'Unexpected artifact size')
     with tempfile.TemporaryDirectory(dir=flow.directory) as folder:
@@ -185,12 +254,12 @@ def artifact(flow, stage, filename=None):
                     'Original image could not be decoded')
             detail = {'sha256':ref['sha256'], 'bytes':ref['size'], 'full_decode':True}
         else:
-            detail = media_file(path, 5)
+            detail = media_file(path, 4)
     return {'asset_id':asset['id'], **detail}
 
 
 def verify_stage(flow, receipts, stage):
-    from shared import db, generation_inputs, provider
+    from shared import db, direct_execution, direct_snapshot
     domain, jid, target = stage['domain'], stage['job_id'], stage['target']
     job = exact([r for r in receipts['jobs'] if r['id'] == jid], 'original job')
     require(job['status'] == 'completed' and job['phase'] == 'done', 'Media job not completed')
@@ -202,48 +271,70 @@ def verify_stage(flow, receipts, stage):
         take = exact(shot['takes'], 'assembled take')
         require(state['phase'] == 'POST' and shot['shot_id'] == video['target']
                 and shot['generated_local_path'] == take['local_path'] and take['media_job_id'] == video['job_id']
-                and take['task_id'] == video['task_id'], 'Assembly does not reference the original shot')
+                and take['task_id'] == video['request_key'], 'Assembly does not reference the original shot')
         stage['artifact'] = artifact(flow, stage, Path(output['output_video']).name)
         require(all(stage['artifact'][key] == output[key] for key in ('width','height')), 'Assembly geometry mismatch')
         stage.update(state_sha256=sha, source_job_id=video['job_id'])
         return
     attempt = exact([r for r in receipts['providers'] if r['job_id'] == jid], 'provider request')
-    key = provider.request_key(jid,domain,target,'primary')
-    require(attempt['request_key'] == key and attempt['state'] == 'completed' and attempt['task_id']
+    key = direct_execution.request_key(jid, target)
+    require(attempt['request_key'] == key and attempt['state'] == 'completed'
             and attempt['item_id'] == target and attempt['media_kind'] == domain, 'Wrong provider identity')
     state, sha = compiled_state(flow, flow.report['run_id'])
     item = exact(state['design_image_stage' if domain == 'image' else 'video_shots'], 'target')
     take = exact(item.get('takes') or [], 'original take')
-    require(take.get('task_id') == attempt['task_id'] and take.get('media_job_id') == jid, 'Wrong committed take')
-    ref = db.decode(attempt['input_ref'])
-    require(take.get('generation_input_ref') == ref and take.get('estimated_credits') == stage['credits']
-            and take.get('model') == stage['model'], 'Committed take lacks original inputs or differs from quote')
-    body = generation_inputs.restore(ref, jid, key, domain, target, 'primary', directory=flow.directory)
-    require(body['model'] == stage['model'], 'Original input model changed')
+    require(take['task_id'] == key and take['media_job_id'] == jid and take['model'] == stage['model']
+            and take['route_used'] == ROUTES[domain] and take['input_history_status'] == 'recorded',
+            'Wrong direct Take')
+    with db.tx() as cur:
+        cur.execute("SELECT JSON_EXTRACT(payload,'$._direct_snapshot') AS original FROM media_jobs "
+                    "WHERE id=%s AND owner_id=%s AND conversation_id=%s AND is_deleted=0 "
+                    "AND JSON_STORAGE_SIZE(payload)<=1048576 LIMIT 1", (jid, flow.uid, flow.cid))
+        original = db.decode(cur.fetchone()['original'])
+        cur.execute('SELECT binding FROM direct_execution_bindings WHERE id=%s AND is_deleted=0 '
+                    'AND JSON_STORAGE_SIZE(binding)<=65536 LIMIT 1', (attempt['bound_id'],))
+        binding = db.decode(cur.fetchone()['binding'])
+    digest = stage['quote_digest']
+    batch = direct_snapshot.batch_manifest(original, expected_quote_digest=digest)
+    refs = direct_snapshot.reference_identities(original, expected_quote_digest=digest)
+    e = batch.execution(target, approval_id=stage['approval_id'], job_id=jid,
+                        order_key='direct.'+stage['approval_id'], lease='0'*32)
+    require(batch.targets == (target,) and batch.owner_id == flow.uid and batch.conversation_id == flow.cid
+            and batch.run_id == flow.report['run_id'] and batch.route.ref.route_id == ROUTES[domain]
+            and batch.route.provider == stage['provider'] and batch.route.price_version == stage['price_version']
+            and batch.route.model == stage['model'] and db.decode(db.encode(e.binding())) == binding,
+            'Original input, approval or route changed')
     if domain == 'video':
-        design = flow.report['attempts'][0]
-        images = body['take_input'].get('ref_images', [])
-        original = exact([image for image in images if image.get('stage_ref') == 'design:' + design['target']],
-                         'approved image in video input')
-        require(original.get('uploaded_url') and [original['uploaded_url']] == body['params'].get('ref_images')
-                and body['params'].get('duration') == 5 and body['params'].get('generate_type') == 'ref2v',
-                'Actual video parameters do not include the approved image')
-        params = json.dumps(body['params'], ensure_ascii=False, allow_nan=False).encode()
-        stage['params_sha256'] = hashlib.sha256(params).hexdigest()
-        from shared.transfers import download
-        with tempfile.TemporaryDirectory(dir=flow.directory) as folder:
-            path = Path(folder) / 'input'
-            download(original['uploaded_url'], path, 20 * 1024**2)
-            require(digest(path) == design['artifact']['sha256'], 'Video reference differs from selected design')
-            stage['reference_sha256'] = digest(path)
-    stage.update(input_sha256=ref['sha256'], task_id=attempt['task_id'], request_key=key, state_sha256=sha)
-    stage['artifact'] = artifact(flow, stage, Path(take['local_path']).name)
+        ref = exact(refs[target], 'authorized design reference')
+        require(ref['asset_id'] == stage['reference_asset_id'] and ref['kind'] == 'image'
+                and ref['sha256'] == flow.report['attempts'][0]['artifact']['sha256'], 'Design bytes changed')
+        stage['reference_sha256'] = ref['sha256']
+    else:
+        require(not refs, 'Unexpected image reference')
+    stage.update(input_sha256=e.input_digest, task_id=attempt['task_id'], request_key=key, state_sha256=sha)
+    stage['artifact'] = artifact(flow, stage, target+Path(take['local_path']).suffix)
+    require(stage['artifact']['asset_id'] == take['asset_id'] and take['sha256'] == stage['artifact']['sha256']
+            and take['size'] == stage['artifact']['bytes'], 'Take differs from delivered asset')
+    verify_charge(stage, attempt)
+
+
+def verify_charge(stage, attempt):
+    from shared.credit_pricing import credit_units
+    bound, item = attempt['binding'], attempt['settlement']
+    image = stage['domain'] == 'image'
+    require(attempt['direct'] == '1' and (attempt['task_id'] is None if image else bool(attempt['task_id']))
+            and bound['job_id'] == stage['job_id'] and bound['target'] == item['target'] == stage['target']
+            and bound['batch_digest'] == stage['quote_digest'] and bound['input_digest'] == stage['input_sha256']
+            and bound['delivery_digest'] == stage['artifact']['sha256'] and item['state'] == 'settled'
+            and item['order_key'] == 'direct.'+stage['approval_id'] and item['media'] == stage['domain']
+            and item['amount_units'] == credit_units(stage['credits']) and item['quantity'] == (1 if image else 4)
+            and item['reference_images'] == 0, 'Direct settlement mismatch')
 
 
 def execute(flow, snapshot, maximum):
     from run_real_material_shoot import wait_job
     report = flow.report
-    report.update(max_credits=maximum, reserved_credits=0, attempts=[], gates=[])
+    report.update(max_credits=maximum, reserved_credits="0.0000", attempts=[], gates=[])
     flow.save()
     choose(flow, 'clarify_choice')
     choose(flow, 'script_confirm')
@@ -339,8 +430,9 @@ def inspect_paid(receipts, report, turns, issues, missing):
         require([s['domain'] for s in stages] == list(STAGES[receipts['kind']])
                 and len(receipts['approvals']) == len(receipts['quotes']) == len(stages)
                 and len({s['job_id'] for s in stages}) == len(stages), 'Incomplete or duplicate stages')
+        from shared.credit_pricing import credit_units
         require(type(report['max_credits']) is int and 1 <= report['max_credits'] <= 100000 and
-                sum(s['credits'] for s in stages) == report['reserved_credits'] <= report['max_credits'],
+                sum(credit_units(s['credits']) for s in stages) == credit_units(report['reserved_credits']) <= credit_units(report['max_credits']),
                 'Credit reservation mismatch')
         require(all(r['turn_id'] in turns for r in report['requests']), 'Request identity changed')
         require([g['kind'] for g in report['gates']] == ['clarify_choice','script_confirm','design_review'],
@@ -366,9 +458,10 @@ def inspect_paid(receipts, report, turns, issues, missing):
                     and link['generation_domain'] == provider['media_kind'] == domain
                     and provider['item_id'] == stage['target'] and provider['task_id'] == stage['task_id']
                     and provider['request_key'] == stage['request_key']
-                    and db.decode(provider['input_ref'])['sha256'] == stage['input_sha256'], 'Original provider mismatch')
+                    and link['quote_digest'] == stage['quote_digest'] and stage['provider'] == report['providers'][domain], 'Original provider mismatch')
+            verify_charge(stage, provider)
             if domain == 'video':
-                require(stage['model'] == 'paiwo-v7' and stage['reference_sha256'] == stages[0]['artifact']['sha256'],
+                require(stage['model'] == MODELS['video'] and stage['reference_asset_id'] == stages[0]['artifact']['asset_id'] and stage['reference_sha256'] == stages[0]['artifact']['sha256'],
                         'Wrong video model or design')
                 if receipts['kind'] == 'recovery':
                     restart = stage['restart_intent']
@@ -386,29 +479,30 @@ def bind_stage(job, business, found, call, calls, observations, roles, bindings,
         require(len(found) == 1, 'Duplicate enqueues')
         events = [r for r in observations if r['identities'].get('job_id') == jid
                   and r['event'].startswith(('cli.', 'job.start', 'job.end', 'job.deferred',
-                                             'provider.submit.', 'provider.wait.', 'updream.generate.'))]
+                                             'provider.submit.', 'provider.wait.', 'media.direct.'))]
         require(all(roles.get(r['source_id']) == 'media' and r['identities'].get('turn_id') == job['turn_id']
                     for r in events), 'Worker role or turn mismatch')
+
         def rows(event):
             return [r for r in events if r['event'] == event]
-        starts, pauses = rows('job.start'), rows('job.deferred')
-        require(len(starts) == 1 + len(pauses) and exact(rows('job.end'), 'completion')['status'] == 'completed',
-                'Incomplete Media Worker attempts')
-        require(len(rows('cli.start')) == len(starts) == len(rows('cli.end')), 'Incomplete CLI lifecycle')
-        for source in {r['source_id'] for r in events}:
-            commands = [r for r in events if r['source_id'] == source and r['event'] in ('cli.start','cli.end')]
-            require([r['event'] for r in commands] == ['cli.start','cli.end'] * (len(commands)//2)
-                    and all(r['operation'] == job['kind'].replace('_','-') and
-                            (r['event'] == 'cli.start' or r['data'].get('exit_code') == 0) for r in commands),
-                    'Wrong CLI path')
-        submissions = rows('provider.submit.start') + rows('provider.submit.end')
-        waits = rows('provider.wait.start') + rows('provider.wait.end')
-        wire = rows('updream.generate.invoked')
+
+        if job['kind'] == 'run_generation':
+            require(all(r['event'] in ('media.direct.observed', 'media.direct.finishing') for r in events)
+                    and exact(rows('media.direct.finishing'), 'terminal')['status'] == 'completed',
+                    'Expected direct-only generation lifecycle')
+        else:
+            # QC and assembly use the local production media tools.
+            commands = [r for r in events if r['event'] in ('cli.start', 'cli.end')]
+            require(len(events) == 4 and [r['event'] for r in events] ==
+                    ['job.start', 'cli.start', 'cli.end', 'job.end']
+                    and len({r['source_id'] for r in events}) == 1 and events[-1]['status'] == 'completed'
+                    and commands[-1]['data']['exit_code'] == 0
+                    and all(r['operation'] == job['kind'].replace('_','-') for r in commands),
+                    'Wrong local media tool lifecycle')
         if job['kind'] == 'extract_qc':
-            require(not (submissions or waits or wire or pauses) and len(starts) == 1
-                    and len([c for c in calls if c['name'] == 'extract_qc']) == 1, 'Unexpected QC activity')
-            bindings.append({'job_id': jid, 'call_id': call['id'], 'attempt_count': 1,
-                             'observation_refs': [r['sha256'] for r in [*found, *events]]})
+            require(len([c for c in calls if c['name'] == 'extract_qc']) == 1, 'Unexpected QC activity')
+            bindings.append({'job_id':jid, 'call_id':call['id'], 'attempt_count':1,
+                             'observation_refs':[r['sha256'] for r in [*found, *events]]})
             return
         stage = exact([s for s in business['attempts'] if s.get('job_id') == jid], 'verified stage')
         quote = exact([c for c in calls if c['name'] == 'request_approval'
@@ -418,28 +512,23 @@ def bind_stage(job, business, found, call, calls, observations, roles, bindings,
         require(roles.get(decision['source_id']) == 'api' and decision.get('status') == 'approved'
                 and decision['identities'].get('origin_turn_id') == stage['quote_turn'],
                 'Missing original API approval')
-        if stage['domain'] == 'post':
-            require(not (submissions or waits or wire), 'Unexpected post generation')
-        else:
-            accepted = exact(rows('provider.submit.end'), 'provider acceptance')
-            require(len(submissions) == 2 and accepted['status'] == 'accepted'
-                    and len(rows('provider.wait.start')) == len(rows('provider.wait.end'))
-                    and sum(r.get('status') == 'completed' for r in rows('provider.wait.end')) == 1
-                    and all(r['identities'].get('request_key') == stage['request_key']
-                            for r in submissions + waits + wire)
-                    and all(str(r['identities'].get('provider_job_id')) == str(stage['task_id'])
-                            for r in [accepted, *waits]), 'Wrong provider request')
-            if stage['domain'] == 'video':
-                original = exact(wire, 'actual video invocation')
-                require(original.get('invocation_state') == 'returned'
-                        and original.get('params_sha256') == stage['params_sha256'], 'Different wire parameters')
-                if business['case'] == 'live_v6_recovery':
-                    require(any(r.get('phase') == 'await_provider' for r in pauses)
-                            and len(waits) >= 4, 'Original task never resumed')
-            else:
-                require(not wire, 'Unexpected video invocation')
+        if stage['domain'] != 'post':
+            observed = rows('media.direct.observed')
+            submit = exact([r for r in observed if r.get('operation') == 'submit'], 'actual direct submit')
+            polls = [r for r in observed if r.get('operation') == 'query']
+            require(len(observed) == 1 + len(polls) and bool(polls) == (stage['domain'] == 'video')
+                    and all(r['identities'].get('request_key') == stage['request_key'] for r in observed),
+                    'Wrong direct request or polling count')
+            terminal = rows('media.direct.finishing')[0]
+            for row in observed:
+                if row['source_id'] == submit['source_id']:
+                    require(row['line'] >= submit['line'], 'Poll before submission')
+                if row['source_id'] == terminal['source_id']:
+                    require(row['line'] < terminal['line'], 'Post-terminal request')
+            if stage['domain'] == 'video' and business['case'] == 'live_v6_recovery':
+                require(len(polls) >= 2, 'Missing polling after restart')
         bindings.append({'job_id':jid, 'call_id':call['id'], 'quote_call_id':quote['id'],
-                         'approval_id':stage['approval_id'], 'attempt_count':len(starts),
+                         'approval_id':stage['approval_id'], 'attempt_count':1,
                          'observation_refs':[r['sha256'] for r in [decision, *found, *events]]})
     except (ValueError, TypeError, KeyError, IndexError, AttributeError):
         missing.add('incomplete_original_generation_path')

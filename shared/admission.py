@@ -56,16 +56,71 @@ def _resolve_miss(cur, category, oldest, detail):
     raise Overloaded()
 
 
+_PERSONAL = ('SELECT active_count FROM queue_admission_usage '
+             'WHERE category=%s AND owner_id=%s FOR UPDATE')
+_INITIAL_LOCK = "CONCAT('admission:', LEFT(SHA2(CONCAT_WS(':', DATABASE(), %s, LOWER(RTRIM(%s))), 256), 54))"
+
+
+def _initial_lock(cur, scope, identity):
+    """Only for a missing row. db.tx closes the session before any wake-up."""
+    # Multiple waiting upserts can deadlock when an initial insert rolls back.
+    # Reuse an existing lock in this transaction without incrementing its count.
+    # MySQL rounds GET_LOCK timeouts to whole seconds. Use at most one
+    # tick, or fail immediately if that would exhaust the read budget.
+    wait = min(1, value('DB_READ_TIMEOUT') // 2)
+    cur.execute(f'SELECT IF(IS_USED_LOCK({_INITIAL_LOCK})=CONNECTION_ID(), 1, '
+                f'GET_LOCK({_INITIAL_LOCK}, %s)) AS acquired',
+                (scope, identity, scope, identity, wait))
+    acquired = cur.fetchone()['acquired']
+    if acquired not in (0, 1):
+        raise RuntimeError('Cannot acquire initial admission lock')
+    return acquired == 1
+
+
+def lock_resource(cur, resource):
+    """Serialize provider or discovery capacity probes through the original row."""
+    if resource not in ('provider', 'discovery_model'):
+        raise ValueError('Invalid admission resource')
+    cur.execute('SELECT is_deleted FROM media_admission WHERE resource=%s FOR UPDATE', (resource,))
+    row = cur.fetchone()
+    if row:
+        if row['is_deleted'] and resource == 'provider':
+            cur.execute('UPDATE media_admission SET is_deleted=0 WHERE resource=%s', (resource,))
+        return True
+    if not _initial_lock(cur, 'media_admission', resource):
+        return False
+    # A different first holder may have committed in the meantime.
+    cur.execute('INSERT INTO media_admission(resource) VALUES(%s) '
+                "ON DUPLICATE KEY UPDATE is_deleted=IF(resource='provider',0,is_deleted)", (resource,))
+    return True
+
+
+def lock_initial_owner(cur, category, owner, *, across_media=False):
+    if not _initial_lock(cur, 'media_owner_usage' if across_media else category, owner):
+        obs.event('admission.rejected', category=category, reason='owner_lock_busy')
+        raise Overloaded()
+
+
+def _personal(cur, category, owner):
+    cur.execute(_PERSONAL, (category, owner))
+    row = cur.fetchone()
+    if row:
+        return row
+    lock_initial_owner(cur, category, owner)
+
+    # A competing task could have committed before the lock was granted.
+    # If still absent, only the task trigger will create the counter.
+    cur.execute(_PERSONAL, (category, owner))
+    return cur.fetchone()
+
+
 def check(cur, category, owner):
     from .media_queue import CATEGORIES
     if category not in ('dialogue', *CATEGORIES):raise ValueError('Invalid queue category')
     from .quota_buckets import choose
     if not owner or owner.startswith('#'):
         raise ValueError('Invalid admission owner')
-    cur.execute("INSERT INTO queue_admission_usage(category,owner_id) VALUES(%s,%s) "
-                "ON DUPLICATE KEY UPDATE id=id",(category,owner))
-    cur.execute('SELECT active_count FROM queue_admission_usage WHERE category=%s AND owner_id=%s FOR UPDATE',(category,owner))
-    personal=cur.fetchone()
+    personal = _personal(cur, category, owner)
     if category=='dialogue':
         # Five exact index endpoints in one round trip while the account is
         # locked. Do not replace with a multi-source IN + aggregate/history scan.

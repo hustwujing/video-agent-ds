@@ -10,6 +10,7 @@ from shared import db,library_paths,workspace_projection
 from shared.business import run_cli
 from shared.objects import ObjectStore
 from shared.settings import DATA
+from material_shoot_direct import Unsupported, template_boundary, settings, CONTROL
 
 from run_real_material_shoot import create_case,select_items,submit,wait_job,verify,cleanup,require_enabled
 
@@ -34,14 +35,24 @@ SCENARIOS=(
 
 
 def compile_plan(case,scenario):
+    from shared.workspace import read_state
+    frozen = settings(case)
     store=ObjectStore()
     with tempfile.TemporaryDirectory(dir=DATA/'tmp') as folder,library_paths.pinned_task('turn',case['tid'],case['cid']):
         workspace=Path(folder)/case['cid'];workspace.mkdir()
-        command=['plan-init','--blueprint',scenario['blueprint'],'--variant',scenario['variant'],
-                 '--slots-json',db.encode(scenario['slots']),'--topic',scenario['topic'],
-                 '--enable-audio','true' if scenario['enable_audio'] else 'false',
-                 '--aspect-ratio',scenario['aspect_ratio'],'--hook-title',scenario['topic']]
-        plan=run_cli(command,workspace)
+        command = ['plan-init','--blueprint',scenario['blueprint'],'--generation-settings-json',db.encode(frozen)]
+        if scenario['blueprint']=='free_create':
+            shot = dict(duration_sec=CONTROL['duration_sec'], prompt=scenario['topic'], enable_audio=False,
+                        dialogue='', dialogue_mode='none')
+            command += ['--max-shots','1','--aspect-ratio',CONTROL['aspect_ratio'],'--resolution',CONTROL['resolution'],
+                        '--script-shots-json',db.encode([shot]),'--enable-audio','false']
+        else:
+            command += ['--variant',scenario['variant'],'--slots-json',db.encode(scenario['slots']),
+                        '--topic',scenario['topic'],'--enable-audio','true' if scenario['enable_audio'] else 'false',
+                        '--aspect-ratio',scenario['aspect_ratio'],'--hook-title',scenario['topic']]
+        plan=read_state(workspace,run_cli(command,workspace)['run_id'])
+        if plan.get('generation_settings') != frozen:
+            raise ValueError('Compiler changed the original generation selection')
         if plan.get('schema_version')!='video_agent.run_state/v6' or plan.get('missing_gaps'):
             raise RuntimeError('V3 plan did not compile cleanly: '+json.dumps(plan.get('missing_gaps'),ensure_ascii=False))
         shot=next((item for item in plan['video_shots'] if item['shot_id']==scenario['shot_id']),None)
@@ -59,8 +70,15 @@ def compile_plan(case,scenario):
             shot=next(item for item in plan['video_shots'] if item['shot_id']==scenario['shot_id'])
             if plan.get('cast_mode')!=scenario.get('expected_cast','multi') or not any(ref.get('asset_code')=='PR_FILTER_BLUE_CLEAN_DESIGN' for ref in shot.get('ref_images',[])):
                 raise RuntimeError('Seawater V3 multi-cast/prop rewrite was not compiled')
+        plan=read_state(workspace,plan['run_id'])
+        if scenario['blueprint']=='free_create':
+            from generation_domain_direct import preflight
+            preflight('video', plan, {}, workspace, case)
         manifest=store.snapshot(workspace,portable=True)
     with db.tx() as cur:
+        parent=db.fence(cur,case['cid'],case['lease'])
+        if parent['owner_id']!=case['uid'] or db.decode(parent['workspace']):
+            raise ValueError('Original empty fixture workspace changed')
         cur.execute('UPDATE conversations SET workspace=%s,active_run=%s WHERE id=%s AND is_deleted=0',
                     (db.encode(manifest),plan['run_id'],case['cid']))
         workspace_projection.replace(cur,case['cid'],manifest)
@@ -87,16 +105,31 @@ def main():
     parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path)
     parser.add_argument('--max-credits',type=credit_limit,required=True)
     parser.add_argument('--total-timeout',type=total_timeout)
+    parser.add_argument('--case',choices=[s['selector'] for s in SCENARIOS])
     parser.add_argument('--process-log',action='append',type=Path,default=[])
     parser.add_argument('--timeout',type=bounded_timeout,default=os.getenv('XIAOBAI_REAL_PROVIDER_TIMEOUT','2400'))
     args=parser.parse_args();require_enabled();budget=PaidInvocation(args.output,args.max_credits)
     try:
         with budget.deadline(args.total_timeout or len(SCENARIOS)*(args.timeout+1200)):
-            for scenario in SCENARIOS:
+            selected = [s for s in SCENARIOS if not args.case or args.case == s['selector']]
+            unsupported = []
+            for scenario in selected:
+                try:
+                    template_boundary(scenario)
+                except Unsupported as error:
+                    unsupported.append((scenario['selector'],error))
+            if unsupported:
+                budget.report['preflight'] = [dict(case=key, **error.record) for key,error in unsupported]
+                budget.report['active_case'],error = unsupported[0]
+                raise error
+            for scenario in selected:
                 from legacy_shoot_capture import run_verified
                 run_verified(budget,scenario['selector'],args.process_log,
                              lambda item=scenario:run_scenario(item,args.timeout,budget))
             budget.finish()
+    except Unsupported as error:
+        budget.failure(error)
+        raise SystemExit(1) from None
     except BaseException as error:
         budget.failure(error);raise
 

@@ -209,7 +209,7 @@
 | `API_INSTANCE_COUNT` | 1 | 1～1024 | 集群配置／按部署数计算 | 集群 API Worker 进程总数；请求、SQL、SSE 和搜索额度均按此值向下均分。不是 systemd 单元数。 |
 | `API_DEPLOYMENT_COUNT` | 1 | 1～1024 | 集群配置／按部署数计算 | 集群 API 服务部署单元数；每个单元内部启动 floor(API_INSTANCE_COUNT / API_DEPLOYMENT_COUNT) 个完全相同的 Uvicorn Worker，余数不分配。当前单机双 API 使用总进程 2、部署数 1；两台机器各一进程时使用总进程 2、部署数 2。 |
 | `INGRESS_INSTANCE_COUNT` | 1 | 1～1024 | 兼容解析，不再限流 | 兼容旧入口配置保留；不参与 API 限速、并发或 SSE 连接份额计算。 |
-| `DSH_WORKER_COUNT` | 3 | 0～64 | 集群配置／按部署数计算 | 集群 Python 导演 Worker 总数；用于均分对话并发和原生 Harness 总数；0 表示部署侧停用该角色。 |
+| `DSH_WORKER_COUNT` | 3 | 1～64 | 集群配置／按部署数计算 | 集群 Python 导演 Worker 总数，至少 1 个。对话并发和原生 Harness 总数分别按此值向下均分。 |
 | `MEDIA_WORKER_COUNT` | 2 | 0～64 | 集群配置／按部署数计算 | 统一媒体 Worker 集群部署数；图片、视频、编辑、检索的独立线程预算均按此数向下均分；0 表示部署侧停用服务。 |
 | `MATERIAL_INDEXER_COUNT` | 2 | 2～64 | 集群配置／按部署数计算 | 集群 material-indexer 部署进程数，默认且最少 2；所有实例配置完全相同，一个持租约写索引，其余热备，不按编号分额度。 |
 
@@ -312,7 +312,7 @@
 | `CLUSTER_DISCOVERY_ADMISSION_SLOTS` | 4 | 0～1024 | 集群配置／按部署数计算 | 集群素材发现新任务执行线程总预算；按统一媒体 Worker 数向下均分，零份额待机。 |
 | `CLUSTER_DISCOVERY_POLL_SLOTS` | 2 | 0～1024 | 集群配置／按部署数计算 | 集群素材发现续办线程总预算；与生成、剪辑线程池分离，按统一媒体 Worker 数向下均分。 |
 | `CLUSTER_DISCOVERY_CONCURRENCY` | 4 | 0～1024 | 集群共享硬限制 | MySQL 原子限制的发现任务全局运行数；等待外部结果仍占用，接管不重复占位，0 暂停新任务执行。 |
-| `CLUSTER_DIRECTOR_CONCURRENCY` | 3 | 1～1024 | 集群配置／按部署数计算 | 集群同时运行的导演轮次硬上限，由 MySQL 检查；本地线程数为总量除以导演部署数向下取整。 |
+| `CLUSTER_DIRECTOR_CONCURRENCY` | 3 | 1～1024 | 集群配置／按部署数计算 | 集群同时运行的导演轮次硬上限，由 MySQL 检查。按导演部署数向下均分，每副本至少一个名额，直连报价按相同份额限流。 |
 | `DIRECTOR_OWNER_CONCURRENCY` | 2 | 1～128 | 单任务／单进程调度 | 同账号跨不同对话的导演轮次并发上限，默认 2，由 MySQL 账号锁复核；同一对话仍串行，且仍受集群导演总并发限制。1 可恢复旧的跨对话串行行为。 |
 | `QUEUE_DIALOGUE_LIMIT` | 90 | 1～100000 | 集群共享硬限制 | 集群已受理的用户提交类导演轮次总上限，包含排队和运行；内部结果续接轮次保留通道。 |
 | `QUEUE_GENERATION_LIMIT` | 20 | 1～100000 | 集群共享硬限制 | 集群已受理的生成任务总上限，包含排队和运行。 |
@@ -492,7 +492,7 @@ service=dsh-worker source shared/configure.sh
 .venv/bin/python -m shared.runtime_config --get DSH_WORKER_COUNT CLUSTER_DSH_HARNESS_COUNT CLUSTER_DIRECTOR_CONCURRENCY
 ```
 
-租约续租间隔必须小于租约时长，API 预留不能超过总请求额度，集群 Harness 总数不能小于启用的导演 Worker 数。所有配置的合法范围都在启动时校验。
+租约续租间隔必须小于租约时长，API 预留不能超过总请求额度，集群 Harness 总数和导演轮次并发都不能小于导演 Worker 数。所有配置的合法范围都在启动时校验。
 
 SSE 租约须大于两倍续租间隔；浏览器异常退避基准须覆盖 SSE Retry-After，最大退避须覆盖基准；SSE 连接预算不能小于 API 进程数。SSE 名额与 API 请求处理额度独立。
 

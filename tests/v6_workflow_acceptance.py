@@ -20,7 +20,8 @@ ROUTES = {'storyboard': READ_TOOLS | {'director_storyboard_a2a', 'plan_init', 'r
 
 
 for name in STAGES:
-    ROUTES[name] = READ_TOOLS | {'plan_init','plan_patch','report_progress','request_approval','run_generation','extract_qc'}
+    ROUTES[name] = READ_TOOLS | {'media_list_models', 'media_get_capabilities', 'media_validate',
+                                  'media_estimate_cost', 'media_recommend_models', 'plan_init','plan_patch','report_progress','request_approval','run_generation','extract_qc'}
 ROUTES['delivery'].add('post_assemble')
 for name in FOLLOWUP:
     ROUTES[name] = READ_TOOLS | {'reference_analyze', 'video_analysis_a2a', 'report_progress'}
@@ -214,7 +215,11 @@ class WorkflowCapture(EditCapture):
         for role in (('api', 'dsh', 'media') if kind == 'reference' or kind in FOLLOWUP or kind in STAGES else ('api', 'dsh')):
             if not coverage[role]:
                 missing.add('missing_' + role + '_observations')
-        for identities, events in ((turns, ('turn.start', 'turn.end')), (jobs, ('job.start', 'job.end'))):
+        # Direct jobs have a per-request observation plus one finishing event.
+        # bind_stage checks those, including request, role and original tool call.
+        ordinary = {j['id'] for j in receipts.get('jobs', [])
+                    if kind not in STAGES or j['kind'] != 'run_generation'}
+        for identities, events in ((turns, ('turn.start', 'turn.end')), (ordinary, ('job.start', 'job.end'))):
             key = 'turn_id' if events[0] == 'turn.start' else 'job_id'
             for identity in identities:
                 if any(not any(r['event'] == event and r['identities'].get(key) == identity for r in observations) for event in events):

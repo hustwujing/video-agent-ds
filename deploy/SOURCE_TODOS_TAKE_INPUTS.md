@@ -1,4 +1,6 @@
-# 生成 Take 的实际输入历史（已实现，整轮验收与发布进行中）
+# 生成 Take 的实际输入历史（原架构记录）
+
+下文保留切换前的设计与验证记录。旧命令、输入归档接口及其恢复通道已退役，现行原件、Take 与取证映射见[直连原件与证据映射](V6_REAL_VIDEO_ACCEPTANCE.md#直连原件与证据映射)。
 
 固定源 `execution/design_stage` 在提交前冻结 effective_design_prompt，
 `recovery.archive_design_take` 将当次 prompt 写入 Take；视频历史另保留规范化提示词

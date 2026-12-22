@@ -632,36 +632,55 @@ class PressureExpansionCases(RealMySQL):
         with db.tx() as cur:cur.execute('SELECT COUNT(*) n FROM material_task_refs WHERE task_id=%s',(tid,));self.assertEqual(cur.fetchone()['n'],0)
 
     def test_approval_active_limit_returns_actionable_error(self):
-        from shared import generation_scope, generation_settings, library_paths
+        from shared import direct_admission, direct_channel, direct_local, generation_scope, generation_settings, library_paths, run_state
+        from shared.objects import ObjectStore
+        from test_direct_offers import make_offers
+        from test_direct_story import state as plan
         from tools import Tools
 
         uid, cid, tid, lease = self.conversation(lease=True)
         self.raw_turn(uid, cid, tid, status='running')
-        with tempfile.TemporaryDirectory(dir=ROOT/'.data') as folder:
-            tool=Tools({'id':cid,'lease':lease},{'id':tid,'root_turn_id':tid},Path(folder))
-            tool.manifest={}
-            state={'run_id':'r','plan_version':1,'budget':{},'video_shots':[{'shot_id':'shot_01','shot_state':'generate','prompt':'owned'}],'summary':{},'resolution':'720p'}
-            state['script_doc'] = {'title': 'Owned test script', 'shots_outline': [{'shot_id': 'shot_01'}]}
+        with tempfile.TemporaryDirectory(dir=ROOT/'.data') as folder, owned_files(Path(folder)), \
+                patch.dict(os.environ, XIAOBAI_VIDEO_MODEL='sed2', XIAOBAI_VIDEO_ALLOWED_MODELS='sed2',
+                           XIAOBAI_APPROVAL_ACTIVE_LIMIT='2'):
+            # This process also hosts thread-sensitive failure attribution for subsequent cases.
+            pools = {key:self.enterContext(ThreadPoolExecutor(max_workers=1)) for key in direct_local._POOLS}
+            self.enterContext(patch.object(direct_local, '_POOLS', pools))
+            view = Path(folder)/'materials'
+            view.mkdir()
+            self.enterContext(library_paths.bound(view))
+            store = ObjectStore()
+            tool = Tools({'id':cid,'lease':lease},{'id':tid,'root_turn_id':tid},Path(folder),store=store)
+            offers = make_offers('ark-video')
+            state = plan()
+            state.update(run_id='r',plan_version=1,conversation_id=cid)
+            state['video_shots'][0]['shot_id'] = 'shot_01'
+            state['script_doc'] = {'title':'Owned test script','shots_outline':[{'shot_id':'shot_01'}]}
             with db.tx() as cur:
                 state['generation_settings'] = generation_settings.resolve(cur, db.fence(cur, cid, lease))
                 confirmed_script(cur, cid, 'r', state)
-            prepared=generation_scope.prepare(state,{})
+            recipe = Path(folder)/'recipe.json'
+            run_state.write(recipe,state)
+            manifest = {'runs/r/run_state.json':store.put(recipe)}
+            prepared = generation_scope.prepare(state,manifest,Path(folder))
             with db.tx() as cur:
+                cur.execute('UPDATE conversations SET workspace=%s WHERE id=%s AND owner_id=%s',
+                            (db.encode(manifest),cid,uid))
+                workspace_projection.replace(cur,cid,manifest)
                 generation_scope.sync(cur,cid,prepared)
                 originals = [db.ident(), db.ident()]
                 for index, approval_id in enumerate(originals):
                     cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope) "
                                 "VALUES(%s,%s,'r','smoke',%s,'确认','{}')", (approval_id, cid, f'{index:064x}'))
-            path = Path(folder) / 'runs/r/run_state.json'
-            path.parent.mkdir(parents=True)
-            path.write_text(json.dumps(state))
-            view = Path(folder) / 'materials'
-            view.mkdir()
-            quote = {'items': [{'id': 'shot_01', 'enable_audio': False}], 'estimated_credits': 1}
-            request = {'phase': 'smoke', 'summary': '继续生成', 'shot_ids': ['shot_01']}
+            request = {'phase':'smoke','summary':'继续生成','shot_ids':['shot_01']}
 
             def verify_scope():
-                quoted.assert_called_once_with('r', request)
+                quoted.assert_called_once()
+                self.assertEqual(quoted.call_args.args[:4],(cid,lease,tid,'smoke'))
+                batch = quoted.call_args.args[4].batch
+                self.assertEqual((batch.run_id,batch.domain,batch.targets),('r','video',('shot_01',)))
+                self.assertEqual(batch.route,offers.resolve('video','sed2').route)
+                cli.assert_not_called()
                 return {'result_count': quoted.call_count}
 
             def verify_originals():
@@ -680,17 +699,17 @@ class PressureExpansionCases(RealMySQL):
                     self.assertIsNone(cur.fetchone())
                 return {'submit_count': 0}
 
-            with library_paths.bound(view), patch.object(tool, 'cli', return_value=state), \
-                    patch.object(tool, 'quote', return_value=quote) as quoted, \
-                    patch.dict(os.environ, {'XIAOBAI_APPROVAL_ACTIVE_LIMIT': '2'}), \
+            with patch.object(direct_channel,'current',return_value=offers), \
+                    patch.object(tool,'cli',side_effect=AssertionError('Unexpected CLI call')) as cli, \
+                    patch.object(direct_admission,'request',wraps=direct_admission.request) as quoted, \
                     DirectToolEvidence(self._testMethodName, {'conversation_id': cid, 'turn_id': tid}) as evidence:
-                with self.assertRaisesRegex(ValueError, '确认记录较多.*修改方案'):
+                with self.assertRaisesRegex(ValueError, '确认记录已达上限.*请先处理已有确认'):
                     evidence.call('Tools.approval', lambda: tool.approval('r', request),
                                   lambda value: {'result_category': value['status'], 'result_count': 1},
                                   injection_point='two_active_approvals',
                                   failure=lambda exc: {'error_code': 'approval_active_limit',
                                       'error_phase': 'approval', 'data': {'result_count': 0}}
-                                      if isinstance(exc, ValueError) and '确认记录较多' in str(exc) else {})
+                                      if isinstance(exc, ValueError) and '确认记录已达上限' in str(exc) else {})
                 evidence.assertion('dedicated_tools_first', verify_scope)
                 evidence.assertion('original_identity_preserved', verify_originals)
                 evidence.assertion('no_duplicate_side_effects', verify_no_submit)

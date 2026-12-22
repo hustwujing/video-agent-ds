@@ -246,12 +246,12 @@ class CleanupContracts(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=root) as directory:
             for failed in (False, True):
                 output = Path(directory)/('failed.json' if failed else 'success-body.json')
-                def verify(*_):
+                def verify(*_, **kwargs):
                     if failed: raise ValueError('original verify failure')
                     return {'job_id': 'owned-fixture-only'}
                 import legacy_paid_budget as budget
                 import run_real_material_shoot as shoot
-                with patch.multiple(entry, require_enabled=lambda: None, select_items=lambda *_: [],
+                with patch.multiple(entry, require_enabled=lambda: None, select_items=lambda *_: [], reshoot_boundary=lambda: None,
                                     upload_fixture_assets=lambda *_: ('video','image'),
                                     compile_user_reshoot=lambda *_: ({},{},'shot',[]), submit=lambda *_,**kw: 'job',
                                     wait_job=lambda *_: {'status':'completed'}, verify=verify), \

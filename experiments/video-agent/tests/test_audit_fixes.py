@@ -221,49 +221,30 @@ class TestAuditFixes(unittest.TestCase):
 
     # ---------------- 3. executor ----------------
     def test_executor_inflight_recovery_ref_guards_and_dry_run_purity(self) -> None:
-        # 1) _try_recover_inflight_task preserves active_task_id on transient task-get error
-        shot_rec = {
-            "shot_id": "shot_01",
-            "active_task_id": "task_live_123",
-            "active_task_model": "sed2-5",
-            "active_task_route": "primary",
-            "active_task_node_id": "n1",
-        }
-        res_transient = executor._try_recover_inflight_task(
-            "run_recover_test",
-            self.tmp,
-            "video",
-            shot_rec,
-            "proj_1",
-            lambda _cmd: {"ok": False, "error": {"code": "NETWORK_ERROR", "message": "502 bad gateway"}},
-        )
-        self.assertIsNotNone(res_transient)
-        assert res_transient is not None
-        self.assertEqual(res_transient["status"], "halted")
-        self.assertTrue(res_transient.get("timeout_pending"))
-        self.assertEqual(shot_rec["active_task_id"], "task_live_123")
-
-        # Download failure on succeeded inflight task returns download_failed (never completed with local_path=None)
-        with mock.patch.object(executor, "_download_url", side_effect=RuntimeError("disk full")):
-            res_dl_fail = executor._try_recover_inflight_task(
-                "run_recover_test",
-                self.tmp,
-                "video",
-                dict(shot_rec),
-                "proj_1",
-                lambda _cmd: {"ok": True, "data": {"status": "SUCCEEDED", "result_urls": ["https://cdn.example/v.mp4"]}},
-            )
-        assert res_dl_fail is not None
-        self.assertEqual(res_dl_fail["status"], "download_failed")
+        import asyncio
+        from direct_fixtures import adapter, fake, intents
+        from shared import direct_story
+        api = adapter("ark-video")
+        intent = next(intents("ark-video"))
+        original = asyncio.run(api.submit(intent, fake({"id": "task_live_123"}))).accepted
+        for body, status, action in (({}, 502, "query_original"),
+                                     ({"id": "task_live_123", "status": "succeeded"}, 200, "recover_original_result")):
+            transport = fake(body, status)
+            result = asyncio.run(api.query(original, transport, prompt=intent.prompt))
+            self.assertEqual(result.accepted, original)
+            self.assertIsNone(result.artifact)
+            self.assertEqual(result.incident.private_record()["action"], action)
+            self.assertEqual(transport.send.await_args.args[1].method, "GET")
+            transport.send.assert_awaited_once()
 
         # 2) _submission_prompt rejects inactive [参考音频1] and remaps [参考音频2] -> [参考音频1]
         shot_aud = {
             "shot_id": "shot_a",
             "prompt": "角色用 [参考音频1] 说话。",
-            "ref_images": [{"owner_name": "胡桃", "uploaded_url": "https://cdn.example/a.png"}],
+            "ref_images": [{"owner_name": "胡桃", "stage_ref": "design:s"}],
             "ref_audios": [
-                {"owner_name": "A", "uploaded_url": "https://cdn.example/a.wav", "inactive_for_shot": True},
-                {"owner_name": "B", "uploaded_url": "https://cdn.example/b.wav", "inactive_for_shot": False},
+                {"owner_name": "A", "stage_ref": "audio:a", "asset_id": "a"*32, "inactive_for_shot": True},
+                {"owner_name": "B", "stage_ref": "audio:b", "asset_id": "b"*32, "inactive_for_shot": False},
             ],
         }
         with self.assertRaises(ValueError):
@@ -278,53 +259,37 @@ class TestAuditFixes(unittest.TestCase):
         shot_vid = {
             "shot_id": "shot_v",
             "prompt": "参考 [参考视频1] 的动作，用 [参考图1] 角色演绎。",
-            "ref_images": [{"owner_name": "胡桃", "uploaded_url": "https://cdn.example/a.png"}],
+            "ref_images": [{"owner_name": "胡桃", "stage_ref": "design:s"}],
             "ref_audios": [],
         }
         with self.assertRaises(ValueError):
             executor._submission_prompt(shot_vid, shot_vid["ref_images"], [], has_ref_video=False)
 
-        # 3) _align_design_prompt_refs remaps & rejects dangling indices
-        d_item = {
-            "design_id": "d1",
-            "prompt": "参考 [参考图2] 画风重绘角色。",
-            "ref_images": [
-                {"owner_name": "A", "uploaded_url": "https://cdn.example/1.png"},
-                {"owner_name": "B", "uploaded_url": "https://cdn.example/2.png"},
-            ],
-        }
-        aligned_d = executor._align_design_prompt_refs(d_item, [d_item["ref_images"][1]])
-        self.assertIn("[参考图1]", aligned_d)
+        # A single approved design input cannot silently reindex an absent image.
+        good = {"prompt": "参考 [参考图1] 画风重绘角色。"}
+        self.assertEqual(direct_story._prompt(good, "a"*32, self.tmp), good["prompt"])
         with self.assertRaises(ValueError):
-            executor._align_design_prompt_refs(dict(d_item, prompt="参考 [参考图1]"), [d_item["ref_images"][1]])
+            direct_story._prompt({"prompt": "参考 [参考图2]"}, "a"*32, self.tmp)
+        with self.assertRaises(ValueError):
+            direct_story._prompt(good, None, self.tmp)
 
-        # 4) dry_run=True must NOT mutate run_state.json with fake completed status or dry-run URLs; invalid phase fails
-        st = orchestrator.init_run_plan(
-            blueprint_id="bp_trouble_maker",
-            slot_args={"Slot_Lead_A": "char_naiwa", "Slot_Lead_B": "char_doubao"},
-            max_shots=1,
-        )
+        # Preview selection has no authority to record completed work.
+        st = orchestrator.init_run_plan(blueprint_id="free_create", max_shots=1, topic="晴空")
         rid = st["run_id"]
         self.created_runs.append(rid)
         with self.assertRaises(ValueError):
-            executor.run_generation(rid, phase="invalid_phase", confirmed=True, dry_run=True)
-
-        dr = executor.run_generation(rid, phase="smoke", confirmed=True, dry_run=True)
-        self.assertTrue(dr["ok"])
-        st_after = orchestrator.load_run_state(rid)
-        self.assertNotEqual(st_after["video_shots"][0]["status"], "completed")
-        self.assertFalse(any("dry-run.local" in str(r.get("uploaded_url") or "") for r in st_after["video_shots"][0]["ref_images"]))
-
-        # 5) _resolve_op_constraints handles wan-3.0-enhanced and t2v
-        policy = loader.load_adapter_policy()
-        t2v_c = executor._resolve_op_constraints(policy, "sed2-5", "t2v")
-        self.assertEqual(t2v_c["max_ref_images"], 0)
-        wan_c = executor._resolve_op_constraints(policy, "wan-3.0-enhanced", "video_edit")
-        self.assertGreater(wan_c["max_ref_images"], 0)
+            direct_story.select(st, "invalid_phase", None)
+        self.assertEqual(direct_story.select(st, "smoke", None), ("video", ("shot_01",)))
+        self.assertEqual(orchestrator.load_run_state(rid), st)
+        self.assertNotEqual(st["video_shots"][0]["status"], "completed")
+        self.assertEqual(intent.mode, "text_to_video")
+        with self.assertRaises(ValueError):
+            direct_story._inputs({"ref_images": [{"asset_id": "a"*32}]}, "video")
+        self.assertEqual(direct_story._inputs({"ref_images": [{"asset_id": "a"*32}]}, "image"), "a"*32)
 
     # ---------------- 4. media_ops ----------------
     def test_media_ops_voiceless_speaker_local_guard_and_probe_na(self) -> None:
-        # 1) Voiceless speaker marks all ref_audios inactive instead of leaking wrong voice
+        # 1) A dry preview cannot change the original voices or authorize a foreign voice.
         st = orchestrator.init_run_plan(
             blueprint_id="bp_huaqiang_maigua",
             variant_id="shell_rewrite_prop",
@@ -337,10 +302,13 @@ class TestAuditFixes(unittest.TestCase):
         s02["speakers"] = ["无干声神秘路人"]
         orchestrator.save_run_state(st)
 
-        media_ops.preprocess_run_media(rid, shot_ids=["shot_02"], upload=False, dry_run=True)
+        media_ops.preprocess_run_media(rid, shot_ids=["shot_02"], dry_run=True)
         st2 = orchestrator.load_run_state(rid)
         s02_after = next(s for s in st2["video_shots"] if s["shot_id"] == "shot_02")
-        self.assertTrue(all(a.get("inactive_for_shot") is True for a in s02_after["ref_audios"]))
+        self.assertEqual(s02_after, s02)
+        from shared import direct_story
+        with self.assertRaises(ValueError):
+            direct_story._inputs(s02_after, "video")
 
         # 2) extract_run_style_frame blocks arbitrary local path
         with self.assertRaises((ValueError, PermissionError)):

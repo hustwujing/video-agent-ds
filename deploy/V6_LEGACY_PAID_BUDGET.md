@@ -2,6 +2,8 @@
 
 本次仅修改测试入口及离线验证，不改生产生成协议、配置、DDL、素材清理器或现有原任务。没有运行 SQL、供应商请求或服务重启。普通组件验证不能替代真实供应商、部署后业务和统一过程验收，也不构成十万用户容量认证。
 
+直连验收的能力预检、控制用例固定规格、预算、原单取消和流水断言见[直连执行与能力边界](V6_LEGACY_PAID_ENTRY_BOUNDS.md)。本页历史组件结果及 EXPLAIN 只覆盖当时版本。
+
 ## 入口范围
 
 | 入口 | 保留的公开 Case | 范围 |
@@ -16,11 +18,11 @@
 
 ## 预算、身份与恢复
 
-四入口都要求 `--max-credits` 为 1–100000 的十进制整数；`--timeout` 为 1–2400 秒，缺项／非法值在创建夹具前拒绝。仍须既有付费运行授权开关。预算是本次实际 compiler dry-run 报价的 credits 合计，不是美元上限或供应商最终账单；不得预设常数替代报价。实际 `Tools.approval` 返回 pending 原确认、quote.domain/phase、items 的准确 ID/credits 和 estimated_credits，校验目标集合与合计后才批准。
+四入口都要求 `--max-credits` 为 1–100000 的十进制整数；`--timeout` 为 1–2400 秒，缺项／非法值在创建夹具前拒绝。仍须既有付费运行授权开关。预算是本次直连报价的 credits 合计，不是美元上限或供应商最终账单；不得预设常数替代报价。实际 `Tools.approval` 返回 pending 原确认、quote.domain/phase、items 的准确 ID/credits 和 estimated_credits，校验目标集合与合计后才批准。
 
 整次调用仅一个 `PaidInvocation`。先独占创建私有日志，再记录预分配 uid/cid/seed turn/lease；创建未知也保留原身份。编译后先记录 run、manifest 摘要、原目标，再取得真实报价；原 approval、完整参数、准确 media dedupe key 和累计预留落盘成功后才能批准及提交。media job ID 由原提交事务生成，返回后立即持久；若提交回执丢失，只能用已保存 cid/turn/kind/run/参数及 dedupe 对账原任务，不能声称提交前已有 job ID，也不能再调用脚本新建任务。
 
-重复确认测试第二次使用完全相同 approval/参数，仍断言同 job，并只预留一次费用。任何取消、失败、未知、写盘失败都不自动退还预留。真实供应商历史按原 job/cid 查询，包括归档行；最多 64 行、第 65 行拒绝。回执必须属于原 shot 集合、覆盖全部目标且全部明确 completed/failed/rejected；completed 还需每个原目标至少一个 completed 与原 task ID。unknown/expired_unknown/closed_unknown/缺目标均保留 blocked。只有原 Case 自己的业务断言已通过，资源对账也通过，才能允许下一阶段；失败终态本身不是业务成功。
+重复确认测试第二次使用完全相同 approval/参数，仍断言同 job，并只预留一次费用。任何取消、失败、未知、写盘失败都不自动退还预留。真实供应商历史按原 job/cid 查询，包括归档行；最多 64 行、第 65 行拒绝。通过须有每个原目标对应的唯一 completed、原 task ID、工作区交付与核销证明。unknown/expired_unknown/closed_unknown/缺目标均保留 blocked。只有原 Case 自己的业务断言已通过，资源对账也通过，才能允许下一阶段；失败终态本身不是业务成功。
 
 沙箱提交前持久准确原 cid/turn/lease（fixture）、空 run、spec 与参数摘要，返回后持久原 job/sandbox；追加修改持久原 follow turn 与更新意图，重启前持久原 job 和与部署数一致的完整 Media Worker 清单。`--max-credits` 不报价沙箱模型费用；日志另记录实际 `SANDBOX_REQUEST_BUDGET`、`SANDBOX_TOKEN_BUDGET`、`SANDBOX_TASK_SECONDS`、`SANDBOX_PREPARATION_SECONDS`、`SANDBOX_PROVIDER_REQUEST_TIMEOUT_SECONDS`、`SANDBOX_CAPACITY`。这些是既有运行限制快照，不是美元总价或新的服务配置。结束保留原 revision/执行 revision/分配次数断言，另确认原 job 无未退役 allocation 和 started/unknown gateway 请求。
 
@@ -43,7 +45,7 @@ request_key 和 task_id 核对完成记录与可播放原件。未观察到中�
 
 未知创建／报价／提交／回执／日志写入均停止后续工作，不自动重试外部副作用。唯一既有准入重试仍仅处理 `Overloaded` 明确事务回滚，同原参数最多 300 秒，不能用于未知提交。清理仍走既有 owner/租约/未决请求协议；任何未知、清理失败或业务失败先保留原身份，原异常优先。成功 receipt 只在清理成功后发出。不能以新日志替换旧失败，不能把这些业务日志等同于统一 collector 的完整工具证据。
 
-## SQL 与资源边界
+## 直连迁移前的 SQL 与资源边界
 
 新增或改变查询仅在测试进程：
 
@@ -55,7 +57,7 @@ request_key 和 task_id 核对完成记录与可播放原件。未观察到中�
 
 精确 SQL、所在函数／参数表达式／SHA 及原语句保留对比生成在私有 `.data/source-migration/v6-legacy-paid-budget/queries-v3.json`。这里只声明源码索引依据，实际 MySQL EXPLAIN 待根代理只读审查；本轮未连接 MySQL；新增离线 SQLite 内存 SQL 验证 NULL 谓词，不证明 MySQL 计划或锁行为，不伪造执行计划。无生产 SQL、schema、阈值、队列、Redis 或同类型实例配置改变。
 
-## 验证与待执行
+## 直连迁移前的验证记录
 
 `tests/test_legacy_paid_budget.py` 28 项普通离线验证通过：缺预算、准确身份先持久、创建／提交未知、累计跨夹具、重复只预留一次、超预算、畸形报价、fsync 故障、原回执与目标集合、取消不退费、原异常／清理、原两沙箱及全部九 selector 和独占重启前置检查；生成与沙箱实际入口提交后注入取消／失租／owner变更／原turn终结，验证无素材释放和后续执行。包含实际本地 Tools.quote→CLI compiler dry-run→真实本地对象文件，SQL approval 边界仍是受控替身，不能冒充数据库／付费真机。
 

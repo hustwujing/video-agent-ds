@@ -1,4 +1,5 @@
 """Consume one leased direct job step. SQL and file operations stay off the I/O loop."""
+from functools import partial
 import logging
 import time
 
@@ -28,7 +29,7 @@ def _execution(job, args, batch, target):
                            order_key=args['_direct_order'], lease=job['lease'])
 
 
-def _authority(cur, execution):
+def _authority(cur, execution, *, frozen):
     # Called only on fresh intent, after direct_execution locked the original parent and approval.
     e = execution
     cur.execute('SELECT run_id,scope FROM approvals WHERE id=%s AND conversation_id=%s '
@@ -38,7 +39,8 @@ def _authority(cur, execution):
     generation_scope.require_current(cur,e.conversation_id,original['run_id'],scope)
     role = e.route.adapter.role
     settings = agent_settings.resolve(cur,dict(id=e.conversation_id,owner_id=e.owner_id),role)
-    if settings != scope.get('generation_settings') or settings['model'] != e.route.model:
+    if (settings != scope.get('generation_settings') or settings != frozen or settings['model'] != e.route.model
+            or settings.get('provider', e.route.provider) != e.route.provider):
         raise OperationError(Failure('generation_reconfirmation_required','生成方案已变更','authorization',
                                      '请按新方案重新确认'))
     return RouteChoice(role=role,selection_revision=settings['selection_revision'],explicit=e.route.ref),e.approved.quote
@@ -87,39 +89,186 @@ def _asset_rows(cur, job, settled):
             for target,aid in zip(settled,ids,strict=True)}
 
 
+_DIAGNOSTICS = 8
+_AGENT_BYTES = 16 * 1024
+_INPUT_FAILURES = frozenset('direct_input_' + kind for kind in (
+    'missing', 'changed', 'invalid', 'size', 'denied', 'format', 'decode', 'policy'))
+
+
+def _agent_records(records, incomplete):
+    """Keep the primary cause at the established top level and mark omitted evidence."""
+    if not records:
+        return dict(incomplete=True, allow_resubmit=False) if incomplete else None
+    primary = dict(records[0])
+    if len(db.encode(primary).encode()) > _AGENT_BYTES - 64:
+        primary['causes'] = primary['causes'][:1]
+        incomplete = True
+    extra = []
+    for record in records[1:_DIAGNOSTICS]:
+        candidate = dict(primary, additional=extra + [record], incomplete=True)
+        if len(db.encode(candidate).encode()) <= _AGENT_BYTES:
+            extra.append(record)
+        else:
+            incomplete = True
+    if extra:
+        primary['additional'] = extra
+    if incomplete or len(records) > _DIAGNOSTICS:
+        primary['incomplete'] = True
+    return primary
+
+
+def _incidents(meta, scope):
+    # The local delivery step never overwrites a provider receipt. Verify each
+    # independent source and keep at most one copy of an identical reference.
+    collection = meta.get('collection') or {}
+    count = collection.get('count', 0)
+    if type(count) is not int or not 0 <= count <= 10**6:
+        raise ValueError('invalid collection count')
+    seen, records = set(), []
+    incomplete = count > 2
+    for local, source in ((True, collection.get('first')), (False, meta.get('latest')),
+                          (False, meta.get('first')), (True, collection.get('latest'))):
+        if source is None:
+            continue
+        try:
+            incident = media_errors.restore(source, scope)
+            if local != bool(incident.collection_issue) or (local and not count):
+                raise ValueError('diagnostic source mismatch')
+        except (KeyError, TypeError, ValueError, PermissionError) as exc:
+            report('media.direct.diagnostic_unavailable', level=logging.ERROR, job_id=scope.job,
+                   request_key=scope.request, **exception_details(exc))
+            incomplete = True
+            continue
+        if incident.reference in seen:
+            continue
+        seen.add(incident.reference)
+        detail = incident.for_agent(scope)['untrusted_diagnostic']
+        if incident.collection_issue:
+            detail['collection_count'] = count
+        records.append((incident, detail))
+    return records, incomplete
+
+
+_UNDELIVERED = {
+    'unsent': ('本项未提交生成请求', 'none'),
+    'unknown': ('本项是否已受理尚未确认', 'unknown'),
+    'accepted': ('本项已受理，最终结果尚未确认', 'accepted'),
+    'completed': ('本项生成已完成，但未能交付', 'completed'),
+    'failed': ('本项已受理，生成失败', 'accepted'),
+    'rejected': ('本项生成请求未受理', 'none'),
+    'cancelled': ('本项已确认取消', 'accepted'),
+}
+
+
+def _released_facts(cur, job, batch, released):
+    """The parent lock fences submission/observation. Read one bounded page, no diagnostic bodies."""
+    keys = {direct_execution.request_key(job['id'], target): target for target in released}
+    marks = ','.join(['%s'] * len(keys))
+    cur.execute(f"""SELECT pk_id,conversation_id,media_kind,item_id,request_key,state,
+                          task_id IS NOT NULL AS accepted, receipt->>'$.direct' AS marker,
+                          LEFT(receipt->>'$.late_reconciliation.status',16) AS late_state
+                   FROM provider_attempts FORCE INDEX(uk_provider_request)
+                   WHERE job_id=%s AND request_key IN ({marks}) ORDER BY request_key LIMIT %s""",
+                (job['id'], *keys, len(keys) + 1))
+    facts = {}
+    for row in cur.fetchall():
+        target = row['item_id']
+        if (target in facts or keys.get(row['request_key']) != target or row['marker'] != '1'
+                or row['conversation_id'] != job['conversation_id'] or row['media_kind'] != batch.domain):
+            raise credit_ledger.LedgerError()
+        state = row['state']
+        if state == 'expired_unknown':
+            state = row['late_state'] or ('accepted' if row['accepted'] else 'unknown')
+        if state == 'submitting':
+            state = 'unknown'
+        if state not in _UNDELIVERED or state == 'unsent':
+            raise credit_ledger.LedgerError()
+        facts[target] = (state, row['pk_id'])
+    return facts
+
+
+def _unconfirmed(cur, job, batch, released, releases, pending):
+    facts = _released_facts(cur, job, batch, released)
+    candidate = next((target for target in released if target in facts), released[0])
+    public, selected = None, None
+    for target, (incident, detail) in pending.items():
+        state, attempt = facts.get(target, (None, None))
+        expected = 'accepted' if incident.outcome == 'pending' else 'unknown'
+        if state == expected and incident.scope.attempt == str(attempt):
+            public, selected, candidate = incident.public(), detail, target
+            break
+    if public is None:
+        state = facts[candidate][0] if candidate in facts else 'unsent'
+        message, effect = _UNDELIVERED[state]
+        public = Failure('direct_delivery_unavailable', message, 'delivery',
+                         '请查看原任务的交付与积分记录，避免重复提交', False, effect).public(job['id'])
+    else:
+        public['guidance'] = '请保留排查编号并核对原任务，避免重复提交'
+    if any(r['target'] == candidate and r['reason'] == 'expired' for r in releases):
+        public['message'] += '，本项冻结已到期'
+    public['message'] += '，未交付项已解冻'
+    return public, selected
+
+
 def _failure(cur, job, args, batch, released, releases):
-    # Preserve the raw bounded incident for the authorized agent only.
     marks = ','.join(['%s'] * len(released))
-    cur.execute(f"""SELECT target,attempt_id,diagnostics FROM direct_execution_bindings
+    cur.execute(f"""SELECT target,attempt_id,
+                   CASE WHEN JSON_STORAGE_SIZE(diagnostics)<=131072 THEN JSON_OBJECT(
+                       'first',diagnostics->'$.first','latest',diagnostics->'$.latest',
+                       'collection',diagnostics->'$.collection') END AS diagnostics
+                   FROM direct_execution_bindings
                    WHERE job_id=%s AND target IN ({marks}) AND is_deleted=0
-                   AND JSON_EXTRACT(diagnostics,'$.latest') IS NOT NULL
-                   ORDER BY target LIMIT 1""",(job['id'],*released))
-    row = cur.fetchone()
-    if row and row['target'] in released and 'latest' in db.decode(row['diagnostics']):
+                   AND (diagnostics->'$.latest' IS NOT NULL OR diagnostics->'$.collection' IS NOT NULL)
+                   ORDER BY target LIMIT %s""",(job['id'],*released,_DIAGNOSTICS+1))
+    rows = cur.fetchall()
+    incomplete = len(rows) > _DIAGNOSTICS
+    primary, history, pending = [], [], {}
+    public = None
+    for row in rows[:_DIAGNOSTICS]:
+        if row['target'] not in released:
+            raise credit_ledger.LedgerError()
         e = _execution(job,args,batch,row['target'])
         scope = direct_execution._scope(e,row['attempt_id'])
-        incident = media_errors.restore(db.decode(row['diagnostics'])['latest'],scope)
-        if incident.outcome in ('rejected','failed'):
-            public = incident.public()
-            public['message'] += '，未交付项已解冻'
-            return public, incident.for_agent(scope)['untrusted_diagnostic']
-        diagnostic = incident.for_agent(scope)['untrusted_diagnostic']
-    else:
-        diagnostic = None
+        try:
+            records, omitted = _incidents(db.decode(row['diagnostics']), scope)
+        except (AttributeError, KeyError, TypeError, ValueError, PermissionError) as exc:
+            report('media.direct.diagnostic_unavailable', level=logging.ERROR, job_id=job['id'],
+                   request_key=e.request, **exception_details(exc))
+            incomplete = True
+            continue
+        incomplete |= omitted or not records
+        if not records:
+            continue
+        incident, detail = records[0]
+        history.extend(record for _, record in records[1:])
+        if incident.outcome in ('rejected','failed','completed'):
+            if public is None:
+                public = incident.public()
+                public['message'] += '，未交付项已解冻'
+            primary.append(detail)
+        else:
+            pending[row['target']] = (incident, detail)
     for release in releases:
         target = release['target']
         code, _, request = release['evidence'].partition('.')
-        if (release['reason'] != 'undeliverable' or not code.startswith('direct_input_')
+        if (release['reason'] != 'undeliverable' or code not in _INPUT_FAILURES
                 or target not in released or request != direct_execution.request_key(job['id'],target)):
             continue
-        if diagnostic is None:
-            diagnostic = dict(phase='input_validation',code=code,target=target)
-        failure = Failure('direct_input_unavailable','参考素材无法使用，未交付项已解冻',
-                          'input_validation','请重新选择当前对话中的原件并确认生成方案')
-        return failure.public(job['id']), diagnostic
-    failure = Failure('direct_delivery_unavailable','部分生成结果未能交付，未交付项已解冻',
-                      'delivery','请查看原任务的交付与积分记录，避免重复提交',False,'unknown')
-    return failure.public(job['id']), diagnostic
+        primary.append(dict(phase='input_validation',code=code,target=target,allow_resubmit=False))
+        if public is None and code == 'direct_input_policy':
+            public = Failure('provider_content_rejected','该镜头相同内容此前未通过审核，本次未提交，积分已解冻',
+                             'input_validation','请修改提示词或更换参考素材后重新确认').public(job['id'])
+        if public is None:
+            public = Failure('direct_input_unavailable','参考素材无法使用，未交付项已解冻',
+                             'input_validation','请重新选择当前对话中的原件并确认生成方案').public(job['id'])
+    if public is None:
+        public, selected = _unconfirmed(cur, job, batch, released, releases, pending)
+        if selected is not None:
+            primary.append(selected)
+    history.extend(detail for _, detail in pending.values() if detail not in primary)
+    if len(released) > 1:
+        public['message'] = '其中一项未交付。' + public['message']
+    return public, _agent_records(primary + history, incomplete)
 
 
 def _finish(cur, job, args, batch, items, delivered, plan):
@@ -160,7 +309,7 @@ def _finish(cur, job, args, batch, items, delivered, plan):
     if isinstance(plan, publication.Unavailable):
         result['plan_update'] = 'unavailable'
         result['message'] += '。已交付的文件保存在对话附件中，未能同步到拍摄方案，请勿重复生成'
-        telemetry.event('media.direct.plan_unavailable', job_id=job['id'], error_code=plan.code)
+        report('media.direct.plan_unavailable', job_id=job['id'], error_code=plan.code)
         if diagnostic is None:
             diagnostic = dict(phase='plan_update',code=plan.code)
     elif plan == 'attached':
@@ -196,14 +345,19 @@ def _select(job, args, batch, *, after=None, delay=None, prepared=None):
                 if plan == 'waiting':
                     return None
             status = _finish(cur,row,args,batch,items,delivered,plan)
-            telemetry.event('media.direct.finishing',job_id=job['id'],status=status)
-            return None
-        if after is None:
+        elif after is None:
             cursor = args.get('_direct_cursor','')
             return next((t for t in pending if t>cursor),pending[0])
-        cur.execute("""UPDATE media_jobs SET payload=JSON_SET(payload,'$._direct_cursor',%s)
-                       WHERE id=%s AND lease=%s AND is_deleted=0""",(after,job['id'],job['lease']))
-        media.pause_owned(cur,row,delay,'await_provider')
+        else:
+            cur.execute("""UPDATE media_jobs SET payload=JSON_SET(payload,'$._direct_cursor',%s)
+                           WHERE id=%s AND lease=%s AND is_deleted=0""",(after,job['id'],job['lease']))
+            media.pause_owned(cur,row,delay,'await_provider')
+            return None
+    # Announce a terminal job only after the publication transaction commits.
+    failed = dict(error_code='direct_terminal_failed', error_phase='delivery',
+                  failed_count=len(items) - len(delivered)) if status == 'failed' else {}
+    report('media.direct.finishing', job_id=job['id'], status=status,
+           asset_count=len(delivered), committed=True, **failed)
 
 
 def _start(job):
@@ -228,16 +382,23 @@ async def _step(job, runtime):
         return await _publish(job, args, batch, target, runtime)
     e = _execution(job,args,batch,target)
     delay = value('GENERATION_POLL_SECONDS')
-    if runtime is None or runtime.routes.get(e.route.ref) != e.route:
-        raise OperationError(Failure('direct_route_unavailable','生成通道暂不可用','authorization'))
-    deadline = time.monotonic() + value('TRANSFER_SECONDS')
     try:
-        step = await advance_original(e,args['_direct_snapshot'],authority=_authority,finalize=_finalize,
+        if runtime is None or runtime.routes.get(e.route.ref) != e.route:
+            raise OperationError(Failure('direct_route_unavailable','生成通道暂不可用','authorization'))
+        deadline = time.monotonic() + value('TRANSFER_SECONDS')
+        authority = partial(_authority, frozen=args.get('_generation_settings'))
+        step = await advance_original(e,args['_direct_snapshot'],authority=authority,finalize=_finalize,
                                       **runtime.resources(e.route,deadline=deadline))
-    except (OperationError, CapacityBusy) as exc:
-        if isinstance(exc,OperationError) and exc.failure.code != 'direct_capacity':
-            raise
-        await run_sql(media.progress,job,'provider_capacity_wait',item_id=target)
+    except db.LeaseLost:
+        raise
+    except Exception as exc:
+        if isinstance(exc, CapacityBusy) or isinstance(exc, OperationError) and exc.failure.code == 'direct_capacity':
+            await run_sql(media.progress,job,'provider_capacity_wait',item_id=target)
+        else:
+            # Re-read the original ledger under the active lease. A broken item
+            # cannot monopolize all subsequent turns, including sibling polls.
+            _step_failed(exc, target=target)
+            delay = value('MEDIA_RETRY_SECONDS')
     else:
         if step.receipt and step.receipt.reason == 'cannot_cancel':
             await run_sql(media.progress,job,'provider_waiting',item_id=target,
@@ -251,6 +412,15 @@ async def _step(job, runtime):
         await _publish(job, args, batch, source, runtime)
 
 
+def _step_failed(exc, *, target=None):
+    failure = exc.failure if isinstance(exc, OperationError) else None
+    report('media.direct.step_failed', level=logging.ERROR, error_type=type(exc).__name__,
+           error_code=failure.code if failure else 'direct_step_failed',
+           error_phase=failure.phase if failure else 'execution',
+           side_effect_state=failure.side_effect_state if failure else 'unknown',
+           target=target, **exception_details(exc))
+
+
 async def execute(job,runtime):
     from direct_loop import keep_lease
     with telemetry.bind(trace_id=job.get('trace_id') or job['id'],conversation_id=job['conversation_id'],
@@ -261,9 +431,7 @@ async def execute(job,runtime):
         except db.LeaseLost:
             telemetry.event('media.direct.lease_lost',job_id=job['id'])
         except Exception as exc:
-            report('media.direct.step_failed',level=logging.ERROR,error_type=type(exc).__name__,
-                   error_code=exc.failure.code if isinstance(exc,OperationError) else 'direct_step_failed',
-                   **exception_details(exc))
+            _step_failed(exc)
             try:
                 await run_sql(media.pause,job,value('MEDIA_RETRY_SECONDS'),'await_provider')
             except db.LeaseLost:

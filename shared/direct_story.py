@@ -228,7 +228,8 @@ def build(state, manifest, root, *, run_id, phase, shot_ids, owner_id, conversat
     except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
         raise ValueError('当前方案或依赖无效，请核对后重新确认') from None
     settings = frozen.get('generation_settings')
-    if (not settings or settings['model'] != route.model or type(settings['selection_revision']) is not int
+    if (not settings or settings['model'] != route.model
+            or settings.get('provider', route.provider) != route.provider or type(settings['selection_revision']) is not int
             or not 0 <= settings['selection_revision'] < 2**64 or prepared['plan_version'] >= 2**63):
         raise ValueError('当前模型与方案不一致，请刷新生成设置后再确认')
     intents, assets = {}, {}

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """双轴模板装配编译器：将「母版视频包 (Blueprint Pack)」×「角色包 (Character Pack)」
-编译为可执行的多镜生成计划 execution_plan.json（供 Agent / updream CLI 直接执行）。
+编译为可执行的多镜生成计划 execution_plan.json（供平台生成服务校验和执行）。
 
 核心逻辑：
 1. 自动识别槽位映射（Slot_A / Slot_B），逐镜判断「哪些镜必须生成」vs「哪些镜零成本复用原片」。
@@ -277,7 +277,7 @@ def compile_plan(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Compile blueprint + character packs into updream execution plan.")
+    parser = argparse.ArgumentParser(description="Compile blueprint + character packs into a platform draft.")
     parser.add_argument("--blueprint", required=True, help="Blueprint directory path")
     parser.add_argument("--slot-a", default="", help="Character pack dir for Slot_A (male lead)")
     parser.add_argument("--slot-b", default="", help="Character pack dir for Slot_B (female lead)")

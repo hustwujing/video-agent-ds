@@ -60,3 +60,7 @@ python3 -I -B tests/check_direct_media_adapter_replay.py --evidence-root "$PRIVA
 [本地替身](../../tests/test_direct_media_adapters.py)检查 11 组请求、身份冲突、终态、超时、单次发送、原码与隐私边界。[回放脚本](../../tests/check_direct_media_adapter_replay.py)离线通过 15 份提交回执及 45 份查询回执，按已存证据补入 HTTP 状态。负例仅回放响应。PVT1 缺原始报文，仅验证本地替身。上述验证未发起真实调用。
 
 生产开放前逐路线补齐[接入清单](../../docs/checklists/provider-integration.md)。已有[运行资源](direct-runtime.md)、[单图](direct-reference.md)和[计划交付](direct-publication.md)各自的隔离证据。仍需按实际价格和部署核验账户绑定、授权、全过程日志、接管、迟到回执和成本。按十万用户同时到达的目标验证分批准入、连接与内存峰值、队列和重试预算。尚未完成该并发验证。
+
+### 供应商错误码与请求脱敏
+
+仅精确匹配对应协议已知常量的机器码可直接分类，短提示词出现在该常量中时仍需保留准确分类。未知码、扩展后缀和全部自由文本沿用敏感内容过滤，过滤后的码不得驱动审核判定。仅确证的拒绝或失败可以登记审核拒绝，发送结果未知仍按原单处理。

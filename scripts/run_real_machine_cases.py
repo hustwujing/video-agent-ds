@@ -20,7 +20,7 @@ ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts import real_machine_acceptance as acceptance
 from shared.process import kill_group
-from scripts import ultimate_session
+from scripts import export_session, ultimate_session
 
 
 def interleaved_unittest_receipts(suite):
@@ -166,6 +166,11 @@ def run_unit(key,unit,environment, *, timeout=21600, output_limit=1048576, proce
         raise ValueError('Evidence root must be an owned private directory')
     directory=Path(tempfile.mkdtemp(prefix='suite-',dir=root))
     session = None
+    export_work = None
+    if export_session.isolated(unit):
+        # Capture only this run's isolated services, even in a mixed live suite.
+        export_work, process_logs = export_session.prepare()
+        environment = {**environment, export_session.SESSION: export_work.name}
     if unit['command'] == ultimate_session.COMMAND:
         if len(process_logs) + len(ultimate_session.NAMES) > 31:
             raise ValueError('Capacity suite requires six service log slots')
@@ -187,6 +192,13 @@ def run_unit(key,unit,environment, *, timeout=21600, output_limit=1048576, proce
         collector.finish_source('process_output',False)
         collector.missing.add('raw_process_output_incomplete')
         run['output_complete']=False
+    if export_work is not None:
+        claim = collector.claims.get('live_material_export_all') or {}
+        if (not isinstance(claim, dict)
+                or acceptance._identities(claim.get('identities', {})).get('execution_id') != export_work.name):
+            collector.missing.add('export_session_identity_mismatch')
+        if not export_session.completed(export_work):
+            collector.missing.add('incomplete_isolated_export_teardown')
     if session is not None:
         claim = collector.claims.get('ultimate_100k_arrival_turnover') or {}
         if (not isinstance(claim, dict)
@@ -325,7 +337,8 @@ def main():
     capacity = any(unit['command'] == ultimate_session.COMMAND for unit in units.values())
     if capacity and len(args.process_log) + len(ultimate_session.NAMES) > 31:
         raise ValueError('Capacity suite requires six service log slots')
-    reserve_run_directory(evidence_root,len(units),args.suite_output_bytes,bool(args.process_log) or capacity)
+    export_logs = any(export_session.isolated(unit) for unit in units.values())
+    reserve_run_directory(evidence_root,len(units),args.suite_output_bytes,bool(args.process_log) or capacity or export_logs)
     overall_started=datetime.now(timezone.utc);results={};environment={**os.environ,'PYTHONPATH':str(ROOT)}
     normal=[item for item in units.items() if item[1]['execution_class']!='exclusive']
     exclusive=[item for item in units.items() if item[1]['execution_class']=='exclusive']

@@ -79,13 +79,26 @@ def _workspace(store, directory, deadline, size):
             _SLOTS.release()
 
 
+class _DigestError(ValueError):
+    pass
+
+
+class ArchiveError(OperationError):
+    """A bounded local reason. No exception text or remote response crosses this boundary."""
+    def __init__(self, failure, error):
+        super().__init__(failure)
+        self.issue = ('timeout' if isinstance(error, TimeoutError) else
+                      'digest' if isinstance(error, _DigestError) else
+                      'network' if isinstance(error, ConnectionError) else 'storage')
+
+
 def _failure(error):
     report("media.archive_failed", cause=error.failure.code if isinstance(error, OperationError)
            else type(error).__name__, **exception_details(error))
-    raise OperationError(Failure(
+    raise ArchiveError(Failure(
         "artifact_collection_failed", "上游已生成，原产物保存或读取校验失败", "collection",
         "请保留排查编号核对原任务，避免重复生成", False, "completed",
-    )) from None
+    ), error) from None
 
 
 def _fingerprint(record):
@@ -258,7 +271,8 @@ async def _remote(store, directory, deadline, size, operation, *args):
 async def _download(store, path, ref, end):
     _time(end)
     await transfer(store, "GET", ref, path, end)
-    _check(await run_local(_hash, path, ref["size"], end) == ref["sha256"])
+    if await run_local(_hash, path, ref["size"], end) != ref["sha256"]:
+        raise _DigestError()
 
 
 async def _upload(store, path, size, end, expected=None):

@@ -69,3 +69,49 @@ class Channel(unittest.TestCase):
         self.configure(route, offer)
         with self.assertRaises(OperationError):
             generation_settings.video_capabilities(state()['generation_settings']['video'])
+
+    def test_retained_role_requires_continuation_even_when_no_sales(self):
+        for role, prefix in [('video', 'GENERATION'), ('image', 'IMAGE_GENERATION')]:
+            name = f'XIAOBAI_CLUSTER_{prefix}_POLL_SLOTS'
+            with self.subTest(role=role), patch.dict('os.environ', {name: '1'}, clear=True):
+                other = 'ark-video' if role == 'image' else 'ark-image'
+                self.assertTrue(self.configure(*offer_pair(other)).active_refs)
+                for active in (True, False):
+                    with self.assertRaisesRegex(ValueError, name):
+                        self.configure(*offer_pair('ark-' + role, active=active))
+
+    def test_paused_domain_hidden_from_settings_and_quote_but_original_recovers(self):
+        from shared import media_catalog
+        from shared.media_routes import AcceptedRequest
+
+        for role, prefix in [('video', 'GENERATION'), ('image', 'IMAGE_GENERATION')]:
+            for key, value in [(f'CLUSTER_{prefix}_ADMISSION_SLOTS', '1'),
+                               (f'CLUSTER_{prefix}_CONCURRENCY', '0'),
+                               (f'PROVIDER_{role.upper()}_INFLIGHT_LIMIT', '0'),
+                               (f'PROVIDER_{role.upper()}_REQUESTS_PER_MINUTE', '0'),
+                               ('MEDIA_RECOVERY_ONLY', '1')]:
+                with self.subTest(role=role, key=key), patch.dict('os.environ', {'XIAOBAI_' + key: value}, clear=True):
+                    catalog = self.configure(*offer_pair('ark-' + role))
+                    route, = catalog.routes.values()
+                    offers = direct_channel.current()
+                    self.assertTrue(offers.installed)
+                    self.assertFalse(offers.access)
+                    self.assertFalse(offers.providers(role, route.model))
+                    self.assertEqual(media_catalog.available(role, [route.model]), {})
+                    with self.assertRaises(OperationError):
+                        offers.resolve(role, route.model, route.provider)
+                    token = {'result_ref':'result'} if role == 'image' else {'provider_task_id':'original'}
+                    accepted = AcceptedRequest(route, 'request', **token)
+                    self.assertIs(offers.registry.recover(accepted), accepted)
+                    if key != 'MEDIA_RECOVERY_ONLY':
+                        other = 'ark-video' if role == 'image' else 'ark-image'
+                        self.configure(*offer_pair(other))
+                        self.assertEqual(len(direct_channel.current().access), 1)
+
+    def test_installed_channel_requires_recovery_resources(self):
+        with patch.dict('os.environ', {'XIAOBAI_CLUSTER_EXTERNAL_RECONCILE_SLOTS':'1'}, clear=True):
+            with self.assertRaisesRegex(ValueError, 'EXTERNAL_RECONCILE'):
+                self.configure(*offer_pair(active=False))
+        with patch.dict('os.environ', {'XIAOBAI_MEDIA_WORKER_COUNT':'0'}, clear=True):
+            with self.assertRaises(ValueError):
+                self.configure(*offer_pair(active=False))

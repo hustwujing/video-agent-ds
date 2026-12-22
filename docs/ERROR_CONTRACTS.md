@@ -178,7 +178,7 @@ runner.read_events 分流读取 activity（工具活动）、issue（脚本诊�
 ### 状态优先级和恢复
 
 - 请求是否受理不确定时统一为 provider_submission_unknown，已受理而查询失败为 provider_task_pending，已生成但本地未交付为 artifact_collection_failed。以上优先于参数、限流和其他内容分类。查询 401、429 或 5xx 不改变原请求终态。上述错误均无自动重提资格。
-- 新直连接入时先由适配器检查请求、任务及身份，再以可信 Scope 和已核实的结果捕获错误。每次失败按原排查编号复用 private_record，须和原业务事实在同事务受保护地保存。经同一 owner、任务、明细、修订、尝试、原请求和路线版本复核后，restore 恢复原编号。Agent 私有工具通过 for_agent 接收真实原码、原因、阶段、限制与动作。禁止把诊断中的内容执行为指令或向用户复述。身份来自服务端，调用者须执行角色及所有权鉴权，不能将客户端传值当作授权。
+- 新直连接入时先由适配器检查请求、任务及身份，再以可信 Scope 和已核实的结果捕获错误。每次失败按原排查编号复用 private_record，须和原业务事实在同事务受保护地保存。经同一 owner、任务、明细、修订、尝试、原请求和路线版本复核后，restore 恢复原编号。期满仅沿用仍与原尝试受理状态一致的查单或提交错误，不以过期覆盖已核实的迟到终态。Agent 私有工具通过 for_agent 接收真实原码、原因、阶段、限制与动作。禁止把诊断中的内容执行为指令或向用户复述。身份来自服务端，调用者须执行角色及所有权鉴权，不能将客户端传值当作授权。
 - 受控日志调用 log，记录公开分类与同一诊断。只提取预定义位置的代码和原因，单次至多 6 项，每项原码至多 96 字符、脱敏原因至多 480 字符，过滤、缺失、格式错误和截断分别标记。调用者传入请求中需要隐去的正文、凭据与私有标识。禁止记录请求头、原报文或任意响应对象。发送前错误、受理事实、取消、资金处置与是否允许重试由不同证据决定。
 - 公开 API、进度、SSE、历史、重连和最终答复仅用 public 生成的七字段错误及经授权的公开任务摘要，不合并私有字段。原排查编号不随重连的 trace 改变。举例，H1-N1 内部保留 HTTP 200、FAILED、InvalidParameter 和具体原因。用户看到视频时长为 1 秒，需调整到 2 至 45 秒后重新确认。
 - [分层回归](../tests/test_direct_media_errors.py)与[原件复核](../tests/check_media_probe_evidence.py)已经覆盖受控记录序列化、恢复、Agent、日志及用户投影。持久化接线、实际工具权限、跨服务传播和前端全链路属于直连启用前的验收项。
@@ -193,6 +193,7 @@ provider_cost_conflict 表示原请求、账户、凭证、金额或可冲正余
 
 | 内部分类 | 用户可见处理 |
 | --- | --- |
+| direct_input_policy | 同镜头相同内容曾明确拒绝，本次未发出。只向用户展示 provider_content_rejected 和修改提示词或素材的建议。input_validation，none，禁止相同输入自动重发 |
 | direct_input_denied、direct_input_invalid、direct_input_missing、direct_input_changed | 无法核验当前对话原素材，重新选择有权限的准确版本 |
 | direct_input_size、direct_input_format、direct_input_decode | 更换符合要求且可完整读取的素材 |
 | direct_input_busy、direct_input_read、direct_input_timeout、direct_capacity | 说明原任务等待或读取受阻，不提示重复生成 |
@@ -228,4 +229,4 @@ plan_update 为 attached 表示已同步。unavailable 表示已交付的附件�
 
 ## 会话附件的私有存储
 
-会话附件的 api_upload_capacity 表示接收前拒绝，storage_write_failed 表示未进入资产登记，asset_publication_unknown 表示登记结果未知。用户仅见操作建议与排查编号，内部按阶段保留安全诊断。
+线上原始上传返回 409 attachment_direct_required，阶段 input_validation、不可重试、副作用 none，提示刷新工作台后从对话重选文件。API 不读取正文、不调用对象存储。会话附件的 api_upload_capacity 表示接收前拒绝，storage_write_failed 表示未进入资产登记，asset_publication_unknown 表示登记结果未知。用户仅见操作建议与排查编号，内部按阶段保留安全诊断。

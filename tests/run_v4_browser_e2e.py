@@ -125,12 +125,15 @@ def exercise(work, evidence):
         redis_port, api_port, ingress_port = port(), port(), port()
         environment.update(PYTHONPATH=str(ROOT), XIAOBAI_DATA=str(work), XIAOBAI_LIBRARY_SYNC_ENABLED='0',
             XIAOBAI_REDIS_URL=f'redis://127.0.0.1:{redis_port}/0', XIAOBAI_REDIS_PREFIX='v4-browser:'+work.name+':',
-            XIAOBAI_SECURE_COOKIE='0', XIAOBAI_COOKIE_PATH='/', XIAOBAI_SERVICE='api',
+            XIAOBAI_SECURE_COOKIE='0', XIAOBAI_COOKIE_PATH='/',
             XIAOBAI_SANDBOX_MODEL_DEEPSEEK='controlled', XIAOBAI_SANDBOX_HARNESSES='deepseek',
             V4_BROWSER_WORK=str(work), XIAOBAI_TEST_OBJECT_ROOT=str(work))
         environment.setdefault('NODE_PATH', str(ROOT / '.data/browser-test/node_modules'))
         environment.setdefault('CHROME_PATH', '/data3/wujing02/sandbox-harness-platform-parallel-ali/.data/playwright-browsers/chromium_headless_shell-1234/chrome-headless-shell-linux64/chrome-headless-shell')
         os.environ.update(environment)
+        # Only the API child is a service. The fixture writer and its preview
+        # subprocess share an isolated file tree with tests.owned_api.
+        environment['XIAOBAI_SERVICE'] = 'api'
         for key in list(os.environ):
             if key.startswith('XIAOBAI_BOS_'): del os.environ[key]
         remote = ObjectStore()

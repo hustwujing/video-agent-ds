@@ -280,6 +280,24 @@ def _task(name, source, *, query):
     return value if type(value) is str and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}", value) else None
 
 
+def _unexpected_identity(name, body):
+    """Only the documented task envelope may bind an ID. Scan bounded parsed
+    JSON iteratively so errors, nested tasks and arrays cannot assert another
+    identity or provide diagnostic text for an unrelated owner's task.
+    """
+    source = {"pixverse-v7": body.get("Resp"), "happywan": body.get("output"), "ark-video": body}.get(name)
+    pending = [body]
+    while pending:
+        node = pending.pop()
+        if type(node) is list:
+            pending.extend(node)
+        elif type(node) is dict:
+            if node is not source and any(key in node for key in ("task_id", "video_id", "id")):
+                return True
+            pending.extend(node.values())
+    return False
+
+
 def _bad_envelope(body):
     return (any(key in body for key in ("error", "Error", "code"))
             or ("ErrCode" in body and (type(body["ErrCode"]) is not int or body["ErrCode"] != 0)))
@@ -423,7 +441,7 @@ class DirectMediaAdapter:
             foreign = issue in ("task_identity_mismatch", "conflicting_identity", "model_mismatch")
             incident = capture(self.scope, phase=phase, outcome=outcome, body={} if foreign else body,
                                http_status=status,
-                               transport_issue=issue if issue in ("timeout", "transport_failed") else None,
+                               transport_issue=transport_issue, adapter_issue=None if transport_issue else issue,
                                sensitive=sensitive + (candidate or "",), wait_seconds=wait)
             state = "cancelled" if issue == "remote_cancelled" else outcome
             return finish(state, issue=issue, incident=incident, accepted=accepted,
@@ -438,9 +456,17 @@ class DirectMediaAdapter:
             wait = reply.retry_after
         try:
             body = _parse(reply.body, request.response_limit)
-        except (ValueError, RecursionError):
-            return fail("invalid_response_body")
+        except (ValueError, RecursionError) as exc:
+            result = fail("invalid_response_body")
+            category = ('utf8' if isinstance(exc, UnicodeDecodeError) else 'json' if isinstance(exc, json.JSONDecodeError)
+                        else 'depth' if isinstance(exc, RecursionError) else 'structure')
+            report("media.response_invalid", request_key=self.scope.request, reference=result.incident.reference,
+                   parser=category, expected="json_object", received_bytes=len(reply.body) if type(reply.body) is bytes else None,
+                   utf8_offset=exc.start if isinstance(exc, UnicodeDecodeError) else None, **exception_details(exc))
+            return result
         name = self.route.ref.route_id
+        if _unexpected_identity(name, body):
+            return fail("conflicting_identity")
         if "model" in body and body["model"] != _BINDINGS[name][1]:
             return fail("model_mismatch")
         if not accepted and _rejected(name, status, body):
@@ -454,7 +480,7 @@ class DirectMediaAdapter:
         rows = body.get("data")
         if (status != 200 or _bad_envelope(body) or type(rows) is not list or len(rows) != 1
                 or type(rows[0]) is not dict or _bad_envelope(rows[0])
-                or any(key in body for key in ("id", "task_id", "status", "output", "Resp"))):
+                or any(key in body for key in ("id", "task_id", "video_id", "status", "output", "Resp"))):
             return fail("invalid_image_receipt")
         row = rows[0]
         if gpt:

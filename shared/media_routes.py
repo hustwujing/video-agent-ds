@@ -167,11 +167,15 @@ class RouteQuote:
     selection_revision: int
     scope_digest: str
     quote_digest: str
+    video_policy_key: str | None = None
 
     def __post_init__(self) -> None:
         if type(self.route) is not MediaRoute:
             raise ValueError("生成报价缺少准确路线")
         _revision(self.selection_revision)
+        if self.video_policy_key is not None and (self.route.adapter.role != 'video'
+                or type(self.video_policy_key) is not str or not _DIGEST.fullmatch(self.video_policy_key)):
+            raise ValueError("视频审核摘要无效")
         for digest in (self.scope_digest, self.quote_digest):
             if type(digest) is not str or not _DIGEST.fullmatch(digest):
                 raise ValueError("生成范围或报价摘要无效")
@@ -302,14 +306,16 @@ class RouteRegistry:
             ))
         return route
 
-    def quote(self, choice: RouteChoice, *, scope_digest: str, quote_digest: str) -> RouteQuote:
+    def quote(self, choice: RouteChoice, *, scope_digest: str, quote_digest: str,
+              video_policy_key: str | None = None) -> RouteQuote:
         """Bind the external pricing calculation to the resolved route and scope."""
-        return RouteQuote(self.resolve(choice), choice.selection_revision, scope_digest, quote_digest)
+        return RouteQuote(self.resolve(choice), choice.selection_revision, scope_digest, quote_digest, video_policy_key)
 
     def authorize_submission(self, choice: RouteChoice, *, approved: ApprovedQuote,
-                             scope_digest: str, quote_digest: str) -> MediaRoute:
+                             scope_digest: str, quote_digest: str, video_policy_key: str | None = None) -> MediaRoute:
         """Check the stored approval against a fresh selection and calculated quote."""
-        current = self.quote(choice, scope_digest=scope_digest, quote_digest=quote_digest)
+        current = self.quote(choice, scope_digest=scope_digest, quote_digest=quote_digest,
+                             video_policy_key=video_policy_key)
         if type(approved) is not ApprovedQuote or approved.quote != current:
             raise OperationError(Failure(
                 "generation_reconfirmation_required", "生成路线、方案或报价已变更", "authorization",

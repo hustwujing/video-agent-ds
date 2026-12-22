@@ -388,6 +388,42 @@ class DirectAdapters(unittest.IsolatedAsyncioTestCase):
                            prompt=PROMPT)
         self.assertEqual((result.state, result.artifact), ("completed", None))
 
+    async def test_malformed_payload_position_is_private_and_never_includes_payload(self):
+        api = adapter("ark-video")
+        for raw, category in ((b'{"task_id":"secret" ', 'json'), (b'secret\xff', 'utf8')):
+            transport = Mock(send=AsyncMock(return_value=Response(200, raw)))
+            with patch.object(direct_media, 'report') as report:
+                result = await api.submit(next(intents("ark-video")), transport)
+            self.assertEqual((result.state, result.issue), ('unknown', 'invalid_response_body'))
+            info = report.call_args.kwargs
+            self.assertEqual((info['parser'], info['reference']), (category, result.incident.reference))
+            self.assertNotIn('secret', str(info))
+            self.assertEqual(info['received_bytes'], len(raw))
+            if category == 'utf8':
+                self.assertEqual(info['utf8_offset'], 6)
+            else:
+                self.assertEqual(info['exception_chain'][0]['json_pos'], len(raw))
+
+    async def test_nested_task_identity_never_changes_owner_or_attaches_foreign_diagnostics(self):
+        for name, body, task_id in [
+            ("ark-video", dict(id="123", status="failed"), "123"),
+            ("happywan", dict(output=dict(task_id="123", task_status="FAILED")), "123"),
+            ("pixverse-v7", dict(ErrCode=0, Resp=dict(id=123, status=7)), "123"),
+        ]:
+            api = adapter(name)
+            original = AcceptedRequest(api.route, SCOPE.request, task_id)
+            for extra in (dict(data=dict(task_id="456")), dict(task=dict(id="456")),
+                          dict(error=dict(message="foreign note", data=[dict(video_id=456)]))):
+                result = await api.query(original, fake(body | extra), prompt=PROMPT)
+                self.assertEqual((result.state, result.issue, result.accepted), ("pending", "conflicting_identity", original))
+                self.assertEqual(result.incident.causes, ())
+                self.assertIsNone(result.artifact)
+        api = adapter("ark-video")
+        bad = dict(id="123", error=dict(data=dict(task_id="456"), message="foreign note"))
+        result = await api.submit(next(intents("ark-video")), fake(bad))
+        self.assertEqual((result.state, result.issue, result.candidate_task_id), ("unknown", "conflicting_identity", None))
+        self.assertEqual(result.incident.causes, ())
+
     async def test_nested_failure_keeps_cause_and_acceptance(self):
         api = adapter("happywan")
         original = AcceptedRequest(api.route, SCOPE.request, "123")
@@ -502,6 +538,8 @@ class DirectAdapters(unittest.IsolatedAsyncioTestCase):
             result = await api.query(original, fake(receipt | change), prompt=PROMPT)
             self.assertEqual((result.state, result.artifact), (expected, None))
             self.assertNotIn("other owner data", str(result.incident.private_record()))
+            self.assertEqual(result.incident.private_record()['adapter_issue'], result.issue)
+            self.assertNotIn(result.issue, str(result.incident.public()))
         cancelled = await api.query(original, fake(dict(id="original", status="cancelled")), prompt=PROMPT)
         self.assertEqual(cancelled.state, "cancelled")
         self.assertEqual(cancelled.incident.failure().side_effect_state, "accepted")

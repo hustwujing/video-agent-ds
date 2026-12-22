@@ -10,50 +10,28 @@ from unittest.mock import Mock, patch
 
 from scripts.real_machine_acceptance import ProcessCollector, FileLogCapture, evaluate_collected, evidence_record
 from legacy_shoot_capture import exact_generation, run_verified
+from shared import direct_execution, direct_takes
+from shared.credit_pricing import credit_units
 
 
 class ShootProofTests(unittest.TestCase):
     def setUp(self):
         self.ids = dict(conversation_id='cid',job_id='job')
-        self.provider = dict(self.ids,request_key='key')
+        self.key = direct_execution.request_key('job','shot')
+        self.provider = dict(self.ids,request_key=self.key)
         self.task = dict(self.provider,provider_job_id='task')
         self.events = [
-            dict(self.ids,event='job.start',phase='queued'),
-            dict(self.provider,event='provider.submit.start'),
-            dict(self.provider,event='updream.generate.invoked',params_sha256='a'*64,invocation_state='returned'),
-            dict(self.task,event='provider.submit.end',status='accepted'),
-            dict(self.task,event='provider.wait.start'),
-            dict(self.task,event='provider.wait.end',status='completed'),
-            dict(self.ids,event='job.end',status='completed')]
+            dict(self.provider,event='media.direct.observed',operation='submit',state='accepted'),
+            dict(self.provider,event='media.direct.observed',operation='query',state='completed'),
+            dict(self.ids,event='media.direct.finishing',status='completed')]
+        request = dict(self.provider,item_id='shot',task_id='task',state='completed')
         self.attempt = dict(cid='cid',job_id='job',turn_id='tid',approval_id='approval',state='completed',
-                            settled=True,reserved_credits=1,shot_ids=['shot'],
-                            provider_requests=[dict(self.provider,item_id='shot',task_id='task',state='completed')])
+                            settled=True,reserved_credits=1,shot_ids=['shot'], settled_units=credit_units(1),
+                            quote=dict(items=[dict(id='shot', credits=1)], supports_cancel=False),
+                            direct_receipts=[self.receipt(request)],provider_requests=[request])
 
-    def test_bind_final_takes_beside_reference_assets(self):
-        from legacy_shoot_capture import delivered_videos
-        jid = '1234abcd' + 'e'*24
-        assets, requests, videos = [], [], []
-        for i in range(3):
-            shot, task = f'shot_{i}', f'task_{i}'
-            name = f'{shot}_v1.mp4'
-            assets.extend([dict(id=f'ref{i}',name=f'1234abcd-{i}-{shot}_silent_up.mp4'),
-                           dict(id=f'take{i}',name=f'1234abcd-{i+3}-{name}')])
-            requests.append(dict(job_id=jid, item_id=shot,task_id=task,state='completed'))
-            videos.append(dict(shot_id=shot,task_id=task,version=1,status='completed',
-                               local_path='generated/'+name,tech_ok=True))
-        def matched():
-            return delivered_videos(jid,assets,dict(video_results=videos),requests[::-1],3)
-        self.assertEqual([v['id'] for v, _ in matched()], ['take0','take1','take2'])
-        for change in (dict(version=2),dict(tech_ok=False),dict(shot_id='shot_1'),
-                       dict(task_id='task_1'),dict(media_job_id='different'),dict(status='failed'),
-                       dict(local_path='shot_0_silent_up.mp4')):
-            with patch.dict(videos[0], change), self.assertRaises(ValueError):
-                matched()
-        with patch.dict(assets[1], name='1234abcd-3-unrelated-shot_0_v1.mp4'), self.assertRaises(ValueError):
-            matched()
-        assets.append(dict(assets[1],id='duplicate'))
-        with self.assertRaises(ValueError):
-            matched()
+    def receipt(self, row):
+        return dict(row,media_kind='video',delivery_digest='b'*64,charged_target='shot',settled_units=credit_units(1))
 
     def test_wire_and_terminal_match_the_original_task(self):
         rows = [dict(r,identities=r) for r in self.events]
@@ -68,15 +46,14 @@ class ShootProofTests(unittest.TestCase):
 
     def test_cancelled_is_verified_only_if_original_task_was_drained(self):
         rows = [dict(r,identities=r) for r in self.events]
-        rows[-1]['status'] = 'cancelled'
-        pause = [dict(event=e,phase='recover_provider',identities=self.ids) for e in ('job.deferred','job.start')]
-        rows[4:4] = pause
-        attempt = dict(self.attempt,state='cancelled',cancel_intent=dict(job_id='job',cid='cid'))
+        accepted = dict(self.attempt['provider_requests'][0],state='accepted')
+        attempt = dict(self.attempt,accepted_request=accepted,cancel_intent=dict(job_id='job',cid='cid'),
+                       cancel_outcome='cannot_cancel')
         self.assertTrue(exact_generation(attempt,rows,cancelled=True))
         self.assertFalse(exact_generation(attempt,rows))
-        self.assertFalse(exact_generation(attempt,rows[:4]+rows[5:],cancelled=True))
-        self.assertFalse(exact_generation(dict(attempt,cancel_intent={}),rows,cancelled=True))
-        self.assertFalse(exact_generation(attempt,rows[:-2]+rows[-1:],cancelled=True))
+        for change in (dict(cancel_intent={}), dict(cancel_outcome='cancelled'), dict(state='cancelled'),
+                       dict(accepted_request=dict(accepted,task_id='wrong')),dict(settled_units=0)):
+            self.assertFalse(exact_generation(dict(attempt,**change),rows,cancelled=True))
 
     def test_restart_proof_binds_supervisors_and_supplier_receipt(self):
         from legacy_shoot_capture import ShootCapture
@@ -91,7 +68,7 @@ class ShootProofTests(unittest.TestCase):
         capture.pool = Mock(before=inventory(1))
         capture.pool.snapshot.return_value = inventory(2)
         capture.budget = SimpleNamespace(report=dict(attempts=[dict(self.attempt,restart_intent=intent)]))
-        intent['original'] = dict(request_key='key',task_id='task')
+        intent['original'] = dict(request_key=self.key,task_id='task')
         self.assertTrue(capture.pool_receipt()['complete'])
         for field, value in [('job_id','another'),('pending_after_restart',False),('after',service(3)),
                              ('original',dict(request_key='other',task_id='task'))]:
@@ -122,10 +99,10 @@ class ShootProofTests(unittest.TestCase):
                     budget.report['attempts'].append(self.attempt)
                     with log.open('a') as out:
                         for r in self.events:
-                            if absent and r['event']=='updream.generate.invoked':
+                            if absent and r.get('operation')=='submit':
                                 continue
                             out.write(json.dumps(r)+'\n')
-                    return dict(case=selector,passed=True,job_id='job',asset_id='video',duration_sec=2,
+                    return dict(case=selector,passed=True,job_id='job',asset_id=direct_takes.asset_id('job','shot'),duration_sec=4,request_key=self.key,
                                 shot_id='shot',task_id='task',version=1,
                                 video_packets=20,content=dict(bytes=12,sha256='b'*64))
                 output = StringIO()
@@ -157,18 +134,19 @@ class ShootProofTests(unittest.TestCase):
                 audit.returned.append(jid)
                 audit.calls.append(dict(name='submit_when_admitted',conversation_id=cid,turn_id=tid))
                 cancelled=change and index==0
-                state='cancelled' if cancelled else 'completed'
-                attempt=dict(self.attempt,cid=cid,turn_id=tid,job_id=jid,approval_id=approval,state=state,
-                             provider_requests=[dict(conversation_id=cid,job_id=jid,task_id=task,
-                                                     request_key=key,item_id='shot',state='completed')])
+                key = direct_execution.request_key(jid,'shot')
+                request = dict(conversation_id=cid,job_id=jid,task_id=task,request_key=key,item_id='shot',state='completed')
+                attempt=dict(self.attempt,cid=cid,turn_id=tid,job_id=jid,approval_id=approval,
+                             provider_requests=[request],direct_receipts=[self.receipt(request)])
                 if cancelled:
-                    attempt.update(cancel_intent=dict(job_id=jid,cid=cid))
-                else:
-                    videos.append(dict(asset_id='v'+str(index),duration_sec=1,packets=1,
-                                       job_id=jid,shot_id='shot',task_id=task,version=1,
-                                       content=dict(bytes=1,sha256='f'*64)))
+                    attempt.update(cancel_intent=dict(job_id=jid,cid=cid),cancel_outcome='cannot_cancel',
+                                   accepted_request=dict(request,state='accepted'))
+                    audit.calls.append(dict(name='media.cancel',conversation_id=cid,turn_id=tid))
+                videos.append(dict(asset_id=direct_takes.asset_id(jid,'shot'),duration_sec=4,packets=1,
+                                   job_id=jid,shot_id='shot',task_id=task,version=1,request_key=key,
+                                   content=dict(bytes=1,sha256='b'*64)))
                 attempts.append(attempt)
-                fixtures.append(dict(identity=dict(cid=cid,tid=tid),cleanup_complete=True))
+                fixtures.append(dict(identity=dict(cid=cid,tid=tid),cleanup_complete=True,prompt_sha256=key))
                 for event in self.events:
                     ids=dict(conversation_id=cid,job_id=jid,turn_id=tid)
                     if 'request_key' in event:
@@ -176,14 +154,15 @@ class ShootProofTests(unittest.TestCase):
                     if 'provider_job_id' in event:
                         ids['provider_job_id']=task
                     rows.append(dict(event,identities=ids,source_id=audit.media_source))
-                rows[-1]['status']=state
             audit.budget=SimpleNamespace(report=dict(attempts=attempts,fixtures=fixtures,credit_budget=dict(blocked=False)))
             result=dict(passed=True,videos=videos)
             if change:
-                result.update(replacement_job_id='j1',stopped_provider_task='p0',replacement_provider_tasks=['p1'])
+                result.update(replacement_job_id='j1',original_job_id='j0',cancel_outcome='cannot_cancel',original_provider_task='p0',replacement_provider_tasks=['p1'])
             else:
                 result.update(jobs=list(audit.returned),provider_tasks=['p0','p1','p2'])
             self.assertTrue(audit.verify(result,rows))
+            with patch.dict(videos[0]['content'], sha256='a'*64):
+                self.assertFalse(audit.verify(result,rows))
             with patch.dict(audit.calls[0],turn_id='t1'):
                 self.assertFalse(audit.verify(result,rows))
             with patch.dict(attempts[0]['provider_requests'][0],task_id='p1'):

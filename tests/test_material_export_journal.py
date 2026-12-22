@@ -117,6 +117,63 @@ class ExportJournal(unittest.TestCase):
             finally:
                 server.shutdown()
 
+    def test_initial_archive_bound_and_identity(self):
+        from run_real_material_exports import download_initial_archive
+        from shared.material_export_delivery import local_prefix
+
+        client, uid, key = ExportClient(), 'a' * 32, 'b' * 32
+        original = b'Z' * (1024**2 + 3)
+        ref = dict(prefix=local_prefix(key), size=len(original), sha256=hashlib.sha256(original).hexdigest())
+        destination = self.folder / 'fixture.zip'
+        reads = []
+
+        class Body(io.BytesIO):
+            status = 200
+            headers = {}
+
+            def read(self, size):
+                reads.append(size)
+                return super().read(size)
+
+        def download(limit=len(original)):
+            return download_initial_archive(client, uid, key, ref, destination, limit)
+
+        with (patch('run_real_material_exports.open_archive') as opened,
+              patch('run_real_material_exports.exports.get') as lookup):
+            with self.assertRaisesRegex(ValueError, 'before download'):
+                download(len(original) - 1)
+            opened.assert_not_called()
+            self.assertFalse(destination.exists())
+            for body, error in ((original[:-1], 'short read'), (original + b'overflow', 'excess bytes'),
+                                (original[:-1] + b'!', 'SHA-256 mismatch')):
+                reads.clear()
+                opened.return_value = Body(body)
+                with self.assertRaisesRegex(AssertionError, error) as caught:
+                    download()
+                note = json.loads(caught.exception.__notes__[0])
+                self.assertEqual(note['stage'], 'initial_archive_get')
+                self.assertEqual(note['received_bytes'], min(len(body), len(original) + 1))
+                if error == 'excess bytes':
+                    self.assertEqual(reads, [1024**2, 4])
+                    self.assertEqual(destination.read_bytes(), original[:1024**2])
+                destination.unlink()
+            lookup.assert_not_called()
+            opened.return_value = Body(original)
+            lookup.return_value = {'result_ref': json.dumps(dict(ref, sha256='f' * 64))}
+            with self.assertRaisesRegex(AssertionError, 'original task reference changed'):
+                download()
+            destination.unlink()
+            opened.return_value = Body(original)
+            lookup.return_value = {'result_ref': json.dumps(ref)}
+            self.assertEqual(download(), (lookup.return_value, len(original), ref['sha256']))
+            self.assertEqual(destination.read_bytes(), original)
+            self.assertEqual((opened.call_count, lookup.call_count), (5, 2))
+            opened.assert_called_with(client, key, ref)
+            lookup.assert_called_with(uid, key)
+            with self.assertRaises(FileExistsError):
+                download()
+            self.assertEqual(opened.call_count, 5)
+
     def test_private_archive_distinguishes_short_excess_corruption_and_partial_status(self):
         from run_real_material_exports import verify_private_archive
         remote = {'size': 4, 'sha256': hashlib.sha256(b'good').hexdigest()}

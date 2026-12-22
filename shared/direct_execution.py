@@ -294,8 +294,14 @@ def _resume(e, job, original, *, settlement_due=False):
     accepted = None
     if row['task_id']:
         accepted = AcceptedRequest(e.route, e.request, row['task_id'])
-    diagnostic = (db.decode(link['diagnostics']) or {}).get('latest')
-    incident = media_errors.restore(diagnostic, scope) if diagnostic else None
+    try:
+        diagnostic = (db.decode(link['diagnostics']) or {}).get('latest')
+        incident = media_errors.restore(diagnostic, scope) if diagnostic else None
+    except (KeyError, AttributeError, TypeError, ValueError, PermissionError) as exc:
+        from .error_diagnostics import report
+        report('media.direct.diagnostic_unavailable', job_id=e.job_id, request_key=e.request,
+               error_type=type(exc).__name__)
+        incident = None
     return Attempt(False, row['state'], scope, accepted, link['result_ref'],
                    job['cancel_requested'] is not None, incident, settlement_due, link['submission_trace'])
 
@@ -342,6 +348,16 @@ def intent(cur, execution, *, authorize, recovery_only=False, check_terms=None):
     route = authorize(cur, e)
     if type(route) is not MediaRoute or route != e.route:
         raise _conflict()
+    policy_key = e.approved.quote.video_policy_key
+    if e.route.adapter.role == 'video' and e.batch_digest and not policy_key:
+        raise _conflict()
+    if policy_key:
+        # Current read, including retained facts. Lock before ledger accounts.
+        cur.execute("""SELECT id FROM direct_execution_bindings FORCE INDEX(ix_direct_policy_refusal)
+                       WHERE policy_refusal=%s LIMIT 1 FOR SHARE""", (policy_key,))
+        if cur.fetchone():
+            raise OperationError(Failure('direct_input_policy', '该镜头相同内容此前未通过审核', 'input_validation',
+                                         '请修改提示词或更换参考素材后重新确认'))
     item = _hold(cur, e, terms)
     if check_terms:
         check_terms(job['run_id'], item.copy())
@@ -406,6 +422,23 @@ def _merge(row, e, result):
     return observed, task
 
 
+def _add_collection(meta, incident):
+    previous = meta.get('collection')
+    record = incident.private_record()
+    collection = dict(first=record, count=1)
+    if previous is not None:
+        first = media_errors.restore(previous['first'], incident.scope)
+        last = media_errors.restore(previous.get('latest', previous['first']), incident.scope)
+        count = previous['count']
+        if not first.collection_issue or not last.collection_issue or type(count) is not int or not 1 <= count <= 10**6:
+            raise _conflict()
+        if incident.reference in (first.reference, last.reference):
+            return False
+        collection = dict(first=previous['first'], latest=record, count=min(count + 1, 10**6))
+    meta['collection'] = collection
+    return True
+
+
 def _diagnostics(e, row, link, result):
     meta = db.decode(link['diagnostics']) or {}
     if result.incident is not None:
@@ -414,10 +447,15 @@ def _diagnostics(e, row, link, result):
         if (type(incident) is not media_errors.MediaIncident or incident.scope != _scope(e, row['pk_id'])
                 or incident.outcome != expected):
             raise _conflict()
-        record = incident.private_record()
-        meta.setdefault('first', record)
-        if row['state'] not in _TERMINAL or 'latest' not in meta:
-            meta['latest'] = record
+        if incident.collection_issue:
+            if incident.collection_operation != 'receipt_archive':
+                raise _conflict()
+            _add_collection(meta, incident)
+        else:
+            record = incident.private_record()
+            meta.setdefault('first', record)
+            if row['state'] not in _TERMINAL or 'latest' not in meta:
+                meta['latest'] = record
     if result.candidate_task_id is not None:
         _check(_ID, result.candidate_task_id)
         if result.state != 'unknown':
@@ -478,6 +516,12 @@ def observe(cur, execution, result: Result, *, result_ref=None):
     # Keep a completed fact even when archiving the raw result failed. Only a
     # later verified reference for that same request may make it deliverable.
     diagnostics = _diagnostics(e, prior, link, result)
+    if (state in ('failed', 'rejected') and result.state == state and result.incident
+            and result.incident.failure().code == 'provider_content_rejected'
+            and e.approved.quote.video_policy_key):
+        cur.execute("""UPDATE direct_execution_bindings SET policy_refusal=%s
+                       WHERE id=%s AND attempt_id=%s AND policy_refusal IS NULL""",
+                    (e.approved.quote.video_policy_key, link['id'], row['pk_id']))
     if row['task_id'] != task:
         try:
             cur.execute('''UPDATE direct_execution_bindings SET remote_identity=%s
@@ -521,6 +565,32 @@ def observe(cur, execution, result: Result, *, result_ref=None):
                        WHERE id=%s AND attempt_id=%s""", (diagnostics, result_ref, link['id'], row['pk_id']))
         link.update(diagnostics=diagnostics, result_ref=result_ref or link['result_ref'])
     return _resume(e, job, original)
+
+
+def note_collection(cur, e, prior, incident):
+    """Attach a local failure to the leased original. Do not advance any remote or credit state."""
+    job = _job(cur, e)
+    original = _original(cur, e)
+    if not original:
+        raise _conflict()
+    row, link = original
+    if (type(prior) is not Attempt or prior.fresh or prior.state != 'completed' or row['state'] != 'completed'
+            or not prior.result_ref or prior.result_ref != link['result_ref'] or link['delivery_digest'] is not None
+            or prior.scope != _scope(e, row['pk_id']) or type(incident) is not media_errors.MediaIncident
+            or incident.scope != prior.scope or not incident.collection_issue):
+        raise _conflict()
+    meta = db.decode(link['diagnostics']) or {}
+    if not _add_collection(meta, incident):
+        return
+    encoded = db.encode(meta)
+    if len(encoded.encode()) > 65536:
+        raise ValueError('direct evidence overflow')
+    cur.execute("""UPDATE direct_execution_bindings SET diagnostics=%s
+                   WHERE id=%s AND attempt_id=%s AND result_ref=%s AND delivery_digest IS NULL AND is_deleted=0""",
+                (encoded, link['id'], row['pk_id'], prior.result_ref))
+    if cur.rowcount != 1:
+        raise _conflict()
+    _clock(cur, job)
 
 
 def pending_costs(cur, account_scope, *, after=0, limit=50) -> list[dict]:

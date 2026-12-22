@@ -97,6 +97,9 @@ def prepare_messages(session: dict, operation: dict, system_prompt: str) -> list
     if action == 'create':
         content['context_bundle'] = {key: val for key, val in session['context_bundle'].items()
                                    if not key.startswith('_') and key != 'generation_settings'}
+        caps = content['context_bundle'].get('generation_capabilities')
+        if isinstance(caps, dict):
+            content['context_bundle']['generation_capabilities'] = {k: v for k, v in caps.items() if k != 'settings_hash'}
     text = instruction + "\n" + json.dumps(content, ensure_ascii=False)
     blocks = [{"type": "text", "text": text}]
     if action == 'create':
@@ -213,12 +216,11 @@ def _normalize_and_validate_artifact(
     """Deterministically normalize & validate the director subagent's Shot Sheet artifact."""
     frozen = context_bundle.get('generation_settings')
     if frozen is not None:
-        from shared.generation_settings import video_capabilities
-        capabilities = video_capabilities(frozen)
-        minimum, maximum = capabilities['min_sec'], capabilities['max_sec']
+        from shared.generation_settings import storyboard_durations
+        minimum, maximum, durations = storyboard_durations(frozen, context_bundle.get('generation_capabilities'))
     else:
         # Original sessions keep their original contract during result recovery.
-        minimum, maximum = 2, 45
+        minimum, maximum, durations = 2, 45, None
     warnings: list[str] = []
     art = dict(raw_artifact or {})
     has_source_clips = _boolean_field(context_bundle, "has_source_clips", False, "分镜上下文")
@@ -269,6 +271,8 @@ def _normalize_and_validate_artifact(
         dur = float(raw_duration)
         if not math.isfinite(dur) or not minimum <= dur <= maximum:
             raise ValueError(f"镜头 {sid} 时长 {dur} 超出 {minimum}–{maximum} 秒")
+        if durations is not None and dur not in durations:
+            raise ValueError(f"镜头 {sid} 时长必须为所选模型支持的 {sorted(durations)} 秒")
         dur = round(dur, 1)
 
         # Clean dialogue_lines (strip speaker prefix inside text; flag bilingual slash trap)
@@ -452,6 +456,12 @@ def _build_a2a_response(sess: dict[str, Any]) -> dict[str, Any]:
         "clarification_rounds": int(sess.get("clarification_rounds") or 0),
         "updated_at": sess.get("updated_at"),
     }
+    constraints = (sess.get('context_bundle') or {}).get('generation_capabilities') or {}
+    if 'planning_only' in constraints:
+        resp['video_plan'] = dict(model=constraints['model'], samples=constraints['samples'],
+            guidance=('当前视频路线未开放，保留原模型，仅完成创作。请向用户说明生成前需重新检查可用规格。'
+                      if constraints['planning_only'] else
+                      '下列组合仅供创作时参考。报价前复验原模型、素材和完整规格，冲突时请说明并等待用户决定。'))
     if state_str == "input-required":
         resp["summary"] = sess.get("summary") or "分镜导演子代理需要主 Agent 补充信息后才能定稿"
         resp["questions"] = sess.get("questions") or []

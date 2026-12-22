@@ -17,6 +17,7 @@ from tests import run_pagination_check as runner
 class PaginationStorageFixture(unittest.TestCase):
     def test_inherited_configuration_and_cached_session_are_isolated_and_restored(self):
         inherited={'AWS_PROFILE':'production-profile','AWS_SESSION_TOKEN':'test-inherited-token',
+                   'BOTO_PATH':'/no-such-path', 'XIAOBAI_LIBRARY_BOS_PREFIX':'do-not-use',
                    'AWS_ENDPOINT_URL':'https://not-a-fixture.invalid',
                    'AWS_WEB_IDENTITY_TOKEN_FILE':'/no-such-production-token',
                    'AWS_CONTAINER_CREDENTIALS_FULL_URI':'http://not-a-fixture.invalid',
@@ -31,7 +32,7 @@ class PaginationStorageFixture(unittest.TestCase):
             with runner.isolated_storage() as counts:
                 from shared.objects import ObjectStore
                 self.assertIsNone(boto3.DEFAULT_SESSION)
-                for key in ('AWS_PROFILE','AWS_SESSION_TOKEN','AWS_ENDPOINT_URL',
+                for key in ('AWS_PROFILE','AWS_SESSION_TOKEN','AWS_ENDPOINT_URL','BOTO_PATH','XIAOBAI_LIBRARY_BOS_PREFIX',
                             'AWS_WEB_IDENTITY_TOKEN_FILE','AWS_CONTAINER_CREDENTIALS_FULL_URI'):
                     self.assertNotIn(key,os.environ)
                 for key in ('XIAOBAI_DB_NAME','XIAOBAI_REDIS_URL','XIAOBAI_STORE_REQUIRE_DATA_DISK','TMPDIR'):

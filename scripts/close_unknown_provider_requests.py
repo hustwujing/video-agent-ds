@@ -1,4 +1,4 @@
-"""Close explicitly authorized unknown requests offline, retaining all evidence.
+"""Close explicitly authorized historical non-direct unknown requests offline, retaining all evidence.
 
 The private plan contains operation_id, authorization and at most 100 exact
 {pk_id, sha256} entries. This is administrative closure, never a billing verdict.
@@ -61,7 +61,11 @@ def apply(plan):
         changes = []
         already_closed = 0
         for row in rows:
-            receipt = db.decode(row['receipt']) or {}
+            receipt = db.decode(row['receipt'])
+            if receipt is None:
+                receipt = {}
+            if type(receipt) is not dict or 'direct' in receipt:
+                raise RuntimeError('Administrative closure requires a historical non-direct request')
             audit = receipt.get('administrative_closure', {})
             if (row['state'] == 'closed_unknown' and audit.get('operation_id') == plan['operation_id']
                     and audit.get('original_sha256') == expected[row['pk_id']]

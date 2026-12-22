@@ -93,7 +93,7 @@ def _read(cur, sql, owners, limit=None):
 
 
 def _audit(cur, batch):
-    # All five indexed reads share one snapshot. Never interpret a truncated page as a clean audit.
+    # Five indexed reads plus direct bindings share one snapshot. Never interpret a truncated page as a clean audit.
     wanted = dict(batch.grants)
     owners = tuple(wanted)
     active = _read(cur, """SELECT id FROM accounts FORCE INDEX(uk_account_id)
@@ -144,23 +144,45 @@ def _audit(cur, batch):
         _check(balance == balances.get(owner, (0, 0, 0)))
     _check(balances.keys() <= actual.keys())
 
-    orders = _read(cur, """SELECT owner_id,order_key,total_units,is_deleted
+    orders = _read(cur, """SELECT owner_id,order_key,job_id,total_units,is_deleted
                            FROM credit_orders FORCE INDEX(uk_credit_order)
                            WHERE owner_id IN %s LIMIT %s""", owners)
     for r in orders:
         _check(not r['is_deleted'] and frozen.get((r['owner_id'], r['order_key'])) == r['total_units'])
     _check(len(orders) == len(frozen))
-    items = _read(cur, """SELECT owner_id,order_key,target,decision_key,state,amount_units,
+    items = _read(cur, """SELECT id,owner_id,order_key,target,decision_key,state,amount_units,
+                                 deadline_us,CAST(UNIX_TIMESTAMP(ctime)*1000000 AS UNSIGNED) AS created_us,
+                                 CAST(UNIX_TIMESTAMP(NOW(6))*1000000 AS UNSIGNED) AS now_us,
                                  settled_units,released_units,refunded_units,is_deleted
                           FROM credit_order_items FORCE INDEX(uk_credit_target)
                           WHERE owner_id IN %s LIMIT %s""", owners)
+    jobs = {(row['owner_id'], row['order_key']): row['job_id'] for row in orders}
+    direct = tuple(r['id'] for r in items if r['order_key'].startswith('direct.'))
+    bindings = {}
+    if direct:
+        bindings = {b['credit_item_id']: b for b in _read(cur, """
+            SELECT credit_item_id,job_id,target,delivery_digest IS NOT NULL AS delivered,
+                   delivery_evidence IS NOT NULL AS evidenced
+            FROM direct_execution_bindings FORCE INDEX(uk_direct_credit_item)
+            WHERE credit_item_id IN %s LIMIT %s""", direct, len(direct))}
     totals, held = Counter(), Counter()
+    overdue = overdue_units = oldest_us = 0
     for r in items:
         owner, order = r['owner_id'], r['order_key']
         _check(not r['is_deleted'] and r['state'] in ('frozen', 'settled', 'released'))
+        if order.startswith('direct.'):
+            binding = bindings.get(r['id'])
+            if binding:
+                _check((binding['job_id'], binding['target']) == (jobs.get((owner, order)), r['target']))
+                _check(binding['delivered'] == binding['evidenced'])
+            _check((r['state'] == 'settled') == bool(binding and binding['delivered']))
         totals[owner, order] += r['amount_units']
         if r['state'] == 'frozen':
             held[owner] += r['amount_units']
+            oldest_us = max(oldest_us, r['now_us'] - r['created_us'])
+            if r['deadline_us'] <= r['now_us']:
+                overdue += 1
+                overdue_units += r['amount_units']
         else:
             _check(r['amount_units'] == r['settled_units'] + r['released_units'])
         for kind, col in [('settle', 'settled_units'), ('release', 'released_units'), ('refund', 'refunded_units')]:
@@ -173,7 +195,8 @@ def _audit(cur, batch):
             raise Refused('credit_range')
     if len(entries) + len(wanted) > MAX_ROWS:
         raise Refused('audit_limit')
-    return wanted
+    return wanted, dict(overdue_items=overdue, overdue_units=str(overdue_units),
+                        oldest_hold_seconds=oldest_us // 1_000_000, direct_items=len(direct))
 
 
 def _snapshot(batch):
@@ -188,7 +211,7 @@ def run(batch, *, apply=None, verify=False):
     if apply is not None and (verify or apply != digest):
         raise Refused('approval_digest_mismatch')
     deadline = time.monotonic() + BUDGET_SECONDS
-    pending = _snapshot(batch)
+    pending, audit = _snapshot(batch)
     posted = 0
     if apply is not None:
         for owner, units in pending.items():
@@ -201,11 +224,11 @@ def run(batch, *, apply=None, verify=False):
                        and receipt.entries[0]['units'] == units)
             posted += int(receipt.posted)
         if pending:
-            pending = _snapshot(batch)
+            pending, audit = _snapshot(batch)
     mode = 'apply' if apply is not None else 'verify' if verify else 'preview'
     return dict(mode=mode, ok=mode == 'preview' or not pending, digest=digest, users=len(batch.grants),
                 credits=format_credits(sum(units for _, units in batch.grants)),
-                pending=len(pending), pending_credits=format_credits(sum(pending.values())), posted=posted)
+                audit=audit, pending=len(pending), pending_credits=format_credits(sum(pending.values())), posted=posted)
 
 
 class _Parser(argparse.ArgumentParser):

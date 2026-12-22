@@ -311,7 +311,7 @@ class ProcessCollector:
         observation = {'source_id': source['source_id'], 'line': source['records'],
                        'sha256': hashlib.sha256(raw).hexdigest(), 'event': event or 'unstructured_error',
                        'identities': _identities(record), 'signals': sorted(set(signals))}
-        for key in ('case', 'operation', 'error_code', 'error_phase', 'phase', 'outcome', 'status', 'side_effect_state', 'injection_point', 'result_category'):
+        for key in ('case', 'operation', 'error_code', 'error_phase', 'phase', 'outcome', 'status', 'state', 'side_effect_state', 'injection_point', 'result_category'):
             if value := _identifier(record.get(key)):
                 observation[key] = value
         observation['data'] = {key: record[key] for key in ('http_status', 'status_code', 'status', 'exit_code',

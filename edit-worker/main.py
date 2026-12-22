@@ -408,9 +408,11 @@ class Reconciliation:
             try:
                 page = credit_expiry.run_once(after=self.after)
                 self.after = page['next_cursor']
-                if page['failures'] or page['released']:
+                if page['page_items']:
                     obs.event('credit.expiry',level=logging.ERROR if page['failures'] else logging.INFO,
-                              released=page['released'],skipped=page['skipped'],failures=page['failures'])
+                              released=page['released'],skipped=page['skipped'],failures=page['failures'],
+                              page_items=page['page_items'],page_units=page['page_units'],
+                              page_max_overdue_seconds=page['page_max_overdue_seconds'])
             except Exception as error:
                 obs.event('credit.expiry_failed',level=logging.ERROR,error_type=type(error).__name__,
                           **exception_details(error))

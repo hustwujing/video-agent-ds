@@ -18,7 +18,7 @@ import urllib.request
 import uuid
 
 from scripts.real_machine_acceptance import REVIEW_REQUIRED_EXIT
-from live_generation_workflow import STAGES, PROMPTS as PAID_PROMPTS, execute as run_generation
+from live_generation_workflow import MODELS, STAGES, blocker, PROMPTS as PAID_PROMPTS, execute as run_generation
 from live_analysis_workflow import FOLLOWUP, PROMPT as ANALYSIS_PROMPT, run_analysis
 from live_writer_workflow import WRITER_ACTIONS, PROMPT, run_writer
 from v6_workflow_acceptance import WorkflowCapture, POLICY, log_argument, runner_claim, snapshot, inspect_receipts
@@ -92,13 +92,8 @@ class Workflow:
         if not path.startswith('/api/') or len(path) > 1024:
             raise ValueError('Only bounded same-origin API paths are accepted')
         url = self.base + path
-        if type(value) is bytes:
-            if method != 'POST' or path != self.path + '/assets?name=original.mp4' or not 0 < len(value) <= 1048576:
-                raise ValueError('Expected the bounded analysis sample')
-            body, headers = value, {'Content-Type': 'video/mp4'}
-        else:
-            body = None if value is None else json.dumps(value, ensure_ascii=False).encode()
-            headers = {'Content-Type': 'application/json'}
+        body = None if value is None else json.dumps(value, ensure_ascii=False).encode()
+        headers = {'Content-Type': 'application/json'}
         # Secure cookies are unchanged in production; only explicit loopback HTTP
         # acceptance transport can forward its own jar to this exact origin.
         parsed = urllib.parse.urlsplit(self.base)
@@ -111,7 +106,7 @@ class Workflow:
             response = error
         except (OSError, TimeoutError) as error:
             self.report['last_failure'] = {'phase': 'api_transport', 'method': method, 'path': path,
-                'error_type': type(error).__name__, 'side_effect_state': 'unknown' if method == 'POST' else 'none',
+                'error_type': type(error).__name__, 'side_effect_state': 'unknown' if method in ('POST', 'PUT') else 'none',
                 'reason': 'original_request_unconfirmed_no_retry'}
             self.save()
             raise
@@ -145,7 +140,36 @@ class Workflow:
     def path(self):
         return '/api/conversations/' + self.cid
 
-    def start(self):
+    def paid_setup(self, maximum):
+        from direct_fixture_credits import grant_for_case
+        self.report.update(providers={}, settings_requests={}, max_credits=maximum)
+        for role, model in MODELS.items():
+            path = self.path + '/agent-settings/' + role
+            settings = self.request('GET', path)
+            if settings['owner_id'] != self.uid or settings['role'] != role:
+                raise ValueError('Foreign generation settings')
+            policy, current = settings['policy'], settings['selection']
+            provider = policy.get('providers', {}).get(model)
+            if not provider or model not in policy['allowed_models'] or current['revision'] != 0:
+                raise ValueError('Expected fresh direct model selection for ' + role)
+            self.report['providers'][role] = provider
+            if policy['default_model'] != model:
+                if not settings.get('model_overrides_enabled'):
+                    raise ValueError('Model override unavailable for ' + role)
+                request = dict(request_id=uuid.uuid4().hex, expected_revision=0, model=model, provider=provider)
+                self.report['settings_requests'][role] = request
+                self.save()
+                self.request('PUT', path, request, expected=(200,))
+                selected = self.request('GET', path)['selection']
+                if (selected['revision'], selected['model'], selected['provider']) != (1, model, provider):
+                    raise ValueError('Missing original selection receipt')
+        self.report['grant_intent'] = True
+        self.save()
+        grant_for_case(self.uid, maximum, username=self.report['username'])
+        self.report['grant_completed'] = True
+        self.save()
+
+    def start(self, maximum=None):
         credentials = {'username': 'real-v6-' + uuid.uuid4().hex[:16], 'password': uuid.uuid4().hex}
         atomic_save(self.directory / 'owned-account.json', credentials)
         self.report['username'] = credentials['username']
@@ -160,6 +184,8 @@ class Workflow:
         self.cid = result['id']
         self.report['conversation_id'] = self.cid
         self.save()
+        if self.kind in STAGES:
+            self.paid_setup(maximum)
         if self.kind not in FOLLOWUP:
             self.submit(self.path + '/messages', {'text': PROMPTS[self.kind]})
 
@@ -273,11 +299,12 @@ def main():
         raise ValueError('Invalid API origin or deadline')
     if parsed.scheme == 'http' and parsed.hostname not in {'127.0.0.1', 'localhost', '::1'}:
         raise ValueError('Remote API requires HTTPS')
+    blocked = blocker(args.case) if paid else None
     if not args.execute:
         print(json.dumps({'case': 'live_v6_' + args.case, 'status': 'not_run', 'network_calls': 0,
                           'required_roles': ['api', 'dsh', 'media', 'gateway'], 'fees': 'director/model/search/analysis' +
                           (' and paid generation' if paid else ''), 'requires_max_credits': paid,
-                          'requires_service_restart': args.case == 'recovery'}))
+                          'requires_service_restart': args.case == 'recovery', **({'blocker':blocked} if blocked else {})}))
         return
     if os.getenv('XIAOBAI_RUN_REAL_V6_WORKFLOWS') != '1':
         raise RuntimeError('Explicit deployed-canary environment gate is required')
@@ -287,6 +314,14 @@ def main():
         if args.case == 'recovery':
             if not args.allow_service_restart:
                 parser.error('Recovery requires an exclusive window and --allow-service-restart')
+        if blocked:
+            args.output.mkdir(mode=0o700, parents=True, exist_ok=False)
+            record = dict(case='live_v6_'+args.case, status='not_run', blocker=blocked,
+                          network_calls=0, business_passed=False, passed=False)
+            atomic_save(args.output/'report.json', record)
+            print(json.dumps(record))
+            raise SystemExit(1)
+        if args.case == 'recovery':
             from media_restart_proof import snapshot as service_snapshot
             service_snapshot()
     if not args.process_log:
@@ -304,7 +339,7 @@ def main():
     signal.alarm(args.timeout)
     failure = None
     try:
-        flow.start()
+        flow.start(args.max_credits) if paid else flow.start()
         if paid:
             run_generation(flow, snapshot, args.max_credits)
         elif args.case in FOLLOWUP:

@@ -23,15 +23,18 @@ sys.path.insert(0, str(ROOT))
 from check_direct_execution import DATABASE, accepted, expire, isolated_schema, prepare, setup, tx
 from test_direct_media_adapters import adapter
 from scripts import direct_bills as cli
+from credit_case_evidence import CreditEvidence
 from shared import credit_ledger, db, direct_bills as bills, direct_execution as host
 from shared.direct_media import Result
 
 
-class DirectBills(unittest.TestCase):
+class DirectBills(CreditEvidence, unittest.TestCase):
+    ledger_database = DATABASE
+
     def setUp(self):
         self.assertEqual(os.environ.get('XIAOBAI_DB_NAME'), DATABASE)
         self.account = 'billing.' + uuid4().hex
-        self.directory = Path(self.enterContext(tempfile.TemporaryDirectory(dir=ROOT)))
+        self.directory = Path(self.enterContext(tempfile.TemporaryDirectory(dir=ROOT / ".data")))
         self.trust = self.directory / 'reviewers.json'
         self.document = self.directory / 'document'
         self.signature = self.directory / 'signature'

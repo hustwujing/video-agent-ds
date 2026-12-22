@@ -11,6 +11,16 @@ from .media_errors import Scope
 from .media_routes import MediaRoute, RouteQuote
 
 
+def video_policy_key(owner, conversation, run, target, route, intent, identity):
+    """Block a repeat refusal. This narrower key can never grant authority."""
+    if route.adapter.role != 'video':
+        return None
+    refs = identity if type(identity) is list else ([identity] if identity else [])
+    return db.fingerprint(['direct-video-policy-v1', owner, conversation, run, target, route.model,
+                           intent.mode, intent.prompt.strip(), intent.duration_sec, intent.aspect_ratio,
+                           [[ref['kind'], ref['sha256']] for ref in refs]])
+
+
 @dataclass(frozen=True, slots=True, kw_only=True, repr=False)
 class Plan:
     owner_id: str
@@ -67,7 +77,9 @@ class Plan:
         item = credit_ledger.Item(self.target, media, self.policy, quantity, references, self.ttl_seconds)
         digest = db.fingerprint(['direct-quote-v1', scope, asdict(self.route), self.selection_revision,
                                  asdict(item), units])
-        return Compiled(intent, RouteQuote(self.route, self.selection_revision, scope, digest), item, units)
+        key = video_policy_key(self.owner_id, self.conversation_id, self.run_id, self.target,
+                               self.route, self.intent, identity)
+        return Compiled(intent, RouteQuote(self.route, self.selection_revision, scope, digest, key), item, units)
 
 
 @dataclass(frozen=True, slots=True, repr=False)

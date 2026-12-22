@@ -1,6 +1,6 @@
 {
-  "schema_version": "platform.model_adapter_policy/v2",
-  "description": "平台模型适配层策略表（与 common/video/models.py、common/image/models.py 及 updream-cli 契约严格对齐）：统一承接各模型/模态 updream_field_map、短镜异模型分流、无损静音剥离、参考图最小边补边、low_credit_explicit_duration 防高额预冻结、error_handling_policy 幂等容错与画布同步边界。",
+  "schema_version": "platform.model_adapter_policy/v3",
+  "description": "仅用于编译模板草稿。实际模型、素材约束、报价和恢复由平台直连服务核定。",
   "preprocess_rules": {
     "min_ref_image_side_px": 320,
     "pad_strategy": "upscale_or_white_pad_to_min_side",
@@ -22,20 +22,14 @@
     "recommended_credit_threshold": 3000,
     "note": "sed2-5 传 duration=-1 会按 30s 上限预冻结积分（结算按实长退差）；当用户余额偏低或并发多镜时，启用 low_credit_explicit_duration 自动降级为显式整数时长 round_clamp_4_30 以压低冻结峰值。"
   },
-  "updream_field_map": {
+  "plan_fields": {
     "image": {
-      "command": "updream generate image",
-      "prompt_flag": "--prompt",
-      "model_flag": "--model",
       "ref_images": "reference_images",
       "aspect_ratio": "ratio",
       "resolution": "image_resolution",
       "quality": "image_quality"
     },
     "video": {
-      "command": "updream generate video",
-      "prompt_flag": "--prompt",
-      "model_flag": "--model",
       "by_generate_type": {
         "video_edit": {
           "ref_videos": "ref_videos",
@@ -71,39 +65,6 @@
       "hailuo-h3": {"max_ref_images": 9, "max_ref_videos": 3, "max_ref_audios": 3, "supports_audio_url": true}
     }
   },
-  "error_handling_policy": {
-    "retry_same_idempotency_key": {
-      "error_codes": ["NETWORK_ERROR", "TASK_TIMEOUT", "INTERRUPTED"],
-      "action": "replay_with_same_idempotency_key",
-      "max_retries": 3,
-      "note": "网络错误、轮询超时或中断时不代表任务失败，必须复用 error.data.idempotency_key 原样重放（或 task wait 续查），防止重复扣费；若 error.data.node_id 已创建，改用 --node <node_id>。"
-    },
-    "switch_route_with_new_idempotency_key": {
-      "error_codes": ["CONTENT_POLICY", "INVALID_INPUT", "UPSTREAM_ERROR"],
-      "backend_codes": ["CONTENT_POLICY", "INVALID_INPUT"],
-      "action": "rotate_idempotency_key_and_switch_next_route",
-      "note": "命中风控拒生、输入校验失败或上游生成失败（任务已明确 failed）时，旧幂等键已绑定失败任务，必须换新幂等键并顺延切换到下一路由重试。"
-    },
-    "halt_immediately_and_report_user": {
-      "error_codes": ["INSUFFICIENT_CREDIT", "FACE_AUDIT_REJECTED", "AUTH_INVALID", "UPGRADE_REQUIRED", "PERMISSION_DENIED"],
-      "backend_codes": ["FACE_AUDIT_REJECTED", "API_KEY_NOT_ALLOWED", "MODEL_LEVEL_INSUFFICIENT"],
-      "action": "halt_and_report_to_user",
-      "note": "积分不足、人脸审核不通过、鉴权失败或 CLI 版本过低时立即停机，保存 run_state.json 并向用户明确汇报，严禁继续重试或静默扣费。"
-    },
-    "special_guards": {
-      "task_not_found_signature": "status=failed && error_code=SERVICE_UNAVAILABLE",
-      "action": "verify_task_id_do_not_resubmit",
-      "note": "task get 出现该特征通常为 task_id 错误或任务已过期，先核对 ID，禁止据此自动重提。"
-    }
-  },
-  "canvas_sync_policy": {
-    "smoke_test_shot": "new_node",
-    "final_batch_shots": "new_node",
-    "design_images": "new_node",
-    "qc_repair_attempt": "reuse_existing_shot_node",
-    "failed_route_fallback": "reuse_node_from_error_data_or_headless",
-    "note": "同一镜失败重试或返修优先复写原 node_id（追加生成历史），避免画布堆积重复垃圾节点。"
-  },
   "run_state_contract": {
     "schema_version": "template.run_state/v1",
     "shot_actions": ["generate", "reuse_clean", "skip"],
@@ -116,19 +77,19 @@
         "model": "cheap-banana-2",
         "aspect_ratio_mode": "inherit_template",
         "params": {"image_resolution": "1K"},
-        "updream_field_map": {"ref_images": "reference_images", "aspect_ratio": "ratio", "resolution": "image_resolution"}
+        "plan_fields": {"ref_images": "reference_images", "aspect_ratio": "ratio", "resolution": "image_resolution"}
       },
       "fallback_1": {
         "model": "gpt-image-2",
         "aspect_ratio_mode": "inherit_template",
         "params": {"image_resolution": "1K", "image_quality": "medium"},
-        "updream_field_map": {"ref_images": "reference_images", "aspect_ratio": "ratio", "resolution": "image_resolution", "quality": "image_quality"}
+        "plan_fields": {"ref_images": "reference_images", "aspect_ratio": "ratio", "resolution": "image_resolution", "quality": "image_quality"}
       },
       "fallback_2": {
         "model": "seedream-5.0-pro",
         "aspect_ratio_mode": "inherit_template",
         "params": {"image_resolution": "1K"},
-        "updream_field_map": {"ref_images": "reference_images", "aspect_ratio": "ratio", "resolution": "image_resolution"}
+        "plan_fields": {"ref_images": "reference_images", "aspect_ratio": "ratio", "resolution": "image_resolution"}
       }
     },
     "high_detail_scene_or_style_bridge": {
@@ -136,19 +97,19 @@
         "model": "gpt-image-2-5-sunburst",
         "aspect_ratio_mode": "inherit_template",
         "params": {"image_resolution": "1K", "image_quality": "high"},
-        "updream_field_map": {"ref_images": "reference_images", "aspect_ratio": "ratio", "resolution": "image_resolution", "quality": "image_quality"}
+        "plan_fields": {"ref_images": "reference_images", "aspect_ratio": "ratio", "resolution": "image_resolution", "quality": "image_quality"}
       },
       "fallback_1": {
         "model": "cheap-banana-2",
         "aspect_ratio_mode": "inherit_template",
         "params": {"image_resolution": "1K"},
-        "updream_field_map": {"ref_images": "reference_images", "aspect_ratio": "ratio", "resolution": "image_resolution"}
+        "plan_fields": {"ref_images": "reference_images", "aspect_ratio": "ratio", "resolution": "image_resolution"}
       },
       "fallback_2": {
         "model": "seedream-5.0-pro",
         "aspect_ratio_mode": "inherit_template",
         "params": {"image_resolution": "1K"},
-        "updream_field_map": {"ref_images": "reference_images", "aspect_ratio": "ratio", "resolution": "image_resolution"}
+        "plan_fields": {"ref_images": "reference_images", "aspect_ratio": "ratio", "resolution": "image_resolution"}
       }
     }
   },
@@ -163,7 +124,7 @@
             "aspect_ratio_mode": "inherit_template",
             "duration_mode": "round_clamp_2_30",
             "extra_params": {"mode": "standard", "sound": false, "keep_original_sound": false, "prompt_extend": true},
-            "updream_field_map": {"ref_videos": "ref_videos", "ref_images": "ref_images", "ref_audios": "audio_urls", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
+            "plan_fields": {"ref_videos": "ref_videos", "ref_images": "ref_images", "ref_audios": "audio_urls", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
           },
           "fallback_1": {
             "model": "kling-v3-omni",
@@ -172,7 +133,7 @@
             "aspect_ratio_mode": "inherit_template",
             "duration_mode": "round_clamp_3_10",
             "extra_params": {"sound": false, "keep_original_sound": false},
-            "updream_field_map": {"ref_videos": "ref_videos", "ref_images": "ref_images", "mode": "mode", "aspect_ratio": "aspect_ratio", "duration": "duration"}
+            "plan_fields": {"ref_videos": "ref_videos", "ref_images": "ref_images", "mode": "mode", "aspect_ratio": "aspect_ratio", "duration": "duration"}
           },
           "fallback_2": {
             "model": "sed2-fast",
@@ -181,7 +142,7 @@
             "aspect_ratio_mode": "inherit_template",
             "duration_mode": "round_clamp_4_15",
             "extra_params": {"bitrate_mode": "standard", "supports_audio": false, "keep_original_sound": false},
-            "updream_field_map": {"ref_videos": "ref_videos", "ref_images": "ref_images", "ref_audios": "audio_urls", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
+            "plan_fields": {"ref_videos": "ref_videos", "ref_images": "ref_images", "ref_audios": "audio_urls", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
           }
         },
         "primary": {
@@ -191,7 +152,7 @@
           "aspect_ratio_mode": "adaptive",
           "duration_mode": "auto_minus_one",
           "extra_params": {"supports_audio": false, "keep_original_sound": false, "output_format": "mp4"},
-          "updream_field_map": {"ref_videos": "ref_videos", "ref_images": "ref_images", "ref_audios": "audio_urls", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
+          "plan_fields": {"ref_videos": "ref_videos", "ref_images": "ref_images", "ref_audios": "audio_urls", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
         },
         "fallback_1": {
           "model": "wan-3.0",
@@ -200,7 +161,7 @@
           "aspect_ratio_mode": "inherit_template",
           "duration_mode": "round_clamp_2_30",
           "extra_params": {"mode": "standard", "sound": false, "keep_original_sound": false, "prompt_extend": true},
-          "updream_field_map": {"ref_videos": "ref_videos", "ref_images": "ref_images", "ref_audios": "audio_urls", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
+          "plan_fields": {"ref_videos": "ref_videos", "ref_images": "ref_images", "ref_audios": "audio_urls", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
         },
         "fallback_2": {
           "model": "kling-v3-omni",
@@ -209,7 +170,7 @@
           "aspect_ratio_mode": "inherit_template",
           "duration_mode": "round_clamp_3_10",
           "extra_params": {"sound": false, "keep_original_sound": false},
-          "updream_field_map": {"ref_videos": "ref_videos", "ref_images": "ref_images", "mode": "mode", "aspect_ratio": "aspect_ratio", "duration": "duration"}
+          "plan_fields": {"ref_videos": "ref_videos", "ref_images": "ref_images", "mode": "mode", "aspect_ratio": "aspect_ratio", "duration": "duration"}
         }
       },
       "high_risk": {
@@ -221,7 +182,7 @@
             "aspect_ratio_mode": "inherit_template",
             "duration_mode": "round_clamp_2_30",
             "extra_params": {"mode": "standard", "sound": false, "keep_original_sound": false, "prompt_extend": true},
-            "updream_field_map": {"ref_videos": "ref_videos", "ref_images": "ref_images", "ref_audios": "audio_urls", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
+            "plan_fields": {"ref_videos": "ref_videos", "ref_images": "ref_images", "ref_audios": "audio_urls", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
           },
           "fallback_1": {
             "model": "kling-v3-omni",
@@ -230,7 +191,7 @@
             "aspect_ratio_mode": "inherit_template",
             "duration_mode": "round_clamp_3_10",
             "extra_params": {"sound": false, "keep_original_sound": false},
-            "updream_field_map": {"ref_videos": "ref_videos", "ref_images": "ref_images", "mode": "mode", "aspect_ratio": "aspect_ratio", "duration": "duration"}
+            "plan_fields": {"ref_videos": "ref_videos", "ref_images": "ref_images", "mode": "mode", "aspect_ratio": "aspect_ratio", "duration": "duration"}
           },
           "fallback_2": {
             "model": "sed2-fast",
@@ -239,7 +200,7 @@
             "aspect_ratio_mode": "inherit_template",
             "duration_mode": "round_clamp_4_15",
             "extra_params": {"bitrate_mode": "standard", "supports_audio": false, "keep_original_sound": false},
-            "updream_field_map": {"ref_videos": "ref_videos", "ref_images": "ref_images", "ref_audios": "audio_urls", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
+            "plan_fields": {"ref_videos": "ref_videos", "ref_images": "ref_images", "ref_audios": "audio_urls", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
           }
         },
         "primary": {
@@ -249,7 +210,7 @@
           "aspect_ratio_mode": "inherit_template",
           "duration_mode": "round_clamp_2_30",
           "extra_params": {"mode": "standard", "sound": false, "keep_original_sound": false, "prompt_extend": true},
-          "updream_field_map": {"ref_videos": "ref_videos", "ref_images": "ref_images", "ref_audios": "audio_urls", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
+          "plan_fields": {"ref_videos": "ref_videos", "ref_images": "ref_images", "ref_audios": "audio_urls", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
         },
         "fallback_1": {
           "model": "kling-v3-omni",
@@ -258,7 +219,7 @@
           "aspect_ratio_mode": "inherit_template",
           "duration_mode": "round_clamp_3_10",
           "extra_params": {"sound": false, "keep_original_sound": false},
-          "updream_field_map": {"ref_videos": "ref_videos", "ref_images": "ref_images", "mode": "mode", "aspect_ratio": "aspect_ratio", "duration": "duration"}
+          "plan_fields": {"ref_videos": "ref_videos", "ref_images": "ref_images", "mode": "mode", "aspect_ratio": "aspect_ratio", "duration": "duration"}
         },
         "fallback_2": {
           "model": "sed2-fast",
@@ -267,7 +228,7 @@
           "aspect_ratio_mode": "inherit_template",
           "duration_mode": "round_clamp_4_15",
           "extra_params": {"bitrate_mode": "standard", "supports_audio": false, "keep_original_sound": false},
-          "updream_field_map": {"ref_videos": "ref_videos", "ref_images": "ref_images", "ref_audios": "audio_urls", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
+          "plan_fields": {"ref_videos": "ref_videos", "ref_images": "ref_images", "ref_audios": "audio_urls", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
         }
       }
     },
@@ -280,7 +241,7 @@
           "aspect_ratio_mode": "inherit_template",
           "duration_mode": "round_clamp_4_15",
           "extra_params": {"supports_audio": true, "keep_original_sound": true},
-          "updream_field_map": {"ref_images": "ref_images", "ref_audios": "audio_urls", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
+          "plan_fields": {"ref_images": "ref_images", "ref_audios": "audio_urls", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
         },
         "fallback_1": {
           "model": "wan-3.0",
@@ -289,7 +250,7 @@
           "aspect_ratio_mode": "inherit_template",
           "duration_mode": "round_clamp_2_30",
           "extra_params": {"mode": "standard", "sound": true, "keep_original_sound": true, "prompt_extend": false},
-          "updream_field_map": {"ref_images": "ref_images", "ref_audios": "audio_urls", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
+          "plan_fields": {"ref_images": "ref_images", "ref_audios": "audio_urls", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
         },
         "fallback_2": {
           "model": "sed2-fast",
@@ -298,7 +259,7 @@
           "aspect_ratio_mode": "inherit_template",
           "duration_mode": "round_clamp_4_15",
           "extra_params": {"bitrate_mode": "standard", "supports_audio": true, "keep_original_sound": true},
-          "updream_field_map": {"ref_images": "ref_images", "ref_audios": "audio_urls", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
+          "plan_fields": {"ref_images": "ref_images", "ref_audios": "audio_urls", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
         }
       },
       "high_risk": {
@@ -309,7 +270,7 @@
           "aspect_ratio_mode": "inherit_template",
           "duration_mode": "round_clamp_2_30",
           "extra_params": {"mode": "standard", "sound": true, "keep_original_sound": true, "prompt_extend": false},
-          "updream_field_map": {"ref_images": "ref_images", "ref_audios": "audio_urls", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
+          "plan_fields": {"ref_images": "ref_images", "ref_audios": "audio_urls", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
         },
         "fallback_1": {
           "model": "sed2",
@@ -318,7 +279,7 @@
           "aspect_ratio_mode": "inherit_template",
           "duration_mode": "round_clamp_4_15",
           "extra_params": {"bitrate_mode": "standard", "supports_audio": true, "keep_original_sound": true},
-          "updream_field_map": {"ref_images": "ref_images", "ref_audios": "audio_urls", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
+          "plan_fields": {"ref_images": "ref_images", "ref_audios": "audio_urls", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
         },
         "fallback_2": {
           "model": "hailuo-h3",
@@ -327,7 +288,7 @@
           "aspect_ratio_mode": "inherit_template",
           "duration_mode": "round_clamp_5_15",
           "extra_params": {},
-          "updream_field_map": {"ref_images": "ref_images", "ref_audios": "audio_urls", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
+          "plan_fields": {"ref_images": "ref_images", "ref_audios": "audio_urls", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
         }
       }
     },
@@ -340,7 +301,7 @@
           "aspect_ratio_mode": "inherit_template",
           "duration_mode": "round_clamp_4_15",
           "extra_params": {"bitrate_mode": "standard", "supports_audio": false, "keep_original_sound": false},
-          "updream_field_map": {"ref_images": "ref_images", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
+          "plan_fields": {"ref_images": "ref_images", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
         },
         "fallback_1": {
           "model": "wan-3.0",
@@ -349,7 +310,7 @@
           "aspect_ratio_mode": "inherit_template",
           "duration_mode": "round_clamp_2_30",
           "extra_params": {"mode": "standard", "sound": false, "keep_original_sound": false, "prompt_extend": true},
-          "updream_field_map": {"ref_images": "ref_images", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
+          "plan_fields": {"ref_images": "ref_images", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
         },
         "fallback_2": {
           "model": "sed2-5",
@@ -358,7 +319,7 @@
           "aspect_ratio_mode": "inherit_template",
           "duration_mode": "round_clamp_4_15",
           "extra_params": {"supports_audio": false, "keep_original_sound": false},
-          "updream_field_map": {"ref_images": "ref_images", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
+          "plan_fields": {"ref_images": "ref_images", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
         }
       },
       "high_risk": {
@@ -369,7 +330,7 @@
           "aspect_ratio_mode": "inherit_template",
           "duration_mode": "round_clamp_2_30",
           "extra_params": {"mode": "standard", "sound": false, "keep_original_sound": false, "prompt_extend": true},
-          "updream_field_map": {"ref_images": "ref_images", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
+          "plan_fields": {"ref_images": "ref_images", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
         },
         "fallback_1": {
           "model": "sed2-fast",
@@ -378,7 +339,7 @@
           "aspect_ratio_mode": "inherit_template",
           "duration_mode": "round_clamp_4_15",
           "extra_params": {"bitrate_mode": "standard", "supports_audio": false, "keep_original_sound": false},
-          "updream_field_map": {"ref_images": "ref_images", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
+          "plan_fields": {"ref_images": "ref_images", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
         },
         "fallback_2": {
           "model": "hailuo-h3",
@@ -387,7 +348,7 @@
           "aspect_ratio_mode": "inherit_template",
           "duration_mode": "round_clamp_5_15",
           "extra_params": {},
-          "updream_field_map": {"ref_images": "ref_images", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
+          "plan_fields": {"ref_images": "ref_images", "resolution": "resolution", "aspect_ratio": "aspect_ratio", "duration": "duration"}
         }
       }
     }

@@ -11,12 +11,15 @@ import time
 from shared import conversation_deletion,db,library_paths,materials,media,turns,workspace_projection,script_confirmation,generation_scope
 from shared.objects import ObjectStore
 from shared.settings import DATA
+from material_shoot_direct import Unsupported, validate_quote, original_deliveries, source_clip_boundary, settings
 from shared.business import run_cli
 
 
 def require_enabled():
     if os.getenv('XIAOBAI_RUN_PAID_MATERIAL_SHOOT')!='1':
         raise RuntimeError('Set XIAOBAI_RUN_PAID_MATERIAL_SHOOT=1 only for an explicitly authorized paid generation run')
+    from shared import direct_channel, direct_runtime
+    direct_channel.configure(direct_runtime.load_catalog())
 
 
 def select_items(wanted=None):
@@ -58,6 +61,7 @@ def compile_plan(case):
     with tempfile.TemporaryDirectory(dir=DATA/'tmp') as folder,library_paths.pinned_task('turn',case['tid'],case['cid']):
         workspace=Path(folder)/case['cid'];workspace.mkdir()
         plan=run_cli(['plan-init','--blueprint','bp_huaqiang_maigua','--variant','original_dub_swap',
+            '--generation-settings-json',db.encode(settings(case)),
             '--slots-json','{"Slot_Buyer":"char_doubao","Slot_Seller":"char_dafeiyu"}',
             '--enable-audio','true','--aspect-ratio','16:9','--hook-title','豆包×大肥鱼·华强买瓜'],workspace)
         shot=next((item for item in plan['video_shots'] if item['shot_id']=='shot_03'),None)
@@ -104,13 +108,24 @@ def confirm_fixture_script(case,plan,manifest):
     return generation
 
 
+def submit_direct(case, run_id, args):
+    import sys
+    from shared.settings import ROOT
+    sys.path.insert(0, str(ROOT / 'dsh-worker'))
+    from tools import Tools
+    from direct_sales import prepare
+    with tempfile.TemporaryDirectory(dir=DATA/'tmp') as folder, library_paths.pinned_task('turn',case['tid'],case['cid']):
+        host = Tools({'id':case['cid'],'lease':case['lease']}, {'id':case['tid']}, Path(folder), store=ObjectStore())
+        return prepare(host, run_id, args, submit=True)
+
+
 def submit_when_admitted(case, run_id, args):
     """Wait only for explicit transaction rollback; keep the original approval."""
     from shared.admission import Overloaded
     deadline=time.monotonic()+300
     while True:
         try:
-            return media.submit(case['cid'],case['lease'],case['tid'],'run_generation',run_id,args)
+            return submit_direct(case, run_id, args)
         except Overloaded:
             # admission.check runs before media insertion/external effects, and
             # db.tx rolls back approval consumption with the rejected attempt.
@@ -165,8 +180,22 @@ def submit(case,plan,manifest,shot_id='shot_03',*,replay=False,budget):
     attempt=budget.begin(case,plan['run_id'],manifest,phase,shot_ids)
     confirm_fixture_script(case,plan,manifest)
     approval=generation_approval(case,plan,manifest,phase,shot_ids)
-    args={'phase':phase,'shot_ids':shot_ids,'approval_id':approval['approval_id'],'title':'真机素材包拍摄'}
+    args={'phase':phase,'shot_ids':shot_ids,'approval_id':approval['approval_id']}
+    validate_quote(approval['quote'], plan, shot_ids)
     budget.reserve(attempt,approval,args)
+    with db.tx() as cur:
+        cur.execute("""SELECT JSON_UNQUOTE(JSON_EXTRACT(scope,'$.quote_digest')) AS quote_digest
+                       FROM approvals WHERE id=%s AND conversation_id=%s AND run_id=%s AND phase=%s
+                       AND status='pending' AND is_deleted=0 LIMIT 1""",
+                    (approval['approval_id'],case['cid'],plan['run_id'],phase))
+        row = cur.fetchone()
+    if not row or not row.get('quote_digest'):
+        raise ValueError('Original direct quote digest is missing')
+    digest = row['quote_digest']
+    attempt['dedupe_key'] = db.fingerprint(['direct-admission-v1',case['uid'],case['cid'],plan['run_id'],args,digest])
+    budget.save()
+    from direct_fixture_credits import grant_for_case
+    grant_for_case(case['uid'], attempt['reserved_credits'])
     with db.tx() as cur:
         from shared.errors import Cancelled
         seed_parent(cur,case)
@@ -180,7 +209,8 @@ def submit(case,plan,manifest,shot_id='shot_03',*,replay=False,budget):
         row=cur.fetchone()
         if not row or row['status']!='pending':raise ValueError('Original quoted approval is not pending')
         scope=db.decode(row['scope'])
-        if scope.get('domain')!='video' or sorted(scope.get('shot_ids',[]))!=sorted(shot_ids):
+        if (not scope.get('direct_batch') or scope.get('quote_digest')!=digest
+                or scope.get('domain')!='video' or scope.get('shot_ids')!=shot_ids):
             raise ValueError('Original quote scope changed')
         generation_scope.require_current(cur,case['cid'],plan['run_id'],scope)
         cur.execute("UPDATE approvals SET status='approved' WHERE id=%s AND conversation_id=%s AND status='pending' AND is_deleted=0",
@@ -193,8 +223,8 @@ def submit(case,plan,manifest,shot_id='shot_03',*,replay=False,budget):
     if replay:
         attempt['duplicate_confirmation_intent']=True;budget.save()
         def repeat_confirmation():
-            return media.submit(case['cid'],case['lease'],case['tid'],'run_generation',plan['run_id'],args)
-        duplicate=budget.audit.submit(case,'media.submit',repeat_confirmation) if budget.audit else repeat_confirmation()
+            return submit_direct(case, plan['run_id'], args)
+        duplicate=budget.audit.submit(case,'submit_direct',repeat_confirmation) if budget.audit else repeat_confirmation()
         if duplicate['job_id']!=result['job_id']:raise RuntimeError('Duplicate confirmation created another media job')
         attempt['duplicate_job_id']=duplicate['job_id'];budget.save()
     complete_seed(case)
@@ -220,22 +250,9 @@ def wait_job(jid,timeout):
     raise TimeoutError('Real material shoot did not reach a terminal state')
 
 
-def original_video_assets(cur, case, jid):
-    # Read at most 33 original-job prefix rows before type filtering. This avoids
-    # scanning unlimited non-video rows to fill a filtered page.
-    cur.execute("SELECT id,name,media_type,CASE WHEN OCTET_LENGTH(object_ref)<=16384 THEN object_ref ELSE NULL END AS object_ref "
-                "FROM assets FORCE INDEX (ix_asset_conversation_name_page) WHERE conversation_id=%s "
-                "AND is_deleted=0 AND name LIKE %s ORDER BY name,id LIMIT 33", (case['cid'],jid[:8]+'-%'))
-    rows=cur.fetchall()
-    if len(rows)>32:raise RuntimeError('Original job asset count exceeds 32')
-    if any(row['object_ref'] is None for row in rows):raise RuntimeError('Original asset reference exceeds 16 KiB')
-    return [row for row in rows if row['media_type'].startswith('video/')]
-
-
-def verify(case,jid,result,*,expected_entities=(),minimum_packages=1,portrait=None,budget=None):
+def verify(case,jid,result,*,expected_entities=(),minimum_packages=1,portrait=None,budget):
     if result['status']!='completed':raise RuntimeError('Real material shoot failed: '+json.dumps(result['result'],ensure_ascii=False)[:2000])
     with db.tx() as cur:
-        assets=original_video_assets(cur,case,jid)
         cur.execute("SELECT item_id,item_version,is_deleted FROM material_task_refs FORCE INDEX (uk_material_task_ref) "
                     "WHERE ref_type='media' AND task_id=%s ORDER BY item_id,item_version LIMIT 65",(jid,));refs=cur.fetchall()
         if len(refs)>64:raise RuntimeError('Original media package count exceeds 64')
@@ -249,10 +266,7 @@ def verify(case,jid,result,*,expected_entities=(),minimum_packages=1,portrait=No
             raise RuntimeError('Original media package identity is missing or duplicated')
         packages=[{'kind':indexed[row['item_id']]['kind'],'entity_id':indexed[row['item_id']]['entity_id'],
                    'item_version':row['item_version']} for row in refs if not row['is_deleted']]
-    from legacy_shoot_capture import delivered_videos
-    attempts = (result['result'] or {}).get('provider_attempts') or []
-    requests = budget.provider_rows(jid) if budget else [dict(row, job_id=jid) for row in attempts]
-    (asset,receipt), = delivered_videos(jid, assets, result['result'], requests, 1)
+    (asset,receipt), = original_deliveries(budget, case, jid, result['result'])
     kinds={row['kind'] for row in packages};entities={row['entity_id'] for row in packages if row.get('entity_id')}
     if 'blueprint' not in kinds or 'character' not in kinds or len(packages)<minimum_packages:raise RuntimeError('Media task did not inherit the required exact package set')
     if not set(expected_entities)<=entities:raise RuntimeError('Media task exact package set is missing: '+repr(sorted(set(expected_entities)-entities)))
@@ -270,7 +284,7 @@ def verify(case,jid,result,*,expected_entities=(),minimum_packages=1,portrait=No
         if portrait is False and int(stream['width'])<=int(stream['height']):raise RuntimeError('Expected a landscape V3 result')
     return {**receipt,'conversation_id':case['cid'],'asset_id':asset['id'],'asset_name':asset['name'],
             'duration_sec':duration,'width':int(stream['width']),'height':int(stream['height']),'video_packets':int(stream['nb_read_packets']),
-            'content':content,'packages':packages,'provider_tasks':[item.get('task_id') for item in attempts if item.get('task_id')]}
+            'content':content,'packages':packages,'provider_tasks':[receipt['task_id']]}
 
 
 def begin_cleanup(case):
@@ -343,6 +357,8 @@ def main():
     args=parser.parse_args();require_enabled();budget=PaidInvocation(args.output,args.max_credits);case=None
     try:
         with budget.deadline(args.total_timeout or args.timeout+1800):
+            budget.report['active_case']='paid_material_shoot'
+            source_clip_boundary()
             try:
                 items=select_items();case=budget.create_case(items);plan,manifest=compile_plan(case)
                 jid=submit(case,plan,manifest,budget=budget)
@@ -352,6 +368,9 @@ def main():
                 budget.cleanup(case)
             budget.result(report);budget.finish()
             print(json.dumps({'status':'passed',**report},ensure_ascii=False),flush=True)
+    except Unsupported as error:
+        budget.failure(error)
+        raise SystemExit(1) from None
     except BaseException as error:
         budget.failure(error);raise
 

@@ -13,6 +13,7 @@ import pymysql
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from credit_case_evidence import CreditEvidence
 from shared import credit_ledger as ledger, provider_costs as costs
 from shared.errors import OperationError
 from decimal import Decimal
@@ -78,7 +79,9 @@ def race(calls):
         return list(pool.map(execute, calls))
 
 
-class LedgerTests(unittest.TestCase):
+class LedgerTests(CreditEvidence, unittest.TestCase):
+    ledger_database = DATABASE
+
     def setUp(self):
         global OWNER
         OWNER = uuid.uuid4().hex
@@ -272,6 +275,33 @@ class LedgerTests(unittest.TestCase):
             self.assertEqual(len(ledger.history(cur, OWNER)['items']), 2)
             self.assertEqual(self.grant(cur).entries, grants[0].entries)
 
+    def test_hot_owner_release_turnover(self):
+        # Eight competing sessions, one spendable balance. A previously
+        # rejected request must be able to advance after each real release.
+        with tx() as cur:
+            self.grant(cur)
+        pending = ['hot'+str(i) for i in range(8)]
+        for iteration in range(3):
+            outcomes = race([lambda cur, key=key: freeze(cur, key) for key in pending])
+            winners = [k for k, result in zip(pending, outcomes, strict=True)
+                       if not isinstance(result, str) and result.posted]
+            self.assertEqual(len(winners), 1)
+            self.assertEqual(outcomes.count('credit_insufficient'), len(pending)-1)
+            key, = winners
+            pending.remove(key)
+            with tx() as cur:
+                self.assertTrue(freeze(cur, key).replayed)
+                self.assertEqual(ledger.balance(cur, OWNER)['frozen_units'], 1_000_000)
+                receipt = ledger.resolve(cur, OWNER, 'stop'+str(iteration), order_key=key,
+                                         job_id=OWNER+'j'+key, target='0', provider=ProviderState.NOT_SENT,
+                                         cancel_requested=True, evidence='no_intent')
+                self.assertTrue(receipt.posted)
+                self.assertFalse(receipt.can_publish)
+            with tx() as cur:
+                balance = ledger.balance(cur, OWNER)
+                self.assertEqual((balance['available_units'], balance['frozen_units']), (1_000_000, 0))
+                self.assertEqual(balance['version'], 3 + 2*iteration)
+
     def test_rollback_disconnect_replay_and_conflict(self):
         with tx() as cur:
             self.grant(cur)
@@ -451,7 +481,7 @@ class LedgerTests(unittest.TestCase):
             self.assertEqual(len(first['items']) + len(second['items']), 131)
             self.assertEqual(second['items'][0]['account_version'], 31)
             first = ledger.expired(cur, limit=100)
-            second = ledger.expired(cur, after=(first[-1]['deadline_us'], first[-1]['id']), limit=100)
+            second = ledger.expired(cur, after=ledger.expiry_cursor(first[-1]), limit=100)
             expiry_sql = cur._executed
             self.assertEqual(len(second), 100)
             self.assertGreater(second[0]['id'], first[-1]['id'])

@@ -21,7 +21,7 @@ def video_route(model, mode, *, short=False):
              'aspect_ratio_mode':(spec.get('aspect_ratio_mode_by_gen') or {}).get(mode, spec['aspect_ratio_mode']),
              'duration_mode':duration,
              'extra_params':deepcopy(spec['extra_params_audio' if mode == '多图配干声重拍' else 'extra_params_silent']),
-             'updream_field_map':fields}
+             'plan_fields':fields}
     for field, target in (('resolution_map','resolution'), ('mode_map','mode')):
         if field in spec:
             route[field] = deepcopy(spec[field])
@@ -36,7 +36,7 @@ def image_route(model):
     if spec.get('supports_quality'):
         params['image_quality'] = spec.get('default_quality', 'high')
         fields['quality'] = 'image_quality'
-    return {'model':model, 'aspect_ratio_mode':'inherit_template', 'params':params, 'updream_field_map':fields}
+    return {'model':model, 'aspect_ratio_mode':'inherit_template', 'params':params, 'plan_fields':fields}
 
 
 def chain(original, chosen):
@@ -89,7 +89,7 @@ def apply(base, settings):
                 updated['short_clip_chain'] = chain(original['short_clip_chain'], video_route(video, mode, short=True))
             buckets[risk] = updated
     spec = VIDEO[video]
-    limits = result.setdefault('updream_field_map', {}).setdefault('model_reference_limits', {})
+    limits = result.setdefault('plan_fields', {}).setdefault('model_reference_limits', {})
     limits.setdefault(video, deepcopy(spec['limits']))
     live = result.setdefault('live_operation_constraints', {})
     if video not in live:

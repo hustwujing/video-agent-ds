@@ -43,7 +43,7 @@ class Client:
         if self.journal is None:self.journal=UserJournal(timeout=CASE_SECONDS)
         return self.journal
 
-    def call(self,method,path,value=None,*,raw=None,expected=(200,201,202)):
+    def call(self,method,path,value=None,*,expected=(200,201,202)):
         if not path.startswith('/api/') or len(path)>1024 or '#' in path:
             raise ValueError('Only bounded same-origin API paths are accepted')
         parsed=urllib.parse.urlsplit(BASE)
@@ -53,21 +53,14 @@ class Client:
             raise ValueError('Unsafe acceptance API origin')
         headers={}
         if list(self.cookies):headers['Cookie']='; '.join(cookie.name+'='+cookie.value for cookie in self.cookies)
-        if raw is not None:data=raw
-        elif value is None:data=None
+        if value is None:data=None
         else:data=json.dumps(value,ensure_ascii=False).encode();headers['Content-Type']='application/json'
-        upload = raw is not None and method == 'POST' and path.partition('?')[0] == f'/api/conversations/{self.cid}/assets'
-        if len(data or b'') > (64*1024*1024 if upload else MAX_REQUEST):
+        upload = method == 'POST' and path.startswith(f'/api/conversations/{self.cid}/assets/')
+        if len(data or b'') > MAX_REQUEST:
             raise ValueError('API request exceeds acceptance byte bound')
         self.remaining()
         mutation=method not in ('GET','HEAD')
-        if upload:
-            import hashlib
-            headers['Content-Type'] = 'application/octet-stream'
-            record = self.ensure_journal().begin(method, path, b'', metadata={
-                'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()})
-        else:
-            record=self.ensure_journal().begin(method,path,data) if mutation else None
+        record=self.ensure_journal().begin(method,path,data) if mutation else None
         class NoRedirect(urllib.request.HTTPRedirectHandler):
             def redirect_request(self,*args,**kwargs):return None
         opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.cookies),NoRedirect())
@@ -127,9 +120,26 @@ class Client:
         return result
 
     def upload(self,name,content):
-        path = f'/api/conversations/{self.cid}/assets?' + urllib.parse.urlencode({'name':name})
-        _, asset = self.call('POST', path, raw=content, expected=(201,))
-        return asset['id']
+        from live_attachment import upload
+        journal = self.ensure_journal()
+        uploads = journal.state.setdefault('uploads', [])
+        if journal.blocked or len(uploads) >= 32 or not self.cid:
+            raise RuntimeError('Owned upload identity unavailable or unresolved')
+        uploads.append({})
+
+        def save(row):
+            uploads[-1] = dict(row)
+            journal.save()
+
+        def control(operation, value):
+            return self.call('POST', f'/api/conversations/{self.cid}/assets/{operation}',
+                             value, expected=(201,))[1]
+
+        try:
+            return upload(name, content, control=control, save=save, remaining=self.remaining)
+        except BaseException:
+            journal.blocked = True
+            raise
 
     def activity(self):return self.call('GET',f'/api/conversations/{self.cid}/activity')[1]
 

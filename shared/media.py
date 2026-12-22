@@ -26,20 +26,37 @@ def is_direct(job):
     return any(k in args for k in ('_direct_order', '_direct_snapshot', 'quote_digest'))
 
 
-def _close_queue(cur, job, reason):
-    media_queue.cancel_queued(cur, job)
+def _close_queue(cur, job, reason, *, result=None):
+    def close():
+        # Match submit: the status trigger locks admission before owner
+        # scheduling, and both precede credit account writes.
+        if reason == 'cancelled_before_send':
+            cur.execute("""UPDATE media_jobs SET cancel_requested=NOW(6),status='cancelled',
+                           phase='done',finished_at=NOW(6) WHERE id=%s AND status='queued' AND is_deleted=0""",
+                        (job['id'],))
+        else:
+            cur.execute("""UPDATE media_jobs SET status='failed',phase='done',finished_at=NOW(6),result=%s
+                           WHERE id=%s AND status='queued' AND is_deleted=0""", (db.encode(result), job['id']))
+        if cur.rowcount != 1:
+            raise db.LeaseLost()
+        media_queue.cancel_queued(cur, job)
+
     if job['kind'] != 'run_generation':
-        return
-    args = db.decode(job['payload'])
-    if '_direct_order' not in args and 'quote_digest' not in args:
+        close()
         return
     from . import credit_ledger
+    args = db.decode(job['payload'])
+    if not isinstance(args, dict):
+        raise credit_ledger.LedgerError()
+    if not any(k in args for k in ('_direct_order', '_direct_snapshot', 'quote_digest')):
+        close()
+        return
     approval = args.get('approval_id')
     if not isinstance(approval, str) or args.get('_direct_order') != 'direct.' + approval:
         raise credit_ledger.LedgerError()
     credit_ledger.release_unstarted(cur, job['owner_id'], order_key=args['_direct_order'],
                                    job_id=job['id'], approval_id=approval,
-                                   quote_digest=args.get('quote_digest'), reason=reason)
+                                   quote_digest=args.get('quote_digest'), reason=reason, close_queue=close)
 
 
 def cancel(cur, cid, jid):
@@ -56,8 +73,6 @@ def cancel(cur, cid, jid):
         return "cancelling"
     if job["status"] == "queued":
         _close_queue(cur, job, "cancelled_before_send")
-        cur.execute("UPDATE media_jobs SET cancel_requested=NOW(6),status='cancelled',phase='done',finished_at=NOW(6) WHERE id=%s AND is_deleted=0",
-                    (jid,))
         if job['kind']=='reference_analyze':
             original_reference=(db.decode(job['payload']) or {}).get('ref_id')
             if original_reference:
@@ -357,13 +372,11 @@ def expire_queued(cur, job, *, hold_expired=False):
     """Conversation and original queued job locked. Release and terminal state commit together."""
     if job['status'] != 'queued':
         raise db.LeaseLost()
-    _close_queue(cur, job, 'expired')
     failure=Failure('queue_wait_timeout','任务排队超时，尚未开始处理','admission','需要时重新提交',True)
     if hold_expired:
         failure = Failure('credit_hold_expired','任务排队期间积分冻结已到期，已解冻','admission','请重新报价并确认')
     result = {"message": failure.message,"error":failure.public(job['id'])}
-    cur.execute("UPDATE media_jobs SET status='failed',phase='done',finished_at=NOW(6),result=%s WHERE id=%s AND is_deleted=0",
-                (db.encode(result), job["id"]))
+    _close_queue(cur, job, 'expired', result=result)
     publish(cur, job, "failed", result, [])
     from .materials import release
     release(cur,'media',job['id'])
@@ -471,13 +484,15 @@ def progress(job, stage, *, item_id=None, percent=None, message=None, transactio
                      'phase_elapsed_ms':max(0,metadata['observed_at']-since),'item_id':item_id,
                      'percent':percent,'generation_counts':counts,'message':message,**metadata,**context}
             if row['kind'] == 'run_generation':
+                if cancel_notice and row['cancel_requested'] and stage == 'provider_waiting':
+                    payload['cancel_notice'] = True
                 # Keep per-item timing across interleaved polls and worker takeovers.
                 start = None
                 if comparable.get('stage') == stage and comparable.get('item_id') == item_id:
                     start = comparable.get('stage_started_at') or comparable.get('observed_at') or comparable.get('at')
                 now = metadata['observed_at']
                 payload['stage_started_at'] = start if type(start) is int and 0 < start <= now else now
-            if all(comparable.get(key)==payload.get(key) for key in ('stage','display_phase','item_id','percent','generation_counts','message')):
+            if all(comparable.get(key)==payload.get(key) for key in ('stage','display_phase','item_id','percent','generation_counts','message','cancel_notice')):
                 obs.event('job.progress.unchanged',conversation_id=cid,job_id=job['id'],turn_id=row['turn_id'],stage=stage,**context)
                 return
             if previous.get('display_phase')!=display:

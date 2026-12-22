@@ -7,14 +7,14 @@ from user_help_acceptance import HelpCapture, PHASES
 
 CATALOG = {'catalog_search', 'catalog_get', 'run_get', 'run_list', 'report_progress'}
 ROUTES = {
-    'user_conflicting_requirements': {'ask_user','report_progress'},
+    'user_conflicting_requirements': {'run_list','ask_user','report_progress'},
     'user_ambiguous_flip_flop': CATALOG | {'ask_user'},
     'user_duplicate_click': set(),
     'user_restart_and_resume': set(),
     'live_v4_script': CATALOG | {'ask_user','plan_init','read_file'},
     'live_v4_reference_notice': {'reference_discover','ask_user','report_progress','catalog_search','catalog_get'},
     'live_v4_discovery': {'ask_user','image_search','read_file','report_progress','asset_list'},
-    'user_wrong_type_attachment': {'read_file','report_progress','ask_user'},
+    'user_wrong_type_attachment': {'asset_list','read_file','report_progress','ask_user'},
     'user_cancel_and_resume': set(),
     'user_complex_plan_only': CATALOG | {'ask_user','plan_init','plan_patch','read_file'},
     'director_native_tool_first': CATALOG,

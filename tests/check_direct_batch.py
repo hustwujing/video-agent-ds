@@ -85,18 +85,20 @@ class BatchSqlChecks(unittest.TestCase):
         self.enterContext(patch.dict('os.environ', XIAOBAI_PROVIDER_IMAGE_REQUESTS_PER_MINUTE='50',
                                     XIAOBAI_PROVIDER_IMAGE_INFLIGHT_LIMIT='20'))
 
-    def bind(self, inputs):
+    def bind(self, inputs, *, order_key='order'):
         self.plans = inputs
         batch = self.batch = compile_batch(self.plans)
         approval, job, lease = (uuid4().hex for _ in range(3))
         owner, cid = batch.owner_id, batch.conversation_id
-        self.identifiers = dict(approval_id=approval, job_id=job, lease=lease, order_key='order')
+        self.identifiers = dict(approval_id=approval, job_id=job, lease=lease, order_key=order_key)
         self.a = batch.execution(batch.targets[0], **self.identifiers)
         self.b = batch.execution(batch.targets[-1], **self.identifiers)
         with tx() as cur:
-            cur.execute("INSERT INTO accounts (id,username,password_hash) VALUES (%s,%s,'unused')", (owner, owner))
-            cur.execute("INSERT INTO conversations (id,owner_id,title,session_id) VALUES (%s,%s,'test',%s)",
-                        (cid, owner, cid))
+            if order_key == 'order':
+                cur.execute("INSERT INTO accounts (id,username,password_hash) VALUES (%s,%s,'unused')", (owner, owner))
+                cur.execute("INSERT INTO conversations (id,owner_id,title,session_id) VALUES (%s,%s,'test',%s)",
+                            (cid, owner, cid))
+                ledger.grant(cur, owner, 'grant', units=max(batch.units, 50_000), actor='test', evidence='fixture')
             cur.execute("""INSERT INTO approvals
                            (id,conversation_id,run_id,phase,consumed_job_id,dedupe_key,status,summary,scope)
                            VALUES (%s,%s,%s,'design',%s,%s,'consumed','test',%s)""",
@@ -106,8 +108,7 @@ class BatchSqlChecks(unittest.TestCase):
                            generation_domain,payload,status,lease,lease_until) VALUES
                            (%s,%s,%s,%s,%s,'run_generation',%s,%s,%s,'running',%s,NOW(6)+INTERVAL 1 MINUTE)""",
                         (job, cid, owner, owner, batch.run_id, job, batch.domain, db.encode(payload), lease))
-            ledger.grant(cur, owner, 'grant', units=max(batch.units, 50_000), actor='test', evidence='fixture')
-            ledger.freeze(cur, owner, 'order', approval_id=approval, job_id=job,
+            ledger.freeze(cur, owner, order_key, approval_id=approval, job_id=job,
                           quote_digest=batch.quote_digest, items=batch.items)
 
     def test_wrong_batch_cross_item_role_and_legacy_downgrade(self):

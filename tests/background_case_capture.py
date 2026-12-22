@@ -20,7 +20,7 @@ from sql_case_capture import Profile, emit, outcome
 CLOSURE_PATHS = {
     'test_changed_receipt_or_active_parent_refuses_entire_batch': ['refused'] * 3,
     'test_closure_releases_only_inflight_preserves_history_and_is_idempotent': ['closed', 'already_closed'],
-    'test_late_receipt_keeps_closure_and_replay_never_calls_supplier': ['closed', 'SUBMISSION_UNKNOWN'],
+    'test_late_receipt_keeps_closure_and_replay_never_calls_supplier': ['fresh', 'refused', 'expired_unknown', 'expired_unknown'],
     'test_snapshot_restore_preserves_original_evidence_and_access_paths': ['closed'],
 }
 REVIEWED = {
@@ -306,8 +306,8 @@ class BackgroundProfile(Profile):
                         self.foreign = True
                     step = {(1, 0): 'closed', (0, 1): 'already_closed'}.get(
                         (arg['closed'], arg['already_closed']), 'invalid')
-            if module == 'shared.provider' and name == 'submit_and_wait':
-                step = ((arg or {}).get('error') or {}).get('code', 'unverified')
+            if module == 'shared.direct_execution' and name == 'intent':
+                step = 'fresh' if getattr(arg, 'fresh', False) else getattr(arg, 'state', 'unverified')
             if step:
                 if len(self.closure_path) >= 4:
                     self.foreign = True

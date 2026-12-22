@@ -37,7 +37,7 @@ class VideoReportStatus(unittest.TestCase):
         argv = ['entry', 'start', '--case', 'duration45', '--output', str(output),
                 '--max-credits', '5', '--process-log', str(Path(directory.name) / 'local.log')]
         with ExitStack() as stack:
-            stack.enter_context(patch.dict(os.environ, {'UPDREAM_API_KEY': 'offline-placeholder'}))
+            stack.enter_context(patch.object(entry, 'direct_preflight'))
             stack.enter_context(patch.object(sys, 'argv', argv))
             stack.enter_context(patch.object(entry, 'workflow_class', return_value=Flow))
             stack.enter_context(patch.object(entry, 'MediaPoolProof'))

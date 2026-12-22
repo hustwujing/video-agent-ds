@@ -35,6 +35,21 @@ class FlowTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 review(invalid)
 
+    def test_context_reads_are_specific_to_the_original_turn_and_task(self):
+        for selector, name in [('user_conflicting_requirements', 'run_list'),
+                               ('user_wrong_type_attachment', 'asset_list')]:
+            def review(operation, turn='original'):
+                rows = [dict(source_id='dsh', event='mcp.' + edge, operation=operation, outcome=outcome,
+                             identities=dict(call_id='read', turn_id=turn), line=i, sha256=str(i))
+                        for i, (edge, outcome) in enumerate([('start', 'started'), ('end', 'completed')], 1)]
+                return reviewed_calls(rows, {'dsh': 'dsh'}, selector, {'original': 'completed'})
+            self.assertEqual(review(name)[0]['name'], name)
+            with self.assertRaises(ValueError):
+                review(name, 'another')
+            for forbidden in ('plan_init', 'run_generation', 'request_approval'):
+                with self.assertRaises(ValueError):
+                    review(forbidden)
+
     def test_audit_callback_cannot_submit_another_review_or_generation(self):
         def review(name):
             rows = [dict(source_id='dsh',event='mcp.'+edge,operation=name,outcome=outcome,

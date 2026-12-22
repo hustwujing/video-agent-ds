@@ -118,21 +118,32 @@ class HTTPServices:
                 if size>8*1024**2:raise ValueError('Test request too large')
                 return self.rfile.read(size)
             def do_POST(self):
-                if self.path!='/submit':self.reply(404);return
-                request=json.loads(self.body())
+                if self.path != '/video/text/generate':
+                    self.reply(404)
+                    return
+                request = json.loads(self.body())
+                key = self.headers.get('X-Lab-Request')
                 with owner.lock:
-                    owner.posts+=1;owner.requests.append(request)
+                    owner.posts += 1
+                    task = owner.posts
+                    owner.requests.append(dict(key=key, body=request, task=task))
                 owner.accepted.set()
-                if not owner.release.wait(20):self.reply(504);return
-                task_id=request['key'] if owner.pending_provider else 'lab-original-task'
-                self.reply(200,json.dumps({'ok':True,'data':{'task_id':task_id,'node_id':'lab'}}).encode(),**{'Content-Type':'application/json'})
+                if not owner.release.wait(20):
+                    self.reply(504)
+                    return
+                self.reply(200,json.dumps(dict(ErrCode=0,Resp=dict(video_id=task))).encode())
             def do_GET(self):
-                if self.path.startswith('/task/'):
-                    with owner.lock:owner.polls+=1
-                    task_id=self.path.rsplit('/',1)[-1] if owner.pending_provider else 'lab-original-task'
-                    status='running' if owner.pending_provider else 'completed'
-                    self.reply(200,json.dumps({'ok':True,'data':{'task_id':task_id,'task':{'id':task_id,'status':status}}}).encode(),**{'Content-Type':'application/json'})
-                else:self.reply(404)
+                key = self.headers.get('X-Lab-Request')
+                with owner.lock:
+                    owner.polls += 1
+                    matches = [r['task'] for r in owner.requests if r['key'] == key]
+                if len(matches) != 1 or self.path != '/video/result/' + str(matches[0]):
+                    self.reply(404)
+                    return
+                resp = dict(id=matches[0],status=5)
+                if not owner.pending_provider:
+                    resp.update(status=1,url='https://output.invalid/result',credits=24)
+                self.reply(200,json.dumps(dict(ErrCode=0,Resp=resp)).encode())
         self.server=ThreadingHTTPServer(('127.0.0.1',0),Handler);self.server.daemon_threads=True
         self.url='http://127.0.0.1:'+str(self.server.server_port)
         self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start()

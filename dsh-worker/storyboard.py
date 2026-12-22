@@ -217,9 +217,9 @@ class Runtime:
                 snapshot = handoff_snapshot(tools.cid, source, WriterRuntime(tools).current_session(source))
                 session['_script_snapshot'] = snapshot
                 session['context_bundle'] = self.protocol('handoff', {'snapshot': snapshot})
-            from shared.generation_settings import video_capabilities
+            from shared.generation_settings import video_plan_constraints
             session['context_bundle']['generation_settings'] = prepared['generation_settings']
-            session['context_bundle']['generation_capabilities'] = video_capabilities(prepared['generation_settings'])
+            session['context_bundle']['generation_capabilities'] = video_plan_constraints(prepared['generation_settings'])
         if session['model'] != settings['model'] or session.get('settings_hash') != settings['settings_hash']:
             raise storyboards.failed('storyboard_model_changed', '分镜对象与原冻结模型设置不一致')
         messages = self.protocol('prepare', {'session': session, 'operation': args})['messages']

@@ -68,9 +68,21 @@ def classify(record, selector, mode):
                           injection_point=selector, reason='redis_tcp_partition', failed_count=1)
     if (selector == 'test_kill_after_upstream_acceptance_does_not_submit_again'
             and mode == 'provider_recover' and event == 'job.result.prepared'
-            and record.get('error_code') == 'provider_submission_unknown'
-            and record.get('status') == 'failed' and record.get('error_phase') == 'reconciliation'):
+            and record.get('error_code') == 'direct_delivery_unavailable'
+            and record.get('status') == 'failed' and record.get('error_phase') == 'delivery'):
         record['injection_point'] = selector
+    if (selector == 'test_kill_after_upstream_acceptance_does_not_submit_again'
+            and mode == 'provider_recover' and event == 'media.direct.finishing'
+            and record.get('status') == 'failed'):
+        record.update(error_code='direct_terminal_failed',error_phase='delivery',
+                      injection_point=selector,reason='unconfirmed_hold_expired',failed_count=1)
+    if (selector in ('test_provider_global_budget_8_baseline','test_provider_global_budget_30_and_release')
+            and mode == 'provider_budget' and event == 'media.transport_failed'
+            and record.get('transport_phase') == 'submission' and record.get('error_type') == 'TimeoutError'
+            and any(site.get('file') == 'check_distributed_faults.py' and site.get('function') == 'send'
+                    for fault in record.get('exception_chain',[]) for site in fault.get('sites',[]))):
+        record.update(error_code='submission_receipt_timeout',error_phase='submission',
+                      injection_point=selector,reason='lost_post_response',failed_count=1)
 
 
 def run(test, method):

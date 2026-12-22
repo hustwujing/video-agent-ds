@@ -199,6 +199,7 @@ def _original(job, state, items):
              and state['plan_version'] == batch.revision and type(settings) is dict
              and settings == state['generation_settings'].get(batch.domain)
              and settings.get('model') == batch.route.model
+             and settings.get('provider', batch.route.provider) == batch.route.provider
              and settings.get('selection_revision') == batch.selection_revision)
     return batch, inputs
 

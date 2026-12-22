@@ -62,7 +62,7 @@ PYTHONPATH=.:tests:edit-worker:experiments/video-agent .venv/bin/python -B -m un
 .venv/bin/python -B tests/check_coding_standards.py
 ```
 
-单进程启动后按角色和模型查已批准的不可变映射，每次最多核对本路线的实测行数，当前最多 5 行。无新增 SQL、连接、Redis 键、远端 I/O、线程、队列或额度。单进程同一 A1-T1 合成意图每轮 10000 次、5 轮中位数，仅校验完整规格 121.7 ms，增加按模型解析和定价选择后 134.3 ms，增量约 1.26 微秒每项。未测试十万用户混合到达，未核实生产定价、凭证、真实付费、跨服务发布或真实吞吐。启用前仍须完成[逐路线验收](../../docs/checklists/provider-integration.md)和[积分接入](../../docs/checklists/credit-integration.md)。
+单进程启动后按角色、模型和公开供应商查已批准的不可变映射，每次最多核对本路线的实测行数，当前最多 5 行。无新增 SQL、连接、Redis 键、远端 I/O、线程、队列或额度。单进程同一 A1-T1 合成意图每轮 10000 次、5 轮中位数，仅校验完整规格 121.7 ms，增加按模型解析和定价选择后 134.3 ms，增量约 1.26 微秒每项。未测试十万用户混合到达，未核实生产定价、凭证、真实付费、跨服务发布或真实吞吐。启用前仍须完成[逐路线验收](../../docs/checklists/provider-integration.md)和[积分接入](../../docs/checklists/credit-integration.md)。
 
 ## 选模、查询与切换的恢复矩阵
 
@@ -73,6 +73,6 @@ PYTHONPATH=.:tests:edit-worker:experiments/video-agent .venv/bin/python -B -m un
 | 切换或跨实例重复保存 | 读取已保存选择与当前可售范围。保存按原 owner、角色、revision 和 request_id 核验，首次写入需重验实际生效模型的售卖授权，含切回默认模型。已有回执按原内容读回。冲突或失效不写入，既有订单不切换或重计价。 |
 | 发布、部分配置不可用或回滚 | 查询和选择使用同一版本的配置，不能从未授权路线或旧估算器补价。停发时先核对原在途任务，原身份查询与积分结算保持运行。恢复一致版本后再放行。 |
 
-[五项查询](../MEDIA_SELECTION.md)同时返回当前 provider 和按模型索引的 providers。单模型查询以此次明确指定的模型为准。能力限制、样本、跨字段校验与推荐使用已定价组合，过滤内部证据编号。唯一匹配时估算回显 specification、版本、单价和同规格总价，未确定报价的规格不得通过预算筛选。仍以正式审批、授权素材与真实计划为最终依据。会话设置的 policy.allowed_models 仅列出当前可售模型，旧选择保留并标记不可用。policy.providers 用于显示供应商。管理员编辑全局策略仍取完整的 policy.managed_models。后端保存前验证精确投放模型，不能凭页面列表授信。前端须按[部署清单](../../docs/checklists/deployment.md)通过不可变静态目录发布。
+[五项查询](../MEDIA_SELECTION.md)同时返回当前 provider 和按模型索引的 providers。单模型查询以此次明确指定的模型为准。能力限制、样本、跨字段校验与推荐使用已定价组合，过滤内部证据编号。唯一匹配时估算回显 specification、版本、单价和同规格总价，未确定报价的规格不得通过预算筛选。仍以正式审批、授权素材与真实计划为最终依据。会话设置的 policy.allowed_models 仅列出当前可售模型，旧选择保留并标记不可用。policy.providers 仅列出默认供应商，policy.provider_options 按模型列出全部可售供应商。见[同模型选择](direct-provider-selection.md)。管理员编辑全局策略仍取完整的 policy.managed_models。后端保存前验证精确投放模型和供应商，不能凭页面列表授信。前端须按[部署清单](../../docs/checklists/deployment.md)通过不可变静态目录发布。
 
 授权查询沿用同一策略与会话点查，模型列表由 AGENT_ALLOWED_MODEL_LIMIT 约束。各模型的筛选、估算无 SQL 和文件读取，推荐最多返回五个候选和五个排除原因。设置写入沿用原锁序、CAS 和幂等回执。没有新增 SQL 或 Redis 操作。直连和旧规划合计 93 项本地测试通过，另以隔离 MySQL、API TestClient 与导演 MCP 比对五项返回，检查停发拒绝、原保存回执复用且任务和供应商记录不增加。旧规划隔离测试 2 项通过。Chromium 使用受控 HTTP 回执验证不可用选择、供应商标签、可用模型切换和管理员全量编辑。首次脚本的 Playwright 选项禁用断言失败，改用浏览器原生 option.disabled 复测通过。以上均未发起真实生成。

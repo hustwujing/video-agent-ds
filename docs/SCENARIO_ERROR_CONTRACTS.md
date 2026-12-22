@@ -32,7 +32,7 @@
 - S01 使用 check_auth_reasons.py 的独立数据库和 Redis、check_auth_notice_client.cjs 的五种会话故障，以及 check_attachment_upload.cjs 普通上传无正文 401。登录页保留过期原因与编号。仍需跨账号重新登录对照。
 - S02 使用 check_live_client.cjs 对比 422 明确未受理与 202 回执损坏，后者保留原草稿和编号，刷新不重发。check_waiting_client.cjs 覆盖等待取消。追加到原生会话的断线竞争另验。
 - S03、S04 使用 check_cross_layer_failures.cjs。真实导演结束原因校验和编剧、分镜模型空正文分类后，将错误注入 turns.finish，隔离数据库和模型，核对事件消费与历史中的系统消息。未验证子任务到导演决策的中间环节、真实进程退出或缺 artifact 的全流程。
-- S05 使用 check_attachment_upload.cjs 验证未知扩展名的坏票据、签名 PUT 拒绝、原票据条件重试和普通上传失联。真实容量边界及存储故障另验。
+- S05 使用 check_attachment_upload.cjs 验证未知扩展名的坏票据、签名 PUT 拒绝、原票据条件重试和普通上传失联。另用 check_credit_views.py 的 AttachmentBoundary 验证登录后原始上传在读取正文前被拒绝，核对 409 attachment_direct_required、原请求日志、未登记附件与零对象访问。真实容量边界及存储故障另验。
 
 ## S06 至 S10 的隔离证据
 
@@ -64,7 +64,7 @@
 
 ## 直连批次
 
-tests/check_direct_dispatch.py 覆盖提交前取消、已受理无法取消、拒绝诊断隔离、局部失败、上游未知及到期。以实际余额、资产数和公开事件核对，禁止由终态字符串推算积分。证据为隔离 MySQL 和模拟协议，未验收真实浏览器下单。
+tests/check_cancel_inflight.py 独立检查提交未确认、已受理查单异常期满后原编号及公开状态。tests/check_direct_dispatch.py 覆盖提交前取消、已受理无法取消、拒绝诊断隔离、局部失败、上游未知及到期。以实际余额、资产数和公开事件核对，禁止由终态字符串推算积分。证据为隔离 MySQL 和模拟协议，未验收真实浏览器下单。
 
 [单图编辑](../deploy/providers/direct-reference.md)需覆盖审批后附件失效、读后发送前删除、错误版本仍返回 200、存储超时和提交后删除。检查积分流水、发单次数、公开错误及私有接续。混合批次只计已交付项。
 
@@ -75,3 +75,7 @@ tests/check_direct_dispatch.py 覆盖提交前取消、已受理无法取消、�
 ## 直连生成的方案写回
 
 混合交付时只展示已核销目标附件。方案写回失败须同时保留原失败原因和 plan_update=unavailable 的附件提示。验收时核对原订单一次核销和未交付项解冻。
+
+### 视频审核后再次确认
+
+同项目同镜头同模型未修改输入再次确认，先按原单查受理。新授权若命中原审核拒绝，不建立请求，按原冻结解冻。用户看到此前未过审及修改提示，Agent 记录 direct_input_policy。仍在执行的原任务查询不受影响。

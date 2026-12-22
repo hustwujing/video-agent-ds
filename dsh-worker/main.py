@@ -247,6 +247,16 @@ def execution_error(error, inbox, cid, lease):
     return unresolved or failure
 
 
+def _checkpoint(runtime, store, conversation, turn, tools):
+    # The raw Agent receipt and model output may both contain private details.
+    # Keep the previous trusted checkpoint; native close discards this session.
+    if tools.private_continuation:
+        obs.event('dsh.checkpoint.skipped', reason='private_generation_diagnostic')
+        return None
+    report_progress(conversation, turn, 'checkpoint')
+    return runtime.checkpoint(conversation['session_id'], store)
+
+
 def execute_turn(runtime, bridge, conversation, turn):
     cid, sid = conversation["id"], conversation["session_id"]
     phase = "initialization"
@@ -307,10 +317,9 @@ def execute_turn(runtime, bridge, conversation, turn):
                     if unresolved:
                         raise OperationError(unresolved)
                     phase = "checkpoint"
-                    report_progress(conversation, turn, phase)
-                    checkpoint = runtime.checkpoint(sid, store)
+                    checkpoint = _checkpoint(runtime, store, conversation, turn, tools)
                     status = turns.finish(conversation, turn, checkpoint=checkpoint)
-                    obs.event("turn.end", status=status, checkpoint_objects=len(checkpoint) if status == "completed" else 0)
+                    obs.event("turn.end", status=status, checkpoint_objects=len(checkpoint or {}) if status == "completed" else 0)
         except Cancelled:
             stop_after_error(runtime)
             obs.event("turn.end", status=turns.finish(conversation, turn))

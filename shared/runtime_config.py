@@ -186,7 +186,7 @@ GROUPS = {
         ("API_INSTANCE_COUNT", 1, 1, 1024, "API processes in the cluster"),
         ("API_DEPLOYMENT_COUNT", 1, 1, 1024, "API service deployment units sharing the cluster process total"),
         ("INGRESS_INSTANCE_COUNT", 1, 1, 1024, "Legacy ingress deployment count; API admission uses API_INSTANCE_COUNT"),
-        ("DSH_WORKER_COUNT", 3, 0, 64, "Director worker processes"),
+        ("DSH_WORKER_COUNT", 3, 1, 64, "Director worker processes"),
         ("MEDIA_WORKER_COUNT", 2, 0, 64, "Identical unified media workers; every category budget uses this divisor"),
         ("MATERIAL_INDEXER_COUNT", 2, 2, 64, "Identically configured material indexer processes; one lease leader and hot standbys"),
     ),
@@ -467,8 +467,8 @@ def value(name):
 def lease_settings(table):
     duration = value("MEDIA_LEASE_SECONDS" if table == "media_jobs" else "DSH_LEASE_SECONDS")
     heartbeat = value("LEASE_HEARTBEAT_SECONDS")
-    if heartbeat >= duration:
-        raise ValueError("XIAOBAI_LEASE_HEARTBEAT_SECONDS must be shorter than the lease")
+    if 2 * heartbeat >= duration:
+        raise ValueError("The lease must exceed twice XIAOBAI_LEASE_HEARTBEAT_SECONDS")
     return duration, heartbeat
 
 
@@ -489,7 +489,10 @@ def direct_slots():
             for kind in ('network', 'dns', 'sql', 'file', 'storage', 'verify', 'renew')}
 
 
-def validate_direct_slots():
+_DIRECT_CATEGORIES = {'image': 'image_generation', 'video': 'generation'}
+
+
+def validate_direct_slots(*, roles=()):
     slots = direct_slots()
     for kind, amount in slots.items():
         if not amount:
@@ -499,7 +502,21 @@ def validate_direct_slots():
     for key in ('CLUSTER_EXTERNAL_RECONCILE_SLOTS', 'PROVIDER_INFLIGHT_LIMIT'):
         if value(key) < value('MEDIA_WORKER_COUNT'):
             raise ValueError('XIAOBAI_' + key + ' must cover all direct media workers')
+    for role in sorted(set(roles)):
+        category = _DIRECT_CATEGORIES[role]
+        if not media_slots(category)[1]:
+            raise ValueError('XIAOBAI_CLUSTER_' + category.upper() + '_POLL_SLOTS must cover media workers')
     return slots
+
+
+def direct_sales_enabled(role):
+    # A retired or suspended route can still serve existing original requests.
+    category = _DIRECT_CATEGORIES[role]
+    provider = 'PROVIDER_' + role.upper()
+    return bool(not os.getenv('XIAOBAI_MEDIA_RECOVERY_ONLY') and value('MEDIA_WORKER_COUNT')
+                and all(media_slots(category))
+                and value('CLUSTER_' + category.upper() + '_CONCURRENCY')
+                and value(provider + '_INFLIGHT_LIMIT') and value(provider + '_REQUESTS_PER_MINUTE'))
 
 
 def media_slots(role):
@@ -567,7 +584,10 @@ def validate():
     for name in OPTIONS:
         value(name)
     for kind in ('IMAGE','VIDEO','AUDIO','MUSIC','TEXT'):
-        if value('PROVIDER_'+kind+'_UNKNOWN_RELEASE_SECONDS') <= value('EXTERNAL_RECONCILE_REQUEST_SECONDS')+10:
+        release = value('PROVIDER_'+kind+'_UNKNOWN_RELEASE_SECONDS')
+        if kind in ('IMAGE', 'VIDEO') and release <= value('TRANSFER_SECONDS'):
+            raise ValueError('Provider ' + kind + ' unknown release interval must exceed XIAOBAI_TRANSFER_SECONDS')
+        if release <= value('EXTERNAL_RECONCILE_REQUEST_SECONDS')+10:
             raise ValueError('Provider unknown release interval must exceed the bounded lookup claim')
     if value('GATEWAY_ENTRY_LIMIT')//value('GATEWAY_INSTANCE_COUNT')<1:
         raise ValueError('Every gateway instance must receive at least one admission slot')
@@ -603,8 +623,6 @@ def validate():
         raise ValueError('Control reserve must fit within the API reserved slots')
     if allocation('CLUSTER_API_DB_CONNECTION_LIMIT','API_INSTANCE_COUNT') <= allocation('CLUSTER_API_DB_CONTROL_RESERVED','API_INSTANCE_COUNT'):
         raise ValueError('API SQL budget must leave at least one ordinary connection per process')
-    if value('DSH_WORKER_COUNT') > value('CLUSTER_DSH_HARNESS_COUNT'):
-        raise ValueError('Cluster Harness count must be at least the director worker deployment count')
     if value('BROWSER_BOOTSTRAP_RETRY_MS')>value('BROWSER_BOOTSTRAP_RETRY_MAX_MS'):
         raise ValueError('Bootstrap retry maximum must cover base interval')
     if value('BROWSER_SSE_RETRY_MS')>value('BROWSER_SSE_RETRY_MAX_MS'):
@@ -621,6 +639,10 @@ def validate():
         raise ValueError('Director model connection budget must cover Harness count')
     harnesses = allocation('CLUSTER_DSH_HARNESS_COUNT','DSH_WORKER_COUNT')
     director_slots = allocation('CLUSTER_DIRECTOR_CONCURRENCY','DSH_WORKER_COUNT')
+    if harnesses < 1:
+        raise ValueError('XIAOBAI_CLUSTER_DSH_HARNESS_COUNT must cover XIAOBAI_DSH_WORKER_COUNT')
+    if director_slots < 1:
+        raise ValueError('XIAOBAI_CLUSTER_DIRECTOR_CONCURRENCY must cover XIAOBAI_DSH_WORKER_COUNT')
     if allocation('DSH_PROXY_ENTRY_LIMIT','CLUSTER_DSH_HARNESS_COUNT') < (director_slots+harnesses-1)//harnesses:
         raise ValueError('Director relay entry budget must cover allocated native session concurrency')
     if value('DSH_MODEL_UNKNOWN_RELEASE_SECONDS')<=value('DSH_PROXY_TOTAL_SECONDS')+15:

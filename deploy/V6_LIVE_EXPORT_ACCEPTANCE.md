@@ -1,6 +1,22 @@
 # V6 live material export acceptance
 
-The live selected/all entries now persist their original request identities before submission. The two Media Worker instances record structured execution stages. Ownership, retry protocol, material versions and case IDs are unchanged. It does not run a live export during development.
+Both live selectors persist the original request identity before submission. Run these cases only in the formal verification phase, after development and independent review.
+
+## Default full-library run
+
+`RM-EXPORT-LIVE-002` uses `tests/run_real_material_exports.py --scope all --output <new-private-report>`. Keep the suite exclusive in the unified runner. Provide `XIAOBAI_RUN_REAL_MATERIAL_EXPORT=1`, a local MySQL provisioning credential in `MYSQL_ROOT_PASSWORD`, managed BOSS configuration, Playwright and Chromium paths. The machine requires Redis, Nginx and a private data filesystem. Supply a new output and omit suite-level service log arguments. A previous failure never authorizes a replay.
+
+The launcher starts a fresh interpreter with an allowlist of environment variables. It provisions a disposable MySQL schema and a random runtime account with DML access in that schema and the normal trigger-reader procedure. Only provisioning uses administrative credentials. Separate loopback Redis, API, export scheduler and Nginx processes use their own data files, ports and budgets. Nginx checks a rendering of the current source with the isolated upstream. Library search synchronization is off. No production media, SQL rows, service ports, credential files or caches are inputs. There is no production configuration change or service restart.
+
+The runner reserves four private files under `.data/export-acceptance/<execution-id>/` before launching the suite. Both collectors use API, media, Nginx and Redis logs from this session. A mismatch, reused file, incomplete receipt or missing original stage prevents acceptance. The runner independently checks the execution ID and service logs plus the final SQL teardown receipt.
+
+The fixture publishes seven generated BOSS packages including one updated blueprint, with six current entries spanning four types and both shared packages. It uses the application publishing path, two items per export page, one packing slot, one cleanup slot and an 8 MiB source cap. The immutable expected snapshot includes titles, IDs, versions, lengths and digests. The all request sends an empty ID list. The browser reloads the existing job, follows its 307 and hashes its own native download. It aborts any additional export POST. A successful case establishes complete selection on this library only. It makes no claim about production data volume, export speed or concurrent user capacity.
+
+The random BOSS namespace beneath `XIAOBAI_BOS_PREFIX/verification/export-<execution-id>` is reserved for the fixture. Each source intent precedes its upload. Cleanup checks the archived original SQL job and transfer, account, revoked credential, source inventory and remote byte hashes before any deletion. Only the seven exact generated objects and one owned archive are eligible. The suite records the inventory and individual deletion intents, performs a single DELETE per key and requires HEAD 404 per object. Never delete by prefix. Stop temporary services, drop the disposable SQL account and drop the isolated schema after success. Private logs, snapshots and receipts stay on disk.
+
+On errors, retain the private inventory and residual objects and schema for investigation. Normal exception unwinding removes the runtime account. After an abrupt kill use the execution directory and database intent to confirm the exact schema, account, remaining processes, job and object references. Reconcile each remote write or delete using the original receipt and object identity. Stop if provenance is uncertain. Never replay an unknown operation or fall back to the deployed library.
+
+Only an explicit `--scope all --deployed-library` targets the deployed full library. This opt-in path requires the original deployed service logs and production size preflight. The default manifest excludes this path. The existing `RM-EXPORT-LIVE-001` selected entry continues to use the deployment and two original jobs. Deployed source objects and successful archives are never eligible for test resource deletion.
 
 ## Owned requests and recovery
 
@@ -26,12 +42,12 @@ The read-only production preflight observed 3175 current items at revision 3431 
 
 ## Evidence and tests
 
-The live entry requires `--process-log api=PATH`, `media=PATH`, `dsh=PATH`, and `gateway=PATH`; 4–24 distinct files are allowed. The capture stores raw appended bytes, offsets, original hashes and source roles before cleanup. It records the end boundary as `before_original_fixture_cleanup`; cleanup is observed by the local component hook. All collected observations remain available, including unrelated errors requiring separate attribution. It does not label arbitrary shared-role errors as expected.
+A deployed-library entry requires `--process-log api=PATH`, `media=PATH`, `dsh=PATH`, and `gateway=PATH`; 4–24 distinct files are allowed. The capture stores raw appended bytes, offsets, original hashes and source roles before cleanup. It records the end boundary as `before_original_fixture_cleanup`; cleanup is observed by the local component hook. All collected observations remain available, including unrelated errors requiring separate attribution. It does not label arbitrary shared-role errors as expected.
 
-Each Media Worker records start and result for packing, verified transfer and host cleanup.
+Each successful worker attempt records the start and committed result of packing, including its private object verification.
 The attempt identifier uses a truncated SHA-256 of the lease. Raw leases, object references and owners are excluded.
 A committed write may include a cancellation or expiry decision. Both original SQL rows and verified download bytes must pass separately.
-The acceptance process captures the three pairs per original job before cleanup and the runner independently checks the original log line hashes.
+The acceptance process captures the exact packing pair per original job before cleanup and the runner independently checks the original log line hashes.
 Missing, duplicated or mixed attempts prevent a pass. Logging failures cannot invoke another finish or trigger transfer retries.
 
 A second capture preserves the original logout verification. Only these two selectors expect exactly one
@@ -52,7 +68,7 @@ Final independent runner result: business and process passed, 24 actual tool eve
 
 Twelve actual MySQL EXPLAIN statements cover both one-job and two-job cleanup shapes. Account and session lookups use unique keys; transfer lookups use the unique job key (one/two rows); job updates use PRIMARY range (one/two rows). Exact archive readback also uses forced PRIMARY bounds and original IDs, with actual const/range plans rather than the small-fixture optimizer's former unrelated-index scan. Owner job inspection uses `idx_export_owner` and streams at most three rows. Plans are estimates; executed rowcounts and real state assertions are separate evidence, not EXPLAIN ANALYZE claims. No product SQL or production schema was changed.
 
-Seven ordinary local tests in `tests/test_material_export_journal.py` cover durable immutable/private identity files, rejected browser ownership, pre-POST directory-sync failure, original exception priority, business/process separation, trickled headers/body total deadlines, and actual inherited kernel write bounds. These are ordinary unit contracts, not seven extra cloud/real-machine cases.
+Ordinary local tests in `tests/test_material_export_journal.py` cover durable immutable/private identity files, rejected browser ownership, pre-POST directory-sync failure, original exception priority, business/process separation, trickled headers/body total deadlines, and actual inherited kernel write bounds. The separate `tests/test_export_session.py` checks routing, configuration isolation, private session ownership, manifests and teardown locally.
 
 ```bash
 PYTHONPATH=.:tests:dsh-worker:edit-worker .venv/bin/python -m unittest tests.test_material_export_journal -v
@@ -62,7 +78,7 @@ PYTHONPATH=.:tests:dsh-worker:edit-worker .venv/bin/python tests/check_live_expo
 
 ## Live launch after deployment
 
-Run selected and all serially, each with a new exclusive output path and full private runner stdout preservation. Preserve and inspect any original failure before starting the other scope. Do not automatically rerun on timeout, unknown submission, capacity rejection, download failure or incomplete cleanup. The selected case has two export jobs and four full archive reads (Python/browser downloads plus both independent delivery checks); all has one job and two full reads. These operations read existing material packages and consume object-store/API bandwidth, but do not invoke generation models or produce new material versions.
+Run selected and all serially, each with a new exclusive output path and full private runner stdout preservation. Preserve and inspect any original failure before starting the other scope. Do not automatically rerun on timeout, unknown submission, capacity rejection, download failure or incomplete cleanup. Selected uses two jobs and four full client reads. Isolated all uses one job and three full client reads plus a teardown integrity check. An explicitly requested deployed all uses one job and two full client reads. These operations consume object-store and API bandwidth. No model calls are involved.
 
 A private prepared launcher must bind the exact deployed source, actual role-log files, unique output, free-space/configuration preflight and case policy. The private preparation is not evidence that the live cases ran. Record the independent verdict for each scope after the deployed check.
 

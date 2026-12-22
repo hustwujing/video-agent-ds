@@ -518,7 +518,7 @@ def _resolve_video_routes(
     low_cfg = policy.get("low_credit_explicit_duration", {})
     low_models = set(low_cfg.get("applies_to_models", ["sed2-5"]))
     low_fb_mode = low_cfg.get("fallback_duration_mode", "round_clamp_4_30")
-    ref_limits = policy.get("updream_field_map", {}).get("model_reference_limits", {})
+    ref_limits = policy.get("plan_fields", {}).get("model_reference_limits", {})
     resolved: dict[str, Any] = {}
     used_sigs: set[tuple[Any, ...]] = set()
     active_bucket = bucket["short_clip_chain"] if (is_short and "short_clip_chain" in bucket) else bucket
@@ -564,7 +564,7 @@ def _resolve_video_routes(
         }
         if gen_mode == "文生视频":
             params.pop("keep_original_sound", None)
-        field_map_eff = dict(rc.get("updream_field_map", {}))
+        field_map_eff = dict(rc.get("plan_fields", {}))
         if swap_with_audio and rc["model"] in ("wan-3.0", "wan-3.0-enhanced", "happywan", "paiwo-v7"):
             params["generate_type"] = "ref2v"
             params["sound"] = True
@@ -581,7 +581,7 @@ def _resolve_video_routes(
             "model": rc["model"],
             "duration_mode": dur_mode,
             "params": params,
-            "updream_field_map": field_map_eff,
+            "plan_fields": field_map_eff,
             "reference_limits": ref_limits.get(rc["model"], {}),
             "routed_by": f"risk={risk_bucket}, short_clip={is_short}, low_credit={apply_low}, swap_audio={swap_with_audio}",
         }
@@ -590,7 +590,7 @@ def _resolve_video_routes(
         tiers = ("primary", "fallback_1", "fallback_2")
         ordered = sorted(resolved.values(), key=lambda r: not (
             r["params"]["generate_type"] == "ref2v"
-            and "ref_audios" in r["updream_field_map"]
+            and "ref_audios" in r["plan_fields"]
             and r["reference_limits"].get("supports_audio_url")
         ))
         return dict(zip(tiers, ordered))
