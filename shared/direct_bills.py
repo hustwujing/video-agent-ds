@@ -6,7 +6,7 @@ import re
 from uuid import UUID
 
 from . import db, direct_execution as host, direct_snapshot, provider_costs
-from .direct_media import USAGE_PATHS, safe_report_field
+from .direct_media import safe_report_field
 from .media_routes import AcceptedRequest, ApprovedQuote, RouteQuote
 
 
@@ -116,36 +116,27 @@ def _execution(row):
 
 _STAGES = ('accepted', 'pending', 'succeeded', 'completed', 'failed', 'cancelled')
 # Only inspect reads these projections. Never select incident text or result references.
-_REPORT_FIELDS = ", IF(JSON_STORAGE_SIZE(diagnostics)<=65536, JSON_OBJECT(" + ", ".join(
-    f"'{key}', diagnostics->'$.{key}'" for key in ('provider_reported', *('usage_' + stage for stage in _STAGES))
-) + "), NULL) AS reports"
+_REPORT_FIELDS = ", IF(JSON_STORAGE_SIZE(diagnostics)<=65536, diagnostics->'$.provider_reported', NULL) AS reports"
 
 
 def _reports(raw):
-    data = db.decode(raw) or {}
-    reported = data.get('provider_reported')
-    require(reported is None or type(reported) is dict, 'invalid_report')
-    result = {}
-    for stage in _STAGES:
-        snapshot = (reported or {}).get(stage)
-        if snapshot is None:
-            # Earlier observations stored only normalized integer counters.
-            counters = data.get('usage_' + stage)
-            if type(counters) is dict:
-                fields = {USAGE_PATHS[key]: n for key, n in counters.items()
-                          if key in USAGE_PATHS and type(n) is int and 0 <= n < 2**63}
-                if fields:
-                    result[stage] = dict(source=None, observed_at_us=None, fields=fields)
-            continue
-        require(type(snapshot) is dict and set(snapshot) == {'source', 'observed_at_us', 'fields'}
-                and snapshot['source'] in ('submit', 'query')
-                and type(snapshot['observed_at_us']) is int and 0 < snapshot['observed_at_us'] < 2**63,
-                'invalid_report')
-        fields = snapshot['fields']
-        require(type(fields) is dict and 0 < len(fields) <= 64 and
-                all(safe_report_field(k, v) for k, v in fields.items()), 'invalid_report')
-        result[stage] = snapshot
-    return result
+    reported = db.decode(raw)
+    if reported is None:
+        return {}
+    require(type(reported) is dict and reported.keys() <= set(_STAGES), 'invalid_report')
+    for snapshot in reported.values():
+        require(type(snapshot) is dict, 'invalid_report')
+        latest = snapshot.copy()
+        first = latest.pop('first') if 'first' in latest else latest
+        for item in (first, latest):
+            require(type(item) is dict and set(item) == {'source', 'observed_at_us', 'fields'}
+                    and item['source'] in ('submit', 'query')
+                    and type(item['observed_at_us']) is int and 0 < item['observed_at_us'] < 2**63,
+                    'invalid_report')
+            fields = item['fields']
+            require(type(fields) is dict and 0 < len(fields) <= 64 and
+                    all(safe_report_field(k, v) for k, v in fields.items()), 'invalid_report')
+    return reported
 
 
 def _load(cur, account, trace, *, locked=None, reports=False):

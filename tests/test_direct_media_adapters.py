@@ -236,6 +236,26 @@ class DirectAdapters(unittest.IsolatedAsyncioTestCase):
                          "usage.output_tokens_details.reasoning_tokens": 0,
                          "usage.output_tokens_details.image_tokens": 23})
 
+    async def test_usage_paths_are_specific_to_each_protocol(self):
+        from shared.direct_media import _REPORT_PATHS, _reported
+        self.assertEqual(set(_REPORT_PATHS), set(PROFILES))
+        self.assertTrue(all(0 < len(paths) <= 64 for paths in _REPORT_PATHS.values()))
+        body = dict(usage=dict(prompt_tokens=0, prompt_tokens_details=dict(image_tokens=72),
+                               input_tokens=4, output_video_duration=2, tool_usage=dict(web_search=1)),
+                    Resp=dict(credits=24), duration=4)
+        expected = {
+            "ark-image": {"usage.prompt_tokens": 0, "usage.prompt_tokens_details.image_tokens": 72},
+            "openai-image": {"usage.input_tokens": 4},
+            "ark-video": {"usage.tool_usage.web_search": 1, "duration": 4},
+            "happywan": {"usage.output_video_duration": 2},
+            "pixverse-v7": {"Resp.credits": 24},
+        }
+        for route, fields in expected.items():
+            with self.subTest(route=route):
+                self.assertEqual(dict(_reported(route, body)), fields)
+        for name in ("ark-image", "openai-image"):
+            self.assertEqual(_reported(name, {"usage.prompt_tokens": 7}), ())
+
     async def test_exact_provider_fields_require_a_consistent_receipt(self):
         api = adapter("ark-video")
         original = AcceptedRequest(api.route, SCOPE.request, "123")

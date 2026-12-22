@@ -163,9 +163,11 @@ class Generation(unittest.TestCase):
             self.e = takeover(cur, self.e)
             cur.execute('SELECT diagnostics FROM direct_execution_bindings WHERE job_id=%s AND target=%s',
                         (self.e.job_id, self.e.target))
-            usage = db.decode(cur.fetchone()['diagnostics'])['usage_succeeded']
-            self.assertEqual(usage, dict(input_tokens=1043, output_tokens=196, input_image_tokens=1024,
-                                        input_text_tokens=19))
+            metadata = db.decode(cur.fetchone()['diagnostics'])
+            self.assertNotIn('usage_succeeded', metadata)
+            self.assertEqual(metadata['provider_reported']['succeeded']['fields'], {
+                'usage.input_tokens':1043, 'usage.output_tokens':196,
+                'usage.input_tokens_details.image_tokens':1024, 'usage.input_tokens_details.text_tokens':19})
 
         def crash(*args):
             finalize(*args)

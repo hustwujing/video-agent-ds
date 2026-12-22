@@ -249,6 +249,7 @@ class DirectBills(unittest.TestCase):
                                             reported=(('Resp.credits', amount),)))
         first = self.call('--inspect', self.trace)['provider_reported']
         self.assertEqual(first['pending']['fields'], dict(credits))
+        self.assertEqual(first['pending']['first']['fields'], {'Resp.credits':18})
         self.assertEqual(first['accepted']['source'], 'submit')
         self.assertEqual(first['pending']['source'], 'query')
         self.assertGreaterEqual(first['pending']['observed_at_us'], first['accepted']['observed_at_us'])
@@ -284,10 +285,15 @@ class DirectBills(unittest.TestCase):
         e = self.e
         with tx() as cur:
             remote = accepted(e, prepare(cur, e))
-            host.observe(cur, e, Result('pending', accepted=remote, usage=(('input_image_tokens', 23), ('sr', 480))))
-        self.assertEqual(self.call('--inspect', self.trace)['provider_reported'],
-                         {'pending':dict(source=None, observed_at_us=None, fields={
-                             'usage.input_tokens_details.image_tokens':23, 'usage.SR':480})})
+            host.observe(cur, e, Result('pending', accepted=remote, report_source='query',
+                                        reported=(('usage.cost', '2.00'), ('usage.currency', 'USD'))))
+            for n in (3, 4, 4):
+                host.observe(cur, e, Result('pending', accepted=remote, report_source='query',
+                                            reported=(('usage.cost', n),)))
+        observed = self.call('--inspect', self.trace)['provider_reported']['pending']
+        self.assertEqual(observed['fields'], {'usage.cost':4})
+        self.assertEqual(observed['first']['fields'], {'usage.cost':'2.00', 'usage.currency':'USD'})
+        self.assertNotIn('first', observed['first'])
         for fields in ((('url', 3),), (('usage.cost', True),), (('currency', 'synthetic-private'),),
                        (('cost', 'synthetic-private'),), (('cost', 1), ('cost', 2))):
             with self.assertRaises(ValueError), tx() as cur:

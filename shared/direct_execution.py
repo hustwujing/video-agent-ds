@@ -14,7 +14,7 @@ from pymysql.err import IntegrityError
 from . import credit_ledger, db, media_errors, provider_capacity, provider_costs
 from .credit_settlement import DeliveryState, ProviderState
 from .direct_batch import approved_terms
-from .direct_media import Result, USAGE_PATHS, safe_report_field
+from .direct_media import Result, safe_report_field
 from .errors import Failure, OperationError
 from .media_routes import AcceptedRequest, ApprovedQuote, MediaRoute
 from .runtime_config import OPTIONS, value
@@ -424,16 +424,6 @@ def _diagnostics(e, row, link, result):
             raise _conflict()
         meta.setdefault('candidate', result.candidate_task_id)
     stale = row['state'] in _TERMINAL and result.state in {'accepted', 'pending'}
-    if result.usage and not stale:
-        if type(result.usage) is not tuple or len(result.usage) > 32:
-            raise ValueError('invalid usage evidence')
-        usage = {}
-        for name, amount in result.usage:
-            if (type(name) is not str or name not in USAGE_PATHS
-                    or type(amount) is not int or not 0 <= amount < 2**63 or name in usage):
-                raise ValueError('invalid usage evidence')
-            usage[name] = amount
-        meta.setdefault('usage_' + result.state, usage)
     if result.reported and not stale:
         if (type(result.reported) is not tuple or len(result.reported) > 64
                 or result.report_source not in ('submit', 'query')
@@ -451,6 +441,10 @@ def _diagnostics(e, row, link, result):
         prior = reports.get(result.state, {})
         if prior.get('fields') != fields or prior.get('source') != result.report_source:
             snapshot = dict(source=result.report_source, observed_at_us=link['observed_at_us'], fields=fields)
+            if prior:
+                # A partial or out-of-order response must not be combined with a price
+                # or currency from a different envelope. Retain the initial evidence.
+                snapshot['first'] = prior.get('first', prior)
             trial = db.encode(dict(meta, provider_reported={**reports, result.state: snapshot}))
             if len(trial.encode()) <= 65536:
                 return trial

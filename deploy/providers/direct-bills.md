@@ -9,7 +9,7 @@
 | 故障与边界 | 证据及处理 |
 | --- | --- |
 | 供应商上报用量、价格、点数或零值 | 仅在核验原任务身份后随回执事务记录，查单单列 provider_reported。没有正式凭证仍待核，禁止改变用户账本或用量换算 |
-| 多次轮询、重复回执、迟到回执、交付回滚 | 同阶段仅保留最近非空快照、真实请求操作及数据库观测时间。内容相同不刷新时间，不做加法。终态后迟到的处理中回执不能替换终态。提交前退出不补造回执，原任务仍只查原号 |
+| 多次轮询、重复回执、迟到回执、交付回滚 | 同阶段保留首份和最近非空快照、真实请求操作及数据库观测时间。内容相同不刷新时间，不做加法。终态后迟到的处理中回执不能替换终态。提交前退出不补造回执，原任务仍只查原号 |
 | 原号不符、错误信封、畸形金额、单位无效、夹带私密字段 | 不采信冲突回执。白名单外信息不落入上报记录。查询再次过滤，账单签核仍只绑定原身份。诊断空间不足时优先保留原执行事实，不能把成功变成失败 |
 | 无明细、总账差异、无准确关联、未证实零费用 | 保留原账户和原币种待核。不凭时间、模型、任务状态或同金额猜测，不把未确认写成零 |
 | 原始交易已有关联任务号 | 复核人必须在原账户凭证中确认同一任务号、区域和账号。提交追踪号不能替代已知任务号 |
@@ -23,7 +23,26 @@
 
 ## ai-tool 的参考范围
 
-对照 ai-tool 提交 a4a004cba6。common/generation/providers/video/pixverse.py 第 60 至 91 行提交时取任务号，查询成功后把 credits 放入 usage。video/ark.py 第 1086 至 1117 行取任务返回的 usage。backend/app/domains/generation_platform/application/video_generation.py 第 4004 至 4069 行从用户积分结算取得 credits_cost，单独上报输入、输出 token。图像路径 image_generation.py 第 2114 至 2133 行汇总调用用量。backend/app/models/usage_record.py 与 credit_transaction.py 记录用户用量、费率和余额变化。
+逐条对照 ai-tool 提交 a4a004cba6。下表的模型、协议和业务路径分别相对 common、common/generation/providers 和 backend/app/domains/generation_platform/application。这里记录了源码默认派发，实际流量还受部署和选路影响。
+
+| 本项目路线 | ai-tool 模型与派发 | 提交与查询，原字段和差异 |
+|---|---|---|
+| openai-image | image/models.py 410，image_generation.py 1752–1787 | image/openai_image.py 183–192、315–349、352–427。同步生成和编辑直接返回图片，input_tokens 和 output_tokens 在 ai-tool 分别映射到 prompt_tokens 和 completion_tokens。这里保留原名和嵌套明细，不造任务号 |
+| ark-image | image/models.py 244，image_generation.py 1372–1420 | image/ark.py 148–162、389–410、495–504。同步返回图片地址。可有 prompt_tokens 及其 image_tokens 明细，completion_tokens 可回落到 output_tokens。本项目分开保留实际出现的键和图片数 |
+| ark-video | video/models.py 272，video_generation.py 2672–2722、2828–2869 | video/ark.py 338–362、377–445、1086–1117。创建取 id，原号成功查询取 content.video_url 和用量。可有 tool_usage.web_search。仅观测实测 2.0 组合，顶层 duration 属于结果规格。ai-tool 另读请求头追踪号，本项目不将其当成可查任务号 |
+| happywan | video/models.py 731，video_generation.py 3465–3532 | video/wan.py 322–379、575。提交读 output.task_id，查询看 output.task_status，成功用 usage.output_video_duration 返回视频时长。本项目还保留总秒数、输入秒数和规格，失败记录原错误 |
+| pixverse-v7 | video/models.py 219–238，video_generation.py 3204–3215 仅覆盖 V6 Max | video/pixverse.py 22–24、60–103、136–138。V6 Max 提交读 Resp.video_id，成功才提取 credits。V7 只有本项目 PVT1 探测证明提交和查询均上报，按 Resp.id 核对查询，不以 V6 Max 证明 V7 参数或结算 |
+
+ai-tool 远端执行通过 genmedia/provider_runtime.py 275–353 上报，backend/app/domains/generation_platform/infrastructure/persistence/task_repository.py 1032–1073 持久化执行状态和供应商任务号。video_generation.py 4004–4069 将用户积分结算结果写入日志 credits_cost，单独上报 token。image_generation.py 2114–2133 汇总图片调用用量。backend/app/models/usage_record.py 与 credit_transaction.py 记录用户用量、费率和余额变化。在上述路径未发现供应商扣款与冲正账本。新增 Ark 明细路径来自源码，解析用合成样本覆盖，未在本批实测中确认。
+
+## 原请求与账本的物理设计
+
+| MySQL 表 | 每行的含义和关联键 | 写入内容与查询边界 |
+|---|---|---|
+| [provider_attempts](../../shared/schema.sql) | 一次发送意图，主键 pk_id，唯一键 job_id、request_key | 发送前记录，受理后绑定 task_id。state 管理原执行状态，占位释放后迟到事实放在 receipt.late_reconciliation |
+| [direct_execution_bindings](../../shared/direct_execution_schema.sql) | 一个目标，唯一键 job_id、target。attempt_id、credit_item_id、submission_trace 各自唯一 | binding 固化报价与路线。diagnostics 是 JSON，provider_reported 下最多六个阶段，合计受 64 KiB 诊断预算约束。result_ref、delivery_digest、delivery_evidence 记录交付。按 account_scope、cost_pending、id 分页查待核 |
+| [provider_cost_events](../../shared/provider_cost_schema.sql) | 一份成本凭证，唯一键 attempt_id、revision 及 account_scope、evidence | kind 为 estimate、charge 或 reverse。unit 使用原单位，amount、confirmed、reversed_amount 为 DECIMAL(18,6)。只追加，按原请求倒序取一个最新版本 |
+| [credit_order_items 和 credit_transactions](../../shared/credit_schema.sql) | 用户订单明细由 owner_id、order_key、target 唯一确定。执行绑定的 credit_item_id 指向明细 id | 冻结额 amount_units、核销 settled_units、解冻 released_units、退款 refunded_units 均为万分之一积分。用户余额变化写积分流水。核对供应商账单不触发这些字段变化 |
 
 本项目自行增加按阶段保留供应商上报字段及按账单凭证登记成本的逻辑。用 [attempt_id](../../shared/direct_execution_schema.sql) 将原请求与[成本事件](../../shared/provider_cost_schema.sql)关联。每个原请求限同一计费账户与单位，可有一次估算、一次确认总额和多次部分冲正。凭证按账户和 evidence 去重，revision 记录追加次序。取最新行的 confirmed 减 reversed_amount 得净额，尚无 confirmed 时未知。ctime 是平台入账时间。账单分多个单位或分多笔扣款且无可核实的同单位总额时保持待核，不能把第一笔当作总额。
 
@@ -31,9 +50,9 @@
 
 `--inspect` 在原单 `original`、执行情况 `execution`、成本账本 `cost` 之外单列 `provider_reported`。按原请求读取 MySQL 中 `direct_execution_bindings.diagnostics.provider_reported`，沿用原事务、原身份核对和行锁。该信息限对账人员查看，不发给用户，不放进复核签名或交付物。缺少上报信息时返回空对象，实际费用仍查 `cost`。
 
-每个非空阶段保留一份快照。阶段为受理 accepted、处理中 pending、生成成功 succeeded、已完成但结果校验异常 completed、失败 failed 或取消 cancelled。`source` 按实际请求标明提交 submit 或原号查询 query。`observed_at_us` 是平台在原回执事务中读取的数据库 Unix 微秒时间，不能据此判断供应商计费或结算时刻。相同内容重复出现保留首见时间，内容变化后整份替换，空回执不覆盖。旧记录仅有整数计数时按已知字段路径展示，来源、时间填 null。
+每个非空阶段保留一至两份快照。阶段为受理 accepted、处理中 pending、生成成功 succeeded、已完成但结果校验异常 completed、失败 failed 或取消 cancelled。`source` 按实际请求标明提交 submit 或原号查询 query。`observed_at_us` 是平台在原回执事务中读取的数据库 Unix 微秒时间，不能据此判断供应商计费或结算时刻。相同来源与内容连续出现保留首见时间，空回执不覆盖。发生变化时，first 保留初次观测，外层保留最近一次非空观测。两者各有独立时间和字段，禁止跨回执拼接价格与单位。中间变更不保留，先后按数据库处理顺序，无法证明供应商内部次序。
 
-`fields` 使用原始字段路径、数值和单位，不推定单价、货币、换算关系或实扣。每个阶段最多 64 项，仅接收白名单标量。小数保留原十进制文本，避免浮点舍入。计量以外的 `price`、`unit_price`、`total_price`、`cost`、`total_cost`、`fee`、`amount` 和币种、单位字段仅通过合成回执验证解析，现有实测没有单独金额凭证。未知字段、私密文本、链接和非法数值不录入。不得将整份供应商返回值写入诊断或日志。
+`fields` 使用原始字段路径、数值和单位，不推定单价、货币、换算关系或实扣。每份快照最多 64 项，仅接收白名单标量。小数保留原十进制文本，避免浮点舍入。计量以外的 `price`、`unit_price`、`total_price`、`cost`、`total_cost`、`fee`、`amount` 和币种、单位字段仅通过合成回执验证解析，现有实测没有单独金额凭证。未知字段、私密文本、链接和非法数值不录入。不得将整份供应商返回值写入诊断或日志。
 
 以下是本批授权探测样本的观测，具体返回轮次不保证固定。
 

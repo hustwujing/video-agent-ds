@@ -74,23 +74,44 @@ _ASYNC_PATHS = {
     "happywan": ("/services/aigc/video-generation/video-synthesis", "/tasks/"),
     "pixverse-v7": ("/video/text/generate", "/video/result/"),
 }
-_USAGE = ("input_tokens", "output_tokens", "total_tokens", "completion_tokens", "duration",
-          "input_images", "generated_images", "input_video_duration", "output_video_duration",
-          "video_count", "fps", "SR")
-
-
-USAGE_PATHS = {name.lower(): "usage." + name for name in _USAGE}
-USAGE_PATHS.update({
-    f"{side}_{part}": f"usage.{side}_tokens_details.{part}"
+# Each v1 protocol owns its paths. Do not infer quantities from similarly named
+# fields on other routes. See deploy/providers/direct-bills.md for provenance.
+_GPT_DETAILS = {
+    f"usage.{side}_tokens_details.{part}": f"{side}_{part}"
     for side in ("input", "output")
     for part in ("image_tokens", "text_tokens", "cached_tokens", "reasoning_tokens")
-})
-USAGE_PATHS["credits"] = "Resp.credits"
+}
+
+
+def _counters(*keys):
+    return {"usage." + key: key.lower() for key in keys}
+
+
+_COUNTERS = {
+    "openai-image": _counters("input_tokens", "output_tokens", "total_tokens") | _GPT_DETAILS,
+    "ark-image": _counters("prompt_tokens", "completion_tokens", "output_tokens", "total_tokens",
+                           "input_images", "generated_images") | {"usage.prompt_tokens_details.image_tokens": "image_tokens"},
+    "ark-video": _counters("completion_tokens", "total_tokens") | {
+        # Top-level duration describes the artifact. Keep it outside billable usage counters.
+        "duration": None, "usage.tool_usage.web_search": "web_search"},
+    "happywan": _counters("duration", "input_video_duration", "output_video_duration", "video_count", "fps", "SR"),
+    "pixverse-v7": {"Resp.credits": "credits"},
+}
 _RATES = ("price", "unit_price", "total_price", "cost", "total_cost", "amount", "fee", "credits")
 _UNIT_KEYS = ("currency", "unit", "cost_unit", "price_unit")
-_REPORT_NUMBERS = frozenset((*USAGE_PATHS.values(), "duration", *(
-    prefix + field for prefix in ("", "usage.", "output.", "Resp.") for field in _RATES)))
-_REPORT_UNITS = frozenset(prefix + field for prefix in ("", "usage.", "output.", "Resp.") for field in _UNIT_KEYS)
+# Optional price observations never become usage counters or ledger entries.
+_PRICE_OBJECTS = {
+    "openai-image": ("", "usage."),
+    "ark-image": ("", "usage."),
+    "ark-video": ("", "usage."),
+    "happywan": ("", "usage.", "output."),
+    "pixverse-v7": ("Resp.",),
+}
+_REPORT_PATHS = {
+    name: frozenset(counters) | {prefix + k for prefix in _PRICE_OBJECTS[name] for k in (*_RATES, *_UNIT_KEYS)}
+    for name, counters in _COUNTERS.items()
+}
+_REPORT_FIELDS = frozenset().union(*_REPORT_PATHS.values())
 _DECIMAL = re.compile(r"[0-9]{1,19}(?:\.[0-9]{1,18})?(?:[eE][+-]?[0-9]{1,2})?")
 _UNIT = re.compile(r"[A-Za-z]{3}|credits?|tokens?|points?|seconds?|images?|videos?|units?|fen|yuan",
                    re.IGNORECASE | re.ASCII)
@@ -104,12 +125,10 @@ class _DecimalLiteral:
 
 def safe_report_field(path, value):
     """Enforce the same allowlist on extraction, SQL writes and private reads."""
-    if type(path) is not str:
+    if type(path) is not str or path not in _REPORT_FIELDS:
         return False
-    if path in _REPORT_UNITS:
+    if path.rsplit(".", 1)[-1] in _UNIT_KEYS:
         return type(value) is str and bool(_UNIT.fullmatch(value))
-    if path not in _REPORT_NUMBERS:
-        return False
     if type(value) is int:
         return 0 <= value < 2**63
     if path.rsplit(".", 1)[-1] not in _RATES and not path.endswith("duration"):
@@ -118,27 +137,16 @@ def safe_report_field(path, value):
 
 
 def _reported(name, body):
-    # Never accept a dotted key supplied by the server as a nested path.
-    parts = [("", body), ("usage.", body.get("usage"))]
-    envelope = {"pixverse-v7": "Resp", "happywan": "output"}.get(name)
-    if envelope:
-        parts.append((envelope + ".", body.get(envelope)))
-    usage = body.get("usage")
-    if type(usage) is dict:
-        for key in ("input_tokens_details", "output_tokens_details"):
-            parts.append((f"usage.{key}.", usage.get(key)))
     fields = []
-    for prefix, obj in parts:
-        if type(obj) is not dict:
-            continue
-        for key, value in obj.items():
-            if len(key) > 32 or "." in key:
-                continue
-            path = prefix + key
-            if type(value) is _DecimalLiteral:
-                value = value.text
-            if safe_report_field(path, value):
-                fields.append((path, value))
+    for path in _REPORT_PATHS[name]:
+        # Walk only declared components. A dotted top-level key cannot impersonate a nested field.
+        value = body
+        for key in path.split("."):
+            value = value.get(key) if type(value) is dict else None
+        if type(value) is _DecimalLiteral:
+            value = value.text
+        if safe_report_field(path, value):
+            fields.append((path, value))
     return tuple(sorted(fields))
 
 
@@ -262,20 +270,6 @@ def _url(value):
     except ValueError:
         pass
     return None
-
-
-def _usage(body):
-    usage = body.get("usage")
-    if type(usage) is not dict:
-        return ()
-    # Keep totals and their components as evidence, never sum them as charges.
-    values = [(key.lower(), usage.get(key)) for key in _USAGE]
-    for side in ("input", "output"):
-        details = usage.get(side + "_tokens_details")
-        if type(details) is dict:
-            for part in ("image_tokens", "text_tokens", "cached_tokens"):
-                values.append((side + "_" + part, details.get(part)))
-    return tuple((key, value) for key, value in values if type(value) is int and 0 <= value < 2**63)
 
 
 def _task(name, source, *, query):
@@ -422,8 +416,10 @@ class DirectMediaAdapter:
                 state == "pending" and "issue" not in kwargs)
             fields = _reported(self.route.ref.route_id, body) if valid else ()
             operation = {"GET": "query", "POST": "submit"}[request.method] if fields else None
+            counters = _COUNTERS[self.route.ref.route_id]
+            usage = tuple((counters[k], v) for k, v in fields if counters.get(k) and type(v) is int)
             return Result(state, elapsed_ms=round((monotonic() - started) * 1000),
-                          reported=fields, report_source=operation, **kwargs)
+                          reported=fields, report_source=operation, usage=usage, **kwargs)
 
         def fail(issue, *, candidate=None, outcome=None):
             outcome = outcome or ("pending" if accepted else "unknown")
@@ -437,7 +433,7 @@ class DirectMediaAdapter:
                                sensitive=sensitive + (candidate or "",), wait_seconds=wait)
             state = "cancelled" if issue == "remote_cancelled" else outcome
             return finish(state, issue=issue, incident=incident, accepted=accepted,
-                          candidate_task_id=candidate, usage=_usage(body) if outcome == "completed" else ())
+                          candidate_task_id=candidate)
 
         if transport_issue:
             return fail(transport_issue)
@@ -483,7 +479,7 @@ class DirectMediaAdapter:
             artifact = _url(row["url"])
             if not artifact or row.get("size") != intent.resolution or row.get("output_format") != "jpeg":
                 return fail("image_spec_mismatch", outcome="completed")
-        return finish("succeeded", artifact=artifact, usage=_usage(body))
+        return finish("succeeded", artifact=artifact)
 
     def _video_result(self, accepted, status, body, finish, fail, enable_audio):
         name = self.route.ref.route_id
@@ -517,8 +513,7 @@ class DirectMediaAdapter:
             expected = "PENDING" if wan else None
             if _bad_envelope(source) or state != expected or location is not None:
                 return fail("conflicting_submission", candidate=task_id)
-            return finish("accepted", accepted=AcceptedRequest(self.route, self.scope.request, task_id),
-                          usage=_video_usage(pix, source, body))
+            return finish("accepted", accepted=AcceptedRequest(self.route, self.scope.request, task_id))
         if pix:
             if type(state) is not int:
                 return fail("invalid_status")
@@ -547,11 +542,4 @@ class DirectMediaAdapter:
         artifact = _url(location)
         if not artifact:
             return fail("invalid_video_url", outcome="completed")
-        return finish("succeeded", accepted=accepted, artifact=artifact, usage=_video_usage(pix, source, body))
-
-
-def _video_usage(pix, source, body):
-    credits = source.get("credits")
-    if pix and type(credits) is int and 0 <= credits < 2**63:
-        return (("credits", credits),)
-    return _usage(body)
+        return finish("succeeded", accepted=accepted, artifact=artifact)
