@@ -58,7 +58,7 @@ class PlannedDurationTests(unittest.TestCase):
                 task = f"owned-{shot_id}-{duration}"
                 url = f"https://owned.invalid/{task}.mp4"
 
-                def transfer(source, destination, limit):
+                def transfer(source, destination, limit, *, progress):
                     self.assertEqual(source, url)
                     subprocess.run([
                         "ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i",
@@ -67,6 +67,7 @@ class PlannedDurationTests(unittest.TestCase):
                     ], check=True, timeout=20)
                     size = destination.stat().st_size
                     self.assertLessEqual(size, limit)
+                    progress.update(phase="completed", received_bytes=size, expected_bytes=size)
                     return size
 
                 def record_request(cmd):

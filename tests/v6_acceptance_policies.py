@@ -1,5 +1,13 @@
 """Predeclared exact faults for instrumented owned V6 cases; no observed allowlist."""
 EXPECTED_ERRORS = {
+    'test_cache_miss_and_unavailable_never_read_database': [
+        dict(code='redis_unavailable', phase='priority_read',
+             injection_point='test_cache_miss_and_unavailable_never_read_database',
+             min_count=1,max_count=1,expected_data=dict(failed_count=1))],
+    'test_cache_update_failure_does_not_rollback_committed_task_or_counts': [
+        dict(code='redis_unavailable', phase='priority_publish',
+             injection_point='test_cache_update_failure_does_not_rollback_committed_task_or_counts',
+             min_count=1,max_count=1,expected_data=dict(failed_count=1))],
     'test_grid_decomposition_has_no_audit_or_adaptation_instructions': [
         {'code':'vision_timeout','phase':'reference_analysis','injection_point':'vision_timeout',
          'min_count':1,'max_count':1,'expected_data':{'submit_count':1}}],
@@ -434,8 +442,7 @@ for selector, faults in {
         ('storyboard_outcome_unknown','storyboard',1),('storyboard_outcome_unknown','model_request',4),
         ('cancelled','cancellation',1)],
     'test_known_truncation_and_bad_content_preserve_completed_fact': [
-        ('storyboard_output_incomplete','storyboard',1),('storyboard_output_incomplete','model_request',1),
-        ('storyboard_request_failed','storyboard',2),('storyboard_request_failed','model_request',4)],
+        ('storyboard_output_incomplete','storyboard',3),('storyboard_output_incomplete','model_request',3)],
 }.items():
     EXPECTED_ERRORS[selector] = [
         {'code':code,'phase':phase,'injection_point':selector,'min_count':count,'max_count':count,

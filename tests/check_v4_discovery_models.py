@@ -11,7 +11,10 @@ from v6_generation_process_evidence import evidence_for, call
 from discovery_process_checks import tracked_sql
 
 
-class DiscoveryModels(unittest.TestCase):
+from v6_research_hooks import OwnedRedis
+
+
+class DiscoveryModels(OwnedRedis, unittest.TestCase):
     setUp = queue_cases.DiscoveryQueue.setUp
     cleanup = queue_cases.DiscoveryQueue.cleanup
     job = queue_cases.DiscoveryQueue.job

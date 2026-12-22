@@ -19,7 +19,10 @@ sys.path.insert(0, str(ROOT / 'experiments/video-agent'))
 from core import gate_resolver, web_research
 
 
-class ReferenceTokens(unittest.TestCase):
+from v6_research_hooks import OwnedRedis
+
+
+class ReferenceTokens(OwnedRedis, unittest.TestCase):
     setUp = Interactions.setUp
     cleanup = Interactions.cleanup
     job = Interactions.job

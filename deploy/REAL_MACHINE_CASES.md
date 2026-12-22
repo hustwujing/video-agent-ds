@@ -46,3 +46,9 @@ PYTHONPATH=. .venv/bin/python scripts/run_real_machine_cases.py \
 - 十一条索引测试设置 `XIAOBAI_RUN_REAL_INCREMENTAL=1`。提供只读私有语料 `XIAOBAI_TEST_CATALOG_CORPUS` 和配套源查询结果 `XIAOBAI_TEST_CATALOG_REFERENCE`。单个场景可通过 `python tests/run_material_incremental_check.py <selector>` 复现。测试先落盘自有集合和别名的标识，再创建资源，清理后逐名复查。
 - 混合活动设置 `XIAOBAI_RUN_MIXED_CAPACITY=1`，单独复现用 `python tests/check_mixed_capacity.py`，依赖同十万到达场景。两项容量测试不能重叠。
 - 统一验收用 `python scripts/run_real_machine_cases.py --manifest <仅含所选稳定ID的清单> --only-exclusive --output <私有结果路径>`，每个清单保留原策略。单独运行的退出码不能替代统一验收。
+
+### 隔离验证与故障归属
+
+涉及优先级缓存的隔离套件应启动独立的本地 Redis，退出时回收。故障注入用例按选择器核对错误码、阶段、次数及原始请求身份。分镜截断、空内容和错误内容类型都要核对已完成状态，视频审核异常结束后再次查询要验证原占用，禁止重新发送。离线迁移校验应比对所有业务表，排除自动续租的维护锁表。
+
+共享服务采集窗口中存在无法归属的异常时，保留原始证据并单列未通过项。业务断言成功不能替代过程验收。仅发布测试脚本和清单时核对文件范围、备份、任务与服务状态，无需重启运行中的服务。

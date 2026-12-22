@@ -25,7 +25,8 @@ class ProviderDeletion(unittest.TestCase):
     def setUp(self):
         self.name='xiaobai_claim_check_provider_delete_'+db.ident()[:10]
         env=patch.dict(os.environ,{'XIAOBAI_DB_NAME':self.name,'XIAOBAI_DB_USER':'root',
-            'XIAOBAI_DB_PASSWORD':os.environ['MYSQL_ROOT_PASSWORD'],'XIAOBAI_REDIS_URL':'',
+            'XIAOBAI_DB_PASSWORD':os.environ['MYSQL_ROOT_PASSWORD'],'XIAOBAI_REDIS_URL':getattr(self,'redis_url',''),
+            'XIAOBAI_REDIS_PREFIX':self.name+':','XIAOBAI_REDIS_CLUSTER_MODE':'0',
             'XIAOBAI_LIBRARY_SYNC_ENABLED':'0','XIAOBAI_PROVIDER_INFLIGHT_LIMIT':'8',
             'XIAOBAI_PROVIDER_REQUESTS_PER_MINUTE':'20'})
         env.start();self.addCleanup(env.stop)

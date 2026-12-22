@@ -12,7 +12,7 @@ from shared import db, interactions, library_paths, materials, objects, turns
 import check_post_audio_expectation as fixture
 
 
-class OriginalDelivery(lab.RealMySQL):
+class OriginalDelivery(lab.PriorityQueueCases):
     def setUp(self):
         self.scene = fixture.PostAudioExpectation()
         self.scene.setUp()

@@ -1939,6 +1939,16 @@
             "expected_data": {
               "failed_count": 1
             }
+          },
+          {
+            "code": "waiter_priority_publish_failed",
+            "phase": "priority_publish",
+            "injection_point": "test_lost_redis_notification_still_discovers_sql_task",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
           }
         ],
         "agent_required": false,
@@ -8064,7 +8074,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "redis_unavailable",
+            "phase": "priority_read",
+            "injection_point": "test_cache_miss_and_unavailable_never_read_database",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -8106,7 +8127,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "redis_unavailable",
+            "phase": "priority_publish",
+            "injection_point": "test_cache_update_failure_does_not_rollback_committed_task_or_counts",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -25715,7 +25747,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "provider_lookup_identity_missing",
+            "phase": "reconciliation",
+            "injection_point": "test_review_queue_is_bounded_and_preserves_archived_original_identities",
+            "min_count": 3,
+            "max_count": 3,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -25809,7 +25852,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "provider_lookup_identity_missing",
+            "phase": "reconciliation",
+            "injection_point": "test_unqueryable_request_expires_and_late_receipts_never_reopen_or_resubmit",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -25871,8 +25925,8 @@
             "code": "provider_lookup_identity_missing",
             "phase": "reconciliation",
             "injection_point": "test_video_default_one_hour_is_persisted_and_expiry_never_releases_early",
-            "min_count": 1,
-            "max_count": 1,
+            "min_count": 2,
+            "max_count": 2,
             "expected_data": {
               "failed_count": 1
             }
@@ -61628,8 +61682,8 @@
             "code": "storyboard_output_incomplete",
             "phase": "storyboard",
             "injection_point": "test_known_truncation_and_bad_content_preserve_completed_fact",
-            "min_count": 1,
-            "max_count": 1,
+            "min_count": 3,
+            "max_count": 3,
             "expected_data": {
               "result_count": 0
             }
@@ -61638,29 +61692,8 @@
             "code": "storyboard_output_incomplete",
             "phase": "model_request",
             "injection_point": "test_known_truncation_and_bad_content_preserve_completed_fact",
-            "min_count": 1,
-            "max_count": 1,
-            "expected_data": {
-              "request_sent": true,
-              "model_completed": true
-            }
-          },
-          {
-            "code": "storyboard_request_failed",
-            "phase": "storyboard",
-            "injection_point": "test_known_truncation_and_bad_content_preserve_completed_fact",
-            "min_count": 2,
-            "max_count": 2,
-            "expected_data": {
-              "result_count": 0
-            }
-          },
-          {
-            "code": "storyboard_request_failed",
-            "phase": "model_request",
-            "injection_point": "test_known_truncation_and_bad_content_preserve_completed_fact",
-            "min_count": 4,
-            "max_count": 4,
+            "min_count": 3,
+            "max_count": 3,
             "expected_data": {
               "request_sent": true,
               "model_completed": true
@@ -70110,7 +70143,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "provider_lookup_identity_mismatch",
+            "phase": "reconciliation",
+            "injection_point": "test_foreign_cancel_cannot_override_unknown_deadline",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -70157,7 +70201,48 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "provider_lookup_identity_missing",
+            "phase": "reconciliation",
+            "injection_point": "test_lookup_distinguishes_missing_status_and_identity_from_conflict",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          },
+          {
+            "code": "provider_lookup_identity_mismatch",
+            "phase": "reconciliation",
+            "injection_point": "test_lookup_distinguishes_missing_status_and_identity_from_conflict",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          },
+          {
+            "code": "provider_lookup_status_missing",
+            "phase": "reconciliation",
+            "injection_point": "test_lookup_distinguishes_missing_status_and_identity_from_conflict",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          },
+          {
+            "code": "provider_lookup_status_invalid",
+            "phase": "reconciliation",
+            "injection_point": "test_lookup_distinguishes_missing_status_and_identity_from_conflict",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -70204,7 +70289,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "provider_task_failed",
+            "phase": "reconciliation",
+            "injection_point": "test_reconciliation_preserves_terminal_code_for_every_resource",
+            "min_count": 10,
+            "max_count": 10,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -70461,7 +70557,50 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "vision_finish_failed",
+            "phase": "image_analysis",
+            "injection_point": "finish_error",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "response_bytes": 146
+            }
+          },
+          {
+            "code": "video_review_finish_failed",
+            "phase": "video_review",
+            "injection_point": "finish_error",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "video_review.request_failed": {
+                "used": 1,
+                "limit": 1
+              },
+              "tool.end": {
+                "failed_attempt": 1
+              }
+            }
+          },
+          {
+            "code": "video_review_unknown",
+            "phase": "video_review",
+            "injection_point": "finish_error",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data_by_event": {
+              "video_review.request_rejected": {
+                "used": 1,
+                "limit": 1
+              },
+              "tool.end": {
+                "failed_attempt": 1
+              }
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

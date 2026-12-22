@@ -13,7 +13,7 @@ from tools import Tools
 from scripts.real_machine_hooks import DirectToolEvidence
 
 
-class CancelResultContract(lab.RealMySQL):
+class CancelResultContract(lab.PriorityQueueCases):
     def setUp(self):
         self.trace = self.enterContext(DirectToolEvidence(self._testMethodName,{'execution_id':db.ident()}))
         self.owned = {}

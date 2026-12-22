@@ -76,6 +76,17 @@ def observe(case, method):
 
         with ExitStack() as stack:
             stack.enter_context(patch.object(target, attribute, observed))
+            if selector in {'test_cache_miss_and_unavailable_never_read_database',
+                             'test_cache_update_failure_does_not_rollback_committed_task_or_counts'}:
+                from shared import error_diagnostics
+                report = error_diagnostics.report
+                phase = 'priority_read' if action == 'classification' else 'priority_publish'
+                def cache_error(name, **fields):
+                    if fields.get('error_phase') == phase and fields.get('error_type') == 'RedisError':
+                        fields.update(error_code='redis_unavailable', reason='injected_redis_outage',
+                                      injection_point=selector, failed_count=1)
+                    report(name, **fields)
+                stack.enter_context(patch.object(error_diagnostics, 'report', cache_error))
             if action == 'cleanup':
                 event = telemetry.event
                 def cleanup_event(name, **fields):

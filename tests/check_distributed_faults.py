@@ -232,6 +232,10 @@ class DistributedFaults(unittest.TestCase):
             for source in self.ddl:
                 for sql in source.split(';'):
                     if sql.strip():cur.execute(sql)
+        from run_pagination_check import owned_redis
+        self.cache = owned_redis()
+        self.cache.__enter__()
+        self.cleanups.append(lambda: self.cache.__exit__(None, None, None))
         self.http=HTTPServices();self.cleanups.append(self.http.close)
         self.proxy_a=TCPProxy(os.getenv('XIAOBAI_DB_HOST','127.0.0.1'),int(os.getenv('XIAOBAI_DB_PORT','13307')))
         self.proxy_b=TCPProxy(os.getenv('XIAOBAI_DB_HOST','127.0.0.1'),int(os.getenv('XIAOBAI_DB_PORT','13307')))
@@ -256,7 +260,9 @@ class DistributedFaults(unittest.TestCase):
         env.update(PYTHONPATH=str(ROOT),PYTHONUNBUFFERED='1',XIAOBAI_DATA=str(data),
             XIAOBAI_DB_HOST='127.0.0.1',XIAOBAI_DB_PORT=str(proxy.port),XIAOBAI_DB_NAME=self.name,
             XIAOBAI_DB_USER='root',XIAOBAI_DB_PASSWORD=self.original['MYSQL_ROOT_PASSWORD'],XIAOBAI_SERVICE='fault-test',
-            XIAOBAI_REDIS_URL='',XIAOBAI_LIBRARY_SYNC_ENABLED='0',XIAOBAI_DSH_WORKER_COUNT='2',
+            XIAOBAI_REDIS_URL=os.environ['XIAOBAI_REDIS_URL'], XIAOBAI_REDIS_CLUSTER_MODE='0',
+            XIAOBAI_REDIS_PREFIX=os.environ['XIAOBAI_REDIS_PREFIX'],
+            XIAOBAI_LIBRARY_SYNC_ENABLED='0',XIAOBAI_DSH_WORKER_COUNT='2',
             XIAOBAI_CLUSTER_DSH_HARNESS_COUNT='2',XIAOBAI_CLUSTER_DIRECTOR_CONCURRENCY='2',XIAOBAI_DIRECTOR_OWNER_CONCURRENCY='1',
             XIAOBAI_DSH_LEASE_SECONDS='3',XIAOBAI_MEDIA_LEASE_SECONDS='3',XIAOBAI_LEASE_HEARTBEAT_SECONDS='1',
             XIAOBAI_DSH_CLAIM_SECONDS='.2',XIAOBAI_MEDIA_CLAIM_SECONDS='.2',XIAOBAI_DB_CONNECT_TIMEOUT='1',XIAOBAI_DB_READ_TIMEOUT='2',XIAOBAI_DB_WRITE_TIMEOUT='2')

@@ -134,6 +134,7 @@ class Socket(unittest.TestCase):
                      frame({'content': []}, reason='stop')):
             with self.subTest(body=body), self.server([body]) as (request, calls, _, observation, finish, _):
                 with self.assertRaises(OperationError) as caught:request()
+                self.assertEqual(caught.exception.failure.code, 'storyboard_output_incomplete')
                 self.assertEqual(caught.exception.failure.side_effect_state, 'completed')
                 self.assertEqual(finish.call_args.args[1], 'completed')
                 self.assertEqual(len(calls), 1)

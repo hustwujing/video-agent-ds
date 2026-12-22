@@ -15,7 +15,10 @@ from shared import admission, db, media, media_queue
 from shared.runtime_config import media_slots
 
 
-class GenerationDomains(unittest.TestCase):
+from v6_research_hooks import OwnedRedis
+
+
+class GenerationDomains(OwnedRedis, unittest.TestCase):
     def setUp(self):
         fixtures.DiscoveryQueue.setUp(self)
         os.environ.update(

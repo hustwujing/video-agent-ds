@@ -57,6 +57,10 @@ def classify(record, selector, mode):
     event = record['event']
     if (selector == 'test_lost_redis_notification_still_discovers_sql_task'
             and record.get('error_type') == 'ConnectionError' and not record.get('error_code')):
+        if (mode == 'waiter' and event == 'priority.cache_update_failed'
+                and record.get('error_phase') == 'priority_publish' and record.get('suppressed') == 0):
+            record.update(error_code='waiter_priority_publish_failed', injection_point=selector,
+                          reason='redis_tcp_partition', failed_count=1)
         allowed = {'parent': ('publish_failed', 'event_publish_failed'),
                    'waiter': ('wait_failed', 'event_publish_failed')}
         if event in {'redis.turn_ready.' + op for op in allowed.get(mode, ())}:

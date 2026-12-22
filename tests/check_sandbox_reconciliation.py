@@ -20,7 +20,10 @@ from shared.errors import OperationError
 from scripts.real_machine_hooks import DirectToolEvidence
 
 
-class SandboxReconciliation(unittest.TestCase):
+from v6_research_hooks import OwnedRedis
+
+
+class SandboxReconciliation(OwnedRedis, unittest.TestCase):
     setUp=fixtures.ProviderDeletion.setUp
     close_database=fixtures.ProviderDeletion.close_database
     fixture=fixtures.ProviderDeletion.fixture

@@ -52,6 +52,14 @@ def unconfirmed(reason, **fields):
             dict(media_kind='video',status='unknown',outcome='unconfirmed',reason=reason,attempt=1,**fields))
 
 
+def lookup_fault(reason, *, expired=False, attempt=1):
+    return ('provider.reconciliation', reason, 'reconciliation',
+            dict(media_kind='video', status='expired_unknown' if expired else 'unknown',
+                 outcome='unconfirmed', reason=reason, attempt=attempt,
+                 error_code=reason, error_phase='reconciliation', side_effect_state='unknown',
+                 local_occupancy_released=expired, result_count=0))
+
+
 REFUSALS = {
     400: ('SandboxException','sandbox_create_invalid','400: controlled refusal'),
     401: ('AuthenticationException','sandbox_create_unauthorized',
@@ -225,7 +233,21 @@ CASES = {
         'test_query_ignores_inherited_operator_cli_configuration': [LOOKUP_FAILED],
         'test_original_identity_and_expiry_are_committed_before_remote_side_effect': [UNCERTAIN],
         'test_video_default_one_hour_is_persisted_and_expiry_never_releases_early': [
-            UNCERTAIN, unconfirmed('provider_lookup_identity_missing')]},
+            UNCERTAIN, lookup_fault('provider_lookup_identity_missing'),
+            lookup_fault('provider_lookup_identity_missing', expired=True, attempt=2)],
+        'test_unqueryable_request_expires_and_late_receipts_never_reopen_or_resubmit': [
+            lookup_fault('provider_lookup_identity_missing', expired=True)],
+        'test_review_queue_is_bounded_and_preserves_archived_original_identities': [
+            lookup_fault('provider_lookup_identity_missing', expired=True)] * 3,
+        'test_foreign_cancel_cannot_override_unknown_deadline': [
+            lookup_fault('provider_lookup_identity_mismatch', expired=True)],
+        'test_lookup_distinguishes_missing_status_and_identity_from_conflict': [
+            lookup_fault('provider_lookup_' + reason) for reason in
+            ('identity_missing', 'identity_mismatch', 'status_missing', 'status_invalid')],
+        'test_reconciliation_preserves_terminal_code_for_every_resource': [
+            ('provider.reconciliation', 'provider_task_failed', 'reconciliation',
+             dict(media_kind=kind, status='failed', outcome='confirmed', reason=None, attempt=1))
+            for kind in ('image', 'video', 'audio', 'music', 'text') for _ in range(2)]},
     'check_gateway_lifecycle': {
         'test_unknown_blocks_original_and_changed_payload_without_extra_budget': [SANDBOX_UNKNOWN],
         'test_new_execution_cannot_bypass_original_unknown': [SANDBOX_UNKNOWN]},
@@ -304,7 +326,9 @@ def rules(suite, selector):
             return [dict(code=code, phase='notification', injection_point=selector, min_count=1, max_count=1,
                          expected_data=dict(failed_count=1))
                     for code in ('parent_publish_failed', 'parent_event_publish_failed',
-                                 'waiter_wait_failed', 'waiter_event_publish_failed')]
+                                 'waiter_wait_failed', 'waiter_event_publish_failed')] + [
+                dict(code='waiter_priority_publish_failed', phase='priority_publish', injection_point=selector,
+                     min_count=1, max_count=1, expected_data=dict(failed_count=1))]
         if selector == 'test_kill_after_upstream_acceptance_does_not_submit_again':
             return [dict(code='provider_submission_unknown', phase='reconciliation', injection_point=selector,
                          min_count=1, max_count=1, expected_data=dict(result_count=0))]

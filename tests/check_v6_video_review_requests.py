@@ -72,7 +72,10 @@ class ReviewGateway(BaseHTTPRequestHandler):
         except (BrokenPipeError,ConnectionResetError,ssl.SSLError):pass
 
 
-class VideoReviewRequests(unittest.TestCase):
+from v6_research_hooks import OwnedRedis
+
+
+class VideoReviewRequests(OwnedRedis, unittest.TestCase):
     cleanup = fixtures.DiscoveryQueue.cleanup
     job = fixtures.DiscoveryQueue.job
 
@@ -582,7 +585,11 @@ class VideoReviewRequests(unittest.TestCase):
                         'COLLATE ascii_bin NOT NULL COMMENT %s',(job_comment,kind_comment))
                 before=maintenance.data_fingerprints()
                 self.call('maintenance.storyboards',migrate_storyboards.apply)
-                self.assertEqual(before,maintenance.data_fingerprints())
+                after=maintenance.data_fingerprints()
+                # The offline guard renews its own lease independently of the schema change.
+                for snapshot in (before, after):
+                    snapshot.pop('database_maintenance')
+                self.assertEqual(before, after)
             self.call('maintenance.storyboards',migrate_storyboards.apply)
             with db.connect(autocommit=True) as conn,conn.cursor() as cur:
                 cur.execute("ALTER TABLE discovery_model_attempts MODIFY kind VARCHAR(32) CHARACTER SET ascii "

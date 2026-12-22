@@ -14,7 +14,10 @@ from shared import db, generation_scope
 from v6_scope_dependency_hooks import scope_evidence, admission_evidence, release_evidence
 
 
-class GenerationScope(unittest.TestCase):
+from v6_research_hooks import OwnedRedis
+
+
+class GenerationScope(OwnedRedis, unittest.TestCase):
     setUp = fixtures.DiscoveryQueue.setUp
     cleanup = fixtures.DiscoveryQueue.cleanup
     job = fixtures.DiscoveryQueue.job

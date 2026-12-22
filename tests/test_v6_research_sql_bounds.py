@@ -11,7 +11,10 @@ from check_video_analysis_lifecycle import publication
 from v6_research_hooks import research_evidence
 
 
-class ResearchSQLBounds(unittest.TestCase):
+from v6_research_hooks import OwnedRedis
+
+
+class ResearchSQLBounds(OwnedRedis, unittest.TestCase):
     setUp=fixtures.DiscoveryQueue.setUp
     cleanup=fixtures.DiscoveryQueue.cleanup
     job=fixtures.DiscoveryQueue.job

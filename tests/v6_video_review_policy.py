@@ -96,3 +96,9 @@ EXPECTED_ERRORS['test_actual_https_truncated_output_preserves_completed_failure'
  fault('video_review_output_truncated','video_review','truncated_original_repeat',1,data={'failed_attempt':1})]
 
 EXPECTED_ERRORS['test_rubric_grouped_probabilities_reuse_receipt']=[]
+EXPECTED_ERRORS['test_actual_https_finish_error_blocks_partial_and_replay']=[
+ fault('vision_finish_failed','image_analysis','finish_error',1,data={'response_bytes':146}),
+ fault('video_review_finish_failed','video_review','finish_error',2,
+       events={'video_review.request_failed':{'used':1,'limit':1},'tool.end':{'failed_attempt':1}}),
+ fault('video_review_unknown','video_review','finish_error',2,
+       events={'video_review.request_rejected':{'used':1,'limit':1},'tool.end':{'failed_attempt':1}})]

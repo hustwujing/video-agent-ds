@@ -97,7 +97,17 @@ class RealMySQL(unittest.TestCase):
         return jid
 
 
-class NormalComplexCases(RealMySQL):
+class PriorityQueueCases(RealMySQL):
+    @classmethod
+    def setUpClass(cls):
+        from run_pagination_check import owned_redis
+        cls.enterClassContext(owned_redis())
+        url = os.environ['XIAOBAI_REDIS_URL']
+        super().setUpClass()
+        os.environ['XIAOBAI_REDIS_URL'] = url
+
+
+class NormalComplexCases(PriorityQueueCases):
     def test_root_chain_survives_user_media_and_approval_turns(self):
         _,cid,_ ,_=self.conversation()
         with db.tx() as cur:
@@ -200,7 +210,7 @@ class NormalComplexCases(RealMySQL):
         reclaimed=media.claim('editing',admission=False);self.assertEqual(reclaimed['id'],retry_jid);self.assertEqual(reclaimed['sandbox_retries'],1)
 
 
-class MultiInstanceCases(RealMySQL):
+class MultiInstanceCases(PriorityQueueCases):
     def setUp(self):
         with db.tx() as cur:
             for table in ('media_job_queue','media_owner_queue','media_owner_usage','media_jobs','turns','conversation_activity_state','conversations','accounts'):

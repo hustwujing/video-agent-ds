@@ -28,7 +28,10 @@ def claim_process(role, barrier, output):
         output.put((role, None, traceback.format_exc()[-3000:]))
 
 
-class DiscoveryQueue(unittest.TestCase):
+from v6_research_hooks import OwnedRedis
+
+
+class DiscoveryQueue(OwnedRedis, unittest.TestCase):
     def audit_result(self, reason):
         from shared import admission, admission_audit
         emit = admission_audit.emit
@@ -82,7 +85,8 @@ class DiscoveryQueue(unittest.TestCase):
         self.created = True
         os.environ.update(
             XIAOBAI_DB_NAME=self.name, XIAOBAI_DB_USER='root',
-            XIAOBAI_DB_PASSWORD=os.environ['MYSQL_ROOT_PASSWORD'], XIAOBAI_REDIS_URL='',
+            XIAOBAI_DB_PASSWORD=os.environ['MYSQL_ROOT_PASSWORD'], XIAOBAI_REDIS_URL=getattr(self,'redis_url',''),
+            XIAOBAI_REDIS_PREFIX=self.name+':', XIAOBAI_REDIS_CLUSTER_MODE='0',
             XIAOBAI_MEDIA_OWNER_CONCURRENCY='1', XIAOBAI_CLUSTER_DISCOVERY_CONCURRENCY='2',
         )
         with db.connect(autocommit=True) as connection, connection.cursor() as cur:

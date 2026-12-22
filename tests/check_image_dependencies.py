@@ -21,7 +21,10 @@ from v6_scope_dependency_hooks import dependency_evidence
 from test_v4_image_search import png
 
 
-class ImageDependencies(unittest.TestCase):
+from v6_research_hooks import OwnedRedis
+
+
+class ImageDependencies(OwnedRedis, unittest.TestCase):
     setUp = fixtures.ProviderDeletion.setUp
     close_database = fixtures.ProviderDeletion.close_database
     fixture = fixtures.ProviderDeletion.fixture
