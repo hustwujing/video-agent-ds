@@ -14,6 +14,7 @@ import time
 import urllib.request
 import zipfile
 
+from scripts.real_machine_acceptance import REVIEW_REQUIRED_EXIT
 from shared import db
 from shared.storage_budget import require_data_path
 from real_edit_acceptance import EditCapture, log_argument, runner_claim, sql_snapshot
@@ -192,6 +193,19 @@ def verify(client, expected, scenario, expected_harness, expected_template, arti
             'video_inspections':len(inspections)}
 
 
+def edit_verdict(report, review, claim):
+    """Preserve delivery evidence while keeping process and cleanup failures blocking."""
+    receipt = runner_claim(claim)
+    clean = report.get('cleanup') == 'owned_account_archived_and_conversation_deletion_accepted'
+    if not clean or report.get('business_passed') is not True:
+        return receipt, 1
+    if (review.get('status') == 'needs_review' and review.get('reasons') == ['unattributed_process_errors']
+            and review.get('owned_error_count') == 0):
+        receipt.update(process_verdict='needs_review', business_passed=True, cleanup_complete=True)
+        return receipt, REVIEW_REQUIRED_EXIT
+    return receipt, 0 if review.get('status') == 'passed' else 1
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, required=True)
@@ -228,6 +242,7 @@ def main():
         target.write_text(json.dumps(report, ensure_ascii=False, indent=2)+'\n')
         print(json.dumps(report, ensure_ascii=False), flush=True)
         raise
+    exit_code = 1
     receipt = {'conversation_id': ''}; receipt_error = None
     def save(): target.write_text(json.dumps(report, ensure_ascii=False, indent=2)+'\n')
     try:
@@ -310,15 +325,20 @@ def main():
             try:
                 review, claim = capture.finish(receipt, report, snapshot_error=receipt_error)
                 report['process_evidence'] = review
-                report['acceptance'] = runner_claim(claim)
-                report['passed'] = bool(report.get('business_passed') and review['status'] == 'passed'
-                                      and report['cleanup'] == 'owned_account_archived_and_conversation_deletion_accepted')
+                report['acceptance'], exit_code = edit_verdict(report, review, claim)
+                report['passed'] = exit_code == 0
             except Exception as audit_error:
                 report['passed'] = False
                 report['process_evidence'] = {'status': 'needs_review',
                                               'reasons': ['process_collection_failed'],
                                               'error_type': type(audit_error).__name__}
-            save(); print(json.dumps(report, ensure_ascii=False), flush=True)
+            save()
+            # The runner consumes the business result separately from its own
+            # collection and process exit. The saved report keeps the full verdict.
+            print(json.dumps(dict(report, passed=report.get('business_passed') is True,
+                                  suite_passed=report['passed']), ensure_ascii=False), flush=True)
+    if exit_code == REVIEW_REQUIRED_EXIT:
+        raise SystemExit(exit_code)
     if not report['passed']:
         raise RuntimeError('Real edit process gate did not pass; retain original evidence and do not replay')
 

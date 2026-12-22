@@ -640,7 +640,13 @@ def evaluate_collected(case, evidence, collection, *, single_selector=False, for
     if exit_code not in (None, 0):
         review_exit = (
             exit_code == REVIEW_REQUIRED_EXIT and declared_review and single_selector
-            and case.get('suite_command') == 'tests/run_real_v6_workflows.py'
+            and (case.get('suite_command') == 'tests/run_real_v6_workflows.py'
+                 or (case.get('suite_command') == 'tests/run_real_upload_edit.py'
+                     and evidence.get('cleanup_complete') is True
+                     and case.get('selector') in {
+                         'real_upload_edit_delivery', 'real_upload_edit_delivery_claude',
+                         'real_upload_edit_delivery_codex', 'real_video_edit_deepseek',
+                         'real_video_edit_claude', 'real_video_edit_codex'}))
             and evidence.get('business_passed') is True and unscoped_errors
             and re.fullmatch(r'[0-9a-f]{32}', owned.get('conversation_id', ''))
             and collection.get('case_scopes') == {case['selector']: owned}

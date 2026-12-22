@@ -492,6 +492,48 @@ class EditProcessEvidence(unittest.TestCase):
         self.assertEqual(missing['status'], 'needs_review', missing)
         self.assertIn('source_not_collected', missing['reasons'])
 
+    def test_edit_review_requires_clean_delivery_and_independent_unscoped_error(self):
+        from contextlib import redirect_stdout
+        import io
+        from scripts import real_machine_acceptance as audit
+        from run_real_upload_edit import edit_verdict
+        self.events['api'].append({'event': 'http.server.end', 'status': 404, 'request_id': 'other'})
+        outer = audit.ProcessCollector()
+        outer.add_source('process_output')
+        logs = audit.FileLogCapture(list(self.paths.values()), outer)
+        self.capture.emit_stdout = True
+        output = io.StringIO()
+        with redirect_stdout(output):
+            review, claim = self.finish()
+        logs.finish()
+        report = dict(self.business, case=self.capture.selector, passed=False,
+                      cleanup='owned_account_archived_and_conversation_deletion_accepted')
+        proof, code = edit_verdict(report, review, claim)
+        self.assertEqual(code, audit.REVIEW_REQUIRED_EXIT)
+        self.assertNotIn('process_verdict', claim)
+        for override in ({'cleanup':'deferred'}, {'business_passed':False}):
+            self.assertEqual(edit_verdict(dict(report, **override), review, claim)[1], 1)
+        for override in ({'status':'failed'}, {'owned_error_count':1}, {'reasons':['other']}):
+            self.assertEqual(edit_verdict(report, dict(review, **override), claim)[1], 1)
+        record = dict(case=report['case'], passed=True, acceptance=proof)
+        outer.feed('process_output', (output.getvalue() + json.dumps(record) + '\n').encode())
+        outer.finish_source('process_output')
+        collected = outer.report()
+        case = dict(selector=report['case'], suite_command='tests/run_real_upload_edit.py',
+                    acceptance_policy=self.capture.policy)
+        collected.update(process_exit_code=code, process_timed_out=False,
+                         case_scopes={case['selector']:claim['identities']})
+        def check(data, receipt=proof):
+            return audit.evaluate_collected(case, receipt, data, single_selector=True)['status']
+        self.assertEqual(check(collected), 'needs_review')
+        self.assertEqual(check(collected, dict(proof, cleanup_complete=False)), 'failed')
+        for override in ({'process_exit_code':1}, {'process_timed_out':True}, {'case_scopes':{}},
+                         {'observations':[]}, {'missing':['log_gap']}):
+            self.assertEqual(check(dict(collected, **override)), 'failed', override)
+        owned = deepcopy(collected)
+        next(o for o in owned['observations'] if o['signals'])['identities']['conversation_id'] = CID
+        self.assertEqual(check(owned), 'failed')
+
     def test_bounded_sql_reads_and_no_per_job_query(self):
         from real_edit_acceptance import sql_snapshot
         class Cursor:
