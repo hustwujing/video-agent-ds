@@ -192,7 +192,16 @@ class Runtime:
             with db.tx() as cur:
                 writer.fence(cur,tools.cid,tools.turn,tools.lease)
                 require_tokens(cur,tools.cid,writer_tokens(session['context_bundle']))
-        messages = self.protocol('prepare', {'session': session, 'operation': args})['messages'] if model_step else []
+        step = {'session':session,'operation':args}
+        revision_prompt = prepared.get('revision_prompt')
+        if revision_prompt:
+            step['revision_prompt'] = revision_prompt
+            if revision_prompt.get('prompt_ref'):
+                step['profile_text'] = self.get(revision_prompt['prompt_ref'],text=True)
+        messages = self.protocol('prepare', step)['messages'] if model_step else []
+        if revision_prompt:
+            session['system_prompt'] = messages[0]['content']
+            session['revision_prompt_hash'] = db.fingerprint(revision_prompt)
         # Local edits validate before an intent; the authoritative operation
         # revision is attached only after SQL reservation.
         result = None if model_step else self.protocol('edit', {'session': session, 'operation': args})

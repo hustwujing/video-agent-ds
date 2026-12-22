@@ -239,6 +239,11 @@ def input_text(turn, active_task=None):
         "media": "后台剪辑或生成任务已结束。根据结果给用户更新，必要时继续工作。",
         "copy": "这是一个由现有对话复制进度而来的新对话，可用 run_get 查看已复制计划。",
     }
+    if turn["source"] == "interaction" and value.get("prompt_selection_hash"):
+        value = {key:item for key,item in value.items() if key!='prompt_selection_hash'}
+        labels["interaction"] = ("用户明确要求按所选编剧提示词修改原稿。用 script_writer_a2a 的 revise，"
+                                 "task_id 取 script_task_id，expected_revision 取 script_revision，feedback 取修改要求。"
+                                 "宿主处理提示词。改后重新确认，不授权生成。")
     if turn["source"] == "interaction" and value.get("question_group") and not value.get("group_complete"):
         labels["interaction"] = "只记录本项选择。整组尚未收齐，不执行依赖整组的步骤。刷新仅更新指定原卡。无付费授权。"
     if turn["source"] == "media":

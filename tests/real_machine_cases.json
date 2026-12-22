@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1384,
-  "total_cases": 1445,
+  "new_cases": 1385,
+  "total_cases": 1446,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -70599,6 +70599,49 @@
       "suite_args": [
         "ResearchSelection"
       ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-WRITER-CONSENT-007",
+      "title": "revision refresh requires exact user card and keeps original snapshot",
+      "origin": "new",
+      "source": "WriterConfirmation",
+      "selector": "test_revision_refresh_requires_exact_user_card_and_keeps_original_snapshot",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_writer_confirmation.py",
+      "impacts": [
+        "source_todos",
+        "writer",
+        "approval",
+        "tool_routing"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "WriterConfirmation",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [

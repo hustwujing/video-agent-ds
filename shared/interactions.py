@@ -354,7 +354,7 @@ def _owned(cur, cid, owner):
 
 def respond(cur, cid, owner, gate_id, request):
     _id(gate_id)
-    if not isinstance(request, dict) or set(request) - {'request_id', 'revision', 'action', 'selected_ids', 'text', 'asset_ids', 'script_edits'}:
+    if not isinstance(request, dict) or set(request) - {'request_id', 'revision', 'action', 'selected_ids', 'text', 'asset_ids', 'script_edits', 'refresh_prompt'}:
         raise ValueError('卡片回复参数无效')
     request_id = _id(request.get('request_id'))
     revision = request.get('revision')
@@ -366,6 +366,10 @@ def respond(cur, cid, owner, gate_id, request):
     if len(db.encode(request).encode()) > MAX_PAYLOAD_BYTES:
         raise ValueError('卡片回复过大')
     conversation = _owned(cur, cid, owner)
+    if type(request.get('refresh_prompt',False)) is not bool:
+        raise ValueError('提示词更新选项必须为布尔值')
+    if request.get('refresh_prompt') is False:
+        request = {key:val for key,val in request.items() if key!='refresh_prompt'}
     fingerprint = db.fingerprint([gate_id, request])
     cur.execute('SELECT request_hash,result FROM interaction_receipts WHERE conversation_id=%s AND request_id=%s AND is_deleted=0 LIMIT 1',
                 (cid, request_id))
@@ -456,6 +460,15 @@ def respond(cur, cid, owner, gate_id, request):
     payload = {'id': gate_id, 'revision': revision, 'action': action, 'gate_type': content['gate_type'],
                'origin_turn_id': row['turn_id'], 'selected': [public_options[key] for key in selected],
                'text': text, 'attachments': attachments}
+    if request.get('refresh_prompt'):
+        if action != 'custom' or content['gate_type'] != 'script_confirm' or not content.get('script_task_id'):
+            raise ValueError('更新提示词只适用于当前编剧稿的修改要求')
+        from .script_confirmation import current_writer
+        from .scriptwriters import prompt_selection
+        original = current_writer(cur,cid,content)
+        selected_prompt = prompt_selection(cur,{'id':cid,'owner_id':owner})
+        payload.update(script_task_id=original['task_id'],script_revision=original['revision'],
+                       script_version=original['artifact_version'],prompt_selection_hash=db.fingerprint(selected_prompt))
     if action == 'edit':
         if content.get('script_task_id'):
             payload.update(script_task_id=content['script_task_id'], script_version=content['script_version'],
@@ -487,6 +500,8 @@ def respond(cur, cid, owner, gate_id, request):
     response = {'action': action, 'selected_ids': selected, 'text': text, 'attachments': attachments}
     if action == 'edit':
         response['script_edits'] = edits
+    if request.get('refresh_prompt'):
+        response['refresh_prompt'] = True
     cur.execute('UPDATE interaction_gates SET state=%s,revision=%s,refresh_count=refresh_count+%s,refresh_turn_id=%s,refresh_job_id=NULL,refresh_selection=%s,response=%s '
                 'WHERE gate_id=%s AND is_deleted=0', (state, revision, int(action == 'refresh'),
                 turn_id if action == 'refresh' else None, db.encode(selected) if action == 'refresh' else None, db.encode(response), gate_id))

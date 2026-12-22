@@ -109,6 +109,30 @@ def _settings(cur, parent):
     return settings
 
 
+def prompt_selection(cur, parent):
+    current = agent_settings.resolve(cur,parent,'script_writer')
+    return {key:current[key] for key in ('profile','profile_name','prompt_ref')}
+
+
+def _revision_prompt(cur, parent, input_id, args, task):
+    if args['action'] != 'revise':
+        return None
+    cur.execute("SELECT payload FROM turns WHERE id=%s AND conversation_id=%s AND source='interaction' "
+                "AND is_deleted=0 LIMIT 1", (input_id,parent['id']))
+    row = cur.fetchone()
+    payload = db.decode(row['payload']) if row else {}
+    if not payload.get('prompt_selection_hash'):
+        return None
+    if (payload.get('gate_type')!='script_confirm' or payload.get('action')!='custom'
+            or payload.get('script_task_id')!=task['task_id'] or payload.get('script_revision')!=task['revision']
+            or payload.get('script_version')!=task['artifact_version'] or 'editable_line_ids' in args):
+        raise failed('scriptwriter_version_conflict','更新提示词须对原确认卡片的准确稿件进行整稿修改')
+    selected = prompt_selection(cur,parent)
+    if db.fingerprint(selected)!=payload['prompt_selection_hash']:
+        raise failed('scriptwriter_settings_changed','提交修改要求后提示词选择已变化，请重新确认修改要求')
+    return selected
+
+
 def _model_allowed(cur, settings):
     policy = agent_settings.read_policy(cur, 'script_writer')
     _, registered = agent_policy.registered_models('script_writer')
@@ -192,6 +216,7 @@ def prepare(cid, input_id, lease, args):
                 from . import video_analysis
                 analysis = video_analysis.snapshot(cur,parent,brief.get('research_ref_id'),brief.get('research_revision'))
         return {'task': task, 'call_key': key, 'session_id': parent['session_id'],
+                'revision_prompt': _revision_prompt(cur,parent,input_id,args,task),
                 'effective_settings': settings, 'original_operation': original, 'analysis_snapshot':analysis}
 
 
@@ -245,6 +270,8 @@ def reserve(cid, input_id, lease, args, prepared, input_ref, token_budget):
             task = read(cur, cid, args['task_id'], lock=True)
             if task['revision'] != args['expected_revision'] or task['status'] in {'working', 'unknown'}:
                 raise failed('scriptwriter_version_conflict', '编剧步骤已变化，请重新读取')
+            if _revision_prompt(cur,parent,input_id,args,task) != prepared.get('revision_prompt'):
+                raise failed('scriptwriter_settings_changed','编剧提示词授权发生变化，未发送请求')
             if task['effective_settings'] != prepared['effective_settings']:
                 raise failed('scriptwriter_settings_changed', '原编剧设置快照不一致，拒绝提交')
         if model_step:

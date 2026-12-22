@@ -72,3 +72,9 @@ T02 SQL 核对。无新表、列或迁移。create_group 复用原会话锁和 l
 复用 research_selection_groups.state 的 VARCHAR(16) 保存 probe，候选 usable 初值为 0。无需 DDL、回填或清除历史。主题取原任务 payload，选择与分析授权使用服务端组 ID 和真实点击。探测完成不写 reference_candidates，选择事务只登记所选项。普通重搜只在成功且有候选时替换同用途、同媒体、同显式主题的 pending 组。刷新和组合卡保留原版本事务。原请求超时、取消和迟到结果继续受媒体租约与工作区约束。
 
 会话锁内按 idx_research_group_pending 最多读 129 行，原任务走 uk_media_id 批取最多 128 个主题，活跃卡上限 4 加哨兵，更新范围最多 128 组各 12 项。恢复仅展示前 6 组，与最多 64 个分析 ID 合并一次唯一键批查，禁止逐组回源。验证 check_working_memory_restore 的 EXPLAIN ANALYZE 及 check_v6_research_selection。发布按部署清单停写后同步 API、导演及媒体实例。回退前停写并核查 probe 组，不得将其转为普通可用候选或重放外部请求。
+
+## T05 明确更新原稿提示词
+
+沿用 interaction_receipts 的请求摘要、turns.payload 和不可变编剧输入对象，不增加 DDL。仅当前编剧卡 custom 请求可指定 refresh_prompt=true。点击时核对任务、原稿和修订并记录当前选择摘要。准备和预留时按输入 ID、会话、来源和有效租约核对，角色策略、用户选择和副本按各自唯一键读取。副本对象只在事务外读取。模型与生成设置保持原值，输入对象和结果会话冻结本次正文，失败不写当前会话。重试只读原回执，设置变化返回具体冲突，不能重放。原稿保留，禁止继承生成授权。
+
+先发布 API 与导演，再通过不可变目录发布前端。检查 check_writer_confirmation、check_scriptwriter_tools、浏览器修改要求和 API 回执。回退先切回原静态根并排空已受理的改稿，保留历史版本及请求对象。

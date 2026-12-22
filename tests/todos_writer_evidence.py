@@ -163,6 +163,8 @@ def writer_tools(actions, operations, sends, *, initializes=1):
 
 def handoff(path, *, edits=0, confirmed=True):
     """Follow the actual DSH calls, including a new input after an inline edit."""
+    revisions = path.split().count('revise')
+    changes = edits + revisions
     def decorate(method):
         @wraps(method)
         def run(case):
@@ -225,26 +227,26 @@ def handoff(path, *, edits=0, confirmed=True):
 
                 def route():
                     case.assertEqual(observed, path.split())
-                    case.assertEqual([r['action'] for r in ops], ['create'] + ['edit'] * edits)
+                    case.assertEqual([r['action'] for r in ops], ['create'] + ['edit'] * edits + ['revise'] * revisions)
                     return {'matched_count':len(observed), 'expected_count':len(path.split())}
 
                 def duplicates():
                     case.assertEqual(len(receipts), int(confirmed))
                     case.assertCountEqual(saved, receipts)
-                    case.assertEqual(len(models), 1 + int('director_storyboard_a2a' in observed))
+                    case.assertEqual(len(models), 1 + revisions + int('director_storyboard_a2a' in observed))
                     case.assertEqual(len(set(models)), len(models))
-                    return {'submit_count':len(models), 'expected_count':1 + len(boards)}
+                    return {'submit_count':len(models), 'expected_count':1 + revisions + len(boards)}
 
                 def identities():
                     case.assertEqual(set(writers), {ops[0]['task_id']})
-                    case.assertEqual([row['task_id'] for row in ops], [writers[0]] * (1+edits))
-                    case.assertEqual([row['revision'] for row in ops], list(range(1,2+edits)))
-                    case.assertEqual([row['input_id'] for row in ops], [first_turn] + [case.tid] * edits)
+                    case.assertEqual([row['task_id'] for row in ops], [writers[0]] * (1+changes))
+                    case.assertEqual([row['revision'] for row in ops], list(range(1,2+changes)))
+                    case.assertEqual([row['input_id'] for row in ops], [first_turn] + [case.tid] * changes)
                     case.assertEqual([row['task_id'] for row in board_ops], boards)
                     case.assertEqual([row['input_id'] for row in board_ops], [first_turn] * len(boards))
                     case.assertEqual(case.sent_requests, models)
                     case.assertEqual([r['model_request_id'] for r in [*ops, *board_ops] if r['model_request_id']], models)
-                    return {'matched_count':len(ops) + len(board_ops), 'expected_count':1 + edits + len(boards)}
+                    return {'matched_count':len(ops) + len(board_ops), 'expected_count':1 + changes + len(boards)}
 
                 evidence.assertion('dedicated_tools_first', route)
                 evidence.assertion('no_duplicate_side_effects', duplicates)

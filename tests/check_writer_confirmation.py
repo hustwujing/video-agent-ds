@@ -37,6 +37,39 @@ class WriterConfirmation(lab.RealMySQL):
                         'FROM scriptwriter_tasks WHERE task_id=%s', (task,))
             return cur.fetchone()
 
+    @handoff('create ask_user reply revise get')
+    def test_revision_refresh_requires_exact_user_card_and_keeps_original_snapshot(self):
+        from shared import agent_builtin_profiles as builtin, agent_settings
+        import json
+        chosen = next(row['reference'] for row in builtin.entries('script_writer') if row['name']=='anime_comedy')
+        with library_paths.bound(self.folder / 'templates'):
+            tool = self.tool('refresh-original')
+            draft = self.draft(tool)
+            card = tool.call('ask_user', {'gate_type':'script_confirm','title':'确认','allow_custom':True,
+                'script_task_id':draft['task_id'],'script_version':draft['artifact_version']})
+            agent_settings.save_selection(self.uid,self.cid,'script_writer',model=None,profile=chosen,
+                                          expected_revision=0,request_id=db.ident())
+            with db.tx() as cur:
+                receipt = interactions.respond(cur,self.cid,self.uid,card['id'],{
+                    'action':'custom','text':'调整结尾','request_id':db.ident(),'revision':card['revision'],'refresh_prompt':True})
+                cur.execute("UPDATE turns SET status='completed' WHERE id=%s",(self.tid,))
+                cur.execute("UPDATE turns SET status='running' WHERE id=%s",(receipt['turn_id'],))
+                cur.execute('UPDATE conversations SET director_turn_id=%s WHERE id=%s',(receipt['turn_id'],self.cid))
+                from shared.turns import input_text
+                cur.execute("SELECT payload,source FROM turns WHERE id=%s",(receipt['turn_id'],))
+                instruction = input_text(cur.fetchone())
+                self.assertNotIn('prompt_selection_hash',instruction)
+                self.assertIn('revise',instruction)
+            self.tid = receipt['turn_id']
+            with self.model() as model:
+                revised = self.tool('refresh-consumer').call('script_writer_a2a',{'action':'revise',
+                    'task_id':draft['task_id'],'expected_revision':draft['revision'],'feedback':'调整结尾'})
+            self.assertIn(json.dumps(builtin.read('script_writer',chosen)['text'],ensure_ascii=False),
+                          model.call_args.args[0][0]['content'])
+            self.assertEqual(revised['artifact_version'],2)
+            self.assertEqual(self.tool('refresh-cold').call('script_writer_a2a',{'action':'get',
+                'task_id':draft['task_id'],'artifact_version':1}),draft)
+
     @handoff('create ask_user reply reply reply')
     def test_confirm_is_exact_idempotent_owner_bound_and_never_paid_authorization(self):
         with library_paths.bound(self.folder / 'templates'):

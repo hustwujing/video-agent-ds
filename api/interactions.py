@@ -21,6 +21,7 @@ class Reply(BaseModel):
     selected_ids: list[str] = Field(default_factory=list, max_length=12)
     text: str = Field(default='', max_length=4000)
     asset_ids: list[str] = Field(default_factory=list, max_length=8)
+    refresh_prompt: bool = False
     script_edits: dict = Field(default_factory=dict)
 
 

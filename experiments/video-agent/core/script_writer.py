@@ -61,15 +61,20 @@ def parse_response(raw):
 def initialize(operation, settings, profile_text=None, analysis=None):
     from .script_writer_context import hydrate_writer_brief
     context = hydrate_writer_brief(operation['brief'], settings['generation'], analysis)
+    system_prompt = selected_prompt(settings,profile_text)
+    return {'protocol': A2A_PROTOCOL, 'model': settings['model'], 'settings_hash': settings['settings_hash'],
+            'system_prompt': system_prompt, 'context_bundle': context,
+            'status': 'working', 'artifact_version': 0, 'clarification_rounds': 0,
+            'clarification_limit': value('SCRIPT_WRITER_CLARIFICATION_LIMIT'), 'clarification_messages': []}
+
+
+def selected_prompt(settings,profile_text):
     reference = settings.get('profile')
     if reference and 'builtin' in reference:
         if profile_text is not None:
             raise ValueError('内置创作偏好不能同时提供替代正文')
         profile_text = agent_builtin_profiles.read('script_writer', reference)['text']
-    return {'protocol': A2A_PROTOCOL, 'model': settings['model'], 'settings_hash': settings['settings_hash'],
-            'system_prompt': prompt(settings['profile_name'], profile_text), 'context_bundle': context,
-            'status': 'working', 'artifact_version': 0, 'clarification_rounds': 0,
-            'clarification_limit': value('SCRIPT_WRITER_CLARIFICATION_LIMIT'), 'clarification_messages': []}
+    return prompt(settings['profile_name'], profile_text)
 
 
 def _step_context(session, operation):
@@ -243,6 +248,10 @@ def protocol_file(action, path):
     if action == 'initialize':
         return initialize(data['operation'], data['settings'], data.get('profile_text'), data.get('analysis'))
     if action == 'prepare':
+        if data.get('revision_prompt'):
+            if data['operation']['action']!='revise':
+                raise ValueError('只有整稿修订可以更新提示词')
+            data['session']['system_prompt'] = selected_prompt(data['revision_prompt'],data.get('profile_text'))
         return {'messages': prepare_messages(data['session'], data['operation'])}
     if action == 'apply':
         from shared.errors import Failure, OperationError, safe_reason
