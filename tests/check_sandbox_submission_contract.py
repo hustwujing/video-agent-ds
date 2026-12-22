@@ -45,6 +45,21 @@ class SandboxSubmissionContract(RealMySQL):
             self.assertNotIn('expected_artifacts', BY_NAME['update_sandbox_task']['required'])
             self.assertIn('text 传 []', director_input('original user input'))
             self.assertIn('files', declaration['inputSchema']['properties']['expected_artifacts']['description'])
+            from runtime import director_policy
+            from shared.task_inputs import describe
+            from tools import validate
+            required = ('title', 'instruction', 'input_mode', 'result_mode', 'expected_artifacts')
+            self.assertEqual(declaration['inputSchema']['required'], list(required))
+            for surface, prompt in (('tool', declaration['description']), ('system', director_policy()),
+                                    ('resume', director_input('继续')), ('context', describe({}, {})['contract'])):
+                with self.subTest(surface=surface):
+                    self.assertIn('、'.join(required), prompt)
+                    self.assertIn('任务标题', prompt)
+            self.assertEqual(BY_NAME['update_sandbox_task']['required'], ['job_id', 'instruction'])
+            complete = {**base, 'result_mode': 'text', 'expected_artifacts': []}
+            for field in required:
+                with self.subTest(missing=field), self.assertRaisesRegex(ValueError, '缺少工具参数：' + field):
+                    validate('run_sandbox_task', {k: v for k, v in complete.items() if k != field})
             queries_blocked = []
             for mode in ('text', 'files'):
                 def missing(mode=mode):

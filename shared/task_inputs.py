@@ -7,7 +7,7 @@ from .errors import Failure, OperationError
 from .library_paths import current,resolve_material_file
 from .objects import WORKSPACE, REPOSITORY
 from .runtime_config import value
-from .task_contract import input_refs, split_ref, VERSION
+from .task_contract import input_refs, split_ref, VERSION, SUBMISSION_GUIDE
 from .workspace import require_file
 
 
@@ -110,7 +110,7 @@ def describe(context, manifest):
     metadata = convert(context)
     return {'protocol_version': VERSION, 'run_id': context.get('run_id'), 'metadata': metadata,
             'inputs': entries, 'capabilities': context.get('capabilities', {}),
-            'contract': '仅为可选素材元数据。将所选 inputs 条目原样传入 run_sandbox_task.input_refs，'
+            'contract': SUBMISSION_GUIDE + '这里列出的仅为可选素材元数据。将所选 inputs 条目原样传入 run_sandbox_task.input_refs，'
                         '并声明 input_mode=selected。沙箱 load_context() 只提供 inputs（含 roles/local_path）和 capabilities；'
                         '不自动注入 metadata 中的业务字段。文件任务声明 result_mode=files 和 expected_artifacts，'
-                        '正文任务声明 result_mode=text。交付用 artifact_path；没有隐含 OUTPUT_PATH。'}
+                        '正文任务声明 result_mode=text 和 expected_artifacts=[]。交付用 artifact_path；没有隐含 OUTPUT_PATH。'}

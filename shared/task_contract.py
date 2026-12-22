@@ -4,6 +4,9 @@ from pathlib import PurePosixPath
 
 VERSION = 2
 SOURCES = {'workspace', 'asset', 'material'}
+SUBMISSION_FIELDS = ('title', 'instruction', 'input_mode', 'result_mode', 'expected_artifacts')
+SUBMISSION_GUIDE = ('新建 run_sandbox_task 必传 ' + '、'.join(SUBMISSION_FIELDS) +
+                    '。title 填简短任务标题，instruction 写处理目标和验收标准。')
 
 
 def director_input(text):
@@ -12,7 +15,7 @@ def director_input(text):
             "旧 run_edit_script 工具已移除，不得照搬历史调用；导演不编写或提交待执行脚本。"
             "只交代用户目标、素材引用、输出格式和验收标准，由沙箱 Agent 根据实际环境自行写代码、执行和修正。"
             "edit_context.inputs 是可选素材，metadata 只供规划；读取上下文不等于传输文件。"
-            "必须明确 input_mode=none/selected 和 result_mode=text/files；依赖素材时传所选 input_refs，"
+            f"{SUBMISSION_GUIDE}必须明确 input_mode=none/selected 和 result_mode=text/files；依赖素材时传所选 input_refs，"
             "每次新提交必须显式提供 expected_artifacts：files 传非空最终文件名清单，text 传 []；"
             "update_sandbox_task 部分修改可省略并继承原交付清单。沙箱实际读取 inputs[].local_path，"
             "不自动获得 shots、bgm_path 或 OUTPUT_PATH；用 artifact_path 交付文件并调用 finish_task 提交回执。"

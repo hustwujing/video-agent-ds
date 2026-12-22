@@ -19,6 +19,7 @@ from shared.script_contract import SUMMARY_SCHEMA
 from shared.script_edits import WRITER_VIDEO_SPECS
 from shared.objects import ObjectStore, public
 from shared.settings import MAX_INPUT_FILES
+from shared.task_contract import SUBMISSION_FIELDS, SUBMISSION_GUIDE
 from shared.vision import recognize
 from shared.workspace import asset_filename, file_info, hydrate_named, metadata, read_state, references, workspace_key
 
@@ -87,9 +88,10 @@ GEN = {**RUN, "phase": PHASE, "shot_ids": IDS}
 INPUT_REFS = {"type": "array", "items": {"type": "object", "properties": {"ref": STRING, "role": STRING},
               "required": ["ref"], "additionalProperties": False}}
 TASK = {"input_mode": {"enum": ["none", "selected"]}, "input_refs": INPUT_REFS,
-        "result_mode": {"enum": ["text", "files"], "description": "text 为正文交付，expected_artifacts 必须显式为 []；files 为文件交付，必须显式列出非空 expected_artifacts。"}, **RUN, "instruction": STRING, "title": STRING, "upload_ids": IDS,
+        "result_mode": {"enum": ["text", "files"], "description": "text 正文，files 文件。"}, **RUN,
+        "instruction": STRING, "title": STRING, "upload_ids": IDS,
         "workspace_paths": IDS, "expected_artifacts": {**IDS, "maxItems": 32,
-            "description": "每次新提交都必须显式提供。text 传 []；files 传 1–32 个最终交付文件名，每个 1–120 字符，不含目录，名称不以点开头且大小写不重复。不得省略文件清单绕过交付验收。"}, "continue_after": BOOLEAN}
+            "description": "必传。text 传 []，files 传 1–32 个最终文件名，每项 1–120 字符，无目录、空白或前导点，忽略大小写去重。"}, "continue_after": BOOLEAN}
 
 
 def schema(name, description, properties, required=()):
@@ -201,7 +203,7 @@ SCHEMAS = [
     schema("video_read", "按 asset_id、workspace_list 返回的 path 或镜头 source 异步读取一个视频。",
            {**RUN, "asset_id": STRING, "path": STRING, "source": STRING,
             "mode": {"enum": ["qc_audit", "understand", "compare"]},"expected_character_count":INTEGER}),
-    schema("run_sandbox_task", "必传 expected_artifacts，text 传 []，files 传最终文件名。仅专用工具不能覆盖的自定义处理。默认回导演，仅结果卡已完整回答且不需验收才 continue_after=false。", TASK, ["title", "instruction", "input_mode", "result_mode", "expected_artifacts"]),
+    schema("run_sandbox_task", SUBMISSION_GUIDE + "text 传 []，files 列文件名。仅限无专用工具的处理。仅结果卡已完整回答且无需验收才 continue_after=false。", TASK, SUBMISSION_FIELDS),
     schema("update_sandbox_task", "按用户要求修改任务。", {"job_id": STRING, "instruction": STRING, "upload_ids": IDS, "workspace_paths": IDS, "input_refs": INPUT_REFS, "result_mode": {"enum": ["text", "files"]}, "expected_artifacts": IDS}, ["job_id", "instruction"]),
     schema("cancel_sandbox_task", "按用户要求取消。cancelling 只表示请求已登记，须等待终态；不保证上游停止或费用退回。", {"job_id": STRING}, ["job_id"]),
     schema("job_status", "查询本对话异步任务的状态。", {"job_id": STRING}, ["job_id"]),

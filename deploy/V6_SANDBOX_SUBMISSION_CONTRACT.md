@@ -37,3 +37,11 @@ PYTHONPATH=.:tests:dsh-worker:edit-worker .venv/bin/python -m unittest \
 [精确 SQL 上下文复审](db-audit/V6_SANDBOX_SUBMISSION_SQL_CONTEXT.json) 绑定 `dsh-worker/tools.py` 的 14 条原 SQL：key、query、parameters、完整函数源码及依赖 hash 均未改变，所有其他 AST 节点不变，原执行计划继续有效。仅更新这 14 行的文件 hash／行号和复审依据；其余 1171 行保持原样，没有声称新执行 EXPLAIN。`tests/check_final_sql_review.py` 校验完整 1185 条审查。
 
 发布负责人统一提交、推送、同步宿主文件；安全检查在途任务后，按现有流程更新三个配置一致的 DSH 实例，使常驻 Harness 与恢复提示重新加载新工具声明。该契约改动本身不需要 DB 迁移、历史数据重写或云沙箱模板发布；本批其他沙箱提示改动由其专项发布说明管理。上线验收仍需后续授权的新真机调用验证，不能重放原失败任务。当前未执行生产写入、付费调用或部署。
+
+## 新建任务完整字段说明
+
+一次剪辑的首个提交漏填 title，入口在外部调用前拒绝，模型更正后交付成片，原过程仍不通过。此前 schema 已包含五个必填字段，提示仅强调交付清单和模式。现在工具声明和总说明、导演运行策略、逐轮恢复与追加提示、素材上下文共用同一份新建字段清单。title 给出简短任务标题，instruction 给出处理目标和验收标准，input_mode、result_mode 和 expected_artifacts 保留原有规则。更新任务仍只要求 job_id 与 instruction。
+
+check_sandbox_submission_contract 在隔离 MySQL 与 Redis 下核验四处说明和工具声明，逐个省略必填字段并断言具体错误。保留原过程采证、失败注入次数和零外部提交检查。线上用独立 RM-VIDEO-EDIT-002 检查真实路径和成片。已发生的缺参失败不得回填为通过。
+
+只更新导演工具说明与输入提示，沙箱任务载荷、Agent 执行及回执校验不变。只增加固定长度提示，现有输入预算、确认、租约、重试次数和准入保持不变，不新增 SQL、队列或外部请求。发布前核对任务和清理，备份环境与文件，确认数据库兼容及 Nginx 检查通过。重启全部 DSH Worker，核对系统策略、配置一致、工具清单与健康状态。回滚须将共享声明与使用方一同恢复，不重放历史任务。
