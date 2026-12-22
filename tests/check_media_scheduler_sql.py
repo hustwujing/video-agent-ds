@@ -3,16 +3,25 @@
 No supplier calls. Blocking is explicit fault injection; queue, leases,
 transactions, cancellation and pool limits use the production implementations.
 """
+import asyncio
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 import importlib.util
 import os
 from pathlib import Path
+import sys
 import threading
 import unittest
+from unittest.mock import patch
 
 import check_generation_domains as domains
 import check_v4_discovery_queue as queues
 from shared import admission, db, media
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'edit-worker'))
+import direct_dispatch
+from direct_loop import DirectLoop
 
 
 class MediaSchedulerSQL(unittest.TestCase):
@@ -35,6 +44,23 @@ class MediaSchedulerSQL(unittest.TestCase):
         self.stop = threading.Event()
         self.release = threading.Event()
         self.pool = ThreadPoolExecutor(max_workers=8)
+        self.direct = self.enterContext(ExitStack())
+        self.controlled = self.direct.enter_context(ThreadPoolExecutor(max_workers=4))
+        self.loops = []
+        self.seen = set()
+        self.invoked = set()
+        self.lock = threading.Lock()
+
+        async def controlled(job, callback):
+            self.assertEqual(job['kind'], 'run_generation')
+            with self.lock:
+                self.assertNotIn(job['id'], self.seen)
+                self.seen.add(job['id'])
+                self.invoked.add(asyncio.get_running_loop())
+            # The controlled worker waits at test barriers and commits real SQL.
+            await asyncio.get_running_loop().run_in_executor(self.controlled, callback, job)
+
+        self.direct.enter_context(patch.object(direct_dispatch, 'execute', controlled))
         self.futures = []
         self.addCleanup(self.close_schedulers)
 
@@ -46,7 +72,18 @@ class MediaSchedulerSQL(unittest.TestCase):
             future.result(timeout=5)
 
     def launch(self, role, execute):
-        self.futures.append(self.pool.submit(self.scheduler.run_category, role, self.stop, execute))
+        def other(job):
+            self.assertNotEqual(job['kind'], 'run_generation')
+            execute(job)
+
+        loop = None
+        if role in ('image_generation', 'generation'):
+            # Two schedulers for the same category model two distinct workers.
+            if not self.loops or any(role in roles for roles, _ in self.loops):
+                self.loops.append((set(), self.direct.enter_context(DirectLoop(execute))))
+            roles, loop = self.loops[-1]
+            roles.add(role)
+        self.futures.append(self.pool.submit(self.scheduler.run_category, role, self.stop, other, loop))
 
     def test_blocked_image_keeps_video_editing_and_discovery_moving(self):
         image_id = self.job('image')
@@ -74,6 +111,8 @@ class MediaSchedulerSQL(unittest.TestCase):
         self.assertNotIn(image_id, completed)
         self.close_schedulers()
         self.assertEqual(completed, expected | {image_id})
+        self.assertEqual(len(self.invoked), 1)
+        self.assertEqual(len(self.seen), 2)
         self.assertTrue(admission.audit())
 
     def test_waiting_original_image_recovers_without_new_admission_slot(self):
@@ -95,6 +134,7 @@ class MediaSchedulerSQL(unittest.TestCase):
         self.close_schedulers()
         self.assertEqual([job['id'] for job in recovered], [jid])
         self.assertNotEqual(recovered[0]['lease'], original['lease'])
+        self.assertEqual(self.seen, {jid})
         self.assertTrue(admission.audit())
 
     def test_two_identical_schedulers_bound_claims_then_release_next_batch(self):
@@ -128,6 +168,8 @@ class MediaSchedulerSQL(unittest.TestCase):
         self.assertTrue(done.wait(timeout=8))
         self.close_schedulers()
         self.assertEqual(peak, 2)
+        self.assertEqual(len(self.invoked), 2)
+        self.assertEqual(self.seen, ids)
         self.assertTrue(admission.audit())
 
     def test_cancelled_queued_image_is_never_executed_by_either_scheduler(self):
@@ -148,6 +190,7 @@ class MediaSchedulerSQL(unittest.TestCase):
         self.assertTrue(done.wait(timeout=5))
         self.close_schedulers()
         self.assertEqual(executed, [next_id])
+        self.assertEqual(self.seen, {next_id})
         self.assertTrue(admission.audit())
 
 

@@ -166,28 +166,47 @@ class BatchSqlChecks(unittest.TestCase):
     def test_hundred_targets_retain_per_intent_query_bound_and_unique_reads(self):
         plan, _ = plans()
         self.bind([replace(plan, target=f't{i:03}') for i in range(100)])
-        e = self.b
-        with tx() as cur:
-            with patch.object(cur, 'execute', wraps=cur.execute) as recorded:
-                start = monotonic()
-                self.assertTrue(prepare(cur, e).fresh)
-                elapsed = monotonic() - start
-            self.assertLessEqual(recorded.call_count, 16)
-            checked = set()
-            for call in recorded.call_args_list:
-                sql = call.args[0]
-                for table in ('media_jobs', 'approvals', 'credit_orders', 'credit_order_items'):
-                    if table not in sql.split():
+        def measure(execution, *, cold):
+            with tx() as cur:
+                with patch.object(cur, 'execute', wraps=cur.execute) as recorded:
+                    start = monotonic()
+                    self.assertTrue(prepare(cur, execution).fresh)
+                    elapsed = monotonic() - start
+                checked = set()
+                regular, initial = [], []
+                for call in recorded.call_args_list:
+                    sql = call.args[0]
+                    if 'GET_LOCK(' in sql:
+                        self.assertEqual(call.args[1][:4], ('media_admission', 'provider') * 2)
+                        self.assertIn(call.args[1][4], (0, 1))
+                        initial.append('GET_LOCK')
                         continue
-                    cur.execute('EXPLAIN ANALYZE ' + sql, call.args[1])
-                    plan_text = cur.fetchone()['EXPLAIN']
-                    self.assertNotIn('Table scan', plan_text)
-                    self.assertNotIn('Sort:', plan_text)
-                    self.assertIn('rows=1 loops=1', plan_text)
-                    checked.add(table)
-            self.assertEqual(len(checked), 4)
-            print(f'100-target scope bytes={len(db.encode(self.batch.scope()).encode())} '
-                  f'intent queries={recorded.call_count} elapsed_ms={elapsed * 1000:.2f}')
+                    if sql.startswith('INSERT INTO media_admission(resource)'):
+                        self.assertEqual(call.args[1], ('provider',))
+                        initial.append('INSERT')
+                        continue
+                    regular.append(sql)
+                    for table in ('media_jobs', 'approvals', 'credit_orders', 'credit_order_items', 'media_admission'):
+                        if table not in sql.split():
+                            continue
+                        cur.execute('EXPLAIN ANALYZE ' + sql, call.args[1])
+                        plan_text = cur.fetchone()['EXPLAIN']
+                        self.assertNotIn('Table scan', plan_text)
+                        self.assertNotIn('Sort:', plan_text)
+                        self.assertIn('rows=1 loops=1', plan_text)
+                        checked.add(table)
+                self.assertEqual(len(checked), 5)
+                self.assertEqual(initial, ['GET_LOCK', 'INSERT'] if cold else [])
+                self.assertLessEqual(len(regular), 16)
+                print(f'100-target scope bytes={len(db.encode(self.batch.scope()).encode())} '
+                      f'intent queries={recorded.call_count} initial={initial} elapsed_ms={elapsed * 1000:.2f}')
+                return regular
+
+        # The isolated schema starts empty. Commit the first intent before
+        # measuring a second item under the existing admission row.
+        cold = measure(self.a, cold=True)
+        self.assertEqual(measure(self.b, cold=False), cold)
+        e = self.b
         with patch.dict('os.environ', XIAOBAI_GENERATION_SCOPE_TARGET_LIMIT='1',
                         XIAOBAI_GENERATION_SCOPE_MAX_BYTES='4096'), tx() as cur:
             self.assertFalse(prepare(cur, e).fresh)

@@ -60,7 +60,8 @@
 | --- | --- |
 | 业务锁及审批 | uk_conversation_id、uk_media_id、uk_approval_id 各 1 行。审批按存储上限校验。等待行锁后重新读取库时钟。 |
 | 请求、绑定和回执 | uk_provider_request 和 uk_direct_target 点查，冲突检查按 job 前缀取首行。各插 1 行，更新走原主键。uk_direct_remote、uk_direct_attempt、uk_direct_credit_item 阻止身份复用。 |
-| 新发预算 | [准入互斥与四项有界索引检查](../../shared/provider_capacity.py)共 2 条 SQL。新发最多 16 条，恢复最多 11 条（含接管时按 pk_id 和原状态更新 1 行），回执最多 6 条，不含宿主回调。 |
+| 新发预算 | [准入互斥与四项有界索引检查](../../shared/provider_capacity.py)在 provider 行有效时共 2 条 SQL。[100 项图片实测](direct-batch.md)单项新发共 16 条。首次缺行时另加一次有界 GET_LOCK 和一次 INSERT 共 18 条。原准入行已归档时只另加一次恢复 UPDATE。带视频审核键的新发另按 ix_direct_policy_refusal 查 1 条。这两类增量按代码核算。 |
+| 恢复与回执 | 原单恢复不再占新发名额，最多 11 条（含接管时按 pk_id 和原状态更新 1 行）。原单回执读任务、尝试和绑定，按需更新远端身份、状态或占位期限、诊断及结果引用。视频审核拒绝另写 1 次 policy_refusal。均不含宿主回调。 |
 | 待核查与确认 | 原绑定插入增加 uk_direct_trace 唯一约束及 ix_direct_pending_cost 二级索引。按 account_scope、cost_pending 等值和 id 范围顺序取数，单页 1 条 SQL，最多返回 100 条并回表取固定字段。确认最多 7 条 SQL，含成本账本复核原请求、最新版本、凭据及插入，最后按绑定主键和原身份更新 1 行。 |
 | 交付与过期 | uk_credit_owner、uk_credit_order、uk_credit_target 点查。结算前验证绑定，账本再复核余额与决策，最多 21 条。独立过期复核 8 条加单项账本事务。 |
 | 订单只读 | 用户每项 6 条 SQL，内部核查有原请求时 7 条。沿用 uk_direct_target 点读绑定，仅增取 result_ref 是否非空的布尔值。冻结中只在锁定后读一次库时钟。交易走 uk_credit_operation 的 part=0，最新成本按 uk_cost_attempt 的版本逆序取 1 行。无跨表 JOIN、分页全量扫描或 Redis 回源。 |

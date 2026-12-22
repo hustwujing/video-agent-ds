@@ -1,6 +1,7 @@
 """Real API, director lease, queue, and ledger in an isolated disposable database."""
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+import os
 from pathlib import Path
 from threading import Barrier
 from unittest.mock import patch
@@ -37,6 +38,11 @@ class Admission(unittest.TestCase):
     close_database = fixtures.ProviderDeletion.close_database
 
     def setUp(self):
+        # Imported by several suites. Preserve a parent-owned cache when supplied.
+        if not getattr(self, 'redis_url', None):
+            from tests.run_pagination_check import owned_redis
+            self.enterContext(owned_redis())
+            self.redis_url = os.environ['XIAOBAI_REDIS_URL']
         fixtures.ProviderDeletion.setUp(self)
         with db.connect(autocommit=True) as connection, connection.cursor() as cur:
             cur.execute("SELECT DATABASE() AS db")
@@ -227,16 +233,19 @@ class Admission(unittest.TestCase):
 
     def test_batch_queries_bounded(self):
         def measure(action):
-            calls = []
+            calls = 0
             execute = DictCursor.execute
             def count(cur, sql, *args, **kwargs):
-                if 'JSON_STORAGE_SIZE' in sql.upper():
-                    self.assertNotRegex(sql.upper(), r'\bJOIN\b')
-                calls.append(sql)
+                nonlocal calls
+                # executemany sends a bytearray. Observe it without changing the wire statement.
+                text = sql if isinstance(sql, str) else bytes(sql).decode('utf-8')
+                if 'JSON_STORAGE_SIZE' in text.upper():
+                    self.assertNotRegex(text.upper(), r'\bJOIN\b')
+                calls += 1
                 return execute(cur, sql, *args, **kwargs)
             with patch.object(DictCursor, 'execute', count):
                 action()
-            return len(calls)
+            return calls
         def cancel():
             with db.tx() as cur:
                 media.cancel(cur,self.cid,jid)

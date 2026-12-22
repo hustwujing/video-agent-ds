@@ -1,11 +1,12 @@
 """Actual director tools, compiler processes, owned SQL/object storage; no cloud calls."""
 import json
+import os
 import unittest
 from unittest.mock import patch
 
 import check_real_machine_expansion as lab
 import check_post_audio_tools as fixture
-from shared import db, generation_scope, library_paths
+from shared import db, direct_channel, generation_scope, library_paths
 from shared.errors import OperationError
 from tools import BY_NAME, validate
 from v6_research_hooks import research_evidence
@@ -13,6 +14,50 @@ from shared.workspace import read_state
 
 
 class SourcePlanTools(lab.RealMySQL):
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        with db.connect(autocommit=True) as connection, connection.cursor() as cur:
+            for sql in (lab.ROOT / 'shared/credit_schema.sql').read_text().split(';'):
+                if sql.strip():
+                    cur.execute(sql)
+
+    def direct_video(self):
+        # Only these cases use a synthetic sale. Other suites borrow init/setUp.
+        from test_direct_offers import make_offers
+        self.enterContext(patch.dict(os.environ, XIAOBAI_IMAGE_MODEL='seedream-5.0-pro',
+            XIAOBAI_IMAGE_ALLOWED_MODELS='seedream-5.0-pro', XIAOBAI_VIDEO_MODEL='paiwo-v7',
+            XIAOBAI_VIDEO_ALLOWED_MODELS='paiwo-v7'))
+        self.enterContext(patch.object(direct_channel, 'current', return_value=make_offers('ark-image', 'pixverse-v7')))
+
+    def no_order(self, rid, *, no_card=True):
+        with db.tx() as cur:
+            if no_card:
+                cur.execute('SELECT id FROM approvals WHERE conversation_id=%s AND run_id=%s LIMIT 1', (self.cid, rid))
+                self.assertIsNone(cur.fetchone())
+            for query, identity in (
+                ('SELECT id FROM media_jobs WHERE conversation_id=%s LIMIT 1', self.cid),
+                ('SELECT pk_id FROM provider_attempts WHERE conversation_id=%s LIMIT 1', self.cid),
+                ('SELECT id FROM credit_orders WHERE owner_id=%s LIMIT 1', self.uid),
+                ('SELECT id FROM credit_order_items WHERE owner_id=%s LIMIT 1', self.uid),
+                ('SELECT id FROM credit_transactions WHERE owner_id=%s LIMIT 1', self.uid),
+            ):
+                cur.execute(query, (identity,))
+                self.assertIsNone(cur.fetchone())
+
+    def silent(self, duration, **options):
+        result = self.tool('silent-' + db.ident()).call('plan_init', {
+            'blueprint': 'free_create', 'topic': '原创教室', 'resolution': '480p',
+            'aspect_ratio': '16:9', 'enable_audio': False,
+            'script_shots': [dict(prompt='窗前的老师抬头。', duration_sec=duration, dialogue='',
+                                  dialogue_mode='none', enable_audio=False, **options)]})
+        return result.get('run_id') or result['view']['run_id']
+
+    def confirm(self, rid):
+        with db.tx() as cur:
+            cur.execute('UPDATE creative_plans SET confirmed_hash=content_hash WHERE conversation_id=%s AND run_id=%s',
+                        (self.cid, rid))
+
     def setUp(self):
         fixture.PostAudioTools.setUp(self)
         from core.loader import load_adapter_policy
@@ -106,23 +151,14 @@ class SourcePlanTools(lab.RealMySQL):
     @research_evidence({'tools.plan_init': 1, 'tools.run_get': 3, 'tools.request_approval': 1, 'tools.plan_patch': 1})
     def test_missing_source_is_rejected_before_paid_card_and_visible_in_read_view(self):
         with library_paths.bound(self.folder / 'templates'):
-            rid = self.init(requires_source_video=True)
+            self.direct_video()
+            rid = self.silent(3, requires_source_video=True)
+            self.confirm(rid)
             view = self.tool('view').call('run_get', {'run_id': rid})
             self.assertEqual(view['summary']['missing_reference_video_shot_ids'], ['shot_01'])
-            with self.assertRaises(OperationError) as caught:
+            with self.assertRaisesRegex(ValueError, '当前路线无法使用这组参考素材或接续关系'):
                 self.tool('approval').call('request_approval', {'run_id': rid, 'phase': 'smoke', 'shot_ids': ['shot_01'], 'summary': '仅试拍'})
-            failure = caught.exception.failure
-            self.assertEqual(failure.code, 'generation_quote_failed')
-            self.assertEqual(failure.phase, 'generation_quote')
-            self.assertEqual(failure.side_effect_state, 'none')
-            self.assertFalse(failure.retryable)
-            self.assertEqual(failure.message, '无法报价：缺少必需参考素材（失败 1 项，阻塞 0 项）')
-            self.assertEqual(failure.guidance, '核对原依赖与当前方案后重新报价；尚未提交生成')
-            with db.tx() as cur:
-                cur.execute('SELECT id FROM approvals WHERE conversation_id=%s LIMIT 1', (self.cid,))
-                self.assertIsNone(cur.fetchone())
-                cur.execute('SELECT id FROM media_jobs WHERE conversation_id=%s LIMIT 1', (self.cid,))
-                self.assertIsNone(cur.fetchone())
+            self.no_order(rid)
             rejected_view = self.tool('view-rejected').call('run_get', {'run_id': rid})
             self.assertEqual(rejected_view['summary']['missing_reference_video_shot_ids'], ['shot_01'])
             self.tool('edit').call('plan_patch', {'run_id': rid, 'stage': 'shot_refs',
@@ -132,6 +168,7 @@ class SourcePlanTools(lab.RealMySQL):
     @research_evidence({'tools.plan_init': 2, 'tools.plan_patch': 2, 'tools.run_get': 2, 'tools.request_approval': 2})
     def test_native_audio_and_subtitle_edits_invalidate_exact_sql_paid_scope(self):
         with library_paths.bound(self.folder / 'templates'):
+            self.direct_video()
             rid = self.init(native_bgm=False, native_subtitles=False)
             with db.tx() as cur:
                 original = generation_scope.read(cur, self.cid, rid)
@@ -153,12 +190,11 @@ class SourcePlanTools(lab.RealMySQL):
             self.assertTrue(view['video_shots'][0]['native_subtitles'])
             music = self.init(dialogue='', dialogue_mode='none', enable_audio=True, native_bgm=True,
                               voice_direction='无对白，风铃与柔和弦乐。')
-            with db.tx() as cur:
-                cur.execute('UPDATE creative_plans SET confirmed_hash=content_hash WHERE conversation_id=%s AND run_id=%s',
-                            (self.cid, music))
-            card = self.tool('music-approval').call('request_approval', {'run_id': music, 'phase': 'smoke',
-                'shot_ids': ['shot_01'], 'summary': '仅环境音与弦乐，无对白'})
-            self.assertEqual(card['quote']['domain'], 'video')
+            self.confirm(music)
+            with self.assertRaisesRegex(ValueError, '不支持指定对白、配音或原生配乐'):
+                self.tool('music-approval').call('request_approval', {'run_id': music, 'phase': 'smoke',
+                    'shot_ids': ['shot_01'], 'summary': '仅环境音与弦乐，无对白'})
+            self.no_order(music)
             music_view = self.tool('music-view').call('run_get', {'run_id': music})
             self.assertTrue(music_view['video_shots'][0]['adapter_routes']['primary']['params']['sound'])
             self.tool('music-spoken').call('plan_patch', {'run_id': music, 'stage': 'shot_refs',
@@ -166,6 +202,7 @@ class SourcePlanTools(lab.RealMySQL):
             with self.assertRaisesRegex(ValueError, '台词'):
                 self.tool('missing-dialogue').call('request_approval', {'run_id': music, 'phase': 'smoke',
                     'shot_ids': ['shot_01'], 'summary': '对白未填写，必须拒绝'})
+            self.no_order(music)
 
     @research_evidence({'tools.plan_init': 1})
     def test_declared_options_reject_string_boolean_without_publishing_workspace(self):
@@ -181,36 +218,58 @@ class SourcePlanTools(lab.RealMySQL):
             self.assertIn('native_bgm', str(caught.exception))
             self.assertEqual(before, self.workspace())
 
-    @research_evidence({'tools.plan_init': 1, 'tools.run_get': 1, 'tools.request_approval': 1, 'tools.plan_patch': 2})
+    @research_evidence({'tools.plan_init': 1, 'tools.run_get': 2, 'tools.request_approval': 2, 'tools.plan_patch': 4})
     def test_45_second_quote_and_exact_authorization_follow_compiled_duration(self):
         with library_paths.bound(self.folder / 'templates'):
-            rid=self.init(duration_sec=45,dialogue='',dialogue_mode='none',enable_audio=False)
-            view=self.tool('long-view').call('run_get',{'run_id':rid})
-            shot=view['video_shots'][0]
-            self.assertEqual(shot['duration_sec'],45)
-            self.assertEqual(shot['adapter_routes']['primary']['params']['duration'],45)
-            with db.tx() as cur:
-                cur.execute('UPDATE creative_plans SET confirmed_hash=content_hash WHERE conversation_id=%s AND run_id=%s',
-                            (self.cid,rid))
-            card=self.tool('long-approval').call('request_approval',{'run_id':rid,'phase':'smoke',
-                'shot_ids':['shot_01'],'summary':'确认45秒连续镜头'})
-            item=card['quote']['items'][0]
-            self.assertEqual(item['seconds'],45)
-            self.assertEqual(item['credits'],round(45*view['budget']['rate_per_video_sec']))
-            before=self.workspace()
+            self.direct_video()
+            rid = self.silent(45)
+            selection = dict(run_id=rid, phase='smoke', shot_ids=['shot_01'])
+
+            def duration(seconds):
+                view = self.tool('view-' + str(seconds)).call('run_get', {'run_id': rid})
+                shot = view['video_shots'][0]
+                self.assertEqual(shot['duration_sec'], seconds)
+                self.assertEqual(shot['adapter_routes']['primary']['params']['duration'], seconds)
+
+            def edit(seconds):
+                self.tool('edit-' + str(seconds)).call('plan_patch', {'run_id': rid, 'stage': 'shot_refs',
+                    'payload': {'shot_id': 'shot_01', 'duration_sec': seconds}})
+
+            duration(45)
+            self.confirm(rid)
+            with self.assertRaisesRegex(ValueError, '时长（秒）尚无匹配的实测记录'):
+                self.tool('long-approval').call('request_approval', dict(selection, summary='确认45秒连续镜头'))
+            self.no_order(rid)
+            before = self.workspace()
             with self.assertRaises(OperationError):
-                self.tool('too-long').call('plan_patch',{'run_id':rid,'stage':'shot_refs',
-                    'payload':{'shot_id':'shot_01','duration_sec':61}})
-            self.assertEqual(self.workspace(),before)
-            self.tool('long-edit').call('plan_patch',{'run_id':rid,'stage':'shot_refs',
-                'payload':{'shot_id':'shot_01','duration_sec':44}})
+                edit(61)
+            self.assertEqual(self.workspace(), before)
+            edit(44)
+            edit(3)
+            duration(3)
+            self.confirm(rid)
+            card = self.tool('verified-approval').call('request_approval', dict(selection, summary='确认3秒连续镜头'))
+            quote = card['quote']
+            self.assertEqual((quote['domain'], quote['model'], quote['estimated_credits']), ('video', 'paiwo-v7', '3.0000'))
+            item, = quote['items']
+            self.assertEqual((item['id'], item['duration_sec'], item['credits']), ('shot_01', 3, '3.0000'))
+            self.assertEqual((item['aspect_ratio'], item['resolution'], item['enable_audio']), ('16:9', '480p', False))
             with db.tx() as cur:
-                cur.execute('SELECT status,scope FROM approvals WHERE id=%s',(card['approval_id'],))
-                approval=cur.fetchone()
-                self.assertEqual(approval['status'],'invalidated')
-                self.assertFalse(generation_scope.matches(generation_scope.read(cur,self.cid,rid),db.decode(approval['scope'])))
-                cur.execute('SELECT pk_id FROM provider_attempts WHERE conversation_id=%s LIMIT 1',(self.cid,))
-                self.assertIsNone(cur.fetchone())
+                cur.execute('SELECT status,scope FROM approvals WHERE id=%s', (card['approval_id'],))
+                approval = cur.fetchone()
+                self.assertEqual(approval['status'], 'pending')
+                scope = db.decode(approval['scope'])
+                self.assertEqual(scope['shot_ids'], ['shot_01'])
+                self.assertEqual(scope['direct_batch']['units'], '30000')
+                self.assertTrue(generation_scope.matches(generation_scope.read(cur, self.cid, rid), scope))
+            edit(4)
+            with db.tx() as cur:
+                cur.execute('SELECT status,scope FROM approvals WHERE id=%s', (card['approval_id'],))
+                approval = cur.fetchone()
+                self.assertEqual(approval['status'], 'invalidated')
+                self.assertEqual(db.decode(approval['scope']), scope)
+                self.assertFalse(generation_scope.matches(generation_scope.read(cur, self.cid, rid), scope))
+            self.no_order(rid, no_card=False)
 
 
 if __name__ == '__main__':unittest.main(verbosity=2)

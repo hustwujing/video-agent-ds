@@ -22843,16 +22843,15 @@
         ],
         "expected_errors": [
           {
-            "code": "generation_quote_failed",
-            "phase": "generation_quote",
+            "code": "invalid_input",
+            "phase": "input_validation",
             "injection_point": "test_missing_source_is_rejected_before_paid_card_and_visible_in_read_view",
             "min_count": 2,
             "max_count": 2,
             "expected_data_by_event": {
-              "generation.quote_rejected": {
-                "result_count": 1,
-                "failed_count": 1,
-                "blocked_count": 0
+              "tool.correction.allowed": {
+                "failed_attempt": 1,
+                "retry_limit": 5
               },
               "tool.end": {
                 "result_count": 0
@@ -22906,8 +22905,8 @@
             "code": "invalid_input",
             "phase": "input_validation",
             "injection_point": "test_native_audio_and_subtitle_edits_invalidate_exact_sql_paid_scope",
-            "min_count": 2,
-            "max_count": 2,
+            "min_count": 4,
+            "max_count": 4,
             "expected_data_by_event": {
               "tool.correction.allowed": {
                 "failed_attempt": 1,
@@ -41180,8 +41179,8 @@
             "code": "invalid_input",
             "phase": "input_validation",
             "injection_point": "test_45_second_quote_and_exact_authorization_follow_compiled_duration",
-            "min_count": 2,
-            "max_count": 2,
+            "min_count": 4,
+            "max_count": 4,
             "expected_data_by_event": {
               "tool.correction.allowed": {
                 "failed_attempt": 1,

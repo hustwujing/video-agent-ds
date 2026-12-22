@@ -667,9 +667,10 @@ EXPECTED_ERRORS[selector] = [{'code':'TASK_CONTENT_POLICY','phase':'reconciliati
 for selector,count,cli_exit in (
     ('test_plan_init_clears_writer_focus_only_after_successful_publication',1,False),
     ('test_resolution_rejection_precedes_io_and_allows_only_corrected_parameters',11,False),
-    ('test_45_second_quote_and_exact_authorization_follow_compiled_duration',1,True),
+    ('test_45_second_quote_and_exact_authorization_follow_compiled_duration',2,True),
     ('test_declared_options_reject_string_boolean_without_publishing_workspace',1,True),
-    ('test_native_audio_and_subtitle_edits_invalidate_exact_sql_paid_scope',1,False),
+    ('test_native_audio_and_subtitle_edits_invalidate_exact_sql_paid_scope',2,False),
+    ('test_missing_source_is_rejected_before_paid_card_and_visible_in_read_view',1,False),
 ):
     EXPECTED_ERRORS[selector] = [
         {'code':'invalid_input','phase':'input_validation','injection_point':selector,
@@ -683,12 +684,6 @@ EXPECTED_ERRORS[selector].append({
     'code':'tool_same_input_rejected','phase':'input_validation','injection_point':selector,
     'min_count':20,'max_count':20,'expected_data_by_event':{
         'tool.correction.blocked':{'retry_limit':0},'tool.end':{'result_count':0}}})
-
-selector = 'test_missing_source_is_rejected_before_paid_card_and_visible_in_read_view'
-EXPECTED_ERRORS[selector] = [{
-    'code':'generation_quote_failed','phase':'generation_quote','injection_point':selector,
-    'min_count':2,'max_count':2,'expected_data_by_event':{
-        'generation.quote_rejected':{'result_count':1,'failed_count':1,'blocked_count':0},'tool.end':{'result_count':0}}}]
 
 for selector,code,phase,count,data in (
     ('test_memory_changes_cannot_bypass_original_request_deduplication','director_model_duplicate','admission',
