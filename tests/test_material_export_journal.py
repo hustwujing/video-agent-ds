@@ -150,9 +150,62 @@ class ExportJournal(unittest.TestCase):
                     with self.assertRaisesRegex(AssertionError, reason) as caught:
                         verify_public_archive(url, remote)
                     self.assertNotIn('private', str(caught.exception))
+                    note, = caught.exception.__notes__
+                    self.assertNotIn('private', note)
+                    metrics = json.loads(note)
+                    self.assertEqual(metrics['phase'], 'headers' if status == 206 else 'verify')
+                    self.assertEqual(metrics['status'], status)
+                    self.assertEqual(metrics['declared_bytes'], max(4, len(payload)))
+                    self.assertEqual(metrics['received_bytes'], 0 if status == 206 else min(5, len(payload)))
+                    if status == 200:
+                        self.assertLessEqual(metrics['headers_ms'], metrics['first_block_ms'])
+                        self.assertLessEqual(metrics['last_block_ms'], metrics['elapsed_ms'])
+                    else:
+                        self.assertIsNone(metrics['first_block_ms'])
                 status, payload = 200, b'good'
                 self.assertEqual(verify_public_archive(url, remote), 4)
                 self.assertEqual(seen, [None] * 5)
+            finally:
+                server.shutdown()
+                thread.join(2)
+
+    def test_public_archive_diagnostics_keep_http_and_stream_failures(self):
+        import http.client
+        import urllib.error
+        from run_real_material_exports import verify_public_archive
+
+        seen = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_GET(self):
+                seen.append(self.headers.get('Cookie'))
+                self.send_response(status)
+                self.send_header('Transfer-Encoding', 'chunked')
+                self.send_header('X-Private', 'private')
+                self.end_headers()
+                if status == 200:
+                    self.wfile.write(b'4\r\na')  # EOF inside a chunk.
+
+        with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+            thread = Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                url = f'http://127.0.0.1:{server.server_port}/?secret=private'
+                for status, phase, kind in ((403, 'headers', urllib.error.HTTPError),
+                                            (200, 'body', http.client.IncompleteRead)):
+                    with self.assertRaises(kind) as caught:
+                        verify_public_archive(url, {'size': 4, 'sha256': '0' * 64})
+                    if status == 403:
+                        caught.exception.close()
+                    note, = caught.exception.__notes__
+                    self.assertNotIn('private', note)
+                    metrics = json.loads(note)
+                    self.assertEqual((metrics['phase'], metrics['status']), (phase, status))
+                    self.assertIsNone(metrics['declared_bytes'])
+                self.assertEqual(seen, [None, None])
             finally:
                 server.shutdown()
                 thread.join(2)

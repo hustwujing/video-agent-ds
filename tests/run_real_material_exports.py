@@ -53,15 +53,40 @@ def verify_public_archive(url, remote):
         raise ValueError('BOSS full GET: invalid archive size before download')
     digest = hashlib.sha256()
     count = 0
-    with http_deadline(1800), urllib.request.urlopen(url, timeout=60) as response:
-        if response.status != 200:
-            raise AssertionError(f'BOSS full GET: unexpected HTTP {response.status}')
-        while block := response.read(min(1024**2, expected - count + 1)):
-            count += len(block)
-            if count > expected:
-                break  # One overflow sentinel, no unbounded reads.
-            digest.update(block)
-    verify_bytes('BOSS full GET', remote, count, digest.hexdigest())
+    started = time.monotonic()
+    phase, status, declared = 'headers', None, None
+    headers_ms = first_block_ms = last_block_ms = None
+    try:
+        with http_deadline(1800), urllib.request.urlopen(url, timeout=60) as response:
+            headers_ms = int((time.monotonic() - started) * 1000)
+            status = response.status
+            length = response.headers.get('Content-Length')
+            if length and len(length) <= 20 and length.isascii() and length.isdigit():
+                declared = int(length)
+            if status != 200:
+                raise AssertionError(f'BOSS full GET: unexpected HTTP {status}')
+            phase = 'body'
+            while block := response.read(min(1024**2, expected - count + 1)):
+                last_block_ms = int((time.monotonic() - started) * 1000)
+                if first_block_ms is None:
+                    first_block_ms = last_block_ms
+                count += len(block)
+                if count > expected:
+                    break  # One overflow sentinel, no unbounded reads.
+                digest.update(block)
+        phase = 'verify'
+        verify_bytes('BOSS full GET', remote, count, digest.hexdigest())
+    except Exception as error:
+        elapsed_ms = int((time.monotonic() - started) * 1000)
+        if isinstance(error, urllib.error.HTTPError):
+            status = error.code
+        error.add_note(json.dumps({
+            'stage': 'public_archive_get', 'phase': phase, 'status': status,
+            'declared_bytes': declared, 'expected_bytes': expected, 'received_bytes': count,
+            'headers_ms': headers_ms, 'first_block_ms': first_block_ms, 'last_block_ms': last_block_ms,
+            'elapsed_ms': elapsed_ms, 'average_bytes_per_second': count * 1000 // max(1, elapsed_ms),
+        }, sort_keys=True))
+        raise
     return count
 
 
