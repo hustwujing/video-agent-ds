@@ -197,3 +197,7 @@ runner.read_events 分流读取 activity（工具活动）、issue（脚本诊�
 - [分层回归](../tests/test_direct_media_errors.py)与[原件复核](../tests/check_media_probe_evidence.py)已经覆盖受控记录序列化、恢复、Agent、日志及用户投影。持久化接线、实际工具权限、跨服务传播和前端全链路属于直连启用前的验收项。
 - 现有 CLI 的执行器恢复回执仍供内部诊断。用户终态经 media_failure 重新构造，进度仅取固定中文原因。禁止直接公开 generation_error 或 CLI 的 stderr。新版本不修改历史已落库的文本。
 - 旧链路提交异常与确认失败时，按[原请求诊断规则](standards/05-external-effects.md#原生成请求的诊断回执)保留受控原因。对账、Worker 轮询、导演任务输入与日志使用原码。任务终态、媒体接续、API 历史和 SSE 经[服务端投影](../shared/generation_public.py)去除供应商记录及嵌套诊断。旧数据按读取时的安全规则返回，历史自由对话不改写。带私有记录的失败和取消接续由服务端组装摘要及授权附件链接。
+
+### 内部成本核查
+
+provider_cost_conflict 表示原请求、账户、凭证、金额或可冲正余额不一致。中止本次成本事务，保留原证据核对，不触发媒体重试，不修改用户余额、交付或供应商执行状态。对外仅展示已提交的用户业务事实。内部记录排查编号、原请求关联及受控错误，禁止直接发送账单正文和凭证。

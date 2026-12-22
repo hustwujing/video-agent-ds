@@ -13,7 +13,9 @@ import pymysql
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from shared import credit_ledger as ledger
+from shared import credit_ledger as ledger, provider_costs as costs
+from shared.errors import OperationError
+from decimal import Decimal
 from shared.credit_pricing import CreditPolicy
 from shared.credit_settlement import DeliveryState, ProviderState
 
@@ -177,6 +179,84 @@ class LedgerTests(unittest.TestCase):
             self.assertEqual((balance['available_units'], balance['frozen_units']), (960000, 0))
             self.assertEqual([row['kind'] for row in ledger.history(cur, OWNER)['items']],
                              ['release', 'settle', 'freeze', 'grant'])
+
+    def test_late_provider_charge_and_reversal_never_reopen_delivery(self):
+        job = OWNER
+        request = 'original'
+        scope = 'provider.one'
+        def post(cur, kind='charge', amount='2', evidence='invoice.1', **changes):
+            args = dict(account_scope=scope, evidence=evidence, unit='CNY', kind=kind, amount=amount)
+            return costs.record(cur, job, request, **(args | changes))
+
+        def read(cur):
+            return costs.inspect_cost(cur, job, request)
+
+        with tx() as cur:
+            self.grant(cur)
+            ledger.freeze(cur, OWNER, 'order', approval_id=job, job_id=job, quote_digest='a'*64,
+                          items=[ledger.Item('shot', 'video', POLICY, 5, 0, 120)])
+            cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,state) "
+                        "VALUES(%s,%s,'video','shot','unknown')", (job, request))
+            cur.execute("UPDATE credit_order_items SET deadline_us=1 WHERE owner_id=%s AND state='frozen'", (OWNER,))
+            result = ledger.resolve(cur, OWNER, 'expire', order_key='order', job_id=job, target='shot',
+                                    provider=ProviderState.UNKNOWN, evidence='deadline')
+            self.assertEqual(result.reason, 'expired')
+            self.assertEqual(read(cur)['state'], 'unknown')
+            self.assertTrue(post(cur, 'estimate', '1.98', 'estimate.1'))
+            self.assertIsNone(read(cur)['net'])
+        with tx() as cur:
+            cur.execute("UPDATE provider_attempts SET state='completed' WHERE job_id=%s AND request_key=%s",
+                        (job, request))
+            late = ledger.resolve(cur, OWNER, 'late', order_key='order', job_id=job, target='shot',
+                                  provider=ProviderState.COMPLETED, delivery=DeliveryState.PUBLISHING,
+                                  quantity=5, evidence='late')
+            self.assertFalse(late.can_publish)
+            self.assertEqual(read(cur)['state'], 'estimated')
+        with self.assertRaises(RuntimeError), tx() as cur:
+            self.assertTrue(post(cur))
+            raise RuntimeError('lost transaction')
+        self.assertCountEqual(race([post, post]), [True, False])
+        with tx() as cur:
+            self.assertEqual(read(cur)['net'], Decimal('2'))
+            self.assertTrue(post(cur, 'reverse', '0.5', 'offset.1'))
+            self.assertEqual(read(cur)['net'], Decimal('1.50'))
+            self.assertEqual(read(cur)['state'], 'partially_reversed')
+        for fields in (dict(amount='2.01'), dict(kind='reverse', amount='1.51', evidence='over'),
+                       dict(unit='USD', evidence='other'), dict(evidence='duplicate'),
+                       dict(account_scope='elsewhere', evidence='offset.2', kind='reverse', amount='1')):
+            with self.assertRaises(OperationError), tx() as cur:
+                post(cur, **fields)
+        with tx() as cur:
+            self.assertTrue(post(cur, 'reverse', '1.5', 'offset.2'))
+            self.assertFalse(post(cur, amount='2.000000'))
+            self.assertEqual(read(cur)['state'], 'reversed')
+            self.assertEqual(read(cur)['net'], 0)
+            self.assertEqual(read(cur)['revision'], 4)
+            self.assertEqual(ledger.balance(cur, OWNER)['available_units'], 1_000_000)
+            self.assertEqual([row['kind'] for row in ledger.history(cur, OWNER)['items']],
+                             ['release', 'freeze', 'grant'])
+            cur.execute("EXPLAIN SELECT revision FROM provider_cost_events WHERE attempt_id=1 "
+                        "ORDER BY revision DESC LIMIT 1")
+            self.assertEqual(cur.fetchone()['key'], 'uk_cost_attempt')
+
+    def test_confirmed_zero_and_evidence_scope(self):
+        with tx() as cur:
+            self.grant(cur)
+            for req in ('first', 'second'):
+                cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,state) "
+                            "VALUES(%s,%s,'image','a','failed')", (OWNER, req))
+        args = dict(account_scope='separate', evidence='bill.zero', unit='CNY', kind='charge', amount='0')
+        with tx() as cur:
+            self.assertTrue(costs.record(cur, OWNER, 'first', **args))
+            self.assertEqual(costs.inspect_cost(cur, OWNER, 'first')['state'], 'confirmed')
+        for req in ('second', 'FIRST', 'unknown'):
+            with self.assertRaises(OperationError), tx() as cur:
+                costs.record(cur, OWNER, req, **args)
+        for amount in (0.5, '-1', '1.0000001', '1e0'):
+            with self.assertRaises(ValueError), tx() as cur:
+                costs.record(cur, OWNER, 'first', **(args | dict(amount=amount)))
+        with tx() as cur:
+            self.assertIsNone(costs.inspect_cost(cur, OWNER, 'second')['net'])
 
     def test_concurrent_grant_and_freeze(self):
         grants = race([self.grant] * 5)
@@ -468,6 +548,8 @@ if __name__ == '__main__':
             with tx() as fixture:
                 schema = (ROOT / 'shared/schema.sql').read_text()
                 fixture.execute(next(sql for sql in schema.split(';') if 'CREATE TABLE IF NOT EXISTS accounts (' in sql))
+                fixture.execute(next(sql for sql in schema.split(';') if 'CREATE TABLE IF NOT EXISTS provider_attempts (' in sql))
+                fixture.execute((ROOT / 'shared/provider_cost_schema.sql').read_text())
                 for sql in (ROOT / 'shared/credit_schema.sql').read_text().split(';'):
                     if sql.strip():
                         fixture.execute(sql)
