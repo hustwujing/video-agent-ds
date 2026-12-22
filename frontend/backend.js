@@ -565,7 +565,7 @@ function transferAttachment(url, file, progress, signal) {
 
 async function request(url, options) {
   try {
-    return await fetch(url, options);
+    return await fetch(url, {credentials: "same-origin", mode: "same-origin", redirect: "error", ...options});
   } catch (error) {
     if (error.name === "TimeoutError" || error.name === "AbortError") throw error;
     throw new Error(navigator.onLine === false ? "当前设备已离线，请联网后重试" : "无法连接服务，请检查网络后重试");
@@ -607,24 +607,34 @@ async function responseError(res, {redirectUnauthorized = true} = {}) {
       retryAfter: Math.max(5, Math.min(300, Number(res.headers.get("Retry-After")) || 30))});
 }
 
+function downloadFromPlatform(path) {
+  const url = new URL(path, location.href);
+  if (url.origin !== location.origin || url.username || url.password ||
+      !url.pathname.startsWith(new URL("./api/", location.href).pathname)) {
+    throw new Error("下载地址无效，请刷新后重试");
+  }
+  const download = document.createElement("a");
+  download.href = url.href;
+  download.target = "_blank";
+  download.rel = "noopener noreferrer";
+  download.referrerPolicy = "no-referrer";
+  document.body.append(download);
+  download.click();
+  download.remove();
+}
+
 async function startFileDownload(link) {
   if (link.getAttribute("aria-busy") === "true") return;
   link.setAttribute("aria-busy", "true");
   try {
-    const res = await request(link.href, {method: "HEAD", cache: "no-store", signal: AbortSignal.timeout(S.browser.request_timeout_ms)});
-    if (!res.ok) {
-      if (res.status === 401) throw await responseError(res);
-      const detail = await request(link.href, {headers: {Range: "bytes=0-0"}, cache: "no-store",
-                                              signal: AbortSignal.timeout(S.browser.request_timeout_ms)});
-      if (!detail.ok) throw await responseError(detail);
-      await detail.body?.cancel();
-    }
-    const download = document.createElement("a");
-    download.href = link.href;
-    download.download = "";
-    document.body.append(download);
-    download.click();
-    download.remove();
+    const endpoint = fileEndpoint(link.href);
+    if (!endpoint) throw new Error("下载地址无效，请刷新后重试");
+    // HEAD and GET have separate signatures. Do not require a readable cross-origin HEAD.
+    const res = await request(endpoint.href, {method: "HEAD", redirect: "manual", cache: "no-store",
+      referrerPolicy: "no-referrer", signal: AbortSignal.timeout(S.browser.request_timeout_ms)});
+    if (!link.isConnected || link.href !== endpoint.href) return;
+    if (res.type !== "opaqueredirect" && !res.ok) throw await responseError(res);
+    downloadFromPlatform(endpoint.href);
   } catch (error) {
     showToast(error.name === "TimeoutError" ? "检查下载文件时超时，请稍后重试" : error.message, 6500);
   } finally {

@@ -26,7 +26,7 @@
  async function request(path,options={},expectedId=null){
   const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),15000);
   try{
-   const response=await fetch('./api/library/exports'+path,{cache:'no-store',...options,signal:controller.signal});
+   const response=await fetch('./api/library/exports'+path,{cache:'no-store',...options,mode:'same-origin',credentials:'same-origin',redirect:'error',signal:controller.signal});
    if(!response.ok)throw await responseError(response);
    const creating=path===''&&options.method==='POST';
    return await readReceipt(response,body=>{
@@ -138,7 +138,7 @@
  };
  function jobNode(job){
   const row=document.createElement('article');row.className='export-job';row.dataset.jobId=job.id;
-  row.innerHTML='<div class="export-job-icon" aria-hidden="true">⇩</div><div><h3><span data-title></span><span class="export-job-state" data-state></span></h3><div class="export-job-meta" data-meta></div><div class="export-progress" role="progressbar" aria-label="素材打包进度" aria-valuemin="0" aria-valuemax="100"><span></span></div><div class="export-job-progress-copy" data-progress></div><p class="export-job-error" data-error hidden></p></div><div class="export-job-actions"><a class="primary" data-download hidden>下载 ZIP ↓</a><button class="secondary" data-cancel hidden>取消任务</button></div>';
+  row.innerHTML='<div class="export-job-icon" aria-hidden="true">⇩</div><div><h3><span data-title></span><span class="export-job-state" data-state></span></h3><div class="export-job-meta" data-meta></div><div class="export-progress" role="progressbar" aria-label="素材打包进度" aria-valuemin="0" aria-valuemax="100"><span></span></div><div class="export-job-progress-copy" data-progress></div><p class="export-job-error" data-error hidden></p></div><div class="export-job-actions"><a class="primary" data-download target="_blank" rel="noopener noreferrer" hidden>下载 ZIP ↓</a><button class="secondary" data-cancel hidden>取消任务</button></div>';
   row.querySelector('[data-cancel]').onclick=async()=>{
    if(!confirm('取消这次导出？素材原件不会受影响。'))return;
    const button=row.querySelector('[data-cancel]');button.disabled=true;
@@ -157,7 +157,7 @@
     if(!row.isConnected||row.dataset.jobId!==current.id||!center.open)return;
     updateJob(row,current);
     if(current.status!=='completed'||current.download_error||current.download_url!==downloadPath(job.id))throw Error(current.download_error||describeFailure(current.error,'下载暂不可用，请刷新任务中心'));
-    location.assign(downloadPath(job.id));
+    downloadFromPlatform(downloadPath(job.id));
    }catch(error){toast(error.message)}finally{delete link.dataset.loading}
   };
   return row;

@@ -627,9 +627,9 @@ EXPECTED_ERRORS[selector] = [
     {'code':code, 'phase':phase, 'injection_point':point, 'min_count':count, 'max_count':count,
      'expected_data':{'resource_count':accepted}}
     for point, code, phase, count, accepted in (
-        ('capacity-with-accepted','provider_capacity','provider_submission',1,1),
-        ('capacity-in-recovery','provider_capacity','provider_submission',1,1),
-        ('provider-observation','provider_request_failed','provider_query',1,1),
+        # All three capacity waits are successful deferrals. Their persisted
+        # progress and zero network calls are checked at direct_dispatch.execute.
+        ('provider-observation','provider_task_pending','status',1,1),
         ('collection-retry','artifact_collection_failed','sandbox_collection',1,0),
         ('allocation-pending','sandbox_allocation_pending','sandbox_allocation',1,0),
         ('retired-script','storage_unavailable','storage_write',2,0),

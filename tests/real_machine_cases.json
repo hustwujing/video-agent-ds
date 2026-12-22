@@ -8338,7 +8338,11 @@
         "redis",
         "director_scheduler",
         "lease",
-        "user_visible"
+        "user_visible",
+        "provider",
+        "media_scheduler",
+        "credit",
+        "recovery"
       ],
       "asserts": [
         "user_visible",
@@ -8350,7 +8354,7 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "controlled invariant/failure proof; does not prove the mocked downstream is available",
+      "evidence_scope": "Real Director approval and direct Worker on isolated SQL and Redis with synthetic catalog, provider HTTP replies and file artifacts",
       "replacement_case_ids": [
         "RM-PAID-RESTART-001",
         "RM-PAID-EDIT-RESTART-001",
@@ -8363,28 +8367,8 @@
         ],
         "expected_errors": [
           {
-            "code": "provider_capacity",
-            "phase": "provider_submission",
-            "injection_point": "capacity-with-accepted",
-            "min_count": 1,
-            "max_count": 1,
-            "expected_data": {
-              "resource_count": 1
-            }
-          },
-          {
-            "code": "provider_capacity",
-            "phase": "provider_submission",
-            "injection_point": "capacity-in-recovery",
-            "min_count": 1,
-            "max_count": 1,
-            "expected_data": {
-              "resource_count": 1
-            }
-          },
-          {
-            "code": "provider_request_failed",
-            "phase": "provider_query",
+            "code": "provider_task_pending",
+            "phase": "status",
             "injection_point": "provider-observation",
             "min_count": 1,
             "max_count": 1,
@@ -8694,7 +8678,7 @@
       "origin": "new",
       "source": "owned MySQL/Redis/HTTP and real process priority contracts",
       "selector": "test_running_video_survives_director_round_completion",
-      "fidelity": "real_dependency",
+      "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_priority_dispatch.py",
       "impacts": [
         "priority",
@@ -8703,7 +8687,11 @@
         "redis",
         "director_scheduler",
         "lease",
-        "user_visible"
+        "user_visible",
+        "provider",
+        "media_scheduler",
+        "credit",
+        "recovery"
       ],
       "asserts": [
         "user_visible",
@@ -8714,6 +8702,12 @@
         "tool_path_review",
         "no_unexplained_errors",
         "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "Real Director approval and direct Worker on isolated SQL and Redis with synthetic catalog, provider HTTP replies and file artifacts",
+      "replacement_case_ids": [
+        "RM-PAID-RESTART-001",
+        "RM-PAID-EDIT-RESTART-001",
+        "RM-USER-DSH-RESTART-001"
       ],
       "acceptance_policy": {
         "schema_version": 1,

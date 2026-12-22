@@ -129,3 +129,5 @@ run_generation 的 job.completed、job.failed、job.cancelled、媒体 turn.queu
 | abort | 提交 `{id}`，仅 200、相同 ID 和 `cancelled=true` 表示取消确认。中断本地连接无法证明远端撤销，迟到结果不得加入新草稿 |
 
 上表接口清单的 HTTP 状态列对应路由声明。在线文件 GET 和 HEAD 通过同源 API 登录与授权后，实际返回 307 到对应方法的 BOSS 短时签名地址。过期后从原入口重新鉴权。浏览器只持久化稳定业务身份。日志和诊断排除原文、签名、URL 查询参数及凭据。详见[部署与恢复](../deploy/ATTACHMENT_UPLOAD.md)。
+
+脚本发起的下载前 HEAD 只在同源检查平台拒绝，不跟随 307，不把重定向当作字节到达证明。浏览器再从同源入口原生 GET。文本预览由脚本限量跟随 GET，BOSS 错误不进入平台登录或错误解析。素材导出详情必须返回原任务同源下载入口。详见[浏览器取件与异常恢复](../deploy/ATTACHMENT_UPLOAD.md#浏览器取件与异常恢复)。

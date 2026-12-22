@@ -1,4 +1,5 @@
 """Owned MySQL/Redis regressions for cache-only input and FIFO priority dispatch."""
+import asyncio
 import json
 import os
 from pathlib import Path
@@ -9,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+from threading import BoundedSemaphore
 from unittest.mock import patch
 
 import pymysql
@@ -96,10 +98,24 @@ class PriorityDispatch(unittest.TestCase):
         self.addCleanup(self.drop_database)
         os.environ.update(XIAOBAI_DB_NAME=self.name,XIAOBAI_DB_USER='root',XIAOBAI_DB_PASSWORD=os.environ['MYSQL_ROOT_PASSWORD'])
         with db.connect(autocommit=True) as connection,connection.cursor() as cur:
-            for file in ('shared/schema.sql','shared/material_schema.sql'):
+            files = ['shared/schema.sql', 'shared/material_schema.sql']
+            if self._testMethodName in {
+                'test_running_video_survives_director_round_completion',
+                'test_fast_failure_matrix_renews_active_jobs_and_clears_terminal_jobs',
+            }:
+                files += ['shared/credit_schema.sql', 'shared/direct_execution_schema.sql',
+                          'shared/provider_cost_schema.sql']
+            for file in files:
                 for statement in (ROOT/file).read_text().split(';'):
                     if statement.strip():cur.execute(statement)
-        self.uid,self.cid,self.token = self.conversation()
+        if self._testMethodName == 'test_running_video_survives_director_round_completion':
+            self.video = self.video_fixture()
+            self.uid, self.cid, self.token = self.video.uid, self.video.cid, secrets.token_hex(16)
+            with db.tx() as cur:
+                accounts.create_session(cur, self.uid, self.token)
+            live_state.cache_session(accounts.token_hash(self.token), self.uid, 600)
+        else:
+            self.uid,self.cid,self.token = self.conversation()
 
     def drop_database(self):
         with self.admin.cursor() as cur:cur.execute('DROP DATABASE `'+self.name+'`')
@@ -209,28 +225,40 @@ class PriorityDispatch(unittest.TestCase):
             self.assertEqual(cur.fetchone(),{'ready_count':1,'priority_ready_count':1})
         self.assertEqual(turns.claim(priority_first=True)[1]['id'],first)
 
+    def video_fixture(self):
+        # Reuse the real plan, Director, approval, and paid queue. Only the catalog,
+        # provider transport and output bytes are fixtures in our own database.
+        self.enterContext(patch.object(sys, 'path', list(sys.path)))
+        from check_direct_director import Director
+        video = Director()
+        self.addCleanup(video.doCleanups)
+        video.arrange('video')
+        # owned_files binds bucket=None. Keep its exact environment identity.
+        os.environ.pop('XIAOBAI_BOS_BUCKET', None)
+        return video
+
+    def video_submission(self, video, *, accept):
+        from test_direct_media_adapters import fake
+        from direct_dispatch import execute
+        video.approve()
+        video.enqueue(40_000)
+        job = media.claim('generation', admission=True)
+        self.assertEqual(job['id'], video.jid)
+        self.assertTrue(media.is_direct(job))
+        video.transport = fake(dict(id='remote-' + video.jid))
+        if accept:
+            asyncio.run(execute(job, video))
+            video.transport.send.assert_awaited_once()
+            self.assertEqual(video.transport.send.await_args.args[1].method, 'POST')
+            self.assertEqual(video.inspect(), ('running', 0, 60_000, 40_000))
+        turns.finish(video.conv, video.turn)
+        return job
+
     def test_running_video_survives_director_round_completion(self):
-        self.enqueue();conversation,turn = turns.claim()
-        aid=db.ident();request_key='a'*64
-        with db.tx() as cur:
-            from check_real_machine_expansion import confirmed_script
-            confirmed_script(cur,self.cid,'priority')
-            from shared import generation_scope, generation_settings
-            state={'run_id':'priority','plan_version':1,'video_shots':[{'shot_id':'shot_01','shot_state':'generate','prompt':'owned'}],
-                   'generation_settings':generation_settings.resolve(cur,{'id':self.cid,'owner_id':self.uid})}
-            prepared=generation_scope.prepare(state,{})
-            generation_scope.sync(cur,self.cid,prepared)
-            scope=generation_scope.freeze(prepared,'video','smoke',['shot_01'])
-            cur.execute("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,status,summary,scope) VALUES(%s,%s,'priority','smoke',%s,'approved','controlled video',%s)",
-                (aid,self.cid,aid,db.encode(scope)))
-        accepted=media.submit(self.cid,conversation['lease'],turn['id'],'run_generation','priority',
-            {'phase':'smoke','approval_id':aid,'shot_ids':['shot_01']})
-        job=media.claim('generation',admission=True)
-        self.assertEqual(job['id'],accepted['job_id']);media.started(job)
-        with db.tx() as cur:
-            cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,conversation_id,state,task_id) VALUES(%s,%s,'video','shot_01',%s,'accepted','controlled-video')",(job['id'],request_key,self.cid))
-        media.pause(job,0,phase='await_provider')
-        turns.finish(conversation,turn)
+        from test_direct_media_adapters import fake, URL
+        from test_direct_outputs import generated, response
+        video = self.video
+        job = self.video_submission(video, accept=True)
         self.assertEqual(self.classification(),(1,'active_conversation'))
         member=self.uid+'|media:'+job['id'];base=priority_cache.key('conversation',self.cid)
         self.assertIsNotNone(self.client.get(base+':flag:'+member))
@@ -254,11 +282,16 @@ class PriorityDispatch(unittest.TestCase):
         # Waiting upstream has no Worker lease. A fenced continuation must
         # refresh its own flag immediately, not depend on another start event.
         self.client.zadd(base,{member:time.time()-1})
-        resumed=media.claim('generation',admission=False);media.started(resumed)
-        self.assertEqual(self.classification()[0],1)
-        from shared import provider
-        provider.remember(resumed,request_key,state='completed')
-        media.finish(resumed,result={'ok':True},clean=True)
+        video.transport = fake(dict(id='remote-' + video.jid, status='succeeded', content=dict(video_url=URL)))
+        video.step()
+        self.assertEqual(self.classification(), (1, 'active_conversation'))
+        self.assertGreater(self.client.zscore(base, member), time.time())
+        raw = generated('mp4', '864x496', frames=97)
+        response(video.download, raw, 'video/mp4')
+        video.delivered(40_000, raw, 'video/mp4')
+        video.transport.send.assert_awaited_once()
+        request = video.transport.send.await_args.args[1]
+        self.assertEqual((request.method, request.path), ('GET', '/contents/generations/tasks/remote-' + video.jid))
         self.assertEqual(self.classification()[0],0)
         self.assertIsNone(self.client.get(base+':flag:'+member))
 
@@ -266,6 +299,74 @@ class PriorityDispatch(unittest.TestCase):
         from scripts.real_machine_hooks import DirectToolEvidence
         with DirectToolEvidence(self._testMethodName,{'execution_id':db.ident()}) as evidence:
             self.fast_failure_matrix(evidence)
+
+    def video_failure(self, label, evidence):
+        from direct_dispatch import execute
+        from shared import telemetry
+        from test_direct_media_adapters import fake
+        video = self.video_fixture()
+        accepted = label != 'provider-capacity'
+        job = self.video_submission(video, accept=accepted)
+        if accepted:
+            # Reclaim the original accepted request, with a deliberately stale
+            # Redis score. No other director or job can renew this member.
+            self.client.zadd(priority_cache.key('conversation', video.cid),
+                             {video.uid+'|media:'+video.jid:time.time()-1})
+            job = video.claim()
+            self.assertEqual(job['id'], video.jid)
+        if label == 'capacity-in-recovery':
+            with db.tx() as cur:
+                cur.execute("UPDATE media_jobs SET lease_until=NOW(6)-INTERVAL 1 SECOND WHERE id=%s AND lease=%s",
+                            (video.jid, job['lease']))
+                self.assertEqual(cur.rowcount, 1)
+                cur.execute("UPDATE media_job_queue SET lease_until=NOW(6)-INTERVAL 1 SECOND "
+                            "WHERE job_id=%s AND lease_token=%s", (video.jid, job['lease']))
+                self.assertEqual(cur.rowcount, 1)
+            stale, job = job, media.claim('generation', admission=False)
+            self.assertEqual(job['id'], video.jid)
+            self.assertTrue(job['recovering'])
+            self.assertNotEqual(job['lease'], stale['lease'])
+            with self.assertRaises(db.LeaseLost):
+                media.started(stale)
+        if accepted:
+            video.transport = fake(dict(error=dict(code='Unavailable')), status=503)
+        # Only fresh requests use the upstream submission budget. Original
+        # queries can instead be deferred by the local bounded worker pool.
+        capacity = (patch('shared.direct_local._SLOTS', BoundedSemaphore(0))
+                    if label.startswith('capacity-') else
+                    patch.dict(os.environ, XIAOBAI_PROVIDER_VIDEO_INFLIGHT_LIMIT='0'))
+
+        def check_step(_):
+            expected = 'provider_status_unavailable' if label == 'provider-observation' else 'provider_capacity_wait'
+            self.assertEqual(video.inspect(), ('running', 0, 60_000, 40_000))
+            with db.tx() as cur:
+                cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND ref_type='job' "
+                            "AND ref_id=%s AND kind='job.progress' AND is_deleted=0 ORDER BY seq DESC LIMIT 1",
+                            (video.cid, video.jid))
+                stage = db.decode(cur.fetchone()['payload'])['stage']
+                if label == 'provider-observation':
+                    cur.execute("SELECT diagnostics FROM direct_execution_bindings "
+                                "WHERE job_id=%s AND target=%s AND is_deleted=0", (video.jid, video.target))
+                    incident = db.decode(cur.fetchone()['diagnostics'])['latest']
+                    self.assertEqual((incident['http_status'], incident['outcome'], incident['phase']),
+                                     (503, 'pending', 'status'))
+                    self.assertEqual(incident['causes'][0]['code'], 'Unavailable')
+                    self.assertFalse(incident['allow_resubmit'])
+            self.assertEqual(stage, expected)
+            if label == 'provider-observation':
+                video.transport.send.assert_awaited_once()
+                request = video.transport.send.await_args.args[1]
+                self.assertEqual((request.method, request.path), ('GET', '/contents/generations/tasks/remote-' + video.jid))
+            else:
+                video.transport.send.assert_not_awaited()
+            return dict(result_category=stage, request_sent=video.transport.send.await_count,
+                        matched_count=int(job['id']==video.jid))
+
+        with capacity, telemetry.bind(resource_count=int(accepted), reason='controlled_worker_failure',
+                                      error_phase='status' if label=='provider-observation' else None):
+            evidence.call('direct_dispatch.execute', lambda:asyncio.run(execute(job, video)), check_step,
+                          injection_point=label)
+        return job
 
     def fast_failure_matrix(self, evidence):
         from contextlib import nullcontext
@@ -277,10 +378,10 @@ class PriorityDispatch(unittest.TestCase):
         spec=importlib.util.spec_from_file_location('priority_media_main',ROOT/'edit-worker/main.py')
         worker=importlib.util.module_from_spec(spec);spec.loader.exec_module(worker)
         cases=[
-            ('provider-capacity','run_generation','provider_capacity','provider_submission',True,False,'await_provider'),
-            ('capacity-with-accepted','run_generation','provider_capacity','provider_submission',True,True,'recover_provider'),
-            ('capacity-in-recovery','run_generation','provider_capacity','provider_submission',True,True,'recover_provider'),
-            ('provider-observation','run_generation','provider_request_failed','provider_query',True,True,'recover_provider'),
+            ('provider-capacity','run_generation',None,None,False,False,'await_provider'),
+            ('capacity-with-accepted','run_generation',None,None,False,True,'await_provider'),
+            ('capacity-in-recovery','run_generation',None,None,False,True,'await_provider'),
+            ('provider-observation','run_generation',None,None,False,True,'await_provider'),
             ('collection-retry','agent_edit','artifact_collection_failed','sandbox_collection',True,False,'await_sandbox'),
             ('allocation-pending','agent_edit','sandbox_allocation_pending','sandbox_allocation',True,False,'executing'),
             ('retired-script','edit_script','storage_unavailable','storage_write',True,False,'cleanup'),
@@ -290,40 +391,40 @@ class PriorityDispatch(unittest.TestCase):
         observed = []
         for label,kind,code,phase,retryable,accepted,expected_phase in cases:
             with self.subTest(label=label):
-                uid,cid,token=self.conversation();tid=self.enqueue(cid);jid=db.ident()
-                initial_phase='cancel_cleanup' if label=='cancel-cleanup' else 'await_provider' if kind=='run_generation' else 'executing'
-                if label=='capacity-in-recovery':
-                    initial_phase='recover_provider'
-                with db.tx() as cur:
-                    cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,status,phase,execution_deadline,allocation_deadline,sandbox_id) "
-                                "VALUES(%s,%s,%s,%s,'',%s,%s,'{}','running',%s,%s,%s,'controlled')",
-                                (jid,cid,uid,tid,kind,jid,initial_phase,int(time.time())+600,int(time.time())+600))
-                    cur.execute('SELECT id,owner_id,kind,generation_domain,status,next_at,queue_deadline,execution_bucket,sandbox_bucket FROM media_jobs WHERE id=%s',(jid,))
-                    media_queue.enqueue(cur,cur.fetchone())
-                    if accepted:
-                        cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,conversation_id,state,task_id) "
-                                    "VALUES(%s,%s,'video','shot_01',%s,'accepted',%s)",(jid,jid,cid,jid))
-                job=media.claim('generation' if kind=='run_generation' else 'editing',admission=False)
-                self.assertEqual(job['id'],jid)
-                failure=OperationError(Failure(code,'controlled fast failure',phase,'controlled',retryable)) if code else None
-                with patch('shared.library_paths.pinned_task',return_value=nullcontext(None)), \
-                     patch.object(worker,'recover_expired_preparation',return_value=False), \
-                     patch.object(worker,'recover_failed_preparation',return_value=False), \
-                     patch.object(worker,'ObjectStore'),patch.object(worker,'process',side_effect=failure), \
-                     patch.object(worker,'retire',return_value=False), \
-                     patch.object(worker.agent_job,'retryable_observation',return_value=False), \
-                     patch.object(worker.provider,'recorded_project',return_value='controlled'):
-                    with worker.obs.bind(resource_count=int(accepted), reason='controlled_worker_failure' if code else None,
-                                         error_phase=phase if label=='collection-retry' else None):
-                        evidence.call('media.execute',lambda:worker.execute(job),
-                                      lambda _: {'result_category':'worker_returned','matched_count':int(job['id']==jid)},
-                                      injection_point=label)
+                if kind == 'run_generation':
+                    job = self.video_failure(label, evidence)
+                    uid, cid, jid = job['owner_id'], job['conversation_id'], job['id']
+                else:
+                    uid, cid, _ = self.conversation()
+                    tid = self.enqueue(cid)
+                    jid = db.ident()
+                    initial_phase='cancel_cleanup' if label=='cancel-cleanup' else 'executing'
+                    with db.tx() as cur:
+                        cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,status,phase,execution_deadline,allocation_deadline,sandbox_id) "
+                                    "VALUES(%s,%s,%s,%s,'',%s,%s,'{}','running',%s,%s,%s,'controlled')",
+                                    (jid,cid,uid,tid,kind,jid,initial_phase,int(time.time())+600,int(time.time())+600))
+                        cur.execute('SELECT id,owner_id,kind,generation_domain,status,next_at,queue_deadline,execution_bucket,sandbox_bucket FROM media_jobs WHERE id=%s',(jid,))
+                        media_queue.enqueue(cur,cur.fetchone())
+                    job=media.claim('editing',admission=False)
+                    self.assertEqual(job['id'],jid)
+                    failure=OperationError(Failure(code,'controlled fast failure',phase,'controlled',retryable)) if code else None
+                    with patch('shared.library_paths.pinned_task',return_value=nullcontext(None)), \
+                         patch.object(worker,'recover_expired_preparation',return_value=False), \
+                         patch.object(worker,'recover_failed_preparation',return_value=False), \
+                         patch.object(worker,'ObjectStore'),patch.object(worker,'process',side_effect=failure), \
+                         patch.object(worker,'retire',return_value=False), \
+                         patch.object(worker.agent_job,'retryable_observation',return_value=False):
+                        with worker.obs.bind(resource_count=int(accepted), reason='controlled_worker_failure' if code else None,
+                                             error_phase=phase if label=='collection-retry' else None):
+                            evidence.call('media.execute',lambda:worker.execute(job),
+                                          lambda _: {'result_category':'worker_returned','matched_count':int(job['id']==jid)},
+                                          injection_point=label)
                 member=uid+'|media:'+jid;base=priority_cache.key('conversation',cid)
                 self.assertGreater(self.client.zscore(base,member),time.time())
                 with db.tx() as cur:
                     cur.execute('SELECT id,phase,status,lease FROM media_jobs WHERE id=%s',(jid,))
                     current=cur.fetchone()
-                    cur.execute('SELECT task_id,state FROM provider_attempts WHERE job_id=%s LIMIT 2',(jid,))
+                    cur.execute('SELECT task_id,state,request_key FROM provider_attempts WHERE job_id=%s LIMIT 2',(jid,))
                     attempts=cur.fetchall()
                 observed.append((job['id'],current,attempts,accepted))
                 self.assertEqual(current['phase'],expected_phase)
@@ -340,9 +441,12 @@ class PriorityDispatch(unittest.TestCase):
                     with db.tx() as cur:
                         cur.execute('UPDATE media_jobs SET next_at=NOW(6)+INTERVAL 1 DAY WHERE id=%s',(jid,))
                         cur.execute('UPDATE media_job_queue SET next_at=NOW(6)+INTERVAL 1 DAY WHERE job_id=%s',(jid,))
+                        cur.execute('UPDATE media_owner_queue SET continuation_head_next_at=NOW(6)+INTERVAL 1 DAY '
+                                    'WHERE owner_id=%s AND continuation_head_job_id=%s', (uid,jid))
 
         def route():
-            self.assertEqual([call['name'] for call in evidence.calls],['media.execute']*len(cases))
+            self.assertEqual([call['name'] for call in evidence.calls],[
+                'direct_dispatch.execute' if case[1]=='run_generation' else 'media.execute' for case in cases])
             self.assertEqual([row['phase'] for _,row,_,_ in observed],[case[-1] for case in cases])
             return {'matched_count':len(observed)}
 
@@ -354,8 +458,10 @@ class PriorityDispatch(unittest.TestCase):
             return {'matched_count':len(observed)}
 
         def receipts():
-            for job_id,_,rows,accepted in observed:
-                self.assertEqual(list(rows),[{'task_id':job_id,'state':'accepted'}] if accepted else [])
+            from shared.direct_execution import request_key
+            for job_id, _, rows, accepted in observed:
+                expected = dict(task_id='remote-' + job_id, state='accepted', request_key=request_key(job_id, 's'))
+                self.assertEqual(list(rows), [expected] if accepted else [])
             return {'result_count':sum(len(rows) for _,_,rows,_ in observed)}
 
         evidence.assertion('dedicated_tools_first',route)

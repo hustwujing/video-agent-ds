@@ -6,6 +6,8 @@
 
 [积分与执行六表](credit-migration.md)的安装不授予新发权限。[发放工具](credit-grants.md)要求明确的批准清单。隔离库已连通[单项 Worker](direct-worker.md)、[原请求及待核账投影](direct-execution.md)、[对账能力](reconciliation.md)和[明细承担方](../CREDIT_LEDGER.md#查一笔订单谁承担)。三条视频支持原任务号查询。无回执反查及自动读取实际账单均未通过网关验收，禁止开启。经批准的账单独立[签核入账](direct-bills.md)。
 
+[方舟与 BOSS 真实订单验收](managed-probe.md)记录隔离库中的生成、交付和积分核销结果，含只读复核命令。
+
 ## 从参考实现到目标路线
 
 | 旧配置 | 参考项目与实际路径 | 关键区别及验证记录 |

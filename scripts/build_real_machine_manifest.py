@@ -682,13 +682,17 @@ def build():
         if case['id'].startswith(('RM-ACTIVITY-SNAPSHOT','RM-CACHE-SIDE-EFFECTS','RM-GENERATION-BATCH')):
             case['fidelity']='real_dependency_with_fault_injection'
             case['evidence_scope']='real isolated dependencies; deterministic commit/lease/report/outage injection, no model calls'
+    direct_priority={
+      'test_fast_failure_matrix_renews_active_jobs_and_clears_terminal_jobs',
+      'test_running_video_survives_director_round_completion',
+    }
     injected={
+      *direct_priority,
       'test_data_disk_budget_failure_is_user_actionable',
       'test_side_effect_free_parameter_error_corrects_in_same_turn',
       'test_cache_miss_and_unavailable_never_read_database',
       'test_cache_update_failure_does_not_rollback_committed_task_or_counts',
       'test_expired_flag_is_normal_without_sql_or_cache_repopulation',
-      'test_fast_failure_matrix_renews_active_jobs_and_clears_terminal_jobs',
       'test_missing_worker_flag_expires_but_does_not_release_sql_quota',
     }
     for case in cases:
@@ -701,7 +705,9 @@ def build():
             case['replacement_case_ids']=['RM-USER-LIVE-BROWSER-001']
         elif case['selector']=='test_side_effect_free_parameter_error_corrects_in_same_turn':
             case['replacement_case_ids']=['RM-USER-CONFLICT-001','RM-USER-FLIP-001','RM-USER-CANCEL-RESUME-001']
-        elif case['selector']=='test_fast_failure_matrix_renews_active_jobs_and_clears_terminal_jobs':
+        elif case['selector'] in direct_priority:
+            case['impacts']=list(dict.fromkeys([*case['impacts'],'provider','media_scheduler','credit','recovery']))
+            case['evidence_scope']='Real Director approval and direct Worker on isolated SQL and Redis with synthetic catalog, provider HTTP replies and file artifacts'
             case['replacement_case_ids']=['RM-PAID-RESTART-001','RM-PAID-EDIT-RESTART-001','RM-USER-DSH-RESTART-001']
     add(cases,'RM-AGENT-ONLY',methods('tests/check_agent_only_sandbox.py','AgentOnlySandbox'),
         'tests/check_agent_only_sandbox.py','owned MySQL custom task admission and retired tool rejection',

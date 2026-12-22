@@ -14,7 +14,7 @@ ROUTES = {
     'test_duplicate_message_does_not_upgrade_or_double_count': ('enqueue', 2, 1),
     'test_preferred_lane_and_empty_lane_fallback': ('claim', 4, 2),
     'test_skip_locked_does_not_reset_ready_counts': ('claim', 2, 1),
-    'test_running_video_survives_director_round_completion': ('media_claim', 2, 2),
+    'test_running_video_survives_director_round_completion': ('media_claim', 3, 2),
     'test_fast_cleanup_retries_renew_only_their_own_flag': ('cleanup', 2, 1),
     'test_two_flags_end_in_reverse_order_and_old_updates_cannot_resurrect': ('classification', 4, 0),
     'test_fenced_heartbeat_renews_its_flag_without_message_reads_renewing': ('classification', 7, 2),
@@ -102,7 +102,7 @@ def observe(case, method):
             if action == 'child_claim':
                 case.assertEqual(outcomes.count('claimed'), 1)
             if action == 'media_claim':
-                case.assertEqual(outcomes, ['claimed', 'claimed'])
+                case.assertEqual(outcomes, ['claimed'] * expected)
             return {'matched_count':len(outcomes)}
 
         def identity():

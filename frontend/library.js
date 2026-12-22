@@ -86,7 +86,7 @@ function card(r){
  <div class="card-content"><h3>${esc(r.title)}</h3><p class="description">${esc(r.description||'为下一次精彩创作，准备一份灵感。')}</p>
  <div class="tags">${r.tags.slice(0,3).map(t=>`<span class="tag">${esc(t)}</span>`).join('')}</div>
  <div class="attribution"><span>上传：${esc(r.last_uploaded_by||r.created_by_name||'系统迁入')}</span><time>${esc(date(r.updated_at||r.created_at))}</time></div>
- <div class="card-foot"><span>${r.file_count} 个文件</span><span>·</span><span>${bytes(r.size_bytes)}</span><a href="./api/library/items/${r.id}/download" data-download>下载 ↗</a>${deleteButton(r,true)}</div></div></article>`;
+ <div class="card-foot"><span>${r.file_count} 个文件</span><span>·</span><span>${bytes(r.size_bytes)}</span><a href="./api/library/items/${encodeURIComponent(r.id)}/download" target="_blank" rel="noopener noreferrer" data-download>下载 ↗</a>${deleteButton(r,true)}</div></div></article>`;
 }
 function detailPager(part,id,pagination){
  if(!pagination||!(pagination.page>1||pagination.has_more))return '';
@@ -126,7 +126,7 @@ async function detail(id){
   <details class="upload-history"><summary>各服务同步状态 · ${r.sync?.ready||0}/${r.sync?.expected||0}</summary><div><p class="dialog-copy">中央检索版本 ${r.search_index?.applied_revision||0} · Indexer ${r.search_index?.active_indexers||0}/${r.search_index?.expected_indexers||0}</p><div id="detail-sync">${syncNodes||'<p class="dialog-copy">服务尚未上报同步结果。</p>'}${detailPager("sync",id,{...r.sync?.pagination,page:1})}</div>${(r.sync?.reported||0)<(r.sync?.expected||0)?`<p class="readonly-note">还有 ${(r.sync.expected-r.sync.reported)} 个配置中的服务进程尚未上报。</p>`:''}</div></details>
   ${r.permission_hint?`<p class="readonly-note">${esc(r.permission_hint)}</p>`:''}<details class="upload-history"><summary>上传与更新记录</summary><div id="detail-history">${history}${detailPager("history",id,{...r.history_pagination,page:1})}</div></details>
   <h3>素材文件 <small>${r.file_count} 项 · ${bytes(r.size_bytes)}</small></h3><div id="detail-files"><div class="file-list">${fileRows(r.file_index)}</div>${detailPager("files",id,{...r.file_pagination,page:1})}</div>
-  <div class="dialog-footer"><span>素材标识 ${esc(r.entity_id)}<br>版本 ${r.revision}</span><div>${deleteButton(r)} <a class="primary" href="./api/library/items/${r.id}/download">下载 ZIP ↧</a></div></div>`;
+  <div class="dialog-footer"><span>素材标识 ${esc(r.entity_id)}<br>版本 ${r.revision}</span><div>${deleteButton(r)} <a class="primary" href="./api/library/items/${encodeURIComponent(r.id)}/download" target="_blank" rel="noopener noreferrer">下载 ZIP ↧</a></div></div>`;
   if(!$('#detail').open)$('#detail').showModal();
  }catch(e){toast(e.message)}
 }
@@ -144,7 +144,7 @@ async function upload(files){
 }
 
 const exampleNames={blueprint:'视频模板示例',character:'角色示例',squad:'小队示例',shared:'共享素材示例',platform:'适配规则示例'};
-function exampleLinks(){return Object.entries(exampleNames).map(([kind,title])=>`<a href="./api/library/examples/${kind}/download" class="example-link">${title} ↓</a>`).join('')}
+function exampleLinks(){return Object.entries(exampleNames).map(([kind,title])=>`<a href="./api/library/examples/${kind}/download" target="_blank" rel="noopener noreferrer" class="example-link">${title} ↓</a>`).join('')}
 async function showUploads(page=1){
  try{
   const params=new URLSearchParams({page_size:recordPageSize,q:recordsQuery,mine:recordsMine});const cursor=recordCursors[page];if(cursor)params.set('cursor',cursor);const r=await api('uploads?'+params);r.page=page;if(r.next_cursor)recordCursors[page+1]=r.next_cursor;
@@ -193,7 +193,7 @@ $('#dropzone').ondragover=e=>e.preventDefault();$('#dropzone').ondrop=e=>{e.prev
 let debounce;$('#search').oninput=e=>{++generation;clearTimeout(debounce);state.q=e.target.value;state.page=1;state.cursors={1:''};debounce=setTimeout(load,250)};
 $('#readiness').onchange=e=>{state.readiness=e.target.value;state.page=1;state.cursors={1:''};load()};$('#refresh').onclick=()=>bootstrapLibrary();$('#show-sync').onclick=()=>showSync();
 async function bootstrapLibrary(){
- try{const response=await fetch('./api/limits',{cache:'no-store'});if(response.ok){const limits=await response.json();pageSize=limits.pagination?.default_page_size || 24;recordPageSize=Math.min(10,limits.pagination?.max_page_size || 100);}}catch{}
+ try{const response=await request('./api/limits',{cache:'no-store',signal:AbortSignal.timeout(30000)});if(response.ok){const limits=await response.json();pageSize=limits.pagination?.default_page_size || 24;recordPageSize=Math.min(10,limits.pagination?.max_page_size || 100);}}catch{}
  await load();
 }
 void bootstrapLibrary();

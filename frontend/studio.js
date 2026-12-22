@@ -53,7 +53,7 @@ function assetPreviewUrl(value) {
   try {
     const url = new URL(value, location.href);
     const prefix = new URL("./api/conversations/", location.href).pathname;
-    return url.origin === location.origin && url.pathname.startsWith(prefix) &&
+    return !url.username && !url.password && url.origin === location.origin && url.pathname.startsWith(prefix) &&
       /^[^/]+\/assets\/[^/]+$/.test(url.pathname.slice(prefix.length)) ? url.href : "";
   } catch {
     return "";
@@ -65,7 +65,7 @@ function fileEndpoint(value) {
   try {
     const url = new URL(value, location.href);
     const api = new URL("./api/", location.href).pathname;
-    if (url.origin !== location.origin || !url.pathname.startsWith(api)) return null;
+    if (url.username || url.password || url.origin !== location.origin || !url.pathname.startsWith(api)) return null;
     const route = url.pathname.slice(api.length);
     if (!/^(conversations\/[^/]+\/(?:assets\/[^/]+|workspace-media)|studio\/library)$/.test(route)) return null;
     return url;
@@ -78,7 +78,7 @@ function downloadLink(value, name = "文件", className = "chip") {
   const url = fileEndpoint(value);
   if (!url) return "";
   url.searchParams.set("download", "true");
-  return `<a class="${className} file-download" href="${esc(url.href)}" data-a="downloadFile" download
+  return `<a class="${className} file-download" href="${esc(url.href)}" data-a="downloadFile" target="_blank" rel="noopener noreferrer"
     aria-label="${esc("下载 " + name)}" title="下载">${I("dl")}下载</a>`;
 }
 
@@ -1818,9 +1818,17 @@ async function openTextAttachment(asset) {
   const timer=setTimeout(()=>controller.abort(),S.browser.request_timeout_ms);
   let reader;
   try {
-    const response=await request(preview.url,{headers:{Range:"bytes=0-65535"},signal:controller.signal});
-    const empty=response.status===416 && response.headers.get("Content-Range")==="bytes */0";
+    const response=await request(preview.url,{headers:{Range:"bytes=0-65535"},signal:controller.signal,
+      credentials:"same-origin",mode:"cors",redirect:"follow",referrerPolicy:"no-referrer",cache:"no-store"});
+    const remote=response.redirected || response.url!==preview.url;
+    if(remote && (new URL(response.url).origin!==S.bootstrapLimits?.boss_origin ||
+        ![200,206].includes(response.status))){
+      await response.body?.cancel().catch(()=>{});
+      throw new Error("预览地址不可用，请重新打开或下载文件");
+    }
+    const empty=!remote && response.status===416 && response.headers.get("Content-Range")==="bytes */0";
     if(!response.ok && !empty)throw await responseError(response);
+    if(!empty && ![200,206].includes(response.status))throw new Error("预览回执无效，请重新打开");
     const bytes=new Uint8Array(65536);let size=0,overflow=false;
     if(!empty){
       reader=response.body.getReader();
@@ -1830,10 +1838,14 @@ async function openTextAttachment(asset) {
         if(part.length<value.length){overflow=true;break;}
       }
     }
+    const length=response.headers.get("Content-Length");
+    if(!empty && length!==null && size!==Math.min(Number(length),65536))
+      throw new Error("预览内容不完整，请重新打开或下载文件");
     preview.text=new TextDecoder().decode(bytes.subarray(0,size));
     preview.truncated=overflow || size===65536 || Number(response.headers.get("Content-Range")?.split("/").at(-1))>65536;
   } catch(error) {
-    preview.error=error.name==="AbortError" ? "预览读取超时或已关闭，请重新打开" : error.message;
+    preview.error=controller.signal.aborted ? "预览读取超时或已关闭，请重新打开" :
+      reader ? "预览内容读取中断，请重新打开或下载文件" : error.message;
   } finally {
     clearTimeout(timer);if(reader)await reader.cancel().catch(()=>{});
     if(S.textPreviewAbort===controller)S.textPreviewAbort=null;

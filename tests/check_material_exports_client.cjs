@@ -7,7 +7,14 @@ const http=require('node:http');
 const {begin}=require('./browser_contract_trace.cjs');
 (async()=>{
  const root=path.resolve(__dirname,'../frontend');
+ let ownedPath=null,downloads=0;
  const server=http.createServer((request,response)=>{
+  // Native new-window downloads may bypass Playwright page.route in Chromium.
+  if(request.method==='GET'&&ownedPath&&request.url===ownedPath){
+   downloads++;
+   response.writeHead(200,{'Content-Disposition':'attachment; filename="owned.zip"','Content-Type':'application/zip'});
+   response.end(Buffer.from('PK-owned-test'));return;
+  }
   const name=new URL(request.url,'http://localhost').pathname.replace(/^\//,'')||'library.html';
   if(!/^[a-zA-Z0-9.-]+$/.test(name)){response.writeHead(404).end();return}
   const file=path.join(root,name);if(!fs.existsSync(file)){response.writeHead(404).end();return}
@@ -113,18 +120,15 @@ const {begin}=require('./browser_contract_trace.cjs');
   verify(finish2,2,1,0,0);
   const finish3=begin('same_origin_private_download','chromium.material_exports');
   jobs[0]={...jobs[0],download_url:'https://unexpected.invalid/foreign'};
-  const ownedPath='/api/library/exports/'+jobs[0].id+'/download';
-  let downloads=0;
-  await page.route(base+ownedPath,route=>{
-   downloads++;
-   return route.fulfill({status:200,headers:{'Content-Disposition':'attachment; filename="owned.zip"'},contentType:'application/zip',body:Buffer.from('PK-owned-test')});
-  });
+  ownedPath='/api/library/exports/'+jobs[0].id+'/download';
+  await page.route(base+ownedPath,route=>route.continue());
   await page.locator('#open-export-center').click();
   await page.locator('#export-center [data-download]:visible').waitFor();
   assert.equal(await page.locator('#export-center [data-download]').getAttribute('href'),'.'+ownedPath);
   const downloadEvent=page.waitForEvent('download');await page.locator('#export-center [data-download]').click();
   const download=await downloadEvent;assert.equal(download.url(),base+ownedPath);assert.equal(detailReads,1);
   assert.equal(downloads,1);assert.equal(download.suggestedFilename(),'owned.zip');
+  assert.deepEqual(fs.readFileSync(await download.path()),Buffer.from('PK-owned-test'));
   verify(finish3,2,1,0,1);
   await page.locator('[data-close="export-center"]').click();
   const finish4=begin('all_library_cancel_failure_pagination_and_mobile','chromium.material_exports');
