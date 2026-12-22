@@ -110,7 +110,8 @@ SCHEMAS = [
             'allow_custom': BOOLEAN,
             'allow_upload': {'type':'boolean','description':'启用上传必须同时设置 allow_custom=true；附件可为任意类型。'},
             'allow_refresh': BOOLEAN,
-            'run_id': STRING, 'script_task_id': STRING, 'script_version': INTEGER,
+            'run_id': {**STRING, 'description':'换批时省略，自动继承原卡。'},
+            'script_task_id': STRING, 'script_version': INTEGER,
             'refresh_of': STRING, 'expected_revision': INTEGER,
             'parallel': {'type':'array','items':OBJECT,'minItems':1,'maxItems':3},
             'research_group_id': {'type':'string','description':'搜索结果research_groups中的准确group_id；不同搜索组分别展示。'}}, ['gate_type','title']),
@@ -291,6 +292,8 @@ def _refresh_spec(source, request, args):
         raise ValueError('刷新编号或版本与原卡片不一致，请按当前刷新请求更新')
     for key in ('gate_type', 'media_modality', 'selection_mode', 'run_id'):
         if key in spec and spec[key] != original.get(key):
+            if key == 'run_id':
+                raise ValueError('刷新不能改变原卡片的 run_id，请删除 run_id 字段，服务端将沿用 refresh_spec 的绑定')
             raise ValueError(f'刷新不能改变原卡片的 {key}，请沿用 refresh_spec 中的值，未设置则省略')
     for key in ('media_modality', 'selection_mode', 'run_id', 'allow_refresh', 'allow_custom', 'allow_upload'):
         if key in original:

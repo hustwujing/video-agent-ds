@@ -7,7 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'dsh-worker'))
 
 import check_v4_interactions as original
 from shared import db, media, turns, interactions
-from tools import Tools, _refresh_spec
+from tools import BY_NAME, Tools, _refresh_spec
 
 
 class HostRefresh(unittest.TestCase):
@@ -118,6 +118,13 @@ class Binding(unittest.TestCase):
             self.assertEqual(bound['refresh_of'],ctx['id'])
             self.assertEqual(bound['expected_revision'],2)
             self.assertEqual(bound['selection_mode'],'multi')
+        self.assertIn('换批时省略', BY_NAME['ask_user']['properties']['run_id']['description'])
+        for source in ('interaction', 'media'):
+            original = dict(ctx, refresh_spec=dict(ctx['refresh_spec'], run_id='e'*32))
+            payload = original if source == 'interaction' else dict(interaction_refresh=original)
+            self.assertEqual(_refresh_spec(source, payload, args)['run_id'], 'e'*32)
+            with self.assertRaisesRegex(ValueError, '删除 run_id'):
+                _refresh_spec(source, payload, dict(args, run_id='f'*32))
         request = dict(interaction_refresh=ctx, result=dict(research_groups=[
             dict(modality='video',group_id='c'*32), dict(modality='image',group_id='b'*32)]))
         self.assertEqual(_refresh_spec('media',request,args)['research_group_id'],'b'*32)
