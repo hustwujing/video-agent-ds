@@ -157,7 +157,7 @@ API_BODY_READ_SECONDS|非流式写请求正文的总接收时限秒数，默认 
 API_UPLOAD_SECONDS|原始 ZIP 或附件上传的正文接收时限秒数，默认 600；只限制接收，不中断已开始的校验、BOSS 写入或入库事务；超时 408。
 CLUSTER_LIBRARY_UPLOAD_CONCURRENCY|集群同时处理素材库 ZIP 导入的 API 请求数，默认 2；按 API 进程数向下均分，覆盖接收、校验、完整目录验证到入库。份额为 0 的部署会拒绝导入，应配置总量不小于 API 进程数。超限 503 并带 Retry-After，尚未创建上传记录。
 LIBRARY_CACHE_MAX_BYTES|单个服务进程独立按需素材包缓存的峰值字节预算，默认 20 GiB；只缓存任务真正引用的精确 item version，不包含整库副本。超限时仅清理无活动任务引用且没有本地读锁的 LRU 包。
-LIBRARY_MAX_ITEMS|历史素材 snapshot 的返回项数、导出提交及执行项数上限，默认 100000；导出暂存预留另按每项 2048 字节计算。不是入库或 Indexer 素材数硬限，不限制历史版本总数；API 与媒体服务必须使用相同值。
+LIBRARY_MAX_ITEMS|历史素材 snapshot 的返回项数、导出提交及执行项数上限，默认 100000。每个执行槽按三份工作副本预留，每份按每项 2048 字节追加预算。单独遵守归档字节限制。不是入库或 Indexer 素材数硬限，不限制历史版本总数；API 与媒体服务必须使用相同值。
 LIBRARY_REFERENCE_LIMIT|一个素材元信息最多引用的角色或小队数量，默认 1000；发布前使用单表批量查询校验，防止异常包构造超大 IN 查询。
 LIBRARY_SEARCH_DOCS_PER_ITEM|单个素材包最多生成的 Milvus 文档数，默认 5000；共享包中的预设和风格分别计一条，超过时要求拆包。
 LIBRARY_SEARCH_CANDIDATES|每次 Milvus 中文 BM25 最多召回并交给 Fit Check 的候选数，默认 300；Fit Check 只做负边界和意图冲突判定，不执行本地全文检索。

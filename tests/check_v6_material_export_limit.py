@@ -38,12 +38,38 @@ CURRENT_POLICY = {'agent_required': False, 'expected_errors': [
 ]}
 
 
+EXPANDED_POLICY = {'agent_required': False, 'expected_errors': [
+    {'code': 'export_too_large', 'phase': 'material_export',
+     'injection_point': 'historical_limit_6000', 'min_count': 1, 'max_count': 1,
+     'expected_data': {'result_count': 0, 'expected_count': 6000, 'matched_count': 10000}},
+    {'code': 'export_too_large', 'phase': 'material_export',
+     'injection_point': 'limit_plus_one_10001', 'min_count': 1, 'max_count': 1,
+     'expected_data': {'result_count': 0, 'expected_count': 10000, 'matched_count': 10001}},
+]}
+
+
+PRODUCTION_POLICY = {'agent_required': False, 'expected_errors': [
+    {'code': 'export_too_large', 'phase': 'material_export',
+     'injection_point': 'historical_limit_6000', 'min_count': 1, 'max_count': 1,
+     'expected_data': {'result_count': 0, 'expected_count': 6000, 'matched_count': 100000}},
+    {'code': 'export_too_large', 'phase': 'material_export',
+     'injection_point': 'limit_plus_one_100001', 'min_count': 1, 'max_count': 1,
+     'expected_data': {'result_count': 0, 'expected_count': 100000, 'matched_count': 100001}},
+]}
+
+
 class MaterialExportLimit(ExportFixture):
     def test_3175_export_exact_batches_and_5001_admission_rejection(self):
         self.check_export(2000, 3175, 5000, 20)
 
     def test_6000_export_at_limit_and_6001_admission_rejection(self):
         self.check_export(5000, 6000, 6000, 32)
+
+    def test_10000_export_at_limit_and_10001_admission_rejection(self):
+        self.check_export(6000, 10000, 10000, 32)
+
+    def test_100000_export_at_limit_and_100001_admission_rejection(self):
+        self.check_export(6000, 100000, 100000, 32)
 
     def check_export(self, old_limit, total, limit, source_gib):
         previous_umask = os.umask(0o077)

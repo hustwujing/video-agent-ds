@@ -53,6 +53,8 @@ QUEUE_POLICIES=literal_policy('tests/queue_process_hooks.py','POLICIES')
 PROVIDER_DELETION_POLICIES=literal_policy('tests/v6_provider_deletion_hooks.py','POLICIES')
 EXPORT_LIMIT_POLICY=literal_policy('tests/check_v6_material_export_limit.py','POLICY')
 CURRENT_EXPORT_LIMIT_POLICY=literal_policy('tests/check_v6_material_export_limit.py','CURRENT_POLICY')
+EXPANDED_EXPORT_LIMIT_POLICY=literal_policy('tests/check_v6_material_export_limit.py','EXPANDED_POLICY')
+PRODUCTION_EXPORT_LIMIT_POLICY=literal_policy('tests/check_v6_material_export_limit.py','PRODUCTION_POLICY')
 LIVE_EXPORT_CONTRACT_POLICY=literal_policy('tests/check_live_export_contract.py','POLICY')
 PAGINATION_EXPECTED_ERRORS=runpy.run_path(str(ROOT/'tests/v6_pagination_policy.py'))['EXPECTED_ERRORS']
 
@@ -1396,9 +1398,15 @@ def build():
             case['acceptance_policy'].update(PROVIDER_DELETION_POLICIES[case['selector']])
         if case['suite_command']=='tests/check_v6_material_export_limit.py':
             case['suite_args'] = ['MaterialExportLimit.' + case['selector'], '-v']
-            if case['selector']=='test_6000_export_at_limit_and_6001_admission_rejection':
-                case['acceptance_policy'].update(CURRENT_EXPORT_LIMIT_POLICY)
-                case['source']='owned MySQL and actual local archive with 6000 items, old cap and 6001 item refusal'
+            limits = {
+                'test_6000_export_at_limit_and_6001_admission_rejection': (6000, CURRENT_EXPORT_LIMIT_POLICY),
+                'test_10000_export_at_limit_and_10001_admission_rejection': (10000, EXPANDED_EXPORT_LIMIT_POLICY),
+                'test_100000_export_at_limit_and_100001_admission_rejection': (100000, PRODUCTION_EXPORT_LIMIT_POLICY),
+            }
+            if case['selector'] in limits:
+                count, policy = limits[case['selector']]
+                case['acceptance_policy'].update(policy)
+                case['source']=f'owned MySQL and actual local archive with {count} items, old cap and {count+1} item refusal'
                 case['evidence_scope']=case['source']+'; no production rows or cloud availability claim'
                 case['impacts'].append('source_todos')
             else:

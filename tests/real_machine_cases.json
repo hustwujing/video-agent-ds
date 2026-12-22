@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1390,
-  "total_cases": 1451,
+  "new_cases": 1392,
+  "total_cases": 1453,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -49543,6 +49543,7 @@
         "observability",
         "distributed_contract",
         "acceptance_evidence",
+        "source_todos",
         "materials",
         "mysql",
         "storage",
@@ -71015,6 +71016,152 @@
           "execution"
         ],
         "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-MATERIAL-EXPORT-LIMIT-003",
+      "title": "10000 export at limit and 10001 admission rejection",
+      "origin": "new",
+      "source": "owned MySQL and actual local archive with 10000 items, old cap and 10001 item refusal",
+      "selector": "test_10000_export_at_limit_and_10001_admission_rejection",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_material_export_limit.py",
+      "impacts": [
+        "v6",
+        "observability",
+        "distributed_contract",
+        "acceptance_evidence",
+        "source_todos",
+        "materials",
+        "mysql",
+        "storage",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "MaterialExportLimit.test_10000_export_at_limit_and_10001_admission_rejection",
+        "-v"
+      ],
+      "evidence_scope": "owned MySQL and actual local archive with 10000 items, old cap and 10001 item refusal; no production rows or cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "export_too_large",
+            "phase": "material_export",
+            "injection_point": "historical_limit_6000",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0,
+              "expected_count": 6000,
+              "matched_count": 10000
+            }
+          },
+          {
+            "code": "export_too_large",
+            "phase": "material_export",
+            "injection_point": "limit_plus_one_10001",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0,
+              "expected_count": 10000,
+              "matched_count": 10001
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-MATERIAL-EXPORT-LIMIT-004",
+      "title": "100000 export at limit and 100001 admission rejection",
+      "origin": "new",
+      "source": "owned MySQL and actual local archive with 100000 items, old cap and 100001 item refusal",
+      "selector": "test_100000_export_at_limit_and_100001_admission_rejection",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_material_export_limit.py",
+      "impacts": [
+        "v6",
+        "observability",
+        "distributed_contract",
+        "acceptance_evidence",
+        "source_todos",
+        "materials",
+        "mysql",
+        "storage",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "MaterialExportLimit.test_100000_export_at_limit_and_100001_admission_rejection",
+        "-v"
+      ],
+      "evidence_scope": "owned MySQL and actual local archive with 100000 items, old cap and 100001 item refusal; no production rows or cloud availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "export_too_large",
+            "phase": "material_export",
+            "injection_point": "historical_limit_6000",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0,
+              "expected_count": 6000,
+              "matched_count": 100000
+            }
+          },
+          {
+            "code": "export_too_large",
+            "phase": "material_export",
+            "injection_point": "limit_plus_one_100001",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0,
+              "expected_count": 100000,
+              "matched_count": 100001
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
