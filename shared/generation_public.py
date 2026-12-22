@@ -4,11 +4,13 @@ import re
 
 from .errors import ACCEPTED_FAILURES, PROVIDER, provider_failure
 from .media_errors import PUBLIC_PROGRESS_MESSAGES
+from .storage_failures import public_failure
 
 
 _ERROR_KEYS = ('code', 'message', 'phase', 'guidance', 'retryable', 'side_effect_state', 'reference')
 _PRIVATE = frozenset(('provider_attempts', 'untrusted_diagnostic', 'receipt', 'provider_diagnostic',
-                      'terminal_diagnostic', 'submission_diagnostic'))
+                      'terminal_diagnostic', 'submission_diagnostic', 'storage_diagnostic'))
+_VIDEO = ('video_read', 'reference_analyze')
 _REASONS = PUBLIC_PROGRESS_MESSAGES | frozenset(f.message for group in (ACCEPTED_FAILURES, PROVIDER) for f in group.values())
 _TERMINAL = ('job.completed', 'job.failed', 'job.cancelled')
 _LEGACY = {
@@ -41,7 +43,33 @@ def _error(error):
     return out
 
 
+def video_result(kind, value):
+    """Only a scoped continuation can carry private video storage evidence."""
+    if kind not in _VIDEO or not isinstance(value, dict):
+        return value
+    public = _envelope(value)
+    for key in ('error', 'publication_error'):
+        error = public.get(key)
+        if not isinstance(error, dict):
+            continue
+        failure = public_failure(kind, error)
+        if failure is None:
+            public[key] = _envelope(error)
+            continue
+        reference = error.get('reference')
+        if not isinstance(reference, str) or not re.fullmatch('[a-zA-Z0-9_.-]{1,64}', reference):
+            reference = None
+        public[key] = dict(asdict(failure), reference=reference)
+        if key == 'error':
+            public['code'] = failure.code
+            if public.get('message') != '任务已取消':
+                public['message'] = failure.message
+    return public
+
+
 def result(kind, value):
+    if kind in _VIDEO:
+        return video_result(kind, value)
     if kind != 'run_generation' or value is None:
         return value
     if not isinstance(value, dict):
@@ -97,10 +125,10 @@ def event(kind, payload):
                                                   for v in reasons]
         return {**_envelope(payload), 'generation_counts': counts}
     if (kind in _TERMINAL or (kind == 'turn.queued' and payload.get('source') == 'media')) and (
-            payload.get('kind') == 'run_generation'):
+            payload.get('kind') in ('run_generation', *_VIDEO)):
         public = _envelope(payload)
         if 'result' in public:
-            public['result'] = result('run_generation', public['result'])
+            public['result'] = result(payload['kind'], public['result'])
         return public
     return payload
 
@@ -111,7 +139,7 @@ def _envelope(payload):
 
 def private_continuation(request):
     """Apply the same isolation to nested and top-level private receipts."""
-    if not isinstance(request, dict) or request.get('kind') != 'run_generation':
+    if not isinstance(request, dict) or request.get('kind') not in ('run_generation', *_VIDEO):
         return False
     data = request.get('result')
     return bool(_PRIVATE.intersection(request) or isinstance(data, dict) and _PRIVATE.intersection(data))
@@ -124,6 +152,13 @@ def failure_summary(request):
     data = request.get('result')
     if not isinstance(data, dict):
         data = {}
+    if request['kind'] in _VIDEO:
+        if request.get('status') == 'cancelled':
+            return '任务已取消，请查看原任务记录。'
+        failure = public_failure(request['kind'], data.get('error'))
+        if not failure:
+            return '文件处理结果需核对，请保留排查编号，勿重复提交。'
+        return f'{failure.message}。{failure.guidance}。'
     if request.get('status') == 'completed':
         if data.get('plan_update') == 'unavailable':
             return '已交付的文件保存在对话附件中，未能同步到拍摄方案，请勿重复生成。'

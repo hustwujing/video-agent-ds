@@ -19,7 +19,7 @@ import h11
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from scripts.real_machine_hooks import DirectToolEvidence
-from shared import direct_storage as wire
+from shared import direct_storage as wire, storyboard_storage
 from shared.direct_bos import _destination
 from shared.objects import ObjectStore, digest
 from shared.runtime_config import value
@@ -115,6 +115,18 @@ class Probe:
         self.store.hydrate(manifest, self.dest, portable=True)
         return {name: digest(self.dest / name) for name in self.refs}
 
+    def host_read(self, purpose, page=None):
+        ref = self.refs['b-content']
+        dest = self.dest / purpose
+        observed = storyboard_storage.run(self.store, 'get', dest, ref=ref, purpose=purpose,
+                                          deadline=monotonic()+30, byte_range=page)
+        assert observed == ref
+        expected = (self.source / 'b-content').read_bytes()
+        if page is not None:
+            expected = expected[page[0]:page[1]+1]
+        assert digest(dest) == dict(size=len(expected), sha256=hashlib.sha256(expected).hexdigest())
+        return len(expected)
+
     def dedicated(self):
         assert self.calls == self.replies
         assert self.calls == [('PUT','a-empty'), ('PUT','b-content'), ('GET','b-content'),
@@ -180,7 +192,12 @@ def run():
             events = [item['event'] for item in trace.collector.observations]
             assert events.count('object.put.unknown') == events.count('object.put.reconciled') == 1
             assert events.count('object.put.end') == events.count('object.get.end') == 2
-            save(folder, 'verified', execution=ident, exchanges=probe.replies)
+            def size(n):
+                return dict(result_category='verified', actual_bytes=n)
+            whole = trace.call('storyboard_storage.get', lambda:probe.host_read('plan_upload'), size)
+            page = trace.call('storyboard_storage.range', lambda:probe.host_read('script_writer', [1023, 8192]), size)
+            assert whole == SIZE and page == 7170
+            save(folder, 'verified', execution=ident, exchanges=probe.replies, host_read=whole, page=page)
             trace.call('boss.delete_verified', lambda:asyncio.run(probe.exact('DELETE')), count)
             removed = trace.call('boss.verify_removed', lambda:asyncio.run(probe.exact('HEAD')), count)
             save(folder, 'cleaned', execution=ident, objects=removed)

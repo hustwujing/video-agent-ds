@@ -229,7 +229,10 @@ class BatchEdit(unittest.TestCase):
         items[2]['state'] = 'settled'
         self.assertEqual(chain.select(rows,items,''), 'parent')
         ready = set()
-        async def parallel(job, runtime, args, batch, target):
+        check = object()
+
+        async def parallel(job, runtime, args, batch, target, *, check_lease):
+            self.assertIs(check_lease, check)
             barrier = self.barrier
             api = DirectMediaAdapter(self.e.route, replace(adapter('ark-image').scope,
                             request=direct_execution.request_key(JOB,target)))
@@ -246,7 +249,7 @@ class BatchEdit(unittest.TestCase):
             return 0
         async def invoke():
             self.barrier = asyncio.Event()
-            await direct_dispatch._step({'id':JOB},None)
+            await direct_dispatch._step({'id':JOB}, None, check_lease=check)
         with patch.object(direct_dispatch,'_start',return_value=({},self.sale.batch,('parent','sibling'))), \
                 patch.object(direct_dispatch,'_one',side_effect=parallel), \
                 patch.object(direct_dispatch,'_select',return_value=None) as selected, \

@@ -6,7 +6,7 @@ from unittest.mock import patch
 from direct_batch_evidence import DirectBatchCase, batch_case, db
 from provider_outcome_evidence import DirectOutcomes, provider_evidence, tx
 from check_direct_execution import expire, takeover
-from shared import generation_progress, media
+from shared import generation_progress, generation_public, media
 from shared.direct_local import run_sql
 
 
@@ -163,6 +163,47 @@ class InFlight(DirectBatchCase):
         self.assertEqual(self.rows()[self.targets[0]]['state'], 'unknown')
         self.expire_failure('provider_submission_unknown', 'submission', 'unknown')
 
+    @batch_case('video', 1, steps=3, polls=1, downloads=1)
+    def test_cancel_first_query_already_succeeded(self):
+        self.dispatch()
+        self.cancel()
+        self.mode = 'success'
+        self.dispatch()
+        self.assertEqual(self.rows()[self.targets[0]]['state'], 'completed')
+        self.evidence()
+        self.assertEqual(self.inspect(), ('running', 0, 970_000, 30_000))
+        self.dispatch()
+        self.delivered()
+
+    @batch_case('video', 2, steps=4, submits=1, polls=1)
+    def test_cancel_first_query_failed_unsent_sibling_cancelled(self):
+        first, second = self.targets
+        self.dispatch()
+        self.cancel()
+        self.dispatch()
+        self.mode = 'fatal'
+        self.dispatch()
+        self.assertEqual(self.rows()[first]['state'], 'failed')
+        self.evidence()
+        self.dispatch()
+        self.assertEqual(self.inspect(), ('failed', 0, 1_000_000, 0))
+        expected = [dict(shot_id=first, status='failed'), dict(shot_id=second, status='cancelled')]
+        result = self.result()
+        self.assertEqual(result['video_results'], expected)
+        self.assertEqual(result['error']['code'], 'provider_unclassified_error')
+        self.assertEqual(generation_public.result('run_generation', result)['video_results'], expected)
+        with db.tx() as cur:
+            cur.execute("""SELECT target,reason FROM credit_transactions WHERE owner_id=%s
+                           AND kind='release' ORDER BY target LIMIT 3""", (self.uid,))
+            self.assertEqual(list(cur.fetchall()), [dict(target=first, reason='provider_failed'),
+                                                    dict(target=second, reason='cancelled_before_send')])
+            cur.execute("""SELECT payload FROM conversation_events WHERE conversation_id=%s
+                           AND ref_type='job' AND ref_id=%s AND kind='job.failed' LIMIT 2""", (self.cid, self.jid))
+            event, = cur.fetchall()
+            public = generation_public.event('job.failed', db.decode(event['payload']))
+            self.assertEqual(public['result']['video_results'], expected)
+            self.assertEqual(public['result']['error'], result['error'])
+
     def delivered(self):
         self.assertEqual(self.inspect(), ('completed', 1, 1_000_000-self.sale.batch.units, 0))
         result = self.result()
@@ -171,6 +212,23 @@ class InFlight(DirectBatchCase):
         self.assertEqual(result['plan_update'], 'unavailable')
         with db.tx() as cur:
             self.assertEqual(media.cancel(cur, self.cid, self.jid), 'completed')
+            cur.execute("""SELECT seq,kind,payload FROM conversation_events WHERE conversation_id=%s
+                           AND ref_type='job' AND ref_id=%s AND is_deleted=0
+                           AND kind IN ('job.cancel_requested','job.progress','job.completed')
+                           ORDER BY seq LIMIT 20""", (self.cid, self.jid))
+            events = cur.fetchall()
+            self.assertLess(len(events), 20)
+            cancelled, = [r for r in events if r['kind']=='job.cancel_requested']
+            terminal, = [r for r in events if r['kind']=='job.completed']
+            published, = [r for r in events if r['kind']=='job.progress'
+                          and db.decode(r['payload'])['stage']=='publishing']
+            self.assertLess(cancelled['seq'], published['seq'])
+            self.assertLess(published['seq'], terminal['seq'])
+            progress = generation_public.event('job.progress', db.decode(published['payload']))
+            self.assertEqual((progress['item_id'], progress['message']), (self.targets[0], '已交付并完成结算'))
+            self.assertNotIn('cancel_notice', progress)
+            public = generation_public.event('job.completed', db.decode(terminal['payload']))
+            self.assertIn('无法取消', public['result']['message'])
             cur.execute("""SELECT kind,units FROM credit_transactions WHERE owner_id=%s
                            AND kind IN ('settle','release') LIMIT 2""", (self.uid,))
             self.assertEqual(list(cur.fetchall()), [dict(kind='settle', units=self.sale.batch.units)])

@@ -669,7 +669,8 @@ class Tools:
                 row = cur.fetchone()
             if not row:
                 raise ValueError("任务不存在")
-            return {**row, "result": db.decode(row["result"])}
+            from shared.generation_public import video_result
+            return {**row, "result": video_result(row["kind"], db.decode(row["result"]))}
         # plan() hydrates only when it needs local V6 compilation. Direct
         # references read one bounded immutable recipe after the SQL checks.
         if name in {"run_get", "run_list", "edit_context", "run_generation"}:

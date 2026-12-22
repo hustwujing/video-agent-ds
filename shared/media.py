@@ -450,14 +450,22 @@ def phase(job, value):
             cur.execute("UPDATE media_jobs SET phase=%s WHERE id=%s AND is_deleted=0", (value, job["id"]))
 
 
-def progress(job, stage, *, item_id=None, percent=None, message=None, transaction=None, cancel_notice=False):
+def progress(job, stage, *, item_id=None, percent=None, message=None, transaction=None,
+             cancel_notice=False, delivery_receipt=False):
     cid = job.get("conversation_id")
     if not cid:
         cid = lookup_conversation(job)
     with (transaction or db.tx)() as cur:
         cur.execute("SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE", (cid,))
         row = owned(cur, job, lock=True)
-        if row["status"] == "running" and (not row["cancel_requested"] or cancel_notice):
+        # A committed cancellation suppresses normal progress. Only the
+        # original pending-task notice or an atomic direct delivery can pass.
+        if row["cancel_requested"]:
+            pending = cancel_notice and stage == 'provider_waiting'
+            delivered = delivery_receipt and stage == 'publishing' and transaction is not None
+            if not (item_id and (pending or delivered) and is_direct(row)):
+                return
+        if row["status"] == "running":
             counts={}
             if row['kind']=='run_generation' and (stage.startswith('provider_') or stage=='artifact_downloading'):
                 from .generation_progress import counts as generation_counts
@@ -607,14 +615,14 @@ def publish(cur, job, outcome, result, assets, *, script_diagnostic=None, diagno
 
 
 def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False, revision=None,
-           script_diagnostic=None, plan_metadata=None, analysis_result=None):
+           script_diagnostic=None, plan_metadata=None, analysis_result=None, storage_error=None):
     cid, jid = job["conversation_id"], job["id"]
     outcome = "failed" if failed else "completed"
     if script_diagnostic:
         from .edit_diagnostics import continuation
         script_diagnostic = continuation(script_diagnostic)
     with db.tx() as cur:
-        cur.execute("SELECT id,workspace FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE", (cid,))
+        cur.execute("SELECT id,workspace,owner_id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE", (cid,))
         parent=cur.fetchone()
         parent_exists=parent is not None
         current = owned(cur, job, lock=True)
@@ -745,7 +753,12 @@ def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False,
         # A deleted discovery parent retains its original result and releases
         # the original slot, but cannot publish events or schedule a new turn.
         if parent_exists or current['kind'] not in media_workspace.KINDS:
-            publish(cur, job, outcome, result, assets, script_diagnostic=script_diagnostic, diagnostic=diagnostic)
+            private = None
+            if outcome == 'failed' and storage_error is not None:
+                from .storage_failures import authorized
+                private = authorized(storage_error, job, current, parent, result)
+            publish(cur, job, outcome, result, assets, script_diagnostic=script_diagnostic,
+                    diagnostic=diagnostic, provider_diagnostic=private)
         from .materials import release
         release(cur,'media',jid)
         return outcome

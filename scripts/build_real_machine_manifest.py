@@ -1427,6 +1427,21 @@ def build():
     # Apply the same acceptance contract to every historical and new identity.
     source_todos_cases(cases)
     fault_policies = register_credit_faults(cases)
+    fence = 'tests/check_direct_send_fence.py'
+    names = methods(fence, 'SendFence')
+    if names != ['test_hold_released_after_tls_before_first_byte', 'test_lease_taken_after_tls_before_first_byte',
+                 'test_renewal_stopped_after_tls_before_first_byte']:
+        raise ValueError('Unexpected pre-send fault inventory')
+    add(cases, 'RM-DIRECT-FENCE', names, fence, 'Committed intent and initial POST deadline',
+        ['mysql', 'credit_ledger', 'provider_costs', 'provider', 'media_scheduler', 'direct_send_fence'], 'new')
+    for case in cases[-len(names):]:
+        selector = case['selector']
+        case.update(suite_args=['SendFence.' + selector, '-v'], requires_env=['MYSQL_ROOT_PASSWORD'],
+                    fidelity='real_dependency_with_fault_injection',
+                    evidence_scope='Disposable SQL, TLS loopback, controlled pause before the first HTTP byte. No upstream calls.')
+        fault_policies[(fence, selector)] = [
+            dict(code='direct_send_fenced', phase='submission', injection_point=selector, min_count=1, max_count=1,
+                 expected_data_by_event={'media.direct.submit_fenced': dict(actual_bytes=0)})]
     restart = 'tests/check_credit_mysql_restart.py'
     names = methods(restart, 'MySQLRestart')
     if names != ['test_stopped_across_deadline_then_late_success']:

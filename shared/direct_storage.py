@@ -34,7 +34,7 @@ def _check(condition):
         raise ValueError("invalid private object transfer")
 
 
-def _signed(store, method, ref, *, attachment=False, workspace=None):
+def _signed(store, method, ref, *, attachment=False, workspace=None, page=None):
     """Build headers only. No presigned locator, request handler, credential refresh or SDK debug trace."""
     _check(type(store) is ObjectStore and store.profile is None and not store.prefix)
     _check(method in ("GET", "PUT") and set(ref) == {"sha256", "size"} and type(ref["size"]) is int)
@@ -54,17 +54,24 @@ def _signed(store, method, ref, *, attachment=False, workspace=None):
     target = urlsplit(origin)
     credentials = store.client._request_signer._credentials
     _check(type(credentials) is Credentials)
+    if page is not None:
+        _check(method == "GET" and workspace and type(page) is tuple and len(page) == 2
+               and all(type(item) is int for item in page)
+               and 0 <= page[0] <= page[1] < ref["size"] <= 8 * 1024**2
+               and page[1] - page[0] < 524288)
     key = ObjectStore.key(ref)
     if workspace:
         _check(workspace == (store.bucket, key))
     path = "/" + store.bucket + "/" + key
-    return target, _signed_request(target, path, method, ref, credentials, meta.region_name)
+    return target, _signed_request(target, path, method, ref, credentials, meta.region_name, page=page)
 
 
-def _signed_request(target, path, method, ref, credentials, region, *, if_match=None):
+def _signed_request(target, path, method, ref, credentials, region, *, if_match=None, page=None):
     """Sign one host-selected path on the already validated storage origin."""
     auth = S3SigV4Auth(credentials.get_frozen_credentials(), "s3", region)
     req = AWSRequest(method=method, url=target.geturl() + path, headers={"Host": target.netloc})
+    if page is not None:
+        req.headers["Range"] = f"bytes={page[0]}-{page[1]}"
     if if_match is not None:
         req.headers["If-Match"] = if_match
     # add_auth() would log the canonical request, token and signature at DEBUG.
@@ -137,7 +144,7 @@ def _store_chunk(file, digest, data):
         digest.update(data)
 
 
-async def transfer(store, method, ref, path, deadline, *, attachment=False, local=run_local, workspace=None):
+async def transfer(store, method, ref, path, deadline, *, attachment=False, local=run_local, workspace=None, page=None):
     """Private staging files only. Caller owns storage slot, whole-step timeout and full SHA-256 check."""
     status = None
     stage = "prepare"
@@ -145,17 +152,25 @@ async def transfer(store, method, ref, path, deadline, *, attachment=False, loca
     put = method == "PUT"
     left = 0 if put else ref["size"]
     pending = bytearray()
-    digest = hashlib.sha256() if workspace and not put else None
+    digest = hashlib.sha256() if workspace and not put and page is None else None
     verify_only = workspace and not put and path is None
 
     def headers(code, fields):
-        nonlocal status
+        nonlocal status, stage
         status = code
-        _check(code == 200)
+        if page is None:
+            _check(code == 200)
+        else:
+            _check(code == 206)
+            expected = f"bytes {page[0]}-{page[1]}/{ref['size']}".encode()
+            _check([v for k, v in fields if k == b"content-range"] == [expected])
         if workspace:
             tags = [v for k, v in fields if k == b"etag"]
             _check(len(tags) == 1 and re.fullmatch(rb'("[a-zA-Z0-9._-]{1,128}"|[a-zA-Z0-9._-]{1,128})', tags[0]))
-            _check([v for k, v in fields if k == b"content-length"] == [str(left).encode()])
+            lengths = [v for k, v in fields if k == b"content-length"]
+            if not put and len(lengths) == 1 and lengths[0] != str(left).encode():
+                stage = "verify"
+            _check(lengths == [str(left).encode()])
         for key, value in fields:
             if key == b"content-length":
                 _check(value == str(left).encode())
@@ -174,7 +189,11 @@ async def transfer(store, method, ref, path, deadline, *, attachment=False, loca
     stack = ExitStack()
     failed = False
     try:
-        target, request = await local(_signed, store, method, ref, attachment=attachment, workspace=workspace)
+        target, request = await local(_signed, store, method, ref, attachment=attachment,
+                                       workspace=workspace, page=page)
+        if page is not None:
+            _check(not verify_only)
+            left = page[1] - page[0] + 1
         file = None if verify_only else await local(_open, stack, path, put)
         protocol = h11.Connection(h11.CLIENT, max_incomplete_event_size=65536)
         stage = "connect"
@@ -189,7 +208,7 @@ async def transfer(store, method, ref, path, deadline, *, attachment=False, loca
             stage = "response"
             end = min(deadline, monotonic() + value("BOS_READ_TIMEOUT")) if workspace and put else deadline
             await _receive(protocol, reader, end, headers, chunk, submitted=False)
-            _check(status == 200 and left == 0)
+            _check(status == (206 if page is not None else 200) and left == 0)
             if digest is not None:
                 stage = "verify"
                 _check(digest.hexdigest() == ref["sha256"])
@@ -217,6 +236,14 @@ async def transfer(store, method, ref, path, deadline, *, attachment=False, loca
                 if workspace and put:
                     raise WorkspaceTransferError(status=status, uncertain=True) from close_error
                 raise
+
+
+async def workspace_page(store, ref, path, deadline, page):
+    """Signed script pack range. The caller must verify the frozen page digest."""
+    ref = dict(ref)
+    original = (store.bucket, ObjectStore.key(ref))
+    async with workspace_io(deadline) as local:
+        await transfer(store, "GET", ref, path, deadline, workspace=original, local=local, page=tuple(page))
 
 
 async def workspace_transfer(store, method, ref, path):

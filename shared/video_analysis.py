@@ -404,7 +404,8 @@ def submit(cid, lease, turn, operation):
                         (original['job_id'],cid))
             job = cur.fetchone()
             if not job:raise failure('video_analysis_original_missing','原解析媒体任务缺失，不能重建请求',effect='unknown')
-            result = db.decode(job['result'])
+            from .generation_public import video_result
+            result = video_result('reference_analyze', db.decode(job['result']))
             a2a_state = ('input-required' if job['status']=='completed' and
                          isinstance(result,dict) and result.get('a2a_state')=='input-required' else job['status'])
             return {'task_id':task['task_id'],'revision':revision,'job_id':original['job_id'],

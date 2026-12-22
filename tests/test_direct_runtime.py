@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
-from time import monotonic
+from time import monotonic, monotonic_ns
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -189,13 +189,15 @@ class RuntimeTests(unittest.TestCase):
                 self.assertEqual(deadline, args['deadline'])
                 self.assertIn('API-KEY' if name == 'pixverse-v7' else 'Authorization', headers)
         route = runtime.routes[RouteRef('ark-video', 'v1')]
-        prior = Attempt(True, 'submitting', SCOPE, None, None, False, None, submission_trace=str(uuid4()))
+        cutoff = monotonic_ns() + 10_000_000_000
+        prior = Attempt(True, 'submitting', SCOPE, None, None, False, None,
+                        submission_trace=str(uuid4()), lease_until_ns=cutoff, hold_until_ns=cutoff)
         compiled = SimpleNamespace(intent=next(intents('ark-video')))
         with patch.object(worker, '_prepare', return_value=(compiled, worker.Step(prior, None))), \
                 patch.object(worker, '_save', side_effect=lambda *args: args[-1]), \
                 patch('shared.direct_media_http._exchange', return_value=Response(200, b'{"id":"original"}')) as send:
-            result = asyncio.run(worker.advance(SimpleNamespace(route=route), SimpleNamespace(compile=lambda: compiled, reference=None),
-                                                authority=None, finalize=None,
+            plan = SimpleNamespace(compile=lambda: compiled, intent=compiled.intent, reference=None)
+            result = asyncio.run(worker.advance(SimpleNamespace(route=route), plan, authority=None, finalize=None,
                                                 **runtime.resources(route, deadline=monotonic()+10)))
         self.assertEqual(result.state, 'accepted')
         send.assert_awaited_once()

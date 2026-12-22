@@ -12,7 +12,7 @@ from shared.errors import Failure, OperationError
 from shared.error_diagnostics import exception_details, report
 from shared.media_routes import RouteChoice
 from shared.runtime_config import value
-from direct_generation import advance_original
+from direct_generation import SendFenced, advance_original
 import direct_publication as publication
 
 
@@ -55,7 +55,8 @@ def _asset(cur, execution, ref, mime):
                 (aid, execution.conversation_id, name, mime, db.encode(ref)))
     from contextlib import nullcontext
     media.progress(dict(id=execution.job_id, lease=execution.lease, conversation_id=execution.conversation_id),
-                   'publishing',item_id=execution.target,message='已交付并完成结算',transaction=lambda:nullcontext(cur))
+                   'publishing',item_id=execution.target,message='已交付并完成结算',
+                   transaction=lambda:nullcontext(cur),delivery_receipt=True)
 
 
 def _finalize(cur, execution, receipt, ref, content_type=None):
@@ -313,18 +314,21 @@ def _finish(cur, job, args, batch, items, delivered, plan):
                         AND op_key IN ({marks}) AND kind='release' AND is_deleted=0 ORDER BY target LIMIT %s""",
                     (job['owner_id'],args['_direct_order'],*keys,len(keys)+1))
         releases = cur.fetchall()
-        reasons = [r['reason'] for r in releases]
-        if len(reasons) != len(released):
+        if len(releases) != len(released) or {r['target'] for r in releases} != set(released):
             raise credit_ledger.LedgerError()
-        if job['cancel_requested'] and all(r in ('cancelled_before_send','provider_cancelled') for r in reasons):
+        cancelled = {r['target'] for r in releases if r['reason'] in ('cancelled_before_send','provider_cancelled')}
+        for item in result[field]:
+            if item[key] in cancelled:
+                item['status'] = 'cancelled'
+        if job['cancel_requested'] and len(cancelled) == len(released):
             status = 'cancelled'
-            for item in result[field]:
-                if item[key] in released:
-                    item['status'] = 'cancelled'
-            result['message'] = '已停止生成，已交付的结果保留，未交付项已解冻'
+            result['message'] = ('已交付项无法取消，已按实际交付结算。其余项已取消并解冻' if settled
+                                 else '已停止生成，未交付项已解冻')
         else:
             status = 'failed'
             result['error'],diagnostic = _failure(cur,job,args,batch,released,releases)
+            if job['cancel_requested'] and settled:
+                result['error']['message'] += '。已交付项无法取消，已按实际交付结算'
             result['message'] = result['error']['message']
     elif job['cancel_requested']:
         result['message'] = '已受理的生成无法取消，结果已交付并按实际交付结算'
@@ -344,7 +348,7 @@ def _finish(cur, job, args, batch, items, delivered, plan):
     media_queue.finish(cur,job)
     media.publish(cur,job,status,result,assets,provider_diagnostic=diagnostic)
     materials.release(cur,'media',job['id'])
-    return status
+    return status, sum(item['status']=='failed' for item in result[field])
 
 
 def _select(job, args, batch, *, after=None, delay=None, prepared=None):
@@ -366,7 +370,7 @@ def _select(job, args, batch, *, after=None, delay=None, prepared=None):
                 plan = publication.commit(cur,row,source,prepared)
                 if plan == 'waiting':
                     return None
-            status = _finish(cur,row,args,batch,items,delivered,plan)
+            status, failed_count = _finish(cur,row,args,batch,items,delivered,plan)
         elif after is None:
             cursor = args.get('_direct_cursor','')
             return direct_chain.select(args['_direct_snapshot']['plans'], items, cursor,
@@ -378,7 +382,7 @@ def _select(job, args, batch, *, after=None, delay=None, prepared=None):
             return None
     # Announce a terminal job only after the publication transaction commits.
     failed = dict(error_code='direct_terminal_failed', error_phase='delivery',
-                  failed_count=len(items) - len(delivered)) if status == 'failed' else {}
+                  failed_count=failed_count) if status == 'failed' else {}
     report('media.direct.finishing', job_id=job['id'], status=status,
            asset_count=len(delivered), committed=True, **failed)
 
@@ -397,7 +401,7 @@ async def _publish(job, args, batch, source, runtime):
     await run_sql(_select, job, args, batch, prepared=prepared)
 
 
-async def _step(job, runtime):
+async def _step(job, runtime, *, check_lease=None):
     args,batch,target = await run_sql(_start,job)
     if target is None:
         return
@@ -407,8 +411,8 @@ async def _step(job, runtime):
         intervals = {}
         token = direct_chain.INTERVALS.set(intervals)
         try:
-            steps = await asyncio.gather(*(_one(job, runtime, args, batch, t) for t in target),
-                                         return_exceptions=True)
+            calls = (_one(job, runtime, args, batch, t, check_lease=check_lease) for t in target)
+            steps = await asyncio.gather(*calls, return_exceptions=True)
         finally:
             direct_chain.INTERVALS.reset(token)
         for outcome in steps:
@@ -421,13 +425,13 @@ async def _step(job, runtime):
                    peer_request=keys[1], overlap_ns=overlap)
         target, delay = target[0], min(steps)
     else:
-        delay = await _one(job, runtime, args, batch, target)
+        delay = await _one(job, runtime, args, batch, target, check_lease=check_lease)
     source = await run_sql(_select,job,args,batch,after=target,delay=delay)
     if isinstance(source, publication.Source):
         await _publish(job, args, batch, source, runtime)
 
 
-async def _one(job, runtime, args, batch, target):
+async def _one(job, runtime, args, batch, target, *, check_lease=None):
     e = _execution(job,args,batch,target)
     delay = value('GENERATION_POLL_SECONDS')
     try:
@@ -436,7 +440,7 @@ async def _one(job, runtime, args, batch, target):
         deadline = time.monotonic() + value('TRANSFER_SECONDS')
         authority = partial(_authority, frozen=args.get('_generation_settings'))
         step = await advance_original(e,args['_direct_snapshot'],authority=authority,finalize=_finalize,
-                                      **runtime.resources(e.route,deadline=deadline))
+                                      check_lease=check_lease, **runtime.resources(e.route,deadline=deadline))
     except db.LeaseLost:
         raise
     except Exception as exc:
@@ -448,7 +452,8 @@ async def _one(job, runtime, args, batch, target):
             _step_failed(exc, target=target)
             delay = value('MEDIA_RETRY_SECONDS')
     else:
-        if step.receipt and step.receipt.reason == 'cannot_cancel':
+        if (step.receipt and step.receipt.reason == 'cannot_cancel' and step.attempt
+                and step.attempt.state == 'accepted' and step.attempt.accepted):
             await run_sql(media.progress,job,'provider_waiting',item_id=target,
                             message='供应商已受理，无法取消。生成将继续，按交付结果结算',cancel_notice=True)
         if ((step.receipt and step.receipt.posted)
@@ -472,8 +477,11 @@ async def execute(job,runtime):
     with telemetry.bind(trace_id=job.get('trace_id') or job['id'],conversation_id=job['conversation_id'],
                         job_id=job['id'],turn_id=job['turn_id']):
         try:
-            async with keep_lease(job):
-                await _step(job,runtime)
+            async with keep_lease(job) as check_lease:
+                await _step(job, runtime, check_lease=check_lease)
+        except SendFenced:
+            # Already logged. Leave the original intent to normal takeover.
+            return
         except db.LeaseLost:
             telemetry.event('media.direct.lease_lost',job_id=job['id'])
         except Exception as exc:

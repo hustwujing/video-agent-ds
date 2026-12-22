@@ -199,6 +199,7 @@ provider_cost_conflict 表示原请求、账户、凭证、金额或可冲正余
 | direct_input_size、direct_input_format、direct_input_decode | 更换符合要求且可完整读取的素材 |
 | direct_input_busy、direct_input_read、direct_input_timeout、direct_capacity | 说明原任务等待或读取受阻，不提示重复生成 |
 | direct_identity_conflict、direct_hold_closed、direct_cancelled | 停止新发，核查原请求和积分记录。冻结截止不等于已经完成解冻 |
+| direct_send_fenced | 内部事件 media.direct.submit_fenced 表示本进程在 HTTP 首次写入前停止。用户沿用原任务受理未确认、勿重提及已入账的积分状态。禁止推断供应商拒绝、零成本或已退款 |
 | artifact_identity_unconfirmed、artifact_collection_failed | 分别说明身份待核查或已生成但尚未交付，保留原任务并核查回收 |
 | credit_order_missing | 只说明未找到当前用户的明细，不返回其他用户或供应商信息 |
 

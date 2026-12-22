@@ -185,3 +185,106 @@ class ErrorViews(unittest.TestCase):
         self.assertIn('capacity hit',str(incident.private_record()))
         self.assertNotIn('private',str(incident.private_record()))
         self.assertNotIn('500044',str(incident.public()))
+
+    def test_video_storage_private_diagnostic_only_enters_the_owned_continuation(self):
+        from shared import media, storage_failures
+        from shared.errors import OperationError
+        tx = self.enterContext(patch.object(db, 'tx'))
+        cur = tx.return_value.__enter__.return_value
+        self.enterContext(patch.object(media.workflow, 'timing', return_value=dict(observed_at=1000)))
+        self.enterContext(patch.object(media.workflow, 'stored', return_value={}))
+        self.enterContext(patch.object(media.media_queue, 'finish'))
+        self.enterContext(patch.object(media.obs, 'event'))
+        self.enterContext(patch('shared.materials.release'))
+        self.enterContext(patch('shared.interactions.transfer_refresh'))
+        self.enterContext(patch('shared.interactions.refresh_result', return_value=None))
+        event = self.enterContext(patch.object(db, 'event'))
+        enqueue = self.enterContext(patch.object(db, 'enqueue'))
+        for kind, phase in (('video_read', 'video_review'), ('reference_analyze', 'video_analysis_media')):
+            job = dict(id='a'*32, lease='b'*32, conversation_id='c'*32, turn_id='d'*32, owner_id='e'*32,
+                       run_id='', kind=kind, payload='{}', status='running', cancel_requested=False,
+                       allocation_deadline=None)
+            parent = dict(id=job['conversation_id'], owner_id=job['owner_id'])
+            failure = storage_failures.failure('storage_access_denied',phase,'none')
+            incident = storage_failures.bind(OperationError(failure),job,'get',dict(http_status=403),
+                                            dict(sha256='f'*64),27531)
+            terminal = dict(error=failure.public('original'), code=failure.code, message=failure.message)
+            cur.fetchone.side_effect = [parent, dict(job)]
+            self.assertEqual(media.finish(job,result=terminal,failed=True,storage_error=incident), 'failed')
+            self.assertEqual(event.call_args.args[2], 'job.failed')
+            callback = enqueue.call_args.args[4]
+            self.assertEqual(callback['untrusted_diagnostic']['boundary'], dict(http_status=403))
+            self.assertEqual(callback['untrusted_diagnostic']['sha256'], 'f'*64)
+            self.assertNotIn(job['lease'],str(callback))
+            for public in (event.call_args.args[3], view.event('turn.queued',dict(callback,source='media')),
+                           db.decode(cur.execute.call_args.args[1][2])):
+                self.assertNotIn('untrusted_diagnostic', str(public))
+                self.assertNotIn('f'*64, str(public))
+                self.assertNotIn('403',str(public))
+                self.assertNotIn('27531',str(public))
+                self.assertIn('original', str(public))
+            cur.fetchone.side_effect = [parent,dict(job,cancel_requested=True)]
+            self.assertEqual(media.finish(job,result=terminal,failed=True,storage_error=incident), 'cancelled')
+            self.assertNotIn('untrusted_diagnostic', enqueue.call_args.args[4])
+            queued = enqueue.call_count
+            cur.fetchone.side_effect = [parent,None]
+            with self.assertRaises(db.LeaseLost):
+                media.finish(job,result=terminal,failed=True,storage_error=incident)
+            self.assertEqual(enqueue.call_count,queued)
+
+    def test_video_storage_replay_historical_detail_and_tools_cannot_echo_diagnostics(self):
+        from shared import turns, video_analysis
+        from shared.errors import OperationError
+        with patch.object(sys, 'path', [str(Path('dsh-worker').resolve()), *sys.path]):
+            director = runpy.run_path('dsh-worker/main.py')
+        tools = object.__new__(director['Tools'])
+        tools.cid, tools.turn, tools.lease = 'cid', 'turn', 'lease'
+        tx = self.enterContext(patch.object(db, 'tx'))
+        cur = tx.return_value.__enter__.return_value
+        self.enterContext(patch.object(db, 'event'))
+        self.enterContext(patch.object(db, 'fence',return_value={'active_run':None}))
+        self.enterContext(patch.object(turns, 'assert_running',return_value={'owner_id':'owned'}))
+        self.enterContext(patch.object(studio, 'conversation'))
+        self.enterContext(patch.object(main, 'conversation'))
+        private = 'Private vendor detail'
+        for kind, phase in (('video_read','video_review'), ('reference_analyze','video_analysis')):
+            bad = dict(code='stored_file_missing', phase=phase, reference='original', message=private,
+                       guidance=private, side_effect_state='none', retryable=False, receipt=private)
+            result = dict(message=private,error=bad,untrusted_diagnostic=private)
+            request = dict(kind=kind, result=result, status='failed', untrusted_diagnostic=private)
+            row = dict(self.row,payload=db.encode(request))
+            expected = view.result(kind,result)
+            self.safe(expected)
+            self.assertEqual(expected['error']['reference'], 'original')
+            self.assertIn('找不到文件', expected['message'])
+            self.assertEqual(view.result(kind,expected),expected)
+            self.assertEqual(history.decode(row)['payload']['result'],expected)
+            with patch('api.event_reads.page',return_value=EventPage([row],more=True)):
+                self.assertEqual(main.event_page('cid','owner',3)[0]['payload']['result'],expected)
+            stored = dict(kind=kind,status='failed',result=db.encode(result))
+            cur.fetchone.return_value = stored
+            self.assertEqual(studio.job_status('cid','job','owner')['result'],expected)
+            tools.source, tools.request = 'user', {}
+            self.assertEqual(tools._call('job_status',{'job_id':'a'*32})['result'],expected)
+            if kind == 'reference_analyze':
+                task = dict(owner_id='owned',task_id='a'*32,revision=1)
+                original = dict(job_id='b'*32,action='create',artifact_ref=None,result_ref=None)
+                with patch.object(video_analysis,'read',return_value=task):
+                    cur.fetchone.side_effect = [original,stored]
+                    got = tools._call('video_analysis_a2a',dict(action='get',task_id=task['task_id']))
+                    self.assertEqual(got['result'],expected)
+                cur.fetchone.side_effect = None
+            for body in (request,dict(request,result=expected),dict(kind=kind,status='failed',result=result)):
+                tools.source, tools.request = 'media',body
+                self.assertTrue(tools.private_continuation)
+                self.safe(view.event('turn.queued',dict(body,source='media')))
+                self.assertIn(private, turns.input_text(dict(source='media',payload=db.encode(body))))
+                with self.assertRaises(OperationError):
+                    tools.call('ask_user',dict(text=private))
+                self.assertIsNone(director['_checkpoint'](Mock(),None,{}, {}, tools))
+                answer = director['public_assistant_text'](private,tools)
+                self.safe(answer)
+                self.assertIn('找不到文件',answer)
+        ordinary = dict(error=dict(code='video_probe_failed',message='原视频无法解析',phase='video_review'))
+        self.assertEqual(view.result('video_read',ordinary),ordinary)
+        self.assertFalse(view.private_continuation(dict(kind='video_read',result=ordinary)))

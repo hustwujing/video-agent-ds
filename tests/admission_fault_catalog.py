@@ -97,6 +97,8 @@ CASES = [
     ('tests/check_cancel_inflight.py', 'Expiry', 'test_cancel_accepted_takeover_expires_undelivered', '受理后取消失租接手超期未交付仅解冻一次'),
     ('tests/check_admission_faults.py', 'Checkout', 'test_cancel_queue_competes_with_new_sale', '同账号异会话排队取消与新单准入锁顺序'),
     ('tests/check_admission_faults.py', 'Checkout', 'test_expire_queue_competes_with_new_sale', '同账号异会话排队到期与新单准入锁顺序'),
+    ('tests/check_cancel_inflight.py', 'InFlight', 'test_cancel_first_query_already_succeeded', '取消后首次查询已成功，核销与交付事件各一次且不再提示继续生成'),
+    ('tests/check_cancel_inflight.py', 'InFlight', 'test_cancel_first_query_failed_unsent_sibling_cancelled', '取消后首次查询已失败，未提交兄弟保持取消并逐项解冻'),
 ]
 
 EXPECTED_ERRORS = {
@@ -117,4 +119,9 @@ EXPECTED_ERRORS = {
     'test_checkout_media_owner_busy': [{'code': 'owner_lock_busy', 'phase': 'admission', 'min_count': 1, 'max_count': 1, 'injection_point': 'test_checkout_media_owner_busy', 'expected_data': {'result_count': 0}}],
     'test_cancel_after_acceptance_notice_then_delivery': [{'code': 'direct_plan_missing', 'phase': 'submission', 'min_count': 1, 'max_count': 1, 'injection_point': 'test_cancel_after_acceptance_notice_then_delivery', 'expected_data': {'result_count': 0}}],
     'test_cancel_during_sync_post_late_delivery': [{'code': 'direct_plan_missing', 'phase': 'submission', 'min_count': 1, 'max_count': 1, 'injection_point': 'test_cancel_during_sync_post_late_delivery', 'expected_data': {'result_count': 0}}],
+    'test_cancel_first_query_already_succeeded': [{'code': 'direct_plan_missing', 'phase': 'submission', 'min_count': 1, 'max_count': 1, 'injection_point': 'test_cancel_first_query_already_succeeded', 'expected_data': {'result_count': 0}}],
+    'test_cancel_first_query_failed_unsent_sibling_cancelled': [
+        {'code': 'provider_unclassified_error', 'phase': 'execution', 'min_count': 2, 'max_count': 2, 'injection_point': 'test_cancel_first_query_failed_unsent_sibling_cancelled', 'expected_data': {'result_count': 0}},
+        {'code': 'direct_terminal_failed', 'phase': 'delivery', 'min_count': 1, 'max_count': 1, 'injection_point': 'test_cancel_first_query_failed_unsent_sibling_cancelled', 'expected_data': {'failed_count': 1}},
+    ],
 }

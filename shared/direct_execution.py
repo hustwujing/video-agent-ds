@@ -7,6 +7,7 @@ A late observation cannot publish an artifact or change a credit balance.
 from dataclasses import asdict, dataclass
 import os
 import re
+from time import monotonic_ns
 from uuid import uuid4
 
 from pymysql.err import IntegrityError
@@ -144,6 +145,9 @@ class Attempt:
     incident: media_errors.MediaIncident | None
     settlement_due: bool = False
     submission_trace: str | None = None
+    # Local to the transaction winner. Never persist or restore a send permit.
+    lease_until_ns: int | None = None
+    hold_until_ns: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -195,14 +199,31 @@ def _job(cur, e, *, observation=False):
     return job
 
 
-def _clock(cur, job):
+def _clock_sample(cur, job):
     # NOW() at the start of a statement that waits for locks can be stale.
-    cur.execute("""SELECT NOW(6)<%s AS live,
+    cur.execute("""SELECT TIMESTAMPDIFF(MICROSECOND,NOW(6),%s) AS lease_us,
                    CAST(UNIX_TIMESTAMP(NOW(6))*1000000 AS UNSIGNED) AS now_us""", (job['lease_until'],))
     row = cur.fetchone()
-    if not row['live']:
+    if row['lease_us'] is None or row['lease_us'] <= 0:
         raise db.LeaseLost()
-    return row['now_us']
+    return row
+
+
+def _clock(cur, job):
+    return _clock_sample(cur, job)['now_us']
+
+
+def _send_limits(cur, job, item):
+    # Charge SQL roundtrip and commit time against BOTH budgets. Wall clocks
+    # on the media worker and database need not agree. A renewal after this
+    # sample cannot prolong this one-shot permission.
+    start = monotonic_ns()
+    sample = _clock_sample(cur, job)
+    hold_us = item['deadline_us'] - sample['now_us']
+    if hold_us <= 0:
+        raise OperationError(Failure('direct_hold_closed', '本次积分冻结已失效', 'authorization',
+                                     '请先核对原订单和解冻记录'))
+    return start + sample['lease_us'] * 1000, start + hold_us * 1000
 
 
 def _approval(cur, e, job):
@@ -381,11 +402,9 @@ def intent(cur, execution, *, authorize, recovery_only=False, check_terms=None):
                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,1)""",
                 (e.job_id, e.target, attempt_id, item['id'], _remote_identity(e),
                  db.fingerprint(e.lease), db.encode(e.binding()), trace, e.route.account_scope))
-    if _clock(cur, job) >= item['deadline_us']:
-        raise OperationError(Failure('direct_hold_closed', '本次积分冻结已失效', 'authorization',
-                                     '请先核对原订单和解冻记录'))
+    lease_ns, hold_ns = _send_limits(cur, job, item)
     return Attempt(True, 'submitting', _scope(e, attempt_id), None, None, False, None,
-                   submission_trace=trace)
+                   submission_trace=trace, lease_until_ns=lease_ns, hold_until_ns=hold_ns)
 
 
 def _merge(row, e, result):

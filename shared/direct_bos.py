@@ -14,11 +14,11 @@ from urllib.parse import urlsplit
 from botocore.credentials import Credentials
 import h11
 
-from .direct_local import run_local
+from .direct_local import run_local, workspace_io
 from .direct_media_http import _receive, _resolve, validate_gateway_ipv4
-from .direct_storage import _BLOCK, _send, _signed_request
+from .direct_storage import _BLOCK, _WORKSPACE_DNS, _send, _signed_request
 from .error_diagnostics import exception_details, report
-from .objects import ObjectStore
+from .objects import ObjectStore, WorkspaceTransferError
 from .runtime_config import value
 from .storage_budget import BOSS_ORIGIN, require_shared_object_store
 from .transfers import remaining
@@ -33,10 +33,10 @@ def _check(ok):
         raise ValueError("invalid BOS original transfer")
 
 
-def _prepare(ref):
+def _prepare(ref, maximum):
     _check(type(ref) is dict and ref.get("storage") == "bos"
            and ref.keys() <= {"storage", "prefix", "object_id", "size", "etag", "sha256"}
-           and type(ref.get("size")) is int and 0 < ref["size"] <= min(50_000_000, value("MAX_UPLOAD_BYTES")))
+           and type(ref.get("size")) is int and 0 < ref["size"] <= maximum)
     if "prefix" in ref:
         _check(type(ref["prefix"]) is str and len(ref["prefix"]) <= 512
                and re.fullmatch(r"[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*", ref["prefix"]))
@@ -94,6 +94,16 @@ def _write(file, digest, block):
 
 async def fetch_bos(ref, path, deadline):
     """Write one verified original to a new private path. Caller owns the storage slot."""
+    await _fetch(ref, path, deadline, run_local, workspace=False)
+
+
+async def fetch_plan_attachment(ref, path, deadline):
+    """A host plan may reference a larger original than any generation adapter admits."""
+    async with workspace_io(deadline) as local:
+        await _fetch(ref, path, deadline, local, workspace=True)
+
+
+async def _fetch(ref, path, deadline, local, *, workspace):
     started = monotonic()
     stage, status = "prepare", None
     stack = ExitStack()
@@ -101,7 +111,8 @@ async def fetch_bos(ref, path, deadline):
         _check(type(deadline) in (int, float) and isfinite(deadline))
         remaining(deadline)
         ref = ref.copy()
-        target, request, match = await run_local(_prepare, ref)
+        maximum = value("MAX_UPLOAD_BYTES")
+        target, request, match = await local(_prepare, ref, maximum if workspace else min(50_000_000, maximum))
         left = ref["size"]
         pending = bytearray()
         digest = sha256()
@@ -112,7 +123,10 @@ async def fetch_bos(ref, path, deadline):
             if match and code == 412:
                 raise VersionChanged("BOS original unavailable")
             _check(code == 200)
-            _check([v for k, v in fields if k == b"content-length"] == [str(left).encode()])
+            lengths = [v for k, v in fields if k == b"content-length"]
+            if workspace and len(lengths) == 1 and lengths[0] != str(left).encode():
+                raise VersionChanged("BOS original unavailable")
+            _check(lengths == [str(left).encode()])
             _check(all(v.lower() == b"identity" for k, v in fields if k == b"content-encoding"))
             if match:
                 tags = [v for k, v in fields if k == b"etag"]
@@ -127,19 +141,19 @@ async def fetch_bos(ref, path, deadline):
             left -= len(data)
             pending.extend(data)
             if len(pending) >= _BLOCK or not left:
-                await run_local(_write, file, digest, pending)
+                await local(_write, file, digest, pending)
                 pending.clear()
 
-        file = await run_local(_stage, stack, path)
+        file = await local(_stage, stack, path)
         stage = "dns"
-        ip = await _destination(target, 80, deadline)
+        ip = await _destination(target, 80, deadline, slots=_WORKSPACE_DNS if workspace else None)
         stage = "connect"
         async with asyncio.timeout(min(remaining(deadline), value("BOS_CONNECT_TIMEOUT"))):
             reader, writer = await asyncio.open_connection(ip, 80, family=socket.AF_INET, limit=65536)
         try:
             protocol = h11.Connection(h11.CLIENT, max_incomplete_event_size=65536)
             stage = "send"
-            await _send(protocol, writer, request, file, 0, deadline)
+            await _send(protocol, writer, request, file, 0, deadline, local=local)
             stage = "response"
             await _receive(protocol, reader, deadline, headers, chunk, submitted=False)
         finally:
@@ -148,17 +162,21 @@ async def fetch_bos(ref, path, deadline):
         _check(status == 200 and left == 0)
         if "sha256" in ref and digest.hexdigest() != ref["sha256"]:
             raise VersionChanged("BOS original unavailable")
-        await run_local(file.close)
+        await local(file.close)
         remaining(deadline)
         stack.pop_all()
     except (asyncio.CancelledError, Exception) as error:
         try:
-            await run_local(stack.close)
+            await local(stack.close)
         except Exception as cleanup:
             report("media.bos_cleanup_failed", **exception_details(cleanup))
         report("media.bos_fetch_failed", storage_method="GET", http_status=status, transport_phase=stage,
                elapsed_ms=round((monotonic() - started) * 1000), **exception_details(error))
-        if isinstance(error, (asyncio.CancelledError, VersionChanged)):
+        if isinstance(error, asyncio.CancelledError):
+            raise
+        if workspace:
+            raise WorkspaceTransferError(status=status, corrupt=isinstance(error, VersionChanged)) from error
+        if isinstance(error, VersionChanged):
             raise
         if isinstance(error, TimeoutError):
             raise TimeoutError("BOS original timed out") from None

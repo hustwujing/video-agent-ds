@@ -136,7 +136,17 @@ def process(job, workspace, store, prior, check=None):
         media.progress(job,'processing_inputs',message=f'正在打开你选择的素材（{index}/{len(input_rows)}）')
         dest,name=staged_asset_path(workspace,kind,row)
         ref = db.decode(row["object_ref"])
-        store.get(ref, dest)
+        if kind == "video_read":
+            from shared import storyboard_storage
+            started = job.get("processing_started_at")
+            if started is None:
+                raise OperationError(Failure("video_review_deadline", "审片缺少原执行起点，已停止读取附件",
+                    "video_review", "保留原任务，核对原处理记录", False, "unknown"))
+            elapsed = max(0, time.time() - started / 1000)
+            deadline = time.monotonic() + configured("VIDEO_REVIEW_TIMEOUT_SECONDS") - elapsed
+            storyboard_storage.run(store, "get", dest, ref=ref, deadline=deadline, check=check, purpose="video_review", job=job)
+        else:
+            store.get(ref, dest)
         inputs[row["id"]] = dest
     command = [kind.replace("_", "-")]
     if job["run_id"] and kind in {"media_preprocess", "extract_qc",
@@ -386,7 +396,8 @@ def execute_pinned_job(job):
             if not publication_step and failure.code == 'sandbox_input_missing':
                 terminal.update(task_status='blocked', missing_inputs=getattr(error, 'missing_inputs', []))
             status = media.finish(job, result=terminal, failed=True, analysis_result=job.get('_analysis_result'),
-                                  revision=value.get('revision') if publication_step else None)
+                                  revision=value.get('revision') if publication_step else None,
+                                  storage_error=error if not publication_step else None)
             if status == 'revision_pending':
                 media.pause(job, 0)
                 return

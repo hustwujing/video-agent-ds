@@ -110,6 +110,8 @@ run_generation 的 job.completed、job.failed、job.cancelled、媒体 turn.queu
 
 复用任务查询、资产读取、进度和终态事件，无新路由。按 design_results 或 video_results 返回有界的目标及状态。部分失败保留成功资产，未交付项的解冻提示来自已提交凭证。到期仍未确认结果时，error 保留仍适用的原 reference、phase 与 side_effect_state，区分已受理与受理未知。混合解冻时优先展示受理未知，其次是已受理未决，retryable 为 false，提示勿重提整批。该状态仅描述其中一项。私有诊断只附到受权内部接续，公开历史及 SSE 须过滤。见[直连任务](../deploy/providers/direct-dispatch.md)。
 
+直连生成的首次 POST 被本地时限拦截时仍查原任务。已准备提交、等待响应等阶段均不能证明上游受理。接管后按原请求事实显示未确认，解冻只看原订单交易。内部 `direct_send_fenced` 和时限不进入 HTTP 响应或 SSE。
+
 [直连编辑](../deploy/providers/direct-reference.md)复用 processing_inputs 表示正在核验原件，此时未确认供应商受理。direct_input_unavailable 仅在核实对应目标未发且已解冻后返回。公开结果不携带原件标识、对象地址或内部诊断。
 
 ## 直连视频参考

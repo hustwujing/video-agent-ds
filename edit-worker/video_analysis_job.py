@@ -24,7 +24,7 @@ class Execution:
         if self.check:self.check()
         path.parent.mkdir(parents=True,exist_ok=True)
         return storyboard_storage.run(self.store,action,path,ref=ref,check=self.check,deadline=self.deadline,
-                                      purpose='video_analysis_media' if large else 'video_analysis')
+                                      purpose='video_analysis_media' if large else 'video_analysis', job=self.job)
 
     def read(self, ref, name, maximum):
         video_analysis.object_ref(ref,maximum)
@@ -155,7 +155,13 @@ class Execution:
             path.write_bytes(data)
             result_ref = self.transfer('put',path)
         except OperationError as error:
-            raise OperationError(replace(error.failure,side_effect_state=effect,retryable=False)) from error
+            # A model receipt cannot establish whether the last object PUT committed.
+            # Unknown writes are not eligible for defer_collection or another PUT.
+            if error.failure.side_effect_state == 'unknown':
+                raise
+            wrapped = OperationError(replace(error.failure,side_effect_state=effect,retryable=False))
+            wrapped.storage_receipt = getattr(error, 'storage_receipt', None)
+            raise wrapped from error
         except (ValueError,OSError) as error:
             raise video_analysis.failure('video_analysis_archive_failed','原解析已返回，但结果归档未完成',effect=effect) from error
         self.job['_analysis_result'] = {'task_id':self.scope['task_id'],'revision':self.scope['revision'],

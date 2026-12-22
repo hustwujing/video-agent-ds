@@ -1,6 +1,7 @@
 """Single-exchange HTTPS transport for the server-side media adapters."""
 
 import asyncio
+from collections.abc import Callable
 from concurrent.futures import Future
 from dataclasses import dataclass, field
 import math
@@ -120,7 +121,8 @@ async def _receive(protocol, reader, deadline, on_headers, on_chunk, *, submitte
             raise OSError("incomplete media response")
 
 
-async def _transfer(url, method, headers, body, deadline, on_headers, on_chunk, *, gateway_ipv4=None):
+async def _transfer(url, method, headers, body, deadline, on_headers, on_chunk, *,
+                    gateway_ipv4=None, before_post=None):
     if (type(url) is not str or not re.fullmatch(r"[!-~]{1,8192}", url)
             or "\\" in url or "#" in url or type(deadline) not in (float, int) or not math.isfinite(deadline)):
         raise OSError("invalid media endpoint")
@@ -153,8 +155,13 @@ async def _transfer(url, method, headers, body, deadline, on_headers, on_chunk, 
                 if method == "POST":
                     fields["Content-Length"] = str(len(body))
                 initial = h11.Request(method=method, target=resource, headers=list(fields.items()))
+                first = protocol.send(initial)
                 remaining(deadline)
-                writer.write(protocol.send(initial))
+                # No await between checking the initial POST and queuing its
+                # first bytes. An in-flight body/receipt keeps the transfer budget.
+                if method == "POST" and before_post is not None:
+                    before_post()
+                writer.write(first)
                 for offset in range(0, len(body), _BLOCK):
                     async with asyncio.timeout(remaining(deadline)):
                         writer.write(protocol.send(h11.Data(data=body[offset:offset + _BLOCK])))
@@ -207,6 +214,7 @@ class HTTPS:
     deadline: float
     submission_trace: str | None = None
     gateway_ipv4: str | None = None
+    before_post: Callable[[], None] | None = field(default=None, repr=False, compare=False)
 
     def __post_init__(self):
         if type(self.route) is not MediaRoute or type(self.root) is not str or len(self.root) > 2048:
@@ -254,10 +262,11 @@ class HTTPS:
             elif route.adapter.protocol == "openai_image" and trace:
                 headers["X-Client-Request-Id"] = trace
 
-        return await _exchange(self.root + request.path, request, headers, self.deadline, gateway_ipv4=self.gateway_ipv4)
+        return await _exchange(self.root + request.path, request, headers, self.deadline,
+                               gateway_ipv4=self.gateway_ipv4, before_post=self.before_post)
 
 
-async def _exchange(url, request, headers, deadline, *, gateway_ipv4=None):
+async def _exchange(url, request, headers, deadline, *, gateway_ipv4=None, before_post=None):
     status = retry = None
     data = bytearray()
     limit = request.response_limit
@@ -279,5 +288,6 @@ async def _exchange(url, request, headers, deadline, *, gateway_ipv4=None):
             raise OSError("media response exceeds limit")
         data.extend(chunk)
 
-    await _transfer(url, request.method, headers, request.body or b"", deadline, receive_headers, receive_chunk, gateway_ipv4=gateway_ipv4)
+    await _transfer(url, request.method, headers, request.body or b"", deadline, receive_headers, receive_chunk,
+                    gateway_ipv4=gateway_ipv4, before_post=before_post)
     return Response(status, bytes(data), retry)

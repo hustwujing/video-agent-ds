@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1704,
-  "total_cases": 1765,
+  "new_cases": 1709,
+  "total_cases": 1770,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -86467,6 +86467,313 @@
             "max_count": 1,
             "expected_data": {
               "submit_count": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-FAULT-ADMISSION-097",
+      "title": "取消后首次查询已成功，核销与交付事件各一次且不再提示继续生成",
+      "origin": "new",
+      "source": "tests/admission_fault_catalog.py",
+      "selector": "test_cancel_first_query_already_succeeded",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_cancel_inflight.py",
+      "impacts": [
+        "mysql",
+        "credit_ledger",
+        "provider",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "InFlight.test_cancel_first_query_already_succeeded",
+        "-v"
+      ],
+      "requires_env": [
+        "MYSQL_ROOT_PASSWORD"
+      ],
+      "evidence_scope": "Isolated SQL and controlled faults. No live provider billing.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "direct_plan_missing",
+            "phase": "submission",
+            "min_count": 1,
+            "max_count": 1,
+            "injection_point": "test_cancel_first_query_already_succeeded",
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-FAULT-ADMISSION-098",
+      "title": "取消后首次查询已失败，未提交兄弟保持取消并逐项解冻",
+      "origin": "new",
+      "source": "tests/admission_fault_catalog.py",
+      "selector": "test_cancel_first_query_failed_unsent_sibling_cancelled",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_cancel_inflight.py",
+      "impacts": [
+        "mysql",
+        "credit_ledger",
+        "provider",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "InFlight.test_cancel_first_query_failed_unsent_sibling_cancelled",
+        "-v"
+      ],
+      "requires_env": [
+        "MYSQL_ROOT_PASSWORD"
+      ],
+      "evidence_scope": "Isolated SQL and controlled faults. No live provider billing.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "provider_unclassified_error",
+            "phase": "execution",
+            "min_count": 2,
+            "max_count": 2,
+            "injection_point": "test_cancel_first_query_failed_unsent_sibling_cancelled",
+            "expected_data": {
+              "result_count": 0
+            }
+          },
+          {
+            "code": "direct_terminal_failed",
+            "phase": "delivery",
+            "min_count": 1,
+            "max_count": 1,
+            "injection_point": "test_cancel_first_query_failed_unsent_sibling_cancelled",
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-DIRECT-FENCE-001",
+      "title": "hold released after tls before first byte",
+      "origin": "new",
+      "source": "Committed intent and initial POST deadline",
+      "selector": "test_hold_released_after_tls_before_first_byte",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_direct_send_fence.py",
+      "impacts": [
+        "mysql",
+        "credit_ledger",
+        "provider_costs",
+        "provider",
+        "media_scheduler",
+        "direct_send_fence"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "SendFence.test_hold_released_after_tls_before_first_byte",
+        "-v"
+      ],
+      "requires_env": [
+        "MYSQL_ROOT_PASSWORD"
+      ],
+      "evidence_scope": "Disposable SQL, TLS loopback, controlled pause before the first HTTP byte. No upstream calls.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "direct_send_fenced",
+            "phase": "submission",
+            "injection_point": "test_hold_released_after_tls_before_first_byte",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data_by_event": {
+              "media.direct.submit_fenced": {
+                "actual_bytes": 0
+              }
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-DIRECT-FENCE-002",
+      "title": "lease taken after tls before first byte",
+      "origin": "new",
+      "source": "Committed intent and initial POST deadline",
+      "selector": "test_lease_taken_after_tls_before_first_byte",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_direct_send_fence.py",
+      "impacts": [
+        "mysql",
+        "credit_ledger",
+        "provider_costs",
+        "provider",
+        "media_scheduler",
+        "direct_send_fence"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "SendFence.test_lease_taken_after_tls_before_first_byte",
+        "-v"
+      ],
+      "requires_env": [
+        "MYSQL_ROOT_PASSWORD"
+      ],
+      "evidence_scope": "Disposable SQL, TLS loopback, controlled pause before the first HTTP byte. No upstream calls.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "direct_send_fenced",
+            "phase": "submission",
+            "injection_point": "test_lease_taken_after_tls_before_first_byte",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data_by_event": {
+              "media.direct.submit_fenced": {
+                "actual_bytes": 0
+              }
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-DIRECT-FENCE-003",
+      "title": "renewal stopped after tls before first byte",
+      "origin": "new",
+      "source": "Committed intent and initial POST deadline",
+      "selector": "test_renewal_stopped_after_tls_before_first_byte",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_direct_send_fence.py",
+      "impacts": [
+        "mysql",
+        "credit_ledger",
+        "provider_costs",
+        "provider",
+        "media_scheduler",
+        "direct_send_fence"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "SendFence.test_renewal_stopped_after_tls_before_first_byte",
+        "-v"
+      ],
+      "requires_env": [
+        "MYSQL_ROOT_PASSWORD"
+      ],
+      "evidence_scope": "Disposable SQL, TLS loopback, controlled pause before the first HTTP byte. No upstream calls.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "direct_send_fenced",
+            "phase": "submission",
+            "injection_point": "test_renewal_stopped_after_tls_before_first_byte",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data_by_event": {
+              "media.direct.submit_fenced": {
+                "actual_bytes": 0
+              }
             }
           }
         ],

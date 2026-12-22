@@ -7,6 +7,7 @@ import logging
 from math import isfinite
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import monotonic_ns
 
 from shared import db, direct_chain, direct_clips, media, media_errors, direct_archive, direct_execution as execution
 from shared.credit_ledger import Receipt
@@ -229,8 +230,34 @@ def _prepare(e, plan, authority, registry, deadline, finalize, transaction, reco
     return compiled, Step(prior, None)
 
 
+class SendFenced(db.LeaseLost):
+    """Stop the step. A committed intent never recovers send permission."""
+
+
+def _check_send(prior, check_lease):
+    lost = None
+    try:
+        if check_lease is not None:
+            check_lease()
+        if type(prior.lease_until_ns) is not int or type(prior.hold_until_ns) is not int:
+            reason = 'missing_send_limits'
+        else:
+            cutoff = min(prior.lease_until_ns, prior.hold_until_ns)
+            if monotonic_ns() < cutoff:
+                return
+            reason = 'hold_limit' if cutoff == prior.hold_until_ns else 'lease_limit'
+    except db.LeaseLost as exc:
+        reason, lost = 'renewal_lost', exc
+    scope = prior.scope
+    report('media.direct.submit_fenced', level=logging.WARNING, job_id=scope.job, target=scope.item,
+           request_key=scope.request, attempt=scope.attempt, operation='submit', actual_bytes=0,
+           error_code='direct_send_fenced', error_phase='submission', side_effect_state='none',
+           reason=reason, **(exception_details(lost) if lost else {}))
+    raise SendFenced() from lost
+
+
 async def _advance(e, plan: Plan, *, authority, registry, transport, store, root, deadline, allowed_hosts,
-                  finalize, transaction=db.tx, recovery_only=False, recovered=None):
+                   finalize, transaction=db.tx, recovery_only=False, recovered=None, check_lease=None):
     """Advance one step under host admission and a bounded transport.
 
     authority(cur,e) reloads selection and validated scope under parent locks.
@@ -256,8 +283,13 @@ async def _advance(e, plan: Plan, *, authority, registry, transport, store, root
     if prior.fresh:
         if recovered is not None:
             raise _invalid()
+
+        def before_post():
+            _check_send(prior, check_lease)
+
+        before_post()
         if isinstance(transport, HTTPS):
-            transport = replace(transport, submission_trace=prior.submission_trace)
+            transport = replace(transport, submission_trace=prior.submission_trace, before_post=before_post)
         if plan.intent.mode == direct_chain.MODE:
             result = await adapter.submit(compiled.intent, transport, clips=(plan.reference.loaded.data,))
         elif type(plan.reference) is tuple:

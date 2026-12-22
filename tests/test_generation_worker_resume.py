@@ -23,6 +23,7 @@ from shared import business, db
 
 class Resume(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
+        self.check_lease = Mock()
         self.job = dict(kind="run_generation", id="job", conversation_id="cid", turn_id="turn",
                         payload="{}", phase="await_provider", lease="original")
 
@@ -50,14 +51,14 @@ class Resume(unittest.IsolatedAsyncioTestCase):
             with patch.object(dispatch, "run_sql", new_callable=AsyncMock,
                               side_effect=[(args,batch,"item"), None]) as sql, \
                     patch.object(dispatch, "advance_original", return_value=step) as advance:
-                await dispatch._step(job, runtime)
+                await dispatch._step(job, runtime, check_lease=self.check_lease)
             batch.execution.assert_called_once_with("item", approval_id="approval", job_id="job",
                                                     order_key="direct.approval", lease="next")
             authority = advance.await_args.kwargs['authority']
             self.assertIs(authority.func,dispatch._authority)
             self.assertEqual(authority.keywords,{'frozen':args['_generation_settings']})
             advance.assert_awaited_once_with(batch.execution.return_value, "frozen",
-                                              authority=authority, finalize=dispatch._finalize)
+                                              authority=authority, finalize=dispatch._finalize, check_lease=self.check_lease)
             self.assertEqual(sql.await_args.args[0], dispatch._select)
             self.assertEqual(sql.await_args.kwargs["after"], "item")
             self.assertGreater(sql.await_args.kwargs["delay"], 0)
@@ -80,7 +81,7 @@ class Resume(unittest.IsolatedAsyncioTestCase):
                 patch.object(dispatch, "report"), \
                 patch.object(dispatch, "run_sql", new_callable=AsyncMock, side_effect=db.LeaseLost()) as sql:
             await dispatch.execute(self.job, None)
-        step.assert_awaited_once_with(self.job, None)
+        step.assert_awaited_once_with(self.job, None, check_lease=None)
         sql.assert_awaited_once_with(dispatch.media.pause, self.job,
                                     dispatch.value("MEDIA_RETRY_SECONDS"), "await_provider")
 

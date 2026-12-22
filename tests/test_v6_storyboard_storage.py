@@ -68,10 +68,14 @@ class StorageBoundary(unittest.TestCase):
             self.transfer('get', self.root / 'missing', ref={'sha256': 'e' * 64, 'size': 23})
         self.assertEqual(caught.exception.failure.code, 'stored_file_missing')
         self.assertIn('存储中找不到文件', caught.exception.failure.message)
-        self.assertIn('23', caught.exception.failure.message)
+        for hidden in ('23', 'e' * 64, 'OperationError', 'stored_file_missing'):
+            self.assertNotIn(hidden, caught.exception.failure.message)
+        self.assertIn('原文件', caught.exception.failure.guidance)
         import json
         event = json.loads(logged.records[-1].getMessage())
         self.assertEqual(event['object_bytes'], 23)
+        self.assertEqual(event['sha256'], 'e' * 64)
+        self.assertEqual(event['boundary']['exception_type'], 'OperationError')
         self.assertEqual(event['maximum_bytes'], storage.MAX_OBJECT_BYTES)
         self.assertIn('存储中找不到文件', event['reason'])
         self.assertNotIn(str(self.root), caught.exception.failure.message)

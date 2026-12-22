@@ -31,15 +31,22 @@ class VideoReadOnline(unittest.TestCase):
         asset_id='a'*32
         job={'id':'j'*32,'lease':'l'*32,'conversation_id':'c'*32,'kind':'video_read','run_id':'run',
              'payload':'payload','phase':'queued'}
+        job['processing_started_at'] = int(time.time()*1000)
         row={'id':asset_id,'name':'user-video.mp4','media_type':'video/mp4','object_ref':'object'}
         store=Mock()
+        transfer = self.enterContext(patch.object(analysis.storyboard_storage, 'run'))
         with tempfile.TemporaryDirectory() as folder,patch.object(edit_main.db,'decode',side_effect=[{'asset_id':asset_id,'mode':'understand'},{'size':1}]), \
              patch.object(edit_main,'stage_workspace'),patch.object(edit_main.media,'inputs',return_value=[row]), \
              patch.object(edit_main.media,'progress'),patch.object(edit_main.media,'phase'), \
              patch.object(edit_main,'run_cli',return_value={'ok':True}) as run:
             root=Path(folder)
             edit_main.process(job,root,store,{})
-        destination=store.get.call_args.args[1]
+        transfer.assert_called_once()
+        store.get.assert_not_called()
+        self.assertEqual(transfer.call_args.kwargs['purpose'], 'video_review')
+        self.assertEqual(transfer.call_args.kwargs['ref'], {'size':1})
+        self.assertGreater(transfer.call_args.kwargs['deadline'], time.monotonic())
+        destination=transfer.call_args.args[2]
         self.assertTrue(destination.is_relative_to(root/'runs'/'_inputs'))
         command=run.call_args.args[0]
         self.assertEqual(command[command.index('--source')+1],str(destination))
