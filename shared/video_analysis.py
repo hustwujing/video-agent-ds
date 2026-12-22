@@ -31,12 +31,18 @@ def validate(operation):
               'query':{'task_id','expected_revision','question'},
               'refine':{'task_id','expected_revision','start_sec','end_sec','focus'},
               'cancel':{'task_id','expected_revision'}}
-    if not isinstance(action,str) or action not in fields or operation.keys() - fields[action] - {'action'}:
-        raise failure('video_analysis_operation_invalid', '解析操作或参数无效，不能覆盖宿主设置与权限')
+    if not isinstance(action, str) or action not in fields:
+        raise failure('video_analysis_operation_invalid', '请明确选择新建解析、读取、追问、精查或取消')
+    if operation.keys() - fields[action] - {'action'}:
+        allowed = '、'.join(sorted(fields[action]))
+        raise OperationError(Failure('video_analysis_operation_invalid', '解析参数与所选操作不匹配',
+                                     'video_analysis', f'{action} 仅可附带 {allowed}，请移除其他字段'))
     if len(db.encode(operation).encode()) > 32768:
         raise failure('video_analysis_input_limit', '解析操作超过输入字节上限')
     if action != 'create':
-        agent_policy.identifier(operation.get('task_id'))
+        task = operation.get('task_id')
+        if type(task) is not str or not agent_policy.ID_PATTERN.fullmatch(task):
+            raise failure('video_analysis_operation_invalid', '需要原解析任务编号，请核对原解析回执')
         revision = operation.get('revision' if action == 'get' else 'expected_revision')
         if (action != 'get' or revision is not None) and (type(revision) is not int or not 1 <= revision <= 64):
             raise failure('video_analysis_revision_invalid', '请提供准确的原解析修订')

@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import tempfile
 
-from shared import db,library_paths,workspace_projection
+from shared import db, direct_gesture, library_paths, workspace_projection
 from shared.business import run_cli
 from shared.objects import ObjectStore
 from shared.settings import DATA
@@ -34,9 +34,12 @@ SCENARIOS=(
 )
 
 
-def compile_plan(case,scenario):
+def compile_plan(case,scenario, *, consent_original_audio=False):
     from shared.workspace import read_state
-    frozen = settings(case)
+    gesture = scenario['blueprint'] == direct_gesture.BLUEPRINT
+    if gesture:
+        template_boundary(scenario, consent_original_audio=consent_original_audio)
+    frozen = settings(case, model='happywan', provider='dashscope') if gesture else settings(case)
     store=ObjectStore()
     with tempfile.TemporaryDirectory(dir=DATA/'tmp') as folder,library_paths.pinned_task('turn',case['tid'],case['cid']):
         workspace=Path(folder)/case['cid'];workspace.mkdir()
@@ -50,6 +53,8 @@ def compile_plan(case,scenario):
             command += ['--variant',scenario['variant'],'--slots-json',db.encode(scenario['slots']),
                         '--topic',scenario['topic'],'--enable-audio','true' if scenario['enable_audio'] else 'false',
                         '--aspect-ratio',scenario['aspect_ratio'],'--hook-title',scenario['topic']]
+        if gesture:
+            command += ['--resolution','720p','--send-original-clip-audio','true']
         plan=read_state(workspace,run_cli(command,workspace)['run_id'])
         if plan.get('generation_settings') != frozen:
             raise ValueError('Compiler changed the original generation selection')
@@ -85,15 +90,66 @@ def compile_plan(case,scenario):
     return plan,manifest
 
 
-def run_scenario(scenario,timeout,budget):
+def bind_gesture(case, plan, items, budget):
+    import asyncio
+    import sys
+    import time
+    from shared import direct_workspace
+    from shared.runtime_config import value
+    from run_real_upload_reshoot import upload_fixture_assets
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'dsh-worker'))
+    from tools import Tools
+    video_id, image_id = upload_fixture_assets(case, items, gesture=True)
+    budget.fixture(case).update(uploads=dict(image_id=image_id, video_id=video_id), original_audio_consent=True)
+    budget.save()
+    rid = plan['run_id']
+    with tempfile.TemporaryDirectory(dir=DATA/'tmp') as folder, library_paths.pinned_task('turn',case['tid'],case['cid']) as view:
+        workspace = Path(folder)/case['cid']
+        workspace.mkdir()
+        tool = Tools({'id':case['cid'],'lease':case['lease']},{'id':case['tid'],'root_turn_id':case['tid']},
+                     workspace, store=ObjectStore(), library_root=view)
+        receipt = tool.call('plan_patch', dict(run_id=rid, stage='bind_uploads', payload=dict(
+            shot_ids=['shot_01'],image_reference_asset_id=image_id,video_reference_asset_id=video_id)))
+        if (receipt.get('reference_visual') != 'image_and_video' or receipt.get('reference_audio') is not False
+                or receipt.get('shot_ids') != ['shot_01'] or receipt.get('cleared') is not False):
+            raise RuntimeError('Gesture template attachment binding failed')
+    with db.tx() as cur:
+        parent = db.fence(cur,case['cid'],case['lease'])
+        if parent['owner_id'] != case['uid'] or parent.get('active_run') != rid:
+            raise RuntimeError('Gesture fixture identity changed')
+        manifest = db.decode(parent['workspace'])
+    state = asyncio.run(direct_workspace.read_state(ObjectStore(), manifest['runs/'+rid+'/run_state.json'],
+                                                   deadline=time.monotonic()+value('TRANSFER_SECONDS')))
+    before, = [s for s in plan['video_shots'] if s['shot_id'] == 'shot_01']
+    after, = [s for s in state['video_shots'] if s['shot_id'] == 'shot_01']
+    if (state['run_id'] != rid or receipt['plan_version'] != state['plan_version']
+            or plan['generation_settings'] != state['generation_settings'] or after['prompt'] != before['prompt']
+            or after.get('direct_video_refs') != dict(shot_id='shot_01', image_reference_asset_id=image_id,
+                                                       video_reference_asset_id=video_id)):
+        raise RuntimeError('Template prompt, original pair or plan changed')
+    return state, manifest
+
+
+def run_scenario(scenario,timeout,budget, *, consent_original_audio=False):
     wanted=[('shared','platform'),('shared','shared_assets'),('blueprint',scenario['blueprint'])]
     wanted.extend(('character',character) for character in scenario['characters'])
     items=select_items(tuple(wanted));case=None
     try:
-        case=budget.create_case(items);plan,manifest=compile_plan(case,scenario)
+        case=budget.create_case(items)
+        plan,manifest=compile_plan(case, scenario, consent_original_audio=consent_original_audio)
+        gesture = scenario['blueprint'] == direct_gesture.BLUEPRINT
+        if gesture:
+            plan,manifest = bind_gesture(case,plan,items,budget)
         jid=submit(case,plan,manifest,scenario['shot_id'],budget=budget);result=wait_job(jid,timeout)
         evidence=verify(case,jid,result,expected_entities=(scenario['blueprint'],*scenario['characters']),
                         minimum_packages=len(wanted),portrait=scenario['portrait'],budget=budget)
+        if gesture:
+            packages = {(item['entity_id'],item['item_version']) for item in evidence['packages']}
+            if (any((item['entity_id'],item['current_version']) not in packages for item in items if item['kind']!='shared')
+                    or (evidence['width'],evidence['height']) != (720,1280)
+                    or evidence['video_packets'] not in (120,121)
+                    or abs(evidence['duration_sec'] - evidence['video_packets']/24) > .001):
+                raise RuntimeError('Wrong gesture packages, frame count, dimensions or duration')
         budget.settle(jid,result['status'])
         return {'case':scenario['selector'],'passed':True,'blueprint':scenario['blueprint'],**evidence}
     finally:
@@ -105,6 +161,8 @@ def main():
     parser=argparse.ArgumentParser();parser.add_argument('--output',type=Path)
     parser.add_argument('--max-credits',type=credit_limit,required=True)
     parser.add_argument('--total-timeout',type=total_timeout)
+    parser.add_argument('--consent-original-audio',action='store_true',
+                        help='Authorize sending the bundled gesture MP4 including its audio stream to HappyWan')
     parser.add_argument('--case',choices=[s['selector'] for s in SCENARIOS])
     parser.add_argument('--process-log',action='append',type=Path,default=[])
     parser.add_argument('--timeout',type=bounded_timeout,default=os.getenv('XIAOBAI_REAL_PROVIDER_TIMEOUT','2400'))
@@ -115,7 +173,7 @@ def main():
             unsupported = []
             for scenario in selected:
                 try:
-                    template_boundary(scenario)
+                    template_boundary(scenario, consent_original_audio=args.consent_original_audio)
                 except Unsupported as error:
                     unsupported.append((scenario['selector'],error))
             if unsupported:
@@ -125,7 +183,8 @@ def main():
             for scenario in selected:
                 from legacy_shoot_capture import run_verified
                 run_verified(budget,scenario['selector'],args.process_log,
-                             lambda item=scenario:run_scenario(item,args.timeout,budget))
+                             lambda item=scenario:run_scenario(item,args.timeout,budget,
+                                                               consent_original_audio=args.consent_original_audio))
             budget.finish()
     except Unsupported as error:
         budget.failure(error)

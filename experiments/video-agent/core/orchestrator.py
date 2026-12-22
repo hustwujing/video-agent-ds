@@ -3490,8 +3490,17 @@ def init_run_plan(
     _persist: bool = True,
     staging_bible: dict[str, Any] | str | None = None,
     generation_settings: dict[str, Any] | None = None,
+    send_original_clip_audio: bool = False,
 ) -> dict[str, Any]:
     """Compile a clean, dynamic Stage-1 execution state (single blueprint, free_create, or multi-segment blend)."""
+    if send_original_clip_audio is not False:
+        from shared import direct_gesture as gesture
+        gesture.require(send_original_clip_audio is True and blueprint_id == gesture.BLUEPRINT
+                        and variant_id == gesture.VARIANT and not segments and not custom_refs
+                        and enable_audio is False and aspect_ratio == "9:16" and resolution == "720p"
+                        and type(generation_settings) is dict
+                        and type(generation_settings.get("video")) is dict
+                        and generation_settings["video"].get("model") == "happywan")
     if script_doc is not None:
         from shared.script_contract import validate_edits
         validate_edits(script_doc)
@@ -3983,6 +3992,7 @@ def init_run_plan(
                 slot_text_overrides=slot_text_overrides,
                 scene_override_desc=initial_scene_override_desc,
             )
+            transfer_original = send_original_clip_audio and sid == gesture.TARGET
             shot_entry = {
                 "shot_id": sid,
                 "index": shot["index"],
@@ -4001,7 +4011,7 @@ def init_run_plan(
                 "depends_on_design_id": None,
                 "depends_on_design_ids": [],
                 "preprocess_actions": {
-                    "strip_source_audio": need_strip_audio if use_clip_mode else False,
+                    "strip_source_audio": need_strip_audio if use_clip_mode and not transfer_original else False,
                     "trim_source_ms": rel_trim if use_clip_mode else None,
                     "min_ref_image_side_px": policy["preprocess_rules"]["min_ref_image_side_px"],
                 },
@@ -4014,6 +4024,13 @@ def init_run_plan(
                 "adapter_routes": routes,
                 "attempts": [],
             }
+            if transfer_original:
+                # Choose the fixed-duration reference protocol only for newly authorized originals.
+                for tier in routes.values():
+                    gesture.require(tier["model"] == "happywan")
+                    tier["params"]["generate_type"] = "ref2v"
+                shot_entry[gesture.TRANSFER] = True
+                gesture.check_binding(shot_entry)
             # Compile deterministically from structured shot_spec (concise, zero-contradiction, exact indices + qc_rubric)
             recompile_shot(shot_entry)
             video_shots.append(shot_entry)

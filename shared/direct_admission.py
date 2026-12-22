@@ -147,6 +147,9 @@ def public_quote(sale, expires, phase):
         intent = raw['profiles'][row['profile']]['intent']
         spec = {k: intent[k] for k in ('mode', 'duration_sec', 'resolution', 'aspect_ratio', 'quality', 'enable_audio')
                 if intent.get(k) is not None}
+        if intent['mode'] == 'template_to_video':
+            from .direct_gesture import BLUEPRINT
+            spec.update(template_id=BLUEPRINT, original_audio_sent=True, preserve_original=False)
         if item.target in refs:
             entry = refs[item.target]
             if direct_chain.symbolic(entry):
@@ -161,6 +164,17 @@ def public_quote(sale, expires, phase):
                 domain=batch.domain, phase=phase, direct=True, estimated_credits=format_credits(batch.units),
                 expires_at=expires // 1000 if expires is not None else None,
                 supports_cancel=batch.route.reconciliation.supports_cancel, items=items)
+
+
+def approval_summary(quote):
+    summary = (f"确认后将冻结 {quote['estimated_credits']} 积分，按实际交付逐项结算。"
+               "提交后无法取消的项目仍会继续生成，未交付的项目解冻积分。")
+    for item in quote['items']:
+        if 'parent_design_id' in item:
+            summary += f"「{item['id']}」将以本批「{item['parent_design_id']}」交付的原图为唯一编辑参考，原图未交付时不发送该编辑。"
+    if any(item.get('original_audio_sent') for item in quote['items']):
+        summary += "确认即同意手势控舞将角色图及含音轨的完整原片发送给 HappyWan，生成视频静音。"
+    return summary
 
 
 def _reserve_approval(cur, cid):
@@ -224,11 +238,7 @@ def request(cid, lease, turn, phase, sale, *, valid_seconds):
             raise ValueError('确认范围过大，请减少本次生成数量')
         approval = db.ident()
         quote = public_quote(sale, expires, phase)
-        summary = (f"确认后将冻结 {quote['estimated_credits']} 积分，按实际交付逐项结算。"
-                   "提交后无法取消的项目仍会继续生成，未交付的项目解冻积分。")
-        for item in quote['items']:
-            if 'parent_design_id' in item:
-                summary += f"「{item['id']}」将以本批「{item['parent_design_id']}」交付的原图为唯一编辑参考，原图未交付时不发送该编辑。"
+        summary = approval_summary(quote)
         cur.execute("""INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope)
                        VALUES (%s,%s,%s,%s,%s,%s,%s)""", (approval,cid,batch.run_id,phase,key,summary,payload))
         materials.inherit(cur,'turn',turn,'approval',approval,cid)

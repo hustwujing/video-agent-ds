@@ -47,7 +47,7 @@ def intents(name):
     role, _, model, _ = PROFILES[name]
     for row in capabilities(role, model, route=name)["samples"]:
         if row['mode'] in ('image_to_video', 'reference_to_video', 'design_to_video', 'continuation_to_video',
-                           'dual_reference_to_video', 'batch_edit_image'):
+                           'dual_reference_to_video', 'batch_edit_image', 'template_to_video'):
             continue  # Reference inputs require real bytes. See the inline, tail, dual and chain tests.
         yield MediaIntent(row["mode"], PROMPT, row["resolution"], row["aspect_ratio"],
                           quality=row.get("quality"), duration_sec=row.get("duration_sec"),

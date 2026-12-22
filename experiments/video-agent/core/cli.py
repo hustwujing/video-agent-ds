@@ -216,6 +216,7 @@ def main() -> None:
     p_init.add_argument("--world-anchor-segment", type=int, default=0)
     p_init.add_argument("--aspect-ratio", default="")
     p_init.add_argument("--enable-audio", choices=["true", "false", ""], default="")
+    p_init.add_argument("--send-original-clip-audio", choices=["true", "false"], default="false")
     p_init.add_argument("--conversation-id", default="")
     p_init.add_argument("--research-ref-id", default="")
     p_init.add_argument("--script-shots-json", default="")
@@ -438,6 +439,7 @@ def main() -> None:
                 custom_refs=json.loads(args.custom_refs_json) if args.custom_refs_json else [],
                 aspect_ratio=args.aspect_ratio,
                 enable_audio=en_aud,
+                send_original_clip_audio=args.send_original_clip_audio == "true",
                 segments=board.get('segments',segs),
                 world_anchor_segment=args.world_anchor_segment or None,
                 conversation_id=args.conversation_id,

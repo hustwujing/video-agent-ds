@@ -38,6 +38,25 @@ class DirectorRouting(unittest.TestCase):
         self.assertNotIn('unsafe-user-input', reason)
         self.assertNotIn('private-value', reason)
 
+    def test_analysis_creation_and_followup_parameters(self):
+        from shared import video_analysis
+        from shared.errors import OperationError
+        policy = runtime.director_policy()
+        for token in ('action=create、asset_id、user_confirmed=true', '解析问题写入 creative_goal',
+                      'action=query、task_id、expected_revision、question', 'action=refine'):
+            self.assertIn(token, policy)
+        original = dict(action='create', asset_id='a'*32, user_confirmed=True, creative_goal='前后如何切换', max_shots=4)
+        video_analysis.validate(original)
+        for op in (dict(original, question='private'), dict(original, expected_revision=1),
+                   dict(action='get'), dict(action='get', task_id='private')):
+            with self.assertRaises(OperationError) as caught:
+                video_analysis.validate(op)
+            failure = caught.exception.failure
+            self.assertEqual((failure.code, failure.phase), ('video_analysis_operation_invalid','video_analysis'))
+            self.assertNotIn('private', str(failure))
+            if op['action']=='create':
+                self.assertIn('creative_goal', failure.guidance)
+
     def test_writer_routing_uses_actual_switch(self):
         for enabled in (0, 1):
             with patch.dict(os.environ, XIAOBAI_SCRIPT_WRITER_ENABLED=str(enabled)):

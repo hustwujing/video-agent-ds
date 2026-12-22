@@ -77,6 +77,7 @@ SHOT_INPUT = {"type": "object", "properties": {
     **{key: {'type': ['boolean', 'null']} for key in ('native_bgm', 'native_subtitles', 'requires_source_video')},
 }, "additionalProperties": True}
 PLAN = {"blueprint": STRING, "variant": STRING,
+        "send_original_clip_audio": {**BOOLEAN, "description": "仅手势控舞大肥鱼，用户明确同意原片含音轨外发后新建时传 true，静音输出。"},
         "slots": {**OBJECT, "description": "槽位对象，勿用数组。原创 {主角:{name,adhoc:true,appearance}}。库内填已选完整 ref_token 字符串 char:角色ID#造型，禁展示名或选项 id。外图 {research_img:已选 research_img:图片ID,name:角色名}。上传 {asset_id:附件ID,name:角色名} 并列入 asset_ids。核实单人纯底高清无水印同风格非封面才可 direct_use_verified。"},
         "topic": STRING,
         "resolution": {"type": "string", "enum": ["480p", "720p", "1080p"],
@@ -149,7 +150,7 @@ SCHEMAS = [
             "probe": {"type":"boolean","description":"仅查证，不阻塞立项。采用须按组展示并确认。"}, "direct_analyze": BOOLEAN, "task_type": {"enum": ["", *TASK_TYPES]}}),
     schema("reference_analyze", "分析用户已经明确确认的参考候选并生成结构化分镜。必须来自后续用户消息或视频参考选择卡片的实际选项；user_confirmed 本身不构成授权。",
            {"ref_id":STRING,"asset_id":STRING,"user_confirmed":BOOLEAN,"creative_goal":STRING,"max_shots":INTEGER,"start_sec":NUMBER,"end_sec":NUMBER},["user_confirmed"]),
-    schema('video_analysis_a2a', 'create 分析已确认候选或附件，get 读原版。query 查归档，refine 仅按用户授权精查指定窗口。query/refine/cancel 传 task_id 与 expected_revision。未知禁重发。',
+    schema('video_analysis_a2a', '拆镜 create 传 asset_id 或 ref_id、user_confirmed=true，问题写 creative_goal，可加 max_shots。get 读 task_id。query 传 question，授权 refine 传起止秒及 focus，二者与 cancel 都带 task_id、expected_revision。勿重发。',
            {'action':{'enum':['create','get','query','refine','cancel']},'task_id':STRING,'revision':INTEGER,
             'expected_revision':INTEGER,'ref_id':STRING,'asset_id':STRING,'user_confirmed':BOOLEAN,
             'creative_goal':STRING,'max_shots':INTEGER,'start_sec':NUMBER,'end_sec':NUMBER,
@@ -1637,7 +1638,7 @@ def validate_plan_data(value, *, reference_payload=None):
             if (key == direct_video_refs.FIELD or
                     key in direct_video_refs.KEYS and value is not reference_payload):
                 raise ValueError('请仅在 bind_uploads 中用明确的镜头和附件编号绑定视频参考')
-            if key in {"generation_auth", "script_confirmed", "script_confirmed_version", "confirmed_hash",
+            if key in {"original_clip_audio_requested", "generation_auth", "script_confirmed", "script_confirmed_version", "confirmed_hash",
                        "generation_settings", "_generation_settings",
                        "confirmed_dialogue", "confirmed_raw_prompt", "confirmed_manual_prompt",
                        "confirmed_audio_enabled", "confirmed_style_name", "script_lineage",

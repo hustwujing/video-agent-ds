@@ -456,9 +456,10 @@ async def _async_decode(fd, data, kind, deadline, check, clip_route=None):
     mime, probe, decode = _commands(f'/proc/self/fd/{fd}', data, kind, clip_route=clip_route)
     prefix = ['prlimit', '--as=1073741824', '--']
     try:
+        from . import direct_gesture
         from .direct_clips import DUAL_FIVE
         # The two-stream portrait original reports 150 video frames plus AAC timestamps.
-        maximum = 65536 if kind == 'video' and clip_route == DUAL_FIVE else 16384
+        maximum = 65536 if kind == 'video' and clip_route in (DUAL_FIVE, direct_gesture.MODE) else 16384
         raw = await _probe(prefix + probe, fd, deadline, output_limit=maximum)
         _validate_streams(raw, kind, clip_route)
         await _checkpoint(check, deadline)

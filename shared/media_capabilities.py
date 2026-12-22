@@ -155,10 +155,13 @@ def _candidate(route: str) -> dict:
                             enable_audio=audio, reference_images=int(mode in ('image_to_video', 'design_to_video')),
                             reference_videos=int(mode == 'reference_to_video'), reference_audios=int(audio)))
     if route == 'happywan':
+        from . import direct_gesture
         from .direct_clips import DUAL, DUAL_SAMPLES
         for case, duration in DUAL_SAMPLES:
             samples.append(dict(samples[0], case=case, mode=DUAL, duration_sec=duration,
                                 reference_images=1, reference_videos=1))
+        samples.append(dict(samples[0], case='H1-G1', mode=direct_gesture.MODE, duration_sec=5,
+                            reference_images=1, reference_videos=1, aspect_ratio='9:16', resolution='720p'))
     return {**_sample_limits(samples), 'status': 'needs_review', **CANDIDATE_POLICIES[route].public()}
 
 

@@ -188,16 +188,31 @@ def _released_facts(cur, job, batch, released):
     return facts
 
 
-def _unconfirmed(cur, job, batch, released, releases, pending):
+def _unconfirmed(cur, job, batch, released, releases, pending, fallback):
     facts = _released_facts(cur, job, batch, released)
-    candidate = next((target for target in released if target in facts), released[0])
-    public, selected = None, None
-    for target, (incident, detail) in pending.items():
-        state, attempt = facts.get(target, (None, None))
-        expected = 'accepted' if incident.outcome == 'pending' else 'unknown'
-        if state == expected and incident.scope.attempt == str(attempt):
-            public, selected, candidate = incident.public(), detail, target
+    # One unresolved sibling makes a new batch unsafe. Diagnostic pages are
+    # bounded independently, so absence of a timeout is not a final receipt.
+    selected = public = candidate = None
+    for state, outcome in (('unknown', 'unknown'), ('accepted', 'pending')):
+        for target in released:
+            actual, attempt = facts.get(target, (None, None))
+            if actual != state:
+                continue
+            candidate = candidate or target
+            incident, detail = pending.get(target, (None, None))
+            if incident and incident.outcome == outcome and incident.scope.attempt == str(attempt):
+                public, selected, candidate = incident.public(), detail, target
+                break
+        if candidate is not None:
             break
+    if candidate is None:
+        if fallback is not None:
+            return fallback, None
+        candidate = next((target for target in released if target in facts), released[0])
+    elif len(released) > 1 and selected is None:
+        action = 'reconcile_original' if state == 'unknown' else 'query_original'
+        selected = dict(phase='delivery', target=candidate, side_effect_state=state,
+                        action=action, allow_resubmit=False)
     if public is None:
         state = facts[candidate][0] if candidate in facts else 'unsent'
         message, effect = _UNDELIVERED[state]
@@ -265,10 +280,13 @@ def _failure(cur, job, args, batch, released, releases):
         if public is None:
             public = Failure('direct_input_unavailable','参考素材无法使用，未交付项已解冻',
                              'input_validation','请重新选择当前对话中的原件并确认生成方案').public(job['id'])
-    if public is None:
-        public, selected = _unconfirmed(cur, job, batch, released, releases, pending)
+    mixed_expiry = len(released) > 1 and any(r['reason'] == 'expired' for r in releases)
+    if public is None or mixed_expiry:
+        public, selected = _unconfirmed(cur, job, batch, released, releases, pending, public)
         if selected is not None:
-            primary.append(selected)
+            primary.insert(0, selected)
+            if len(released) > 1:
+                public['message'] += '。请勿重复提交本批任务'
     history.extend(detail for _, detail in pending.values() if detail not in primary)
     if len(released) > 1:
         public['message'] = '其中一项未交付。' + public['message']

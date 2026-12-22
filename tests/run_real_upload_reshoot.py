@@ -10,26 +10,31 @@ import tempfile
 from shared import db,library_paths
 from shared.objects import ObjectStore
 from shared.settings import DATA
-from material_shoot_direct import ORIGINALS, Unsupported, reshoot_boundary, settings
+from material_shoot_direct import GESTURE_ORIGINALS, ORIGINALS, Unsupported, reshoot_boundary, settings
 
 from run_real_material_shoot import create_case,select_items,submit,wait_job,verify,cleanup,require_enabled
 
 
-def upload_fixture_assets(case,items):
+def upload_fixture_assets(case,items, *, gesture=False):
+    originals = GESTURE_ORIGINALS if gesture else ORIGINALS
+    image_path = ('characters/char_dafeiyu/views/front.png' if gesture
+                  else 'characters/char_doubao/views/three_view.png')
     store=ObjectStore.attachments()
     with tempfile.TemporaryDirectory(dir=DATA/'tmp') as folder:
         root=Path(folder);view=root/'view';view.mkdir()
         for item in items:library_paths.attach_item(view,item['id'],item['current_version'])
         video=library_paths.resolve_material_file('blueprints/gesture_control_dance/clips/shot_01.mp4',view=view)
-        image=library_paths.resolve_material_file('characters/char_doubao/views/three_view.png',view=view)
-        expected = {kind:{k:record[k] for k in ('sha256','size')} for kind,record in ORIGINALS.items()}
+        image=library_paths.resolve_material_file(image_path,view=view)
+        expected = {kind:{k:record[k] for k in ('sha256','size')} for kind,record in originals.items()}
         from shared.objects import digest
         if digest(video)!=expected['video'] or digest(image)!=expected['image']:
             raise ValueError('The original gesture clip or character changed. Revalidate before charging.')
         video_ref=store.put(video,expected=expected['video'])
         image_ref=store.put(image,expected=expected['image'])
     video_id,image_id=db.ident(),db.ident()
+    from run_real_material_shoot import seed_parent
     with db.tx() as cur:
+        seed_parent(cur, case)
         cur.execute("INSERT INTO assets(id,conversation_id,name,media_type,object_ref) VALUES(%s,%s,'user-source.mp4','video/mp4',%s)",(video_id,case['cid'],db.encode(video_ref)))
         cur.execute("INSERT INTO assets(id,conversation_id,name,media_type,object_ref) VALUES(%s,%s,'user-character.png','image/png',%s)",(image_id,case['cid'],db.encode(image_ref)))
     return video_id,image_id

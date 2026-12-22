@@ -1190,7 +1190,9 @@ function directReferenceLabel(item) {
   const design = item.mode === "design_to_video";
   const dual = item.mode === "dual_reference_to_video";
   const continuation = item.mode === "continuation_to_video";
-  const video = item.mode === "reference_to_video" || item.mode === "image_to_video" || design || dual || continuation;
+  const template = item.mode === "template_to_video";
+  if (!template && (item.template_id !== undefined || item.original_audio_sent !== undefined)) return null;
+  const video = template || item.mode === "reference_to_video" || item.mode === "image_to_video" || design || dual || continuation;
   const validId = id => typeof id === "string" && /^[a-f0-9]{32}$/.test(id);
   if (refs === undefined) {
     if (video) return null;
@@ -1198,7 +1200,15 @@ function directReferenceLabel(item) {
     return item.mode === "edit_image" ? null : "";
   }
   if (!video || item.reference_asset_id !== undefined || !Array.isArray(refs) ||
-      typeof item.enable_audio !== "boolean" || refs.length !== (item.enable_audio || dual ? 2 : 1)) return null;
+      typeof item.enable_audio !== "boolean" || refs.length !== (item.enable_audio || dual || template ? 2 : 1)) return null;
+  if (template) {
+    return item.template_id === "bp_gesture_control_dance" && item.id === "shot_01" &&
+      item.original_audio_sent === true && item.preserve_original === false &&
+      item.enable_audio === false && item.duration_sec === 5 && item.resolution === "720p" &&
+      item.aspect_ratio === "9:16" && refs[0]?.kind === "image" && refs[1]?.kind === "video" &&
+      validId(refs[0].asset_id) && validId(refs[1].asset_id) && refs[0].asset_id !== refs[1].asset_id
+      ? "手势控舞（将向供应商发送角色图和含音轨的完整原片，输出静音）" : null;
+  }
   if (continuation) {
     return !item.enable_audio && item.duration_sec === 5 && refs[0]?.kind === "video" && validId(refs[0].asset_id)
       ? "续拍首帧（来源镜头末帧）" : null;
@@ -1250,7 +1260,8 @@ function renderGateCardHtml(req, tab) {
     const title=post ? '后期合片确认' : image ? '图片生成确认' : '视频生成确认';
     const mediaSettings = post || quote.direct ? null : mediaGateSettings(req, tab);
     const modified = mediaSettings && Object.keys(mediaGateUpdates(mediaSettings)).length > 0;
-    const action=post ? '确认合片' : mediaSettings?.completed ? '已保存，等待新确认' :
+    const sendsAudio = quote.direct && quote.items.some(item => item.original_audio_sent === true);
+    const action=sendsAudio ? '同意发送原片音轨并生成' : post ? '确认合片' : mediaSettings?.completed ? '已保存，等待新确认' :
       mediaSettings?.request ? '重试原规格修改' : modified ? '保存并重新报价' : image ? '确认生成图片' :
       quote.phase==='repair' ? '确认视频返修' : '确认生成视频';
     const specs=[quote.direct && quote.provider,quote.model,quote.aspect_ratio,quote.resolution,

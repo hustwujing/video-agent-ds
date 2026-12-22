@@ -64,6 +64,12 @@ def attachments(row):
             or entry.get('shot_id') != target or type(spec) is not dict):
         raise ValueError('直连参考与原镜头不匹配，请核对绑定的目标')
     ids = _ids({k:v for k,v in entry.items() if k != 'shot_id'})
+    from . import direct_gesture as gesture
+    if gesture.TRANSFER in row:
+        gesture.check_binding(row)
+        gesture.require(set(entry) == {'shot_id', IMAGE, VIDEO})
+        row = {k:v for k,v in row.items() if k not in ('source_clip_local','source_clip_asset_id','ref_images')}
+        spec = {k:v for k,v in spec.items() if k != 'slot_bindings'}
     if any(r.get(name) for r in (row,spec) for name in _CONFLICTS):
         raise ValueError('镜头已有其他生成素材、音轨要求或接续关系，请先核对原绑定')
     expected = AUDIO in entry

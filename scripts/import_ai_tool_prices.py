@@ -22,7 +22,7 @@ _CASES = {
     'openai-image': {'G1.1', 'G1.2', 'G1.3', 'G1.5'},
     'ark-image': {'A1-T1', 'A1-E1', 'A1-J1'},
     'ark-video': {'A2-T1', 'A2-T8', 'A2-T5A', 'A2-T5', 'A2-C5', 'A2-J1', 'A2-I', 'A2-IA'},
-    'happywan': {'H1-T1', 'H1-T22', 'H1-T45', 'H1-D1', 'H1-D2', 'H1-D3', 'H1-D4'},
+    'happywan': {'H1-T1', 'H1-T22', 'H1-T45', 'H1-D1', 'H1-D2', 'H1-D3', 'H1-D4', 'H1-G1'},
     'pixverse-v7': {'PVT1'},
 }
 _MAX_BYTES = 1024 * 1024
@@ -63,12 +63,16 @@ def _price(rates, model, sample, profiles):
         key = (model, 'IMAGE', tier, False, False)
     else:
         name, duration = _VIDEO[model]
-        duration = {'A2-T8': 8, 'A2-T5A': 5, 'A2-T5': 5, 'A2-C5': 5, 'H1-T22': 22, 'H1-T45': 45, 'H1-D4': 5}.get(sample['case'], duration)
-        _require(sample['resolution'] == '480p' and sample['duration_sec'] == duration)
+        duration = {'A2-T8': 8, 'A2-T5A': 5, 'A2-T5': 5, 'A2-C5': 5, 'H1-T22': 22, 'H1-T45': 45, 'H1-D4': 5, 'H1-G1': 5}.get(sample['case'], duration)
+        gesture = sample['case'] == 'H1-G1'
+        if gesture:
+            _require(model == 'happywan' and sample['mode'] == 'template_to_video'
+                     and sample['aspect_ratio'] == '9:16' and sample['reference_videos'] == 1)
+        _require(sample['resolution'] == ('720p' if gesture else '480p') and sample['duration_sec'] == duration)
         # HappyWan bills reference seconds separately, always on the non-reference row.
         if sample['reference_videos']:
             profile = profiles[sample['mode']]
-            if sample['mode'] == 'dual_reference_to_video':
+            if sample['mode'] in ('dual_reference_to_video', 'template_to_video'):
                 pair, = [entry for entry in profile['combinations'] if entry['duration_sec'] == duration]
                 _require(sample['reference_images'] == 1 and not sample['reference_audios'] and not sample['enable_audio'])
                 visual = pair['video']
@@ -77,7 +81,7 @@ def _price(rates, model, sample, profiles):
             _require(model == 'happywan' and sample['reference_videos'] == 1 and visual['kind'] == 'video'
                      and visual['duration_sec'] == duration and duration in (2, 5))
             seconds = visual['duration_sec']
-        key = (name, 'VIDEO', '480p', sample['enable_audio'], False)
+        key = (name, 'VIDEO', sample['resolution'], sample['enable_audio'], False)
         # Seedance 2.0 only publishes the common sound tier for this profile.
         if key not in rates and model == 'sed2' and sample['enable_audio']:
             key = (name, 'VIDEO', '480p', False, False)

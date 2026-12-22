@@ -114,7 +114,10 @@ def _spec(adapter, intent, recovered_edit=False):
             return _Spec("png", "png_pipe", "image/png", "png", min(maximum, 18_000_000), width, height,
                          inline=name == "openai-image")
         return _Spec("mjpeg", "jpeg_pipe", "image/jpeg", "jpg", min(maximum, 18_000_000), width, height)
+    from . import direct_gesture
     width, height = (864, 496) if name == "ark-video" else (854, 480)
+    if name == "happywan" and intent.mode == direct_gesture.MODE:
+        width, height = 720, 1280
     return _Spec("h264", "mov", "video/mp4", "mp4", min(maximum, 50_000_000), width, height, intent.duration_sec,
                  (32000 if name == 'ark-video' else 48000) if intent.enable_audio else 0)
 

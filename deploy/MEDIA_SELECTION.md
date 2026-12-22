@@ -86,15 +86,19 @@ GET /api/conversations/{cid}/media-models/recommend_models?role=video&duration_s
 
 ## 本轮直连发布范围
 
-GPT 沿用 v2-prices-20261222。其余三条路线更新到 v3-media-20261223。直连订单验收以当前可售授权确定唯一版本，再按路线和版本取得目录、报价和执行凭据。禁止用保留版本发新单。以[核过的 ai-tool 报价](providers/ai-tool-prices.md)和精确探测样本为界。开放前核对原绑定、原实测记录、报价版本、配置摘要及四条 [直连订单用例](../tests/run_real_direct_orders.py)。一项不符就停止该路线新售。具体部署时间、验收结论和未覆盖项以本轮报告为准。
+GPT 沿用 v2-prices-20261222。Ark 两条路线使用 v3-media-20261223，HappyWan 更新到 v4-gesture-20261223。直连订单验收以当前可售授权确定唯一版本，再按路线和版本取得目录、报价和执行凭据。禁止用保留版本发新单。以[核过的 ai-tool 报价](providers/ai-tool-prices.md)和精确探测样本为界。开放前核对原绑定、原实测记录、报价版本、配置摘要及四条 [直连订单用例](../tests/run_real_direct_orders.py)。一项不符就停止该路线新售。具体部署时间、验收结论和未覆盖项以本轮报告为准。
 
 | 模型 | 供应商 | 样本 | 直连订单用例 |
 | --- | --- | --- | --- |
 | seedream-5.0-pro | ark | A1-T1、A1-E1、A1-J1 | RM-DIRECT-ARK-IMAGE-001 |
 | gpt-image-2 | openai-gateway | G1.1、G1.2、G1.3、G1.5 | RM-DIRECT-OPENAI-IMAGE-001 |
 | sed2 | ark | A2-T1、A2-I、A2-IA、A2-J1、A2-T5、A2-T5A、A2-T8、A2-C5 | RM-DIRECT-ARK-VIDEO-001 |
-| happywan | dashscope | H1-T1、H1-D1、H1-D2、H1-D3、H1-D4、H1-T22、H1-T45 | RM-DIRECT-HAPPYWAN-001 |
+| happywan | dashscope | H1-T1、H1-D1、H1-D2、H1-D3、H1-D4、H1-T22、H1-T45、H1-G1 | RM-DIRECT-HAPPYWAN-001 |
 
 环境中统一设置图片默认 seedream-5.0-pro、视频默认 sed2。各角色注册上表两个模型，打开会话覆盖。已保存的全局策略仍独立复核。用户可切换模型和可用供应商，当前每个模型只有一个已核准的供应商。同一模型多供应商的切换及老订单恢复用 [RM-DIRECT-PROVIDER-001](../tests/check_direct_provider_selection.py) 的受控第二部署验证。
 
 报价有效 900 秒，冻结最久 7200 秒。仅在同一报价、原审批及可用余额核对通过后冻结。各项独立交付结算。验收账号单独按上限发放，运营账户不自动发放。停发时撤销新单授权，保留原凭证绑定、任务、已冻结订单及来源证据。前端和同类型服务的配置按[部署清单](../docs/checklists/deployment.md)统一切换。
+
+## 已确认原片的逐镜解析
+
+同步发布导演指令、MCP 工具说明及共享校验。核验已指定上传原片用 video_analysis_a2a create，关注点填 creative_goal。归档追问用 query 和 question，精查指定时间窗用 refine 和 focus。后续操作使用原解析回执中的 task_id、expected_revision。复验 RM-V6-LIVE-ANALYSIS-001、RM-V6-LIVE-ANALYSIS_QUERY-001 与 RM-V6-LIVE-ANALYSIS_REFINE-001 的原版本、真实读写、工具次序和服务日志。另用 RM-V6-LIVE-REFERENCE-001 验证外部候选。详情站点拒绝时应保留真实状态，不代选、不重复读取或伪造已分析结论。

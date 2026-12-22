@@ -2,7 +2,7 @@
 import asyncio
 import time
 
-from shared import db, direct_channel, direct_execution, direct_takes, direct_video_refs, direct_story
+from shared import db, direct_gesture, direct_channel, direct_execution, direct_takes, direct_video_refs, direct_story
 from shared.credit_pricing import credit_units
 from shared.errors import OperationError
 
@@ -30,19 +30,31 @@ def available(required):
     return offer
 
 
-def template_boundary(scenario):
+def template_boundary(scenario, *, consent_original_audio=False):
     required = {k:scenario[k] for k in ('aspect_ratio', 'enable_audio')}
-    if scenario['blueprint'] == 'bp_gesture_control_dance':
-        # The historical gesture_7s variant's selected shot_01 is five seconds.
-        required['duration_sec'] = 5
-    available(required)
-    if scenario['blueprint'] == 'bp_seawater_filter_rewrite':
-        dialogue = '这次不要兑换券，我们现在就启动海水过滤器！'
+    if scenario['blueprint'] == direct_gesture.BLUEPRINT:
+        if scenario.get('selector') != 'paid_v3_gesture_control':
+            raise Unsupported('direct_profile_unavailable', '只允许指定的手势控舞单镜验证', GESTURE)
         try:
-            direct_story._video(required, dict(shot_id=scenario['shot_id'], dialogue_text=dialogue), scenario['topic'])
-        except ValueError as error:
-            raise Unsupported('direct_dialogue_unavailable', str(error),
-                              dict(required, dialogue=True, prop='PR_FILTER_BLUE_CLEAN_DESIGN')) from error
+            catalog = direct_channel.current()
+            offer = catalog.resolve('video', 'happywan', 'dashscope') if catalog else None
+        except OperationError:
+            offer = None
+        if (not offer or not any(all(s.get(k) == v for k,v in GESTURE.items()) for s in offer.samples)
+                or scenario['variant'] != direct_gesture.VARIANT or scenario['shot_id'] != direct_gesture.TARGET
+                or scenario['slots'] != {'Slot_Dancer': direct_gesture.CHARACTER}
+                or required != dict(aspect_ratio='9:16', enable_audio=False)):
+            raise Unsupported('direct_profile_unavailable', '未开放原手势控舞模板与原件的精确报价', GESTURE)
+        if consent_original_audio is not True:
+            raise Unsupported('original_audio_consent_required', '原片含声音，须明确允许完整原片送模', GESTURE)
+        return
+    if scenario['blueprint'] == 'bp_seawater_filter_rewrite':
+        raise Unsupported('direct_dialogue_unavailable', '模板要求使用已验词、测时的新台词成品，不可发送预装音色样本代替',
+                          dict(required, dialogue=True, prop='PR_FILTER_BLUE_CLEAN_DESIGN', dialogue_take=True))
+    if scenario['blueprint'] == 'bp_trouble_maker':
+        raise Unsupported('direct_character_binding_unavailable', '该模板的原角色和舞蹈组合不在允许生成的范围',
+                          dict(required, blueprint=scenario['blueprint'], slots=sorted(scenario['slots'])))
+    available(required)
     if scenario.get('slots'):
         try:
             direct_story._inputs({'slot_bindings':scenario['slots']}, 'video')
@@ -82,6 +94,13 @@ def reshoot_boundary():
 
 RESHOOT = dict(case='H1-D4', mode='dual_reference_to_video', duration_sec=5, resolution='480p',
                aspect_ratio='16:9', enable_audio=False, reference_images=1, reference_videos=1, reference_audios=0)
+GESTURE = dict(RESHOOT, case='H1-G1', mode='template_to_video', resolution='720p', aspect_ratio='9:16')
+GESTURE_ORIGINALS = {
+    'image': dict(media_type='image/png', size=806385,
+                  sha256='9a1c6ac5a41a9bc46026a80151617e1825ee50e07ae3fad05d04628eeea475c8'),
+    'video': dict(media_type='video/mp4', size=1442005,
+                  sha256='1323f3fe17c3d99aad998845270dc6887306f8b71b49316c46ab7ea3e79ccc71'),
+}
 ORIGINALS = {
     'image': dict(media_type='image/png', size=834564,
                   sha256='afc1e1ffe6135db84f80d1f99aea5d29b9ceafa5b6cbb648bd6d7fb745a744e3'),
@@ -114,12 +133,21 @@ def validate_quote(quote, plan, targets):
         raise ValueError('Original direct generation profile changed')
     for item in quote['items']:
         row = expected[item['id']]
-        intent = direct_story._video(plan, row, row['prompt'])
+        template = plan.get('blueprint_id') == direct_gesture.BLUEPRINT
+        if template:
+            _, intent = direct_story.gesture_intent(plan, row, route, None)
+            if (item.get('template_id') != direct_gesture.BLUEPRINT or item.get('original_audio_sent') is not True
+                    or item.get('preserve_original') is not False or item['id'] != 'shot_01'):
+                raise ValueError('Missing explicit template/audio transfer disclosure')
+        else:
+            intent = direct_story._video(plan, row, row['prompt'])
         spec = {key:getattr(intent, key) for key in CONTROL}
-        if intent.mode == RESHOOT['mode']:
+        if template or intent.mode == RESHOOT['mode']:
+            expected_profile = GESTURE if template else RESHOOT
             image_id, video_id = direct_video_refs.attachments(row)
             if (route.ref.route_id != 'happywan' or route.provider != 'dashscope'
-                    or spec != {key:RESHOOT[key] for key in CONTROL} or credit_units(item['credits']) != credit_units(300)
+                    or spec != {key:expected_profile[key] for key in CONTROL}
+                    or credit_units(item['credits']) != credit_units(600 if template else 300)
                     or item.get('references') != [dict(kind='image',asset_id=image_id),dict(kind='video',asset_id=video_id)]):
                 raise ValueError('Original reshoot references, provider or approved price changed')
         if (any(item.get(key) != val for key, val in spec.items()) or not any(
@@ -154,8 +182,9 @@ def ledger(cur, uid, attempt):
     return rows
 
 
-def _check_reshoot(cur, case, attempt, receipt, uploads):
+def _check_reshoot(cur, case, attempt, receipt, uploads, *, template=False):
     from shared import direct_snapshot
+    profile, originals = (GESTURE, GESTURE_ORIGINALS) if template else (RESHOOT, ORIGINALS)
     target, = attempt['shot_ids']
     jid, aid, rid = attempt['job_id'], attempt['approval_id'], attempt['run_id']
     cur.execute("""SELECT JSON_EXTRACT(payload,'$._direct_snapshot') AS original,
@@ -171,18 +200,18 @@ def _check_reshoot(cur, case, attempt, receipt, uploads):
                    WHERE attempt_id=%s AND is_deleted=0 AND JSON_STORAGE_SIZE(binding)<=65536 LIMIT 1""",
                 (receipt['attempt_id'],))
     binding = db.decode(cur.fetchone()['binding'])
-    if (any(getattr(intent,k)!=RESHOOT[k] for k in CONTROL) or batch.targets != (target,)
+    if (any(getattr(intent,k)!=profile[k] for k in CONTROL) or batch.targets != (target,)
             or batch.owner_id != case['uid'] or batch.conversation_id != case['cid'] or batch.run_id != rid
             or batch.route.model != 'happywan' or batch.route.ref.route_id != 'happywan'
             or batch.route.provider != attempt['quote']['provider'] or batch.route.provider != 'dashscope'
             or batch.route.price_version != attempt['quote']['price_version']
-            or batch.units != credit_units(300) or db.decode(db.encode(execution.binding())) != binding
+            or batch.units != credit_units(600 if template else 300) or db.decode(db.encode(execution.binding())) != binding
             or attempt['dedupe_key'] != db.fingerprint(['direct-admission-v1',case['uid'],case['cid'],rid,
                                                        attempt['args'],batch.quote_digest])):
         raise RuntimeError('Reshoot execution is not bound to the approved inputs')
     for ref, kind in zip(refs, ('image','video'), strict=True):
         if (ref['kind'] != kind or ref['source'] != 'asset' or ref['asset_id'] != uploads[kind+'_id']
-                or any(ref[key] != val for key,val in ORIGINALS[kind].items())):
+                or any(ref[key] != val for key,val in originals[kind].items())):
             raise RuntimeError('Reshoot did not use the two original attachments in order')
     attempt.update(reference_sha256=[r['sha256'] for r in refs], input_sha256=execution.input_digest,
                    quote_digest=batch.quote_digest)
@@ -199,9 +228,11 @@ def original_deliveries(budget, case, jid, result):
     targets = check['selected']
     with db.tx() as cur:
         receipts, assets = originals(cur, case, attempt['run_id'], check)
-        if budget.report.get('active_case') == 'paid_upload_reshoot':
+        selector = budget.report.get('active_case')
+        if selector in ('paid_upload_reshoot','paid_v3_gesture_control'):
             receipt, = receipts
-            _check_reshoot(cur, case, attempt, receipt, budget.fixture(case)['uploads'])
+            _check_reshoot(cur, case, attempt, receipt, budget.fixture(case)['uploads'],
+                           template=selector == 'paid_v3_gesture_control')
         attempt['credit_transactions'] = ledger(cur, case['uid'], attempt)
         cur.execute("""SELECT id FROM media_jobs WHERE id=%s AND conversation_id=%s AND dedupe_key=%s
                        AND is_deleted=0 AND (cancel_requested IS NOT NULL)=%s LIMIT 1""",

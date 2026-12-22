@@ -13,7 +13,7 @@ from test_direct_media_adapters import PROFILES
 
 def fixture():
     def row(model, tier, base, image=0, video=0, *, sound=False):
-        return dict(model_name=model, service_type='VIDEO' if tier == '480p' else 'IMAGE',
+        return dict(model_name=model, service_type='VIDEO' if tier in ('480p', '720p') else 'IMAGE',
                     quality=tier, has_sound=sound, has_ref_video=False, input_credit_weight=str(base),
                     ref_image_credit_weight=str(image), ref_video_credit_weight=str(video))
 
@@ -21,7 +21,7 @@ def fixture():
         row('gpt-image-2', '1k/low', 10, 20), row('gpt-image-2', '4k/low', 35, 20),
         row('seedream-5.0-pro', '2k', 60), row('doubao-seedance-2-0', '480p', 50),
         row('happywan', '480p', 30, video=30), row('happywan', '480p', 30, video=30, sound=True),
-        row('paiwo-v7', '480p', 30, video=30),
+        row('paiwo-v7', '480p', 30, video=30), row('happywan', '720p', 60, video=60),
     ]
 
 
@@ -57,8 +57,8 @@ class PriceImport(unittest.TestCase):
         expected = {'G1.1': 10, 'G1.2': 30, 'G1.3': 10, 'G1.5': 35, 'A1-T1': 60, 'A1-E1': 60, 'A1-J1': 60,
                     'A2-T8': 400, 'A2-T5A': 250, 'A2-T5': 250, 'A2-C5': 250, 'H1-T22': 660, 'H1-T45': 1350, 'A2-J1': 200,
                     'A2-T1': 200, 'A2-I': 200, 'A2-IA': 200, 'H1-T1': 60, 'H1-D1': 120,
-                    'H1-D2': 120, 'H1-D3': 120, 'H1-D4': 300, 'PVT1': 90}
-        self.assertEqual(len(expected), 23)
+                    'H1-D2': 120, 'H1-D3': 120, 'H1-D4': 300, 'H1-G1': 600, 'PVT1': 90}
+        self.assertEqual(len(expected), 24)
         self.assertEqual(set(snapshot['audit']), set(expected))
         self.assertEqual(snapshot['audit']['A1-J1']['key'], ('seedream-5.0-pro', 'IMAGE', '2k', False, False))
         for role, model in CANDIDATE_ROUTES:
@@ -73,6 +73,8 @@ class PriceImport(unittest.TestCase):
         self.assertEqual(snapshot['audit']['H1-D1']['reference_seconds'], 2)
         self.assertEqual(snapshot['audit']['H1-D3']['reference_seconds'], 2)
         self.assertEqual(snapshot['audit']['H1-D4']['reference_seconds'], 5)
+        self.assertEqual(snapshot['audit']['H1-G1']['key'], ('happywan','VIDEO','720p',False,False))
+        self.assertEqual(snapshot['audit']['H1-G1']['reference_seconds'], 5)
         self.assertEqual(snapshot['audit']['H1-D4']['key'], ('happywan','VIDEO','480p',False,False))
         self.assertEqual(snapshot['audit']['A2-IA']['key'][-2:], (False, False))
         offers[0]['prices']['G1.1']['unit_weight'] = 1

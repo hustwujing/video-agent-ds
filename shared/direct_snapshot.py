@@ -194,6 +194,10 @@ def _inspect(snapshot, expected, *, limit=_MAX_BYTES):
             _require(type(ref) is list and len(ref) == len(kinds))
             _require('tail' not in kinds or len(rows) == 1)
             ref = [_selector(r, owner, cid, run, k, target=target) for r, k in zip(ref, kinds, strict=True)]
+            from . import direct_gesture
+            if intent.mode == direct_gesture.MODE:
+                _require(len(rows) == 1 and target == direct_gesture.TARGET)
+                direct_gesture.check_originals(ref)
             _require(all(r['source'] == 'asset' for r in ref) and len({r['asset_id'] for r in ref}) == len(ref))
         else:
             if ref is not None:

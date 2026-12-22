@@ -62,8 +62,12 @@ class Channel(unittest.TestCase):
                 voice = name != 'pixverse-v7'
                 self.assertEqual(generation_settings.video_options(snapshot),
                                  dict(text, duration_sec=sorted(lengths + ([5] if name=='happywan' else [])),
+                                      aspect_ratio=['16:9','9:16'] if name=='happywan' else ['16:9'],
+                                      resolution=['480p','720p'] if name=='happywan' else ['480p'],
                                       enable_audio=[False, True] if voice else [False]))
                 if name == 'happywan':
+                    self.assertEqual(generation_settings.video_options(snapshot, ['template_to_video']),
+                                     dict(duration_sec=[5], aspect_ratio=['9:16'], resolution=['720p'], enable_audio=[False]))
                     self.assertEqual(generation_settings.video_options(snapshot, ['dual_reference_to_video']),
                                      dict(text, duration_sec=[2,5], enable_audio=[False]))
                 for mode, supported in [('i2v', 'ark-video'), ('ref2v', 'happywan')]:

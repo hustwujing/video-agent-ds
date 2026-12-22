@@ -13,7 +13,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'edit-worker'))
 import direct_dispatch as dispatch
 import direct_generation as worker
-from shared import db, direct_execution as host, media_errors
+from shared import db, direct_execution as host, generation_public, media_errors
 from shared.direct_media import Result
 from shared.direct_outputs import CollectionError
 from shared.errors import OperationError
@@ -102,6 +102,81 @@ class Diagnostics(unittest.TestCase):
         foreign = dict(self.fact('accepted', accepted=True), conversation_id='x' * 32)
         with self.assertRaises(dispatch.credit_ledger.LedgerError):
             self.expiry([], [foreign])
+
+    def mixed(self, rows, facts, *, input_error=False):
+        targets = self.batch.targets[:3]
+        releases = [dict(target=t, reason='expired', evidence='deadline.1') for t in targets]
+        releases[0].update(reason='provider_failed', evidence='failed.1')
+        if input_error:
+            releases[0].update(reason='undeliverable', evidence='direct_input_parent.' + self.e.request)
+        self.cur.fetchall.side_effect = [rows, facts]
+        self.cur.execute.reset_mock()
+        public, private = dispatch._failure(self.cur, self.job, self.args, self.batch, targets, releases)
+        self.assertEqual(self.cur.execute.call_count, 2)
+        query, params = self.cur.execute.call_args.args
+        self.assertIn('uk_provider_request', query)
+        self.assertEqual(params[-1], len(targets) + 1)
+        result = generation_public.result('run_generation', dict(error=public, provider_diagnostic=private))
+        self.assertEqual(result['error'], public)
+        self.assertNotIn('UnknownCause', str(result))
+        self.assertNotIn('untrusted_diagnostic', str(result))
+        self.assertNotIn('additional', str(result))
+        return public, private
+
+    def sibling(self, index, state, **kwargs):
+        e = self.execution(index)
+        return dict(self.fact(state, **kwargs), item_id=e.target, request_key=e.request, pk_id=index + 1)
+
+    def diagnostic(self, index, outcome, phase):
+        scope = host._scope(self.execution(index), index + 1)
+        incident = media_errors.capture(scope, phase=phase, outcome=outcome, http_status=None,
+                                        body={'code': 'UnknownCause', 'message': 'private'},
+                                        transport_issue='timeout' if outcome != 'failed' else None)
+        row = dict(target=scope.item, attempt_id=index+1, diagnostics=db.encode(dict(latest=incident.private_record())))
+        return row, incident.reference
+
+    def test_mixed_expiry_prioritizes_original_and_keeps_terminal_cause_private(self):
+        failed, first = self.diagnostic(0, 'failed', 'execution')
+        for state, outcome, phase, action in (
+                ('accepted', 'pending', 'status', 'query_original'),
+                ('unknown', 'unknown', 'submission', 'reconcile_original')):
+            other, ref = self.diagnostic(1, outcome, phase)
+            facts = [self.fact('failed'), self.sibling(1, state, accepted=state == 'accepted')]
+            public, private = self.mixed([failed, other], facts)
+            self.assertEqual((public['reference'], public['side_effect_state'], public['phase']), (ref, state, phase))
+            self.assertFalse(public['retryable'])
+            self.assertIn('已解冻', public['message'])
+            self.assertIn('请勿重复提交本批任务', public['message'])
+            self.assertIn('核对原任务', public['guidance'])
+            self.assertEqual((private['action'], private['reference']), (action, ref))
+            self.assertFalse(private['allow_resubmit'])
+            self.assertEqual(private['additional'][0]['reference'], first)
+            self.assertEqual(private['additional'][0]['causes'][0]['code'], 'UnknownCause')
+
+    def test_mixed_expiry_no_matching_diagnostic_still_blocks_resubmission(self):
+        pending, ref = self.diagnostic(1, 'pending', 'status')
+        facts = [self.sibling(1, 'expired_unknown', accepted=True)]
+        for state, expected in (('submitting', 'unknown'), ('expired_unknown', 'unknown')):
+            public, private = self.mixed([pending], [*facts, self.sibling(2, state)], input_error=True)
+            self.assertEqual((public['code'], public['side_effect_state']), ('direct_delivery_unavailable', expected))
+            self.assertIn('请勿重复提交本批任务', public['message'])
+            self.assertEqual((private['target'], private['action']), (self.batch.targets[2], 'reconcile_original'))
+            self.assertFalse(private['allow_resubmit'])
+            self.assertEqual(private['additional'][0]['code'], 'direct_input_parent')
+            self.assertEqual(private['additional'][1]['reference'], ref)
+        public, private = self.mixed([], facts, input_error=True)
+        self.assertEqual(public['side_effect_state'], 'accepted')
+        self.assertEqual(private['action'], 'query_original')
+        self.assertFalse(private['allow_resubmit'])
+
+    def test_mixed_expiry_late_receipt_supersedes_stale_timeout(self):
+        failed, original = self.diagnostic(0, 'failed', 'execution')
+        pending, ref = self.diagnostic(1, 'pending', 'status')
+        facts = [self.fact('failed'), self.sibling(1, 'expired_unknown', accepted=True, late_state='completed')]
+        public, private = self.mixed([failed, pending], facts)
+        self.assertEqual(public['reference'], original)
+        self.assertEqual(private['reference'], original)
+        self.assertEqual(private['additional'][0]['reference'], ref)
 
     def test_collection_keeps_previous_receipt_and_replay_is_idempotent(self):
         old = db.decode(self.link['diagnostics'])

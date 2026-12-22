@@ -240,6 +240,9 @@ def apply(state, manifest, root, job, items):
             _require(edge and edge[1].identity() == reference and ext == 'png'
                      and reference['target'] in items and items[reference['target']]['media_type'] == 'image/jpeg')
             actual, aid = edge[0], None
+        elif intent.mode == 'template_to_video':
+            _require(len(batch.targets) == 1)
+            aid, actual = direct_story.gesture_intent(updated, row, batch.route, root, retained=True)
         elif intent.mode == 'continuation_to_video':
             from . import direct_tail
             source = direct_tail.original(row, index, batch.run_id, files, root)

@@ -15,6 +15,7 @@
 | HappyWan H1-T1 | 480p，2 秒，每秒 30 | 60 |
 | HappyWan H1-D1、H1-D2、[H1-D3](dual-reference.md) | 480p，2 秒输出加 2 秒原片，各每秒 30 | 120 |
 | HappyWan [H1-D4](dual-reference.md) | 480p，5 秒输出加 5 秒原片，各每秒 30 | 300 |
+| HappyWan [H1-G1](template-reference.md) | 720p，指定模板 5 秒静音输出加 5 秒含音轨原片，各每秒 60 | 600 |
 | PixVerse v7 PVT1 | 480p，3 秒，每秒 30，仅离线候选 | 90 |
 
 sed2 映射 doubao-seedance-2-0，图加音频仍无参考视频。该档无独立有声行时沿用同档通用价。happywan 的参考视频使用普通行并加原片秒价，仅允许已校验原片与输出等长的固定组合。双视觉参考使用静音行，不另计图片费。审计文件保留两项权重，报价使用两项之和乘以输出秒数。公开价表存在 paiwo-v7 行，ai-tool 此版本的执行代码仅实现 PixVerse V6 Max。V7 仅有本项目探测，未授权售卖。G1.4 的 1024×640 和 A1-T2 的 960×960 缺对应档位，不就近套价。

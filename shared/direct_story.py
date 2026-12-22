@@ -2,7 +2,7 @@
 from dataclasses import dataclass, replace
 import re
 
-from . import credit_ledger, direct_chain, direct_clips, direct_design, direct_tail, direct_snapshot, direct_video_refs, generation_scope, generation_settings, run_state
+from . import credit_ledger, direct_chain, direct_gesture, direct_clips, direct_design, direct_tail, direct_snapshot, direct_video_refs, generation_scope, generation_settings, run_state
 from .credit_pricing import CreditPolicy
 from .direct_media import DirectMediaAdapter, MediaIntent
 from .direct_plan import Plan
@@ -169,7 +169,7 @@ def compiled_prompt(row, asset_id=None):
     return prompt
 
 
-def _prompt(row, asset_id, root, *, design=False):
+def _prompt(row, asset_id, root, *, design=False, template=False):
     prompt = compiled_prompt(row, asset_id)
     ids = asset_id if type(asset_id) is tuple else (asset_id,) if asset_id else ()
     allowed = set()
@@ -184,7 +184,7 @@ def _prompt(row, asset_id, root, *, design=False):
     if (type(prompt) is not str or not 0 < len(prompt) <= CANDIDATE_PROMPT_LIMIT or not prompt.strip()
             or '\x00' in prompt or direct_snapshot._PRIVATE.search(prompt) or str(root) + '/' in prompt
             or any(aid in prompt.lower() for aid in ids)
-            or ids and not design and '【当前实绑参考索引】' in prompt):
+            or ids and not design and not template and '【当前实绑参考索引】' in prompt):
         raise ValueError('请核对方案中的生成描述，移除私有信息和链接，并控制在适配器长度范围内')
     if design:
         direct_design.check_header(row, prompt)
@@ -304,7 +304,7 @@ def _check_routes(row, route, intent):
                                                 or params.get('output_format', 'mp4') != 'mp4'):
             raise ValueError('当前路线仅支持 HappyWan 标准版 MP4，请按当前选择刷新方案')
         allowed = ('t2v', 'ref2v') if intent.mode in ('reference_to_video', 'image_to_video', direct_clips.DUAL) else ('t2v',)
-        if intent.mode == 'design_to_video':
+        if intent.mode in ('design_to_video', direct_gesture.MODE):
             allowed = ('ref2v',)
         if route.adapter.role == 'video' and (
                 params.get('generate_type', 't2v') not in allowed
@@ -314,6 +314,26 @@ def _check_routes(row, route, intent):
                 or params.get('aspect_ratio', intent.aspect_ratio) != intent.aspect_ratio
                 or params.get('resolution', intent.resolution) not in (intent.resolution, intent.resolution.upper())):
             raise ValueError('当前分镜与拍摄规格不一致，请更新方案')
+
+
+def gesture_intent(state, row, route, root, *, retained=False):
+    # The two paths in the portable template are recipe metadata only.
+    direct_gesture.check_template(state, row, route)
+    ids = direct_video_refs.attachments(row)
+    allowed = ('ref_images', 'source_clip_local', 'source_clip_asset_id')
+    spec = row['shot_spec']
+    summary = state.get('summary')
+    missing = summary.get('missing_reference_video_shot_ids', []) if type(summary) is dict else None
+    limit = OPTIONS['GENERATION_SCOPE_TARGET_LIMIT'][2] if retained else value('GENERATION_SCOPE_TARGET_LIMIT')
+    direct_gesture.require(type(missing) is list and len(missing) <= limit and len(ids) == 2 and not _native_audio(row, spec)
+                           and not any(row.get(k) for k in _REF_FIELDS if k not in allowed)
+                           and not any(spec.get(k) for k in _REF_FIELDS if k != 'slot_bindings')
+                           and not row.get('voice_direction') and not spec.get('voice_direction')
+                           and row['shot_id'] not in missing)
+    prompt = _prompt(row, ids, root, template=True)
+    intent = MediaIntent(direct_gesture.MODE, prompt, '720p', '9:16', duration_sec=5, enable_audio=False)
+    _check_routes(row, route, intent)
+    return ids, intent
 
 
 def design_intent(state, row, route, root, original=None, *, retained=False):
@@ -373,6 +393,9 @@ def build(state, manifest, root, *, run_id, phase, shot_ids, owner_id, conversat
         if edge:
             intent, edges[target] = edge
             asset = None
+        elif role == 'video' and direct_gesture.TRANSFER in row:
+            direct_gesture.require(len(targets) == 1)
+            asset, intent = gesture_intent(state, row, route, root)
         elif role == 'video' and row.get('continue_from_shot'):
             if len(targets) != 1:
                 raise _unsupported()

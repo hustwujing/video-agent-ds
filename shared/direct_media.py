@@ -16,7 +16,7 @@ from typing import Protocol
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from . import direct_chain, direct_clips
+from . import direct_chain, direct_clips, direct_gesture
 from .direct_local import run_local
 from .direct_media_http import HTTPS, Request, Response
 from .error_diagnostics import exception_details, report
@@ -191,6 +191,8 @@ def _inline(intent, clips):
     kinds = direct_clips.kinds(intent)
     if type(clips) is not tuple or len(kinds) != len(clips):
         raise ValueError("需要与报价一致的参考素材")
+    if intent.mode == direct_gesture.MODE:
+        direct_gesture.check_bytes(clips)
     data = {}
     for kind, blob in zip(kinds, clips, strict=True):
         direct_clips.verify_transport(intent, kind, blob)
@@ -214,7 +216,7 @@ def _video(route, intent, clips):
             fields['content'].append({'type': key, 'role': role, key: {'url': url}})
     elif name == "happywan":
         fields.update(input=dict(prompt=intent.prompt), parameters=dict(
-            reference_task_type="auto", resolution="480P", ratio="16:9", duration=duration,
+            reference_task_type="auto", resolution=intent.resolution.upper(), ratio=intent.aspect_ratio, duration=duration,
             audio=intent.enable_audio, output_format="mp4", watermark=False))
         if media:
             fields['parameters']['reference_task_type'] = 'reference'

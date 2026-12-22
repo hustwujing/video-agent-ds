@@ -120,7 +120,7 @@ Media Worker 通过[独立到期扫描](../../deploy/providers/credit-expiry.md)
 
 ## 直连视频参考
 
-[视频参考](../../deploy/providers/direct-video.md)按明确组合核算报价输出秒数。[ai-tool 公开价导入](../../deploy/providers/ai-tool-prices.md)必须校验来源摘要，逐组合绑定公开档位、计费时长和价格版本。仅 HappyWan 已校验的 2 秒原片加 2 秒输出，以及[双参考 H1-D4](../../deploy/providers/dual-reference.md) 指定 5 秒含 AAC 原片加 5 秒静音输出可以将两项秒价相加并按对应输出时长计价。其他时长必须另行核验，未知档位不报价。导入默认禁止销售，激活须独立验收。输入图片不计入图片编辑项。供应商输入时长、token 与输出时长只作为用量证据。实际成本独立记账，迟到完成不改变已释放的用户账款。首发前原件永久失效须原单解冻。
+[视频参考](../../deploy/providers/direct-video.md)按明确组合核算报价输出秒数。[ai-tool 公开价导入](../../deploy/providers/ai-tool-prices.md)必须校验来源摘要，逐组合绑定公开档位、计费时长和价格版本。仅 HappyWan 已校验的 2 秒原片加 2 秒输出，以及[双参考 H1-D4](../../deploy/providers/dual-reference.md) 或[手势控舞 H1-G1](../../deploy/providers/template-reference.md) 各自指定 5 秒含 AAC 原片加 5 秒静音输出可以将两项秒价相加并按对应输出时长计价。其他时长必须另行核验，未知档位不报价。导入默认禁止销售，激活须独立验收。输入图片不计入图片编辑项。供应商输入时长、token 与输出时长只作为用量证据。实际成本独立记账，迟到完成不改变已释放的用户账款。首发前原件永久失效须原单解冻。
 
 ### 解冻与交付核验
 

@@ -108,13 +108,15 @@ run_generation 的 job.completed、job.failed、job.cancelled、媒体 turn.queu
 
 ## 直连媒体接续
 
-复用任务查询、资产读取、进度和终态事件，无新路由。按 design_results 或 video_results 返回有界的目标及状态。部分失败保留成功资产，未交付项的解冻提示来自已提交凭证。到期仍未确认结果时，error 保留仍适用的原 reference、phase 与 side_effect_state，区分已受理与受理未知。私有诊断只附到受权内部接续，公开历史及 SSE 须过滤。见[直连任务](../deploy/providers/direct-dispatch.md)。
+复用任务查询、资产读取、进度和终态事件，无新路由。按 design_results 或 video_results 返回有界的目标及状态。部分失败保留成功资产，未交付项的解冻提示来自已提交凭证。到期仍未确认结果时，error 保留仍适用的原 reference、phase 与 side_effect_state，区分已受理与受理未知。混合解冻时优先展示受理未知，其次是已受理未决，retryable 为 false，提示勿重提整批。该状态仅描述其中一项。私有诊断只附到受权内部接续，公开历史及 SSE 须过滤。见[直连任务](../deploy/providers/direct-dispatch.md)。
 
 [直连编辑](../deploy/providers/direct-reference.md)复用 processing_inputs 表示正在核验原件，此时未确认供应商受理。direct_input_unavailable 仅在核实对应目标未发且已解冻后返回。公开结果不携带原件标识、对象地址或内部诊断。
 
 ## 直连视频参考
 
-直连报价 items 中，图片编辑使用 reference_asset_id。视频参考使用有序 references，首项 kind 为 image 或 video，可选次项为 audio。每项只含 kind 和本会话 asset_id。只展示用途，明确不保留原声。无参考的规格不返回引用。确认接口与幂等身份不变。
+直连报价 items 中，图片编辑使用 reference_asset_id。视频参考使用有序 references，首项 kind 为 image 或 video，可选次项为 audio。双视觉参考则严格依次为 image、video。每项只含 kind 和本会话 asset_id。展示用途并明确不承诺保留原声。无参考的规格不返回引用。确认接口与幂等身份不变。
+
+[手势控舞模板](../deploy/providers/template-reference.md)使用 template_to_video。报价项另携带 template_id、original_audio_sent=true、preserve_original=false 和 enable_audio=false，前端应明确提示输入原片含音轨外发、输出静音，不能用输出静音推断原音未发送。original_audio_sent 表示批准后将发送的内容，不能据此判定已提交或已受理。选模预估另提示 original_audio_consent_required=true，不产生传输授权。
 
 ## 会话附件的 BOSS 直传与恢复
 

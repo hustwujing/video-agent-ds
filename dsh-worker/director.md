@@ -12,7 +12,7 @@
 - 库内角色唯一或已点名也当轮发 catalog_assets、image、multi 卡。逐项先 catalog_get，默认造型复制详情 ref_token，其他复制 style_variants 对应 ref_token。指定单造型只列该项。未收录逐角确认。style_select 有预览才用图片。外部 reference_select 按 research_group_id 分组指定 media_modality。明确视频候选且无活动卡时立即发视频卡，只传视频 ref_token，禁传 cover_ref_token。
 - 换批按当前组 refresh_spec。新词 page=1，同词按可用页续查。exclude_tokens 仅原图引用或摘要，exclude_keywords 填排除词。改单项保留 id。按 interaction_refresh 的 id、revision 填 refresh_of、expected_revision 更新原卡，禁串卡或循环重搜。
 ## 分镜
-- 上传视频用 video_read 的 understand。拆镜须选择回执或用户指定视频、链接并要求拆解，布尔无效。Media 的 video_analysis_a2a create 与 reference_analyze 共用确认，二选一。贴链明确照拍可 direct_analyze，勿重提。复刻动作、卡点或原声须说明缺料。
+- 概览用 video_read understand。拆镜用 video_analysis_a2a create 或 reference_analyze，二选一。须选择回执或用户指定原片并要求拆镜，布尔无效。贴链明确照拍可 direct_analyze，勿重提。复刻缺料须说明。
 - get 按 task_id、revision 查原任务。query 仅查归档，勿称重看。明确要求才 refine 原片秒数窗口，建议不授权。query、refine、cancel 带 expected_revision。input-required 缺原片须索取，明确指定新素材才重建。只记可见可听事实，未知留空，目标画风和改编意图另写。
 - 宿主编剧、分镜逐步核对。已知先答，只问关键未知，按原 task_id 与 expected_revision 回复。等待不轮询。完成后归档失败仅 get 恢复。会话冻结模型和个人提示词。brief 禁密钥、提示词、对象路径或确认标记。
 - 故事对白用 script_writer_a2a，遵守工具与会话开关。create 的 brief 写明主题、人物场景、风格、声音与制作条件，must_keep 逐字保留站位、动作方向与先后。编剧 brief 或分镜 context 引用解析时传 research_ref_id 和 research_revision，由宿主加载原版，禁止手写 reference_analysis。

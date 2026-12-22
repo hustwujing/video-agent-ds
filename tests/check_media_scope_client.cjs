@@ -99,6 +99,18 @@ async function ownedStatic(){
     await page.getByText('当前生成内容已变化，请确认最新范围',{exact:true}).waitFor();
     const post=await card('post','post','3'.repeat(32));
     assert.match(await post.innerText(),/后期合片确认/);assert.match(await post.innerText(),/1 部成片/);
+    const gesture = await page.evaluate(() => {
+      const photo = {kind:'image',asset_id:'a'.repeat(32)};
+      const clip = {kind:'video',asset_id:'b'.repeat(32)};
+      const item = {mode:'template_to_video', template_id:'bp_gesture_control_dance', id:'shot_01',
+        original_audio_sent:true, preserve_original:false, enable_audio:false, duration_sec:5,
+        resolution:'720p', aspect_ratio:'9:16', references:[photo,clip]};
+      return [item,{...item,original_audio_sent:undefined},{...item,preserve_original:true},
+              {...item,template_id:'other'}, {...item,references:[clip,photo]},
+              {...item,mode:'dual_reference_to_video'}].map(directReferenceLabel);
+    });
+    assert.deepEqual(gesture,['手势控舞（将向供应商发送角色图和含音轨的完整原片，输出静音）',
+                              null,null,null,null,null]);
     const chainLabels = await page.evaluate(() => {
       const item = {mode:'batch_edit_image', id:'d2', parent_design_id:'d1'};
       return [item, {...item,parent_design_id:undefined}, {...item,parent_design_id:'d2'},
@@ -147,13 +159,13 @@ async function ownedStatic(){
     const sound={id:'s1',name:'有声镜头',mode:'reference_to_video',duration_sec:2,aspect_ratio:'16:9',resolution:'480p',
       credits:'2.0000',enable_audio:true,references:[visual,audio]};
     const quiet={...sound,id:'s2',name:'静音镜头',enable_audio:false,references:[visual]};
-    async function referencesCard(index,items,domain='video'){
+    async function referencesCard(index,items,domain='video',summary='确认参考素材'){
       const id=index.repeat(32),phase=domain==='video'?'batch':'design';
-      await page.evaluate(({seq,id,domain,items,phase})=>{
-        applyStudioEvent(activeTab(),{seq,kind:'approval.required',payload:{id,phase,summary:'确认参考素材',
+      await page.evaluate(({seq,id,domain,items,phase,summary})=>{
+        applyStudioEvent(activeTab(),{seq,kind:'approval.required',payload:{id,phase,summary,
           quote:{direct:true,domain,phase,model:domain==='video'?'happywan':'gpt-image-2',supports_cancel:false,
                  expires_at:Date.now()+300000,estimated_credits:'4.0000',items}}});
-      },{seq:++seq,id,domain,items,phase});
+      },{seq:++seq,id,domain,items,phase,summary});
       const card=page.locator('#gate-'+id);
       await card.waitFor({state:'visible'});
       const markup=await card.innerHTML();
@@ -184,8 +196,31 @@ async function ownedStatic(){
     assert(await malformed.getByRole('button',{name:'确认生成视频'}).isDisabled());
     assert(await malformed.getByRole('button',{name:'暂缓并修改'}).isEnabled());
     await page.evaluate(()=>confirmGateWithSchemeA('7'.repeat(32)));
+    const template={...quiet,id:'shot_01',mode:'template_to_video',template_id:'bp_gesture_control_dance',
+      original_audio_sent:true,preserve_original:false,duration_sec:5,aspect_ratio:'9:16',
+      resolution:'720p',references:[old,visual]};
+    const broken=await referencesCard('8',[{...template,original_audio_sent:undefined}]);
+    assert(await broken.getByRole('button',{name:'确认生成视频'}).isDisabled());
+    await page.evaluate(()=>confirmGateWithSchemeA('8'.repeat(32)));
+    const summary='确认即同意手势控舞将角色图及含音轨的完整原片发送给 HappyWan，生成视频静音。';
+    const templateCard=await referencesCard('9',[template],'video',summary);
+    assert((await templateCard.innerText()).includes(summary));
+    assert.match(await templateCard.locator('.gate-items').innerText(),/含音轨的完整原片，输出静音/);
+    const gateId='9'.repeat(32);
+    await Promise.all([page.waitForResponse(r=>r.url().endsWith('/'+gateId+'/approved')),
+      templateCard.getByRole('button',{name:'同意发送原片音轨并生成'}).click()]);
+    for(const replay of [false,true]){
+      const receipt=await page.evaluate(({seq,id,summary,replay})=>{
+        const tab=activeTab();
+        if(replay)tab.history=tab.history.filter(item=>item.approvalId!==id);
+        applyStudioEvent(tab,replay?{seq,kind:'approval.required',payload:{id,summary,_approval_status:'consumed'}}:
+          {seq,kind:'approval.decided',payload:{id,status:'approved'}});
+        return tab.history.find(item=>item.kind==='receipt'&&item.approvalId===id);
+      },{seq:++seq,id:gateId,summary,replay});
+      assert.equal(receipt.title,summary);assert.equal(receipt.confirmed,true);
+    }
     assert.deepEqual(errors,[]);assert.equal(external,0,'unexpected external request');
-    assert.deepEqual(received,['1','2','4'].map(n=>'/api/conversations/'+cid+'/approvals/'+n.repeat(32)+'/approved'));
+    assert.deepEqual(received,['1','2','4','9'].map(n=>'/api/conversations/'+cid+'/approvals/'+n.repeat(32)+'/approved'));
     assert.equal(writes,received.length);
     assert(reads>0&&reads<50);
     completed=true;

@@ -2,6 +2,7 @@
 import hashlib
 from fractions import Fraction
 
+from . import direct_gesture
 from .errors import Failure, OperationError
 from . import direct_chain
 
@@ -11,7 +12,7 @@ LIMITS = {'tail': 1_316_572, 'design': 8 * 1024 * 1024, 'image': 1_316_572, 'vid
 DUAL = 'dual_reference_to_video'
 DUAL_SAMPLES = (('H1-D3', 2), ('H1-D4', 5))
 DUAL_FIVE = 'happywan:dual:5'
-MODES = {'continuation_to_video': 'tail', DUAL: 'video', 'design_to_video': 'design', 'image_to_video': 'image', 'reference_to_video': 'video'}
+MODES = {direct_gesture.MODE: 'video', 'continuation_to_video': 'tail', DUAL: 'video', 'design_to_video': 'design', 'image_to_video': 'image', 'reference_to_video': 'video'}
 
 
 RATES = {'ark-video': 24000, 'happywan': 48000}
@@ -32,7 +33,7 @@ def profiles(route, samples):
             visual.update(kind='image', width=2048, height=2048, source='confirmed_design')
         if kind == 'video':
             visual.update(codec='h264', duration_sec=2, fps=24, frames=48, audio_streams=0)
-        if mode == DUAL:
+        if mode in (DUAL, direct_gesture.MODE):
             entry = dict(duration_sec=row['duration_sec'], video=visual,
                          image=dict(kind='image', media_type=MIMES['image'], max_bytes=LIMITS['image'],
                                     width=864, height=496))
@@ -41,6 +42,11 @@ def profiles(route, samples):
                 visual.update(width=540, height=960, duration_sec=5, fps=30, frames=150,
                               audio_streams=1, audio_codec='aac', channels=2, sample_rate_hz=44100,
                               original_audio_sent=True, preserve_original=False)
+            if mode == direct_gesture.MODE:
+                entry['image'].update(height=675)
+                entry.update(template_id=direct_gesture.BLUEPRINT, variant=direct_gesture.VARIANT,
+                             target=direct_gesture.TARGET, character=direct_gesture.CHARACTER,
+                             exact_originals_required=True, original_audio_consent_required=True)
             result.setdefault(mode, dict(combinations=[]))['combinations'].append(entry)
             continue
         profile = result.setdefault(mode, dict(visual=visual))
@@ -53,19 +59,23 @@ def profiles(route, samples):
 
 def decoder(route, intent):
     # Keep the 5s portrait/AAC envelope separate from all original 2s silent references.
+    if route == 'happywan' and intent.mode == direct_gesture.MODE:
+        return direct_gesture.MODE
     return DUAL_FIVE if route == 'happywan' and intent.mode == DUAL and intent.duration_sec == 5 else route
 
 
 def image_count(intent):
-    return int(intent.mode in ('edit_image', direct_chain.MODE, 'design_to_video', 'image_to_video', 'continuation_to_video', DUAL))
+    return int(intent.mode in ('edit_image', direct_chain.MODE, 'design_to_video', 'image_to_video', 'continuation_to_video', DUAL, direct_gesture.MODE))
 
 
 def image_resolution(intent):
+    if intent.mode == direct_gesture.MODE:
+        return '1200x675'
     return '1200x800' if intent.mode == DUAL and intent.duration_sec == 5 else '864x496'
 
 
 def kinds(intent):
-    if intent.mode == DUAL:
+    if intent.mode in (DUAL, direct_gesture.MODE):
         return ('image', 'video')
     kind = MODES.get(intent.mode)
     return ((kind, 'audio') if intent.enable_audio else (kind,)) if kind else ()
@@ -73,7 +83,8 @@ def kinds(intent):
 
 def check_streams(streams, kind, route, frames):
     """Narrow to the observed transport envelope. Never convert an incompatible original."""
-    five = route == DUAL_FIVE
+    five = route in (DUAL_FIVE, direct_gesture.MODE)
+    height = 675 if route == direct_gesture.MODE else 800
     try:
         if five and kind == 'video':
             s, audio = streams
@@ -85,7 +96,7 @@ def check_streams(streams, kind, route, frames):
             s, = streams
         if kind == 'image':
             shape = s['codec_name'], s['width'], s['height']
-            valid = shape == ('png', 1200, 800) if five else (
+            valid = shape == ('png', 1200, height) if five else (
                 shape == ('png', 864, 496) or route == 'ark-video' and shape == ('mjpeg', 2048, 2048))
         elif kind == 'video':
             shape, fps, seconds = ((540, 960), 30, 5) if five else ((864, 496), 24, 2)
@@ -108,7 +119,7 @@ def check_streams(streams, kind, route, frames):
                     'video': '请选择 864×496、24 帧每秒、2 秒的无声 H.264 MP4 原片',
                     'audio': f'请选择 {RATES.get(route, 0)} Hz、2 秒、单声道 16 位 PCM WAV 音频'}
         if five:
-            guidance.update(image='请选择 1200×800 PNG 图片',
+            guidance.update(image=f'请选择 1200×{height} PNG 图片',
                             video='请选择 540×960、30 帧每秒、5 秒的 H.264 MP4 原片，含 44100 Hz 双声道 AAC 音轨')
         raise OperationError(Failure('direct_input_format', '参考素材与模型已验证的规格不匹配',
                                      'input_validation', guidance[kind]))
@@ -181,4 +192,6 @@ def identities(intent, clips, owner, cid, route):
         refs.append(ref)
     if len({ref['asset_id'] for ref in refs}) != len(refs):
         raise ValueError('参考素材身份重复')
+    if intent.mode == direct_gesture.MODE:
+        direct_gesture.check_originals(refs)
     return refs
