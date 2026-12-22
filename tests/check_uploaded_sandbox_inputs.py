@@ -156,10 +156,12 @@ class UploadedInputs(RealMySQL):
 
     def _upload(self, name, raw, media_type):
         aid = db.ident()
-        ref, _, _ = self.store.upload_intent(db.ident(), len(raw), media_type)
+        ref = dict(storage='bos', prefix=self.store.prefix, object_id=db.ident(), size=len(raw))
         self.store.client.put_object(Bucket=self.store.bucket, Key=self.store.key(ref),
                                      Body=raw, ContentType=media_type)
-        ref = self.store.verify_upload(ref, media_type)
+        head = self.store.client.head_object(Bucket=self.store.bucket, Key=self.store.key(ref))
+        self.assertEqual((head['ContentLength'], head['ContentType']), (len(raw), media_type))
+        ref['etag'] = head['ETag']
         self.assertNotIn('sha256', ref)
         with db.tx() as cur:
             cur.execute('INSERT INTO assets(id,conversation_id,name,media_type,object_ref) VALUES(%s,%s,%s,%s,%s)',

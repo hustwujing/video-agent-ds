@@ -36,8 +36,9 @@ class TraceMiddleware:
         response_type = ""
         api = path.startswith("/api/")
         credits = path.startswith('/api/credits/')
-        capture = api and not credits and obs.debug_enabled() and not (
-            path.endswith(("/assets/import", "/export", "/workspace-export")) or "/assets/uploads" in path
+        attachment = method == 'POST' and re.fullmatch(r'/api/conversations/[^/]+/assets/?', path)
+        capture = api and not credits and not attachment and obs.debug_enabled() and not (
+            path.endswith(("/assets/import", "/export", "/workspace-export"))
         )
         inbound = obs.Body() if capture else None
         outbound = obs.Body() if capture else None
@@ -101,7 +102,7 @@ class TraceMiddleware:
                                       '请先核对原任务状态并提供排查编号', False, 'unknown')
                 obs.event("http.server.error", level=logging.ERROR, error_type=type(error).__name__, **exception_details(error),
                           error_code=failure.code, error_phase=failure.phase, error_site=exception_site(error))
-                if not credits:
+                if not credits and not attachment:
                     obs.capture("http.server.error", "output", {"error": str(error)})
                 if response_started:
                     raise
@@ -123,7 +124,7 @@ class TraceMiddleware:
                         obs.capture("http.server", "output", outbound.sample(response_type),
                                     fields={"status": status, "route": route})
                     params=scope.get('path_params') or {}
-                    identifiers={name:str(params[key])[:128] for name,key in (('conversation_id','cid'),('turn_id','tid'),('job_id','jid'),('run_id','rid'),('asset_id','asset_id'),('upload_asset_id','aid'),('material_id','ident')) if params.get(key) is not None}
+                    identifiers={name:str(params[key])[:128] for name,key in (('conversation_id','cid'),('turn_id','tid'),('job_id','jid'),('run_id','rid'),('asset_id','asset_id'),('material_id','ident')) if params.get(key) is not None}
                     auth_reason = scope.get('xiaobai_auth_failure')
                     if auth_reason in AUTH_DIAGNOSTICS:
                         identifiers['auth_rejection_reason'] = auth_reason

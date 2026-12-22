@@ -26,7 +26,13 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
         const body=requests.at(-1);
         return route.fulfill({status:202,json:{id:url.pathname.split('/').at(-2),revision:body.revision+Number(body.action==='refresh'),status:body.action==='refresh'?'refreshing':body.action==='decline'?'declined':'answered',turn_id:'c'.repeat(32),
           response:{action:body.action,refresh_prompt:body.refresh_prompt,selected_ids:body.selected_ids,text:body.text,attachments:[]}}});
-      } else if(url.pathname.endsWith('/assets')) return route.fulfill({status:201,json:{id:'d'.repeat(32),name:url.searchParams.get('name'),media_type:'application/octet-stream'}});
+      } else if(url.pathname.endsWith('/assets')) {
+        const id='d'.repeat(32);
+        assert.equal(route.request().method(),'POST');
+        assert.equal(url.searchParams.get('name'),'configuration.bin');
+        assert(route.request().postDataBuffer().equals(Buffer.from([0,255,1])));
+        return route.fulfill({status:201,json:{id,name:id+'-configuration.bin'}});
+      }
       await route.fulfill({json});
     });
     await page.route('**/fixture.png', route => { imageRequests++;return route.fulfill({contentType:'image/png',body:png}); });

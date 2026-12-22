@@ -34,7 +34,7 @@ REJECTIONS = {
     'test_database_failure_is_not_a_login_redirect': [503],
     'test_first_action_pair_and_retry_keep_one_persisted_task': [503],
     'test_zero_extra_budget_reproduces_first_message_rejection': [503],
-    'test_upload_batch_recovers_original_ticket_and_keeps_exact_bytes': [503, 503],
+    'test_upload_batch_keeps_exact_bytes_in_private_storage': [503, 503],
 }
 NO_SQL = {
     'test_missing_and_invalid_credentials_do_not_query_any_dependency',

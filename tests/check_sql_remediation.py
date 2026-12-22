@@ -202,12 +202,18 @@ class Remediation(lab.RealMySQL):
     def test_preview_same_object(self):
         from api import main as web
         uid,cid,_,_ = self.conversation()
-        ref = {'sha256':'a'*64,'size':123}
+        import asyncio
+        from tempfile import TemporaryDirectory
+        from pathlib import Path
+        async def receive():
+            return {'type':'http.request','body':b'BM'+bytes(121),'more_body':False}
+        request = web.Request({'type':'http','method':'POST','path':'/'},receive)
+        with patch.dict(os.environ,XIAOBAI_S3_BUCKET=''), TemporaryDirectory(dir=web.DATA/'tmp') as local:
+            private = web.ObjectStore()
+            private.local = Path(local)
+            with patch.object(web.ObjectStore,'attachments',return_value=private):
+                aid = asyncio.run(web.upload(cid,request,'local.bmp',uid=uid))['id']
         with patch.object(web,'ObjectStore') as store:
-            store.return_value.upload_intent.return_value = (ref,'unused',{})
-            aid = web.create_asset_upload(cid,web.DirectUpload(name='local.bmp',size=123),uid)['id']
-            store.return_value.verify_upload.return_value = ref
-            web.complete_asset_upload(cid,aid,uid)
             store.attachments.return_value.put.return_value = {'sha256':'b'*64,'size':12}
             barrier = Barrier(2)
             def read(*args):

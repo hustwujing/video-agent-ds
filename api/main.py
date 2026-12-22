@@ -4,6 +4,7 @@ import base64
 from datetime import datetime
 import time
 from contextlib import closing
+from functools import partial
 import json
 import mimetypes
 import os
@@ -20,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from api import private_upload
 from api.auth import COOKIE, conversation, owner, live_owner
 from api.state_errors import unavailable as state_unavailable
 from api.interactions import router as interactions_router
@@ -39,7 +41,7 @@ from shared.admission import Overloaded
 from shared.event_wakeup import broker
 from shared.documents import parse
 from shared.errors import Failure
-from shared.objects import ObjectStore, UPLOAD_URL_TTL, boss_public_origin
+from shared.objects import ObjectStore, boss_public_origin
 from shared.runtime_config import validate, value as configured, allocation
 from shared.api_gate import Gate
 from shared.settings import DATA, MAX_INPUT_FILES, ROOT
@@ -220,11 +222,6 @@ class RemoteImport(RemoteFile):
     name: str = Field(default="", max_length=140)
 
 
-class DirectUpload(BaseModel):
-    name: str = Field(min_length=1, max_length=140)
-    size: int = Field(ge=0, le=MAX_UPLOAD)
-
-
 @app.middleware("http")
 async def headers(request, call_next):
     if request.method not in {"GET", "HEAD", "OPTIONS"}:
@@ -317,7 +314,7 @@ def health():
 @app.get("/api/limits")
 def limits():
     fixed_model=os.getenv('XIAOBAI_DSH_MODEL','').strip()
-    return {"pagination":{"default_page_size":configured("LIST_PAGE_SIZE"),"max_page_size":configured("LIST_MAX_PAGE_SIZE")}, "max_input_files": MAX_INPUT_FILES, "direct_upload": bool(os.getenv("XIAOBAI_BOS_BUCKET")), "sandbox_harnesses": sandbox_agents.choices(),
+    return {"pagination":{"default_page_size":configured("LIST_PAGE_SIZE"),"max_page_size":configured("LIST_MAX_PAGE_SIZE")}, "max_input_files": MAX_INPUT_FILES, "direct_upload": False, "sandbox_harnesses": sandbox_agents.choices(),
             "director_model":fixed_model,
             "capacity": {"api_instances": configured("API_INSTANCE_COUNT"),
                          "local_api_request_limit": request_gate.capacity,
@@ -712,78 +709,18 @@ def decide(cid: str, approval_id: str, decision: str, uid: str = Depends(owner))
 
 @app.post("/api/conversations/{cid}/assets", status_code=201)
 async def upload(cid: str, request: Request, name: str = "upload", uid: str = Depends(owner)):
-    await asyncio.to_thread(check_owner, cid, uid)
-    if os.getenv("XIAOBAI_BOS_BUCKET"):
-        raise HTTPException(409, "此环境使用 BOSS 直传，请刷新页面后上传")
-    name = upload_name(name)
+    if not all(isinstance(key, str) and re.fullmatch('[a-f0-9]{32}', key) for key in (cid,uid)):
+        raise HTTPException(404, "对话不存在")
     asset_id = db.ident()
-    # User filenames are metadata. The UUID is the on-disk identity.
-    filename = asset_id + "-" + name
-    await asyncio.to_thread(require_space, DATA / "tmp", MAX_UPLOAD)
-    with tempfile.TemporaryDirectory(dir=DATA / "tmp") as folder:
-        path = Path(folder) / "body"
-        size = 0
-        with path.open("wb") as target:
-            try:
-                async with asyncio.timeout(configured("API_UPLOAD_SECONDS")):
-                    async for chunk in request.stream():
-                        size += len(chunk)
-                        if size > MAX_UPLOAD:
-                            raise HTTPException(413, "素材过大")
-                        await asyncio.to_thread(target.write, chunk)
-            except TimeoutError:
-                raise HTTPException(408,"接收素材超时，请检查网络后重试") from None
-        await asyncio.to_thread(save_upload, cid, uid, asset_id, filename, path)
+    filename = asset_id + '-' + upload_name(name)
+    await private_upload.accept(request, root=DATA / 'tmp', maximum=MAX_UPLOAD,
+                                check_owner=partial(check_owner,cid,uid),
+                                publish=partial(publish_upload,cid,uid,asset_id,filename))
     return {"id": asset_id, "name": filename}
 
 
 def upload_name(name):
     return re.sub(r"[\x00-\x1f/\\]", "_", name)[:140].strip().strip(".") or "upload"
-
-
-@app.post("/api/conversations/{cid}/assets/uploads", status_code=201)
-def create_asset_upload(cid: str, body: DirectUpload, uid: str = Depends(owner)):
-    aid = db.ident()
-    name = upload_name(body.name)
-    media_type = mimetypes.guess_type(name)[0] or "application/octet-stream"
-    with db.tx() as cur:
-        conversation(cur, cid, uid, lock=True)
-        ref, url, signed_headers = ObjectStore("bos").upload_intent(aid, body.size, media_type)
-        cur.execute("INSERT INTO asset_uploads(id,conversation_id,name,media_type,object_ref,expires_at) VALUES (%s,%s,%s,%s,%s,NOW(6)+INTERVAL %s SECOND)",
-                    (aid, cid, aid + "-" + name, media_type, db.encode(ref), UPLOAD_URL_TTL))
-    return {"id": aid, "url": url, "headers": signed_headers}
-
-
-@app.post("/api/conversations/{cid}/assets/uploads/{aid}/complete")
-def complete_asset_upload(cid: str, aid: str, uid: str = Depends(owner)):
-    # Remote HEAD may block; do it before acquiring conversation/ticket locks.
-    with db.tx() as cur:
-        conversation(cur, cid, uid)
-        cur.execute("SELECT name,media_type FROM assets WHERE id=%s AND conversation_id=%s AND is_deleted=0", (aid, cid))
-        asset = cur.fetchone()
-        if asset:
-            return {"id": aid, **asset}
-        cur.execute("SELECT * FROM asset_uploads WHERE id=%s AND conversation_id=%s AND expires_at>NOW(6) AND is_deleted=0",
-                    (aid, cid))
-        ticket = cur.fetchone()
-        if not ticket:
-            raise HTTPException(404, "上传链接无效或已过期")
-    ref = ObjectStore("bos").verify_upload(db.decode(ticket["object_ref"]), ticket["media_type"])
-    with db.tx() as cur:
-        conversation(cur,cid,uid,lock=True)
-        cur.execute('SELECT name,media_type FROM assets WHERE id=%s AND conversation_id=%s AND is_deleted=0',(aid,cid))
-        existing=cur.fetchone()
-        if existing:return {'id':aid,**existing}
-        cur.execute('SELECT * FROM asset_uploads WHERE id=%s AND conversation_id=%s AND expires_at>NOW(6) AND is_deleted=0 FOR UPDATE',(aid,cid))
-        current=cur.fetchone()
-        if not current:raise HTTPException(404,'上传链接无效或已过期')
-        if any(current[k]!=ticket[k] for k in ('name','media_type','object_ref','expires_at')):
-            raise HTTPException(409,'上传记录已变化，请重新确认')
-        cur.execute("INSERT INTO assets(id,conversation_id,name,media_type,object_ref) VALUES (%s,%s,%s,%s,%s)",
-                    (aid, cid, ticket["name"], ticket["media_type"], db.encode(ref)))
-        cur.execute("DELETE FROM asset_uploads WHERE id=%s", (aid,))
-        db.event(cur, cid, "asset.ready", {"id": aid, "name": ticket["name"], "media_type": ticket["media_type"]})
-    return {"id": aid, "name": ticket["name"], "media_type": ticket["media_type"]}
 
 
 @app.post("/api/conversations/{cid}/assets/import", status_code=201)
@@ -828,14 +765,17 @@ def export_workspace_file(cid: str, path: str, body: RemoteFile, uid: str = Depe
 
 def check_owner(cid, uid):
     with db.tx() as cur:
-        conversation(cur, cid, uid)
+        conversation(cur, cid, uid, full=False)
 
 
 def save_upload(cid, uid, asset_id, name, path):
-    ref = ObjectStore.attachments().put(path)
+    publish_upload(cid, uid, asset_id, name, ObjectStore.attachments().put(path))
+
+
+def publish_upload(cid, uid, asset_id, name, ref):
     media = mimetypes.guess_type(name)[0] or "application/octet-stream"
     with db.tx() as cur:
-        conversation(cur, cid, uid, lock=True)
+        conversation(cur, cid, uid, lock=True, full=False)
         cur.execute("INSERT INTO assets(id,conversation_id,name,media_type,object_ref) VALUES (%s,%s,%s,%s,%s)", (asset_id, cid, name, media, db.encode(ref)))
         db.event(cur, cid, "asset.ready", {"id": asset_id, "name": name, "media_type": media})
 

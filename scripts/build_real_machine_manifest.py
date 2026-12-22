@@ -75,6 +75,9 @@ def preserve_case_ids(cases):
     previous=json.loads((ROOT/'tests/real_machine_cases.json').read_text())['cases']
     def identity(case):
         args=tuple(case.get('suite_args') or [])
+        if (case['suite_command']=='tests/check_submission_burst.py'
+                and case['selector']=='test_upload_batch_recovers_original_ticket_and_keeps_exact_bytes'):
+            return (case['suite_command'],'test_upload_batch_keeps_exact_bytes_in_private_storage',args)
         # This V6 socket case always meant the real socket class. Its initial
         # catalog accidentally ran the six mocked transport tests as well.
         # Narrow execution without changing its business identity or old reports.
@@ -320,7 +323,7 @@ def build():
     add(cases,'RM-BROWSER',browsers,'scripts/run_real_browser_suites.sh','isolated Chromium frontend contracts with stubbed API',
         ['browser','api','pagination','sse','user_visible'],'existing')
     add(cases,'RM-BROWSER',['check_attachment_upload.cjs'],'scripts/run_real_browser_suites.sh',
-        'isolated Chromium composer upload and lost response recovery',['browser','api','upload','retry_policy','user_visible'],'new')
+        'isolated Chromium composer upload and unknown response guard',['browser','api','upload','retry_policy','user_visible'],'new')
     add(cases,'RM-PAGE',['all_cursor_sql_collections'],'tests/run_pagination_check.py','real MySQL cursor API traversal',
         ['mysql','api','pagination','browser'],'existing')
     add(cases,'RM-100K',['five_authority_and_projection_sets'],'tests/benchmark_db_standardization.py','100k disposable MySQL capacity',
@@ -617,7 +620,7 @@ def build():
         if case['id'].startswith('RM-SUBMIT-BURST-'):
             case.update(fidelity='real_dependency_with_fault_injection',
                 asserts=['first_action_pair','bounded_burst','persistent_idempotency','no_paid_execution'],
-                evidence_scope='real MySQL/auth/API; pair/baseline use injected clock, cross-API runs two network processes; uploads use owned HTTP storage and injected public origin; Redis unavailable and no worker')
+                evidence_scope='real MySQL/auth/API; pair/baseline use injected clock, cross-API runs two network processes; uploads use owned private HTTP storage; Redis unavailable and no worker')
     add(cases,'RM-SSE-REJECTION',methods('tests/check_sse_rejections.py','SSERejections'),
         'tests/check_sse_rejections.py','owned MySQL quotas and actual API rejection middleware',
         ['mysql','api','sse','diagnostics'],'new')

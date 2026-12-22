@@ -100,48 +100,43 @@ class SubmissionBurst(RealMySQL):
                                              dict(conversation_id=copied.json()['id'],source='copy')])
         self.assertEqual(previous.inflight, 0)
 
-    def test_upload_batch_recovers_original_ticket_and_keeps_exact_bytes(self):
+    def test_upload_batch_keeps_exact_bytes_in_private_storage(self):
         from check_uploaded_sandbox_inputs import UploadHTTP
-        storage = UploadHTTP(); self.addCleanup(storage.close)
-        self.enterContext(patch('shared.objects.boss_public_origin', return_value=storage.url))
+        storage = UploadHTTP()
+        self.addCleanup(storage.close)
         self.enterContext(patch.dict(os.environ, {
-            'XIAOBAI_BOS_BUCKET':'owned', 'XIAOBAI_BOS_ENDPOINT':storage.url,
-            'XIAOBAI_BOS_ACCESS_KEY_ID':'test', 'XIAOBAI_BOS_SECRET_ACCESS_KEY':'test',
-            'XIAOBAI_BOS_PREFIX':'upload-burst', 'XIAOBAI_BOS_RETRIES':'0'}))
-        cid = self.create(); base = '/api/conversations/'+cid+'/assets/uploads'
+            'XIAOBAI_S3_BUCKET':'owned', 'XIAOBAI_S3_ENDPOINT':storage.url,
+            'AWS_ACCESS_KEY_ID':'test', 'AWS_SECRET_ACCESS_KEY':'test',
+            'XIAOBAI_BOS_BUCKET':'forbidden', 'XIAOBAI_BOS_ENDPOINT':'http://127.0.0.1:1'}))
+        cid = self.create()
+        base = '/api/conversations/'+cid+'/assets'
         samples = [('opaque.bin',b'\x00\xffbinary'),('empty.dat',b''),
                    ('notes.txt','原样上传'.encode()),('data.csv',b'a,b\n1,2'),
                    ('config.json',b'{"ok":true}'),('archive.zip',b'PK-owned-fixture'),
                    ('sample.png',b'\x89PNG-owned-fixture'),('no-extension',b'opaque')]
-        def intent(name,raw):
-            result=self.client.post(base,json={'name':name,'size':len(raw)})
-            self.assertEqual(result.status_code,201,result.text)
-            ticket=result.json()
-            self.assertTrue(ticket['url'].startswith(storage.url+'/'), 'Fixture must stay on owned loopback')
-            httpx.put(ticket['url'],content=raw,headers=ticket['headers'],timeout=3).raise_for_status()
-            return ticket
         with patch.dict(os.environ,{'XIAOBAI_CLUSTER_WRITE_RATE_BURST':'0'}):
-            previous=Gate(clock=lambda:self.now)
-        with patch('api.main.request_gate',previous):
-            first=intent(*samples[0])
-            rejected=self.client.post(base+'/'+first['id']+'/complete',json={})
-            self.assertEqual(rejected.status_code,503)
-        # Recover the original ticket after the budget change: never upload it again.
-        completed=self.client.post(base+'/'+first['id']+'/complete',json={})
-        self.assertEqual(completed.status_code,200,completed.text)
-        ids=[first['id']]
-        for name,raw in samples[1:]:
-            ticket=intent(name,raw); ids.append(ticket['id'])
-            completed=self.client.post(base+'/'+ticket['id']+'/complete',json={})
-            self.assertEqual(completed.status_code,200,completed.text)
-        # One ordinary write was spent on creating the conversation.
-        self.assertEqual(self.client.post(base+'/'+first['id']+'/complete',json={}).status_code,200)
-        with patch('shared.db.connect',side_effect=AssertionError('exhausted write gate reached SQL')):
-            self.assertEqual(self.client.post(base+'/'+first['id']+'/complete',json={}).status_code,503)
-        self.assertEqual(sorted(raw for raw,_ in storage.objects.values()),sorted(raw for _,raw in samples))
+            previous = Gate(clock=lambda:self.now)
+        with patch('api.main.request_gate', previous):
+            self.assertEqual(self.client.post(base, content=b'one').status_code, 201)
+            self.assertEqual(self.client.post(base, content=b'rejected').status_code, 503)
+        ids = []
+        for name, raw in samples:
+            result = self.client.post(base, params={'name':name}, content=raw)
+            self.assertEqual(result.status_code, 201, result.text)
+            self.assertNotIn('url', result.json())
+            ids.append(result.json()['id'])
+        with patch.dict(os.environ,{'XIAOBAI_CLUSTER_WRITE_RATE_BURST':'0'}), \
+                patch('api.main.request_gate', previous), \
+                patch('shared.db.connect',side_effect=AssertionError('exhausted write gate reached SQL')):
+            self.assertEqual(self.client.post(base,content=b'rejected').status_code,503)
+        self.assertEqual(sorted(data for data,_ in storage.objects.values()), sorted([b'one']+[raw for _,raw in samples]))
+        self.assertEqual(storage.puts,9)
         with db.tx() as cur:
-            cur.execute('SELECT id FROM assets WHERE conversation_id=%s LIMIT 9',(cid,))
-            self.assertEqual({row['id'] for row in cur.fetchall()},set(ids))
+            cur.execute('SELECT id,object_ref FROM assets WHERE conversation_id=%s LIMIT 10',(cid,))
+            rows = cur.fetchall()
+            self.assertEqual(len(rows),9)
+            self.assertTrue(set(ids).issubset({row['id'] for row in rows}))
+            self.assertTrue(all(set(db.decode(row['object_ref'])) == {'size','sha256'} for row in rows))
             cur.execute('SELECT id FROM asset_uploads WHERE conversation_id=%s LIMIT 1',(cid,))
             self.assertIsNone(cur.fetchone())
         self.assertEqual(self.gate.inflight,0)

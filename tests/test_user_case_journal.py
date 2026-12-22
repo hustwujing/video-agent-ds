@@ -177,15 +177,19 @@ class UserCaseJournal(unittest.TestCase):
         self.assertNotIn(state['identity']['password'],self.output.getvalue())
         entry.db.tx.assert_not_called()
 
-    def test_upload_put_has_original_id_hash_and_no_presigned_url_in_journal(self):
-        url=entry.BASE+'/signed?secret=owned-synthetic'
-        self.reply(201,{'id':'c'*32,'url':url,'headers':{}});self.reply(200,{})
-        self.reply(200,{'id':'d'*32})
-        self.assertEqual(self.client.upload('owned.bin',b'abc'),'d'*32)
-        state=json.loads(self.client.journal.path.read_text());put=state['requests'][1]
-        self.assertEqual(put['method'],'PUT');self.assertEqual(put['metadata']['upload_id'],'c'*32)
-        self.assertEqual(put['metadata']['bytes'],3);self.assertEqual(put['state'],'received')
-        self.assertNotIn(url,self.client.journal.path.read_text());self.assertEqual(len(self.calls),3)
+    def test_upload_posts_once_with_digest_only_and_records_asset(self):
+        import hashlib
+        self.reply(201,{'id':'d'*32})
+        body = b'private-fixture\xff'
+        self.assertEqual(self.client.upload('owned.bin',body),'d'*32)
+        state=json.loads(self.client.journal.path.read_text())
+        record, = state['requests']
+        self.assertEqual(record['method'],'POST')
+        self.assertEqual(record['receipt']['id'],'d'*32)
+        self.assertEqual(record['metadata'],{'bytes':len(body),'sha256':hashlib.sha256(body).hexdigest()})
+        self.assertEqual(record['state'],'received')
+        self.assertNotIn('private-fixture',self.client.journal.path.read_text())
+        self.assertEqual(len(self.calls),1)
 
     def test_journal_budget_exhaustion_and_changed_identity_stop_before_send(self):
         j=self.client.ensure_journal();j.identity(uid='a'*32)
@@ -292,9 +296,8 @@ class UserCaseJournal(unittest.TestCase):
 
     def test_parseable_success_missing_original_identity_is_unknown_before_unlock(self):
         cases=[('/api/conversations',200,{}),('/api/conversations/'+self.client.cid+'/messages',202,{}),
-               ('/api/conversations/'+self.client.cid+'/assets/uploads',201,{}),
-               ('/api/conversations/'+self.client.cid+'/assets/uploads',201,{'id':'c'*32}),
-               ('/api/conversations/'+self.client.cid+'/assets/uploads/'+'c'*32+'/complete',200,{}),
+               ('/api/conversations/'+self.client.cid+'/assets?name=a',201,{}),
+               ('/api/conversations/'+self.client.cid+'/assets',201,{'id':'bad'}),
                ('/api/conversations/'+self.client.cid+'/interactions/'+'d'*32+'/responses',202,{}),
                ('/api/conversations',201,{'id':'not-an-original-id'})]
         for path,status,payload in cases:

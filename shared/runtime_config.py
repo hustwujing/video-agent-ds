@@ -429,7 +429,6 @@ GROUPS = {
         ("DB_MAINTENANCE_LEASE_SECONDS", 120, 30, 3600, "Cluster database maintenance barrier lease"),
         ("DB_MAINTENANCE_HEARTBEAT_SECONDS", 10, 1, 300, "Cluster database maintenance barrier renewal interval"),
         ("DB_MAINTENANCE_DRAIN_SECONDS", 60, 1, 600, "Maximum wait for existing database clients to drain"),
-        ("UPLOAD_URL_TTL_SECONDS", 900, 10, 604800, "Signed upload URL lifetime"),
         ("DOWNLOAD_URL_TTL_SECONDS", 900, 10, 604800, "Signed download URL lifetime"),
         ("OBJECT_STREAM_CHUNK_BYTES", 1024 * 1024, 4096, 16 * 1024**2, "Bytes per streamed object chunk"),
         ("OBJECT_TRANSFER_CONCURRENCY", 2, 1, 64, "S3 transfer concurrency"),

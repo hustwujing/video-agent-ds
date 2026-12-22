@@ -24,7 +24,6 @@ TRANSFER = TransferConfig(max_concurrency=value("OBJECT_TRANSFER_CONCURRENCY"),
                           max_io_queue=value("OBJECT_TRANSFER_IO_QUEUE"), io_chunksize=CHUNK)
 WORKSPACE = "{conversation-workspace}"
 REPOSITORY = "{template-repository}"
-UPLOAD_URL_TTL = value("UPLOAD_URL_TTL_SECONDS")
 DOWNLOAD_URL_TTL = value("DOWNLOAD_URL_TTL_SECONDS")
 
 
@@ -96,8 +95,11 @@ class ObjectStore:
                        "retries": {"max_attempts": value("BOS_RETRIES") if retry_attempts is None else retry_attempts}, "request_checksum_calculation": "when_required",
                        "response_checksum_validation": "when_required"}
         else:
+            from . import local_store_auth
             self.bucket = os.getenv("XIAOBAI_S3_BUCKET")
             endpoint = os.getenv("XIAOBAI_S3_ENDPOINT")
+            if local_store_auth.is_local(endpoint):
+                options["proxies"] = {}
             credentials = {}
         if retry_attempts is not None:
             options['retries'] = {'max_attempts':retry_attempts}
@@ -110,6 +112,8 @@ class ObjectStore:
                 region_name=os.getenv("XIAOBAI_BOS_REGION", "updream") if profile == "bos" else None,
                 **credentials, config=Config(s3={"addressing_style": "path"}, **options),
             )
+            if profile != "bos":
+                local_store_auth.configure_client(self.client)
             if profile == "bos":
                 self.public_client = boto3.client(
                     "s3", endpoint_url=boss_public_origin(), region_name=os.getenv("XIAOBAI_BOS_REGION", "updream"),
@@ -118,7 +122,8 @@ class ObjectStore:
 
     @classmethod
     def attachments(cls):
-        return cls("bos" if os.getenv("XIAOBAI_BOS_BUCKET") else None)
+        # A separately configured material library must not select user upload storage.
+        return cls()
 
     @staticmethod
     def key(ref):
@@ -138,31 +143,6 @@ class ObjectStore:
                 raise ValueError("Invalid object prefix")
             return f"{prefix}/objects/{sha[:2]}/{sha[2:]}"
         return f"sha256/{sha[:2]}/{sha}"
-
-    def upload_intent(self, object_id, size, media_type):
-        ref = {"storage": "bos", "prefix": self.prefix, "object_id": object_id, "size": size}
-        url = self.public_client.generate_presigned_url(
-            "put_object", Params={"Bucket": self.bucket, "Key": self.key(ref), "ContentLength": size,
-                                  "ContentType": media_type, "IfNoneMatch": "*"}, ExpiresIn=UPLOAD_URL_TTL,
-        )
-        return ref, url, {"Content-Type": media_type, "If-None-Match": "*"}
-
-    def verify_upload(self, ref, media_type):
-        with storage_access("storage_read"):
-            head = self.client.head_object(Bucket=self.bucket, Key=self.key(ref))
-        if (head["ContentLength"] != ref["size"] or head.get("ContentType") != media_type
-                or not head.get("ETag")):
-            raise OperationError(Failure("uploaded_object_mismatch", "上传文件与签发记录不一致",
-                                         "storage_read", "重新选择文件上传"))
-        return {**ref, "etag": head["ETag"]}
-
-    def download_url(self, ref, disposition, media_type):
-        return self.public_client.generate_presigned_url(
-            "get_object", Params={"Bucket": self.bucket, "Key": self.key(ref),
-                                  "ResponseContentDisposition": disposition,
-                                  "ResponseContentType": media_type, "ResponseCacheControl": "private, no-store"},
-            ExpiresIn=DOWNLOAD_URL_TTL,
-        )
 
     def _publication_ref(self, path, previous):
         ref = digest(path)

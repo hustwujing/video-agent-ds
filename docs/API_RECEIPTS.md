@@ -39,9 +39,7 @@
 | api | GET | `/api/conversations/{cid}/history` | 200 | studio.syncLiveHistory | events 数组，按游标接续 |
 | api | GET | `/api/conversations/{cid}/events` | 200 | studio.EventSource | 事件流，按序列恢复并区分刷新竞争和真实失败 |
 | api | POST | `/api/conversations/{cid}/approvals/{approval_id}/{decision}` | 200 | backend.respondUi | 返回提交的 approved 或 declined，已消费后重放批准返回原决定，不重复排队。直连报价过期或方案变化返回 409 |
-| api | POST | `/api/conversations/{cid}/assets` | 201 | backend.uploadFile | 资产 ID，原始上传不重放 |
-| api | POST | `/api/conversations/{cid}/assets/uploads` | 201 | backend.uploadFile | 票据 ID、地址和条件写入头 |
-| api | POST | `/api/conversations/{cid}/assets/uploads/{aid}/complete` | 200 | backend.uploadFile | 完成回执必须匹配原票据 ID |
+| api | POST | `/api/conversations/{cid}/assets` | 201 | backend.uploadFile | 受控附件 ID 与文件名，201 后才可引用，无自动重放或存储地址 |
 | api | POST | `/api/conversations/{cid}/assets/import` | 201 | backend.transferFile | 资产 ID 及文件名，未知先查文件列表 |
 | api | POST | `/api/conversations/{cid}/assets/{asset_id}/export` | 200 | backend.transferFile | 附件传输字节数与源文件大小相同 |
 | api | POST | `/api/conversations/{cid}/workspace-export` | 200 | backend.transferFile | 工作区传输字节数与源文件大小相同 |
@@ -86,7 +84,7 @@
 
 业务场景按[用户场景错误审计](SCENARIO_ERROR_CONTRACTS.md)核对，接口或内部单点通过不代表整条链路通过。
 
-S01、S02、S05 的浏览器回归覆盖空正文 401 的认证响应头、消息未受理与坏回执的区别、上传票据未知时的按钮状态。详见[场景证据](SCENARIO_ERROR_CONTRACTS.md)。
+S01、S02、S05 的浏览器回归覆盖空正文 401 的认证响应头、消息未受理与坏回执的区别、原始上传回执未知时的按钮状态。详见[场景证据](SCENARIO_ERROR_CONTRACTS.md)。
 
 S06 至 S10 的读取与回放检查见[场景清单](SCENARIO_ERROR_CONTRACTS.md)。素材详情分别消费 error、package_error，任务回放独立判断终态、检索完整性和已交付产物。
 
@@ -113,3 +111,17 @@ run_generation 的 job.completed、job.failed、job.cancelled、媒体 turn.queu
 ## 直连视频参考
 
 直连报价 items 中，图片编辑使用 reference_asset_id。视频参考使用有序 references，首项 kind 为 image 或 video，可选次项为 audio。每项只含 kind 和本会话 asset_id。只展示用途，明确不保留原声。无参考的规格不返回引用。确认接口与幂等身份不变。
+
+## 会话附件的私有上传与恢复
+
+客户端在已登录会话上调用 POST /api/conversations/{cid}/assets?name=文件名，正文是原始字节。/api/limits 的 direct_upload 固定为 false。撤销会话附件 BOS 签发和完成接口，更新前端与 API 时须一起切换。旧票据不能在新接口兑换。原已登记素材沿用已保存的对象身份。素材库上传、历史数据治理与远程导入另按各自契约处理。
+
+| 阶段 | 证据和故障处理 |
+| --- | --- |
+| 接收前 | 继续按普通写入速率和并发准入，保留控制通道。会话上传单独受 API 普通 SQL 并发份额限制，按集群连接总量和控制预留各自除实例数向下取整后相减。附件名额不足返回 503 和 Retry-After。与素材库 ZIP 名额隔离。无登录或无会话权限不读取原件，不发起存储请求 |
+| 接收与临时文件 | 原始流沿用 API_UPLOAD_SECONDS 和 MAX_UPLOAD_BYTES，允许空文件，按声明和累计字节双检。只写数据盘独立临时目录，写入和 SHA-256 增量计算共用有界分块。413、408、接收中断或取消时无附件入账，等待在途本地操作结束后清理 |
+| 私有归档 | 默认私有 S3 在构造客户端前要求已有固定凭证，按内容摘要寻址，事务外限时单次异步 PUT，沿用 TRANSFER_SECONDS。拒绝重定向和其他存储路由。失败、超时、断线或进程退出可能留下未引用对象，不重发、不删共享对象、不发布附件事件。无桶本机模式限隔离测试 |
+| 发布 | 存储成功后重新核对会话与用户，在原会话行锁内同事务写 assets 与 asset.ready，提交后通知。删除或归属变化拒绝。发布途中取消要等在途事务收尾，不能因客户端离开推断事务回滚。提交异常或回执未知先核对当前对话文件和排查编号，无业务幂等键，禁止自动重传 |
+| 响应与诊断 | 仅 201 和有效的附件 ID、文件名表示成功。既有授权下载接口按原引用取件。调试采样排除上传正文、回执内容及原始异常，只记录阶段、受控错误、时间、字节数和排查身份。禁止下发或持久化存储 URL、签名头、凭据 |
+
+事务沿用会话 ID 唯一点查，限定 owner 和未删除，接收前一次，发布前一次加锁。原附件 ID 唯一键写入一行，db.event 在同一会话锁下读取并递增事件序号，同事务写入一条事件。无新增表、票据操作、轮询或 Redis 键。不以本机隔离测试证明生产存储权限和十万人混合到达容量。

@@ -88,7 +88,7 @@ const BackendAdapter = {
     });
     if (!res.ok) throw await responseError(res);
     const check = row => reading ? validRead(path, res.status, row) && (!receipt.valid || receipt.valid(row)) :
-      res.status === (path.endsWith("/assets/uploads") ? 201 : 200) && !row?.error && !!receipt.valid?.(row);
+      res.status === 200 && !row?.error && !!receipt.valid?.(row);
     const result = receipt.status ? await readMutationReceipt(res, receipt) : await readReceipt(res, message ? body =>
       res.status === 202 && typeof body?.turn_id === "string" && !!body.turn_id.trim() && !body.error : check,
       action ? "规格修改受理结果尚未确认，请先核对原对话" :
@@ -399,58 +399,30 @@ const BackendAdapter = {
     return Array.isArray(result) ? {items: result, page, has_more: false} : result;
   },
 
-  async uploadFile(file, cid, attempt = {}, progress = () => {}) {
-    const base = this.conversation(cid) + "/assets/uploads";
-    const signal = (attempt.controller ||= new AbortController()).signal;
-    const post = (path, body, receipt) => this.json(path, {
-      method: "POST", body: JSON.stringify(body),
-      signal: AbortSignal.any([signal, AbortSignal.timeout(S.browser.request_timeout_ms)]),
-    }, receipt);
-    if (!S.directUpload) {
-      // A raw POST has no idempotency key. Never replay a lost response.
-      attempt.raw = true;
-      const url = "./api/" + this.conversation(cid) + "/assets?name=" + encodeURIComponent(file.name);
-      const res = await transferAttachment(url, file, {"Content-Type": file.type || "application/octet-stream"}, false, progress, signal);
-      if (!res.ok) throw await responseError(res);
-      const asset = await readReceipt(res, body => res.status === 201 && !body?.error && receiptKey(body?.id), "文件上传结果尚未确认，请核对原文件");
-      return attachmentView(asset, cid, file.name, file.type);
-    }
-
-    if (!attempt.ticket) {
-      attempt.ticket = await post(base, {name: file.name, size: file.size}, {
-        valid: ticket => typeof ticket?.id === "string" && ticket.id.trim() &&
-          typeof ticket.url === "string" && ticket.url.trim() && ticket.headers?.["If-None-Match"] === "*",
-        message: "未能获取有效的上传链接",
-      });
-    }
-    const ticket = attempt.ticket;
-    if (!attempt.transferred) {
-      // Retrying a lost PUT uses the same signed create-only object. A 412 still
-      // needs the server's size, type and ETag check before it can be staged.
-      const res = await transferAttachment(ticket.url, file, ticket.headers, true, progress, signal);
-      if (!res.ok && res.status !== 412) {
-        const reason = res.status >= 500 ? "文件上传服务暂不可用" :
-          res.status === 403 ? "存储服务拒绝了上传请求，具体原因尚未确认" : "文件传输被拒绝";
-        throw Object.assign(new Error(reason + "（HTTP " + res.status + "）"), {status:res.status});
-      }
-      attempt.transferred = true;
-    }
-    progress("正在确认");
-    const asset = await post(base + "/" + encodeURIComponent(ticket.id) + "/complete", {}, {
-      valid: asset => asset?.id === ticket.id, message: "未收到匹配的文件回执，请先核对原文件",
+  async uploadFile(file, cid, signal, progress) {
+    // The conversation endpoint has no idempotency key. Never replay a lost response.
+    const url = "./api/" + this.conversation(cid) + "/assets?name=" + encodeURIComponent(file.name);
+    const res = await transferAttachment(url, file, progress, signal);
+    if (!res.ok) throw await responseError(res);
+    const asset = await readMutationReceipt(res, {
+      status: 201,
+      valid: row => typeof row.id === "string" && /^[a-f0-9]{32}$/.test(row.id) &&
+        typeof row.name === "string" && row.name.startsWith(row.id + "-") &&
+        /^[^/\\\x00-\x1f]{1,140}$/u.test(row.name.slice(33)),
+      message: "文件上传结果尚未确认",
     });
-    return attachmentView(asset, cid, file.name, asset.media_type);
+    return attachmentView(asset, cid, file.name, file.type);
   },
 };
 
-function transferAttachment(url, file, headers, direct, progress, signal) {
+function transferAttachment(url, file, progress, signal) {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
     const xhr = new XMLHttpRequest();
-    xhr.open(direct ? "PUT" : "POST", url);
+    xhr.open("POST", url);
     xhr.withCredentials = false;
     xhr.timeout = 15 * 60 * 1000;
-    for (const [key, value] of Object.entries(headers)) xhr.setRequestHeader(key, value);
+    xhr.setRequestHeader("Content-Type", file.type || "application/octet-stream");
     xhr.upload.onprogress = event => {
       if (event.lengthComputable && event.total) {
         progress("上传中", Math.floor(100 * event.loaded / event.total));
@@ -458,7 +430,6 @@ function transferAttachment(url, file, headers, direct, progress, signal) {
     };
     xhr.upload.onload = () => progress("等待上传回执");
     xhr.onload = () => {
-      if (direct) return resolve({ok:xhr.status >= 200 && xhr.status < 300, status:xhr.status});
       const headers = {"X-Auth-Reason":xhr.getResponseHeader("X-Auth-Reason") || "",
         "Retry-After":xhr.getResponseHeader("Retry-After") || "",
         "X-Trace-Id":xhr.getResponseHeader("X-Trace-Id") || ""};

@@ -225,3 +225,7 @@ plan_update 为 attached 表示已同步。unavailable 表示已交付的附件�
 ## 直连视频参考
 
 [视频参考](../deploy/providers/direct-video.md)不匹配已验证规格时返回 direct_input_format 并提示尺寸、时长或采样率。首发前失效按 direct_input_unavailable 引导重选。缺件禁止默默转纯文字，已受理后输入失效不覆盖原执行结果。
+
+## 会话附件的私有存储
+
+会话附件的 api_upload_capacity 表示接收前拒绝，storage_write_failed 表示未进入资产登记，asset_publication_unknown 表示登记结果未知。用户仅见操作建议与排查编号，内部按阶段保留安全诊断。

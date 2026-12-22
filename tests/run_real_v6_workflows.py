@@ -92,8 +92,13 @@ class Workflow:
         if not path.startswith('/api/') or len(path) > 1024:
             raise ValueError('Only bounded same-origin API paths are accepted')
         url = self.base + path
-        body = None if value is None else json.dumps(value, ensure_ascii=False).encode()
-        headers = {'Content-Type': 'application/json'}
+        if type(value) is bytes:
+            if method != 'POST' or path != self.path + '/assets?name=original.mp4' or not 0 < len(value) <= 1048576:
+                raise ValueError('Expected the bounded analysis sample')
+            body, headers = value, {'Content-Type': 'video/mp4'}
+        else:
+            body = None if value is None else json.dumps(value, ensure_ascii=False).encode()
+            headers = {'Content-Type': 'application/json'}
         # Secure cookies are unchanged in production; only explicit loopback HTTP
         # acceptance transport can forward its own jar to this exact origin.
         parsed = urllib.parse.urlsplit(self.base)

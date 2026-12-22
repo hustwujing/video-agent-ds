@@ -56,10 +56,18 @@ class Client:
         if raw is not None:data=raw
         elif value is None:data=None
         else:data=json.dumps(value,ensure_ascii=False).encode();headers['Content-Type']='application/json'
-        if len(data or b'')>MAX_REQUEST:raise ValueError('API request exceeds acceptance byte bound')
+        upload = raw is not None and method == 'POST' and path.partition('?')[0] == f'/api/conversations/{self.cid}/assets'
+        if len(data or b'') > (64*1024*1024 if upload else MAX_REQUEST):
+            raise ValueError('API request exceeds acceptance byte bound')
         self.remaining()
         mutation=method not in ('GET','HEAD')
-        record=self.ensure_journal().begin(method,path,data) if mutation else None
+        if upload:
+            import hashlib
+            headers['Content-Type'] = 'application/octet-stream'
+            record = self.ensure_journal().begin(method, path, b'', metadata={
+                'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest()})
+        else:
+            record=self.ensure_journal().begin(method,path,data) if mutation else None
         class NoRedirect(urllib.request.HTTPRedirectHandler):
             def redirect_request(self,*args,**kwargs):return None
         opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.cookies),NoRedirect())
@@ -77,7 +85,7 @@ class Client:
                     if not isinstance(payload,dict):raise ValueError('API response is not an object')
                 validate_receipt(method,path,status,payload)
                 waiting=status==503 and payload.get('waiting') is True
-                if waiting and status not in expected and attempt<5:
+                if waiting and not upload and status not in expected and attempt<5:
                     retry=max(1,min(30,int(response_headers.get('Retry-After','1') or 1)))+attempt*.05
                     if retry>=self.remaining():
                         if record:self.journal.resolved(record,status,payload,rejected=True)
@@ -119,25 +127,8 @@ class Client:
         return result
 
     def upload(self,name,content):
-        import hashlib
-        if len(content)>64*1024*1024:raise ValueError('Owned fixture upload exceeds 64 MiB')
-        _,intent=self.call('POST',f'/api/conversations/{self.cid}/assets/uploads',{'name':name,'size':len(content)},expected=(201,))
-        metadata={'upload_id':intent['id'],'name':name,'bytes':len(content),'sha256':hashlib.sha256(content).hexdigest(),
-                  'target_sha256':hashlib.sha256(intent['url'].encode()).hexdigest()}
-        record=self.ensure_journal().begin('PUT','owned-upload:'+str(intent['id']),b'',metadata=metadata)
-        try:
-            self.journal.attempted(record)
-            request=urllib.request.Request(intent['url'],data=content,headers=intent.get('headers') or {},method='PUT')
-            class NoRedirect(urllib.request.HTTPRedirectHandler):
-                def redirect_request(self,*args,**kwargs):return None
-            with wall_deadline(min(120,self.remaining())):
-                with urllib.request.build_opener(NoRedirect()).open(request,timeout=min(120,self.remaining())) as response:
-                    if response.status not in (200,201,204):raise RuntimeError('Owned upload response was not successful')
-                    if len(response.read(16385))>16384:raise ValueError('Owned upload response exceeds 16 KiB')
-                    self.journal.resolved(record,response.status,{'id':intent['id']})
-        except BaseException as error:
-            self.journal.unknown(record,error);raise
-        _,asset=self.call('POST',f"/api/conversations/{self.cid}/assets/uploads/{intent['id']}/complete",{},expected=(200,))
+        path = f'/api/conversations/{self.cid}/assets?' + urllib.parse.urlencode({'name':name})
+        _, asset = self.call('POST', path, raw=content, expected=(201,))
         return asset['id']
 
     def activity(self):return self.call('GET',f'/api/conversations/{self.cid}/activity')[1]

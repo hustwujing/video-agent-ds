@@ -49,24 +49,11 @@ def validate_receipt(method, path, status, payload):
         identifier = 'id'
     elif re.fullmatch(r'/api/conversations/[^/]+/(messages|interactions/[^/]+/responses)', path):
         identifier = 'turn_id'
-    elif re.fullmatch(r'/api/conversations/[^/]+/assets/uploads(?:/[^/]+/complete)?', path):
+    elif re.fullmatch(r'/api/conversations/[^/]+/assets', path.partition('?')[0]):
         identifier = 'id'
     if identifier and (not isinstance(payload.get(identifier), str)
                        or not re.fullmatch(r'[0-9a-f]{32}', payload[identifier])):
         raise ValueError('Successful original API receipt has no valid ' + identifier)
-    if re.fullmatch(r'/api/conversations/[^/]+/assets/uploads', path):
-        url = payload.get('url')
-        if not isinstance(url, str) or not 1 <= len(url) <= 8192:
-            raise ValueError('Successful upload intent has no bounded target URL')
-        target = urllib.parse.urlsplit(url)
-        if (target.scheme not in ('https', 'http') or not target.hostname or target.username or target.password
-                or (target.scheme == 'http' and target.hostname not in ('127.0.0.1', 'localhost', '::1'))):
-            raise ValueError('Successful upload intent target is unsafe')
-        headers = payload.get('headers', {})
-        if (not isinstance(headers, dict) or len(headers) > 16
-                or any(not isinstance(k, str) or not isinstance(v, str) or len(k) > 128 or len(v) > 8192
-                       for k, v in headers.items())):
-            raise ValueError('Successful upload intent headers are invalid')
 
 
 class UserJournal:

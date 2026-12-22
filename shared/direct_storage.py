@@ -16,6 +16,8 @@ from botocore.awsrequest import AWSRequest
 from botocore.credentials import Credentials
 import h11
 
+from . import local_store_auth
+from .runtime_config import value
 from .direct_local import run_local
 from .direct_media_http import _receive, validate_gateway_ipv4
 from .error_diagnostics import exception_details, report
@@ -32,11 +34,14 @@ def _check(condition):
         raise ValueError("invalid private object transfer")
 
 
-def _signed(store, method, ref):
+def _signed(store, method, ref, *, attachment=False):
     """Build headers only. No presigned locator, request handler, credential refresh or SDK debug trace."""
     _check(type(store) is ObjectStore and store.profile is None and not store.prefix)
-    _check(method in ("GET", "PUT") and set(ref) == {"sha256", "size"}
-           and type(ref["size"]) is int and 0 < ref["size"] <= 50_000_000)
+    _check(method in ("GET", "PUT") and set(ref) == {"sha256", "size"} and type(ref["size"]) is int)
+    if attachment:
+        _check(method == "PUT" and 0 <= ref["size"] <= value("MAX_UPLOAD_BYTES"))
+    else:
+        _check(0 < ref["size"] <= 50_000_000)
     _check(store.bucket == os.environ["XIAOBAI_S3_BUCKET"]
            and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,62}", store.bucket))
     meta = store.client.meta
@@ -53,10 +58,11 @@ def _signed(store, method, ref):
     credentials = store.client._request_signer._credentials
     _check(type(credentials) is Credentials)
     path = "/" + store.bucket + "/" + ObjectStore.key(ref)
-    return target, _signed_request(target, path, method, ref, credentials, meta.region_name)
+    return target, _signed_request(target, path, method, ref, credentials, meta.region_name,
+                                   extra_headers=local_store_auth.headers(target))
 
 
-def _signed_request(target, path, method, ref, credentials, region, *, if_match=None):
+def _signed_request(target, path, method, ref, credentials, region, *, if_match=None, extra_headers=()):
     """Sign one host-selected path on the already validated storage origin."""
     auth = S3SigV4Auth(credentials.get_frozen_credentials(), "s3", region)
     req = AWSRequest(method=method, url=target.geturl() + path, headers={"Host": target.netloc})
@@ -74,6 +80,7 @@ def _signed_request(target, path, method, ref, credentials, region, *, if_match=
     signature = auth.signature(auth.string_to_sign(req, auth.canonical_request(req)), req)
     auth._inject_signature_to_request(req, signature)
     headers = list(req.headers.items()) + [("Connection", "close"), ("Accept-Encoding", "identity")]
+    headers.extend(extra_headers)
     return h11.Request(method=method, target=path, headers=headers)
 
 
@@ -93,11 +100,11 @@ def _open(stack, path, put):
     return file
 
 
-async def _send(protocol, writer, request, file, size, deadline):
+async def _send(protocol, writer, request, file, size, deadline, *, local=run_local):
     remaining(deadline)
     writer.write(protocol.send(request))
     while size:
-        part = await run_local(file.read, min(_BLOCK, size))
+        part = await local(file.read, min(_BLOCK, size))
         _check(part)
         async with asyncio.timeout(remaining(deadline)):
             writer.write(protocol.send(h11.Data(data=part)))
@@ -108,7 +115,7 @@ async def _send(protocol, writer, request, file, size, deadline):
         await writer.drain()
 
 
-async def transfer(store, method, ref, path, deadline):
+async def transfer(store, method, ref, path, deadline, *, attachment=False, local=run_local):
     """Private staging files only. Caller owns storage slot, whole-step timeout and full SHA-256 check."""
     status = None
     stage = "prepare"
@@ -133,13 +140,13 @@ async def transfer(store, method, ref, path, deadline):
         pending.extend(data)
         left -= len(data)
         if len(pending) >= _BLOCK or not left:
-            _check(await run_local(file.write, pending) == len(pending))
+            _check(await local(file.write, pending) == len(pending))
             pending.clear()
 
     stack = ExitStack()
     try:
-        target, request = await run_local(_signed, store, method, ref)
-        file = await run_local(_open, stack, path, put)
+        target, request = await local(_signed, store, method, ref, attachment=attachment)
+        file = await local(_open, stack, path, put)
         protocol = h11.Connection(h11.CLIENT, max_incomplete_event_size=65536)
         stage = "connect"
         tls = target.scheme == "https"
@@ -149,7 +156,7 @@ async def transfer(store, method, ref, path, deadline):
                 ssl=_TLS if tls else None, server_hostname=target.hostname if tls else None, limit=65536)
         try:
             stage = "send"
-            await _send(protocol, writer, request, file, ref["size"] if put else 0, deadline)
+            await _send(protocol, writer, request, file, ref["size"] if put else 0, deadline, local=local)
             stage = "response"
             await _receive(protocol, reader, deadline, headers, chunk, submitted=False)
             _check(status == 200 and left == 0)
@@ -164,4 +171,4 @@ async def transfer(store, method, ref, path, deadline):
             raise TimeoutError("private storage transfer timed out") from None
         raise OSError("private storage transfer failed") from None
     finally:
-        await run_local(stack.close)
+        await local(stack.close)

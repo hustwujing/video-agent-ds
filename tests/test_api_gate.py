@@ -145,7 +145,7 @@ class GateTests(unittest.TestCase):
                                      'XIAOBAI_CLUSTER_WRITE_RATE_BURST':'32'}):
             gates=[Gate(clock=lambda:self.now) for _ in range(2)]
         self.assertEqual([gate.write_burst for gate in gates],[17,17])
-        path='/api/conversations/c/assets/uploads'
+        path='/api/conversations/c/assets'
         for gate in gates:
             for _ in range(gate.ordinary_limit):self.assertTrue(gate.acquire('POST',path)[0])
             diagnostic={}

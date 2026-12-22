@@ -24873,7 +24873,7 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "real MySQL/auth/API; pair/baseline use injected clock, cross-API runs two network processes; uploads use owned HTTP storage and injected public origin; Redis unavailable and no worker",
+      "evidence_scope": "real MySQL/auth/API; pair/baseline use injected clock, cross-API runs two network processes; uploads use owned private HTTP storage; Redis unavailable and no worker",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -24912,7 +24912,7 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "real MySQL/auth/API; pair/baseline use injected clock, cross-API runs two network processes; uploads use owned HTTP storage and injected public origin; Redis unavailable and no worker",
+      "evidence_scope": "real MySQL/auth/API; pair/baseline use injected clock, cross-API runs two network processes; uploads use owned private HTTP storage; Redis unavailable and no worker",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -24951,7 +24951,7 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "real MySQL/auth/API; pair/baseline use injected clock, cross-API runs two network processes; uploads use owned HTTP storage and injected public origin; Redis unavailable and no worker",
+      "evidence_scope": "real MySQL/auth/API; pair/baseline use injected clock, cross-API runs two network processes; uploads use owned private HTTP storage; Redis unavailable and no worker",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -24968,10 +24968,10 @@
     },
     {
       "id": "RM-SUBMIT-BURST-004",
-      "title": "upload batch recovers original ticket and keeps exact bytes",
+      "title": "upload batch keeps exact bytes in private storage",
       "origin": "new",
       "source": "real isolated SQL and API request admission with controlled clock",
-      "selector": "test_upload_batch_recovers_original_ticket_and_keeps_exact_bytes",
+      "selector": "test_upload_batch_keeps_exact_bytes_in_private_storage",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_submission_burst.py",
       "impacts": [
@@ -24990,7 +24990,7 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "real MySQL/auth/API; pair/baseline use injected clock, cross-API runs two network processes; uploads use owned HTTP storage and injected public origin; Redis unavailable and no worker",
+      "evidence_scope": "real MySQL/auth/API; pair/baseline use injected clock, cross-API runs two network processes; uploads use owned private HTTP storage; Redis unavailable and no worker",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -69118,7 +69118,7 @@
       "id": "RM-BROWSER-012",
       "title": "check attachment upload.cjs",
       "origin": "new",
-      "source": "isolated Chromium composer upload and lost response recovery",
+      "source": "isolated Chromium composer upload and unknown response guard",
       "selector": "check_attachment_upload.cjs",
       "fidelity": "browser_contract",
       "suite_command": "scripts/run_real_browser_suites.sh",

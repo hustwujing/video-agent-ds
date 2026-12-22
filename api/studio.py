@@ -7,7 +7,7 @@ from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse, RedirectResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
@@ -214,9 +214,6 @@ def media_response(request, name, media_type, ref, *, download=False):
         headers["Content-Range"] = f"bytes {start}-{stop}/{size}"
     store = ObjectStore()
     kind = media_type if inline else "application/octet-stream"
-    if ref.get("storage") == "bos" and request.method != "HEAD":
-        url = ObjectStore("bos").download_url(ref, headers["Content-Disposition"], kind)
-        return RedirectResponse(url, headers={"Cache-Control": "private, no-store"})
     if request.method == "HEAD" or not size:
         store.verify_size(ref)
         return Response(status_code=status, headers=headers, media_type=kind)

@@ -112,20 +112,21 @@ V6 分镜子 Agent 由 DSH Worker 在原 turn 租约下调用，使用同一宿�
 降低新建正文上限不会阻断已有正文恢复。传输名额按 API 部署实例数向下均分，
 无空位立即 503，单进程最多 512 MiB 地址空间；没有等待线程队列。
 
-## 对象存储和直传
+## 对象存储和上传
 
 建议放在 `.data/storage.env`，供 API、导演和媒体 Worker 读取。
 
 | 参数 | 默认值／要求 | 含义 |
 | --- | --- | --- |
-| `XIAOBAI_S3_BUCKET` | 在线服务必填 | 会话 checkpoint、workspace 和任务产物的共享对象桶。仅直接调用 `ObjectStore` 的隔离单测允许回退 `XIAOBAI_DATA/objects`；API、DSH、生成／剪辑 Worker 缺少此项会拒绝启动。 |
-| `XIAOBAI_S3_ENDPOINT` | boto3 默认解析 | S3 兼容服务地址；自托管存储应显式设置，不与桶名混用。 |
+| `XIAOBAI_S3_BUCKET` | 在线服务必填 | 会话附件、checkpoint、workspace 和任务产物的共享私有桶。仅直接调用 `ObjectStore` 的隔离单测允许回退 `XIAOBAI_DATA/objects`；API、DSH、生成／剪辑 Worker 缺少此项会拒绝启动。 |
+| `XIAOBAI_S3_ENDPOINT` | boto3 默认解析 | 附件归档须显式设置兼容的 IPv4 原点，使用 path-style、SigV4 与固定凭证。禁止匿名访问。 |
+| `XIAOBAI_S3_LOCAL_STORE_TOKEN` | 本机开发回环服务必填，保密 | [私有配置和轮换](LOCAL_STORE_AUTH.md)。仅限指定回环地址，独立随机 32 字节，编码为 64 个小写十六进制字符。 |
 | `AWS_ACCESS_KEY_ID`、`AWS_SECRET_ACCESS_KEY` | 按存储要求，保密 | 常规 S3 客户端使用的 boto3 标准凭证。 |
 | `AWS_SESSION_TOKEN` | 使用临时凭证时配置，保密 | 常规 S3 临时凭证的会话令牌。 |
-| `XIAOBAI_BOS_BUCKET` | 未设 | 附件和交付的 BOSS 桶；配置后启用附件直传，其他 BOS 必填项必须齐全。 |
+| `XIAOBAI_BOS_BUCKET` | 未设 | 素材库及其导出的独立桶。启用时须核验匿名拒绝，其他 BOS 必填项必须齐全。配置后仍由[平台接收会话附件](ATTACHMENT_UPLOAD.md)。 |
 | `XIAOBAI_BOS_ENDPOINT` | BOSS 启用时必填 | 服务端访问 BOSS 的 S3 兼容地址。 |
 | `XIAOBAI_BOS_ACCESS_KEY_ID`、`XIAOBAI_BOS_SECRET_ACCESS_KEY` | BOSS 启用时必填，保密 | BOSS 访问凭证，不发送给浏览器。 |
-| `XIAOBAI_BOS_PUBLIC_ENDPOINT` | `https://boss-shjd.biliapi.net` | 浏览器签名上传／下载使用的 HTTPS origin；不带路径、查询参数或用户信息。 |
+| `XIAOBAI_BOS_PUBLIC_ENDPOINT` | `https://boss-shjd.biliapi.net` | 素材库导出签名下载使用的 HTTPS origin；不带路径、查询参数或用户信息。 |
 | `XIAOBAI_BOS_REGION` | `updream` | BOSS 签名区域参数。 |
 | `XIAOBAI_BOS_PREFIX` | 空 | BOSS 业务对象键前缀；按实际桶内命名约定设置。 |
 | `XIAOBAI_TRANSFER_TRUSTED_HOSTS` | 空 | 逗号分隔的外部文件传输可信主机名单；仅为明确允许的私网来源设置，不影响账号鉴权。 |

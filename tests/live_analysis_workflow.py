@@ -1,4 +1,4 @@
-"""Owned video uploaded through the deployed UI's BOSS protocol, one conversation per journey."""
+"""Owned video uploaded through the deployed UI's private upload protocol, one conversation per journey."""
 import hashlib
 import json
 from pathlib import Path
@@ -33,47 +33,22 @@ def clip(directory):
 
 
 def upload(flow, body):
-    # No output directory reuse, automatic replay, Cookie forwarding, or signed URL persistence.
-    from shared.objects import boss_public_origin
-    from user_case_journal import wall_deadline
-    origin = urllib.parse.urlsplit(boss_public_origin())
-    if origin.scheme != 'https' or not origin.netloc:
-        raise ValueError('BOSS upload origin required')
-    path = flow.path + '/assets/uploads'
     receipt = {'name':'original.mp4','size':len(body),'sha256':hashlib.sha256(body).hexdigest(),
                'phase':'creating_upload'}
     flow.report['upload'] = receipt
     flow.save()
-    intent = flow.request('POST', path, {'name':receipt['name'],'size':len(body)}, expected=(201,))
-    target = urllib.parse.urlsplit(intent['url'])
-    aid = intent['id']
-    if (target.scheme != origin.scheme or target.netloc != origin.netloc or target.fragment
-            or not re.fullmatch('[a-f0-9]{32}', aid) or not target.path.endswith('/direct/' + aid)):
-        raise ValueError('Original upload ticket does not match BOSS target')
-    receipt.update(phase='put_started', asset_id=aid)
-    flow.save()
-    class NoRedirect(urllib.request.HTTPRedirectHandler):
-        def redirect_request(self, *args, **kwargs):
-            return None
-    request = urllib.request.Request(intent['url'], data=body, headers=intent['headers'], method='PUT')
-    timeout = min(60, flow.deadline - time.monotonic())
-    with wall_deadline(timeout):
-        with urllib.request.build_opener(NoRedirect()).open(request, timeout=timeout) as response:
-            if response.status not in (200, 201, 204) or len(response.read(16385)) > 16384:
-                raise ValueError('Upload result not confirmed')
-    receipt.update(phase='verifying_upload')
-    flow.save()
-    asset = flow.request('POST', path + '/' + aid + '/complete', {}, expected=(200,))
-    if asset['id'] != aid or asset['media_type'] != 'video/mp4':
-        raise ValueError('Original upload receipt changed')
-    receipt.update(phase='verified')
+    asset = flow.request('POST', flow.path + '/assets?name=original.mp4', body, expected=(201,))
+    aid = asset.get('id')
+    if not isinstance(aid, str) or not re.fullmatch('[a-f0-9]{32}', aid):
+        raise ValueError('Original upload receipt invalid')
+    receipt.update(phase='verified', asset_id=aid)
     flow.save()
     return aid
 
 
 def analysis_rows(rows, cid, uid):
     rows('analyses', "SELECT task_id,conversation_id,revision,current_job_id,artifact_revision,"
-         "source->>'$.asset_id' AS asset_id,source->>'$.object_ref.object_id' AS object_id,"
+         "source->>'$.asset_id' AS asset_id,source->>'$.object_ref.sha256' AS original_hash,"
          "observed_source->>'$.object_ref.sha256' AS source_hash,artifact_ref->>'$.sha256' AS artifact_hash "
          "FROM video_analysis_tasks WHERE conversation_id=%s AND owner_id=%s AND is_deleted=0 ORDER BY id LIMIT 3",
          (cid, uid), 2)
@@ -107,7 +82,7 @@ def inspect_analysis(receipts, business, jobs, issues, missing, *, before_downlo
         return
     task = tasks[0]
     models = receipts.get('models', [])
-    if (task['asset_id'] != upload_record.get('asset_id') or task['object_id'] != task['asset_id']
+    if (task['asset_id'] != upload_record.get('asset_id') or task['original_hash'] != upload_record.get('sha256')
             or task['source_hash'] != upload_record.get('sha256') or upload_record.get('phase') != 'verified'
             or task['revision'] != len(actions) or task['current_job_id'] != steps[-1]['job_id']
             or task['artifact_revision'] != (1 if 'query' in actions else len(actions))

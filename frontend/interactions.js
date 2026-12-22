@@ -386,9 +386,7 @@ async function interactionAction(action, value, tab) {
   if (action === 'interactionScriptPage' && card.script_pages) return loadWriterPage(tab,card,Number(indexText));
   card = writerCardView(tab,card);
   const draft = interactionDraft(tab, card), index = Number(indexText);
-  if (action === 'interactionUploadRetry' || action === 'interactionUploadRemove') {
-    return uploadAction(tab, draft, indexText, action === 'interactionUploadRetry');
-  }
+  if (action === 'interactionUploadRemove') return removeQueuedUpload(tab, draft, indexText);
   if (action === 'interactionRetryMedia') {
     if (!card.options[index]?.media?.[Number(mediaText)]) return;
     delete (draft.failedMedia ||= {})[value]; (draft.mediaRetries ||= {})[value] = Date.now();

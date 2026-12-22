@@ -277,7 +277,6 @@ const S = {
   stagedUploads: [],
   maxInputFiles: 8,
   browser: {request_timeout_ms: 15000, action_timeout_ms: 90000, action_poll_ms: 450, activity_poll_ms: 5000},
-  directUpload: false,
   citedRefs: [],
 
   // Active jobs & UI gates
@@ -3962,7 +3961,7 @@ async function sendMessage(rawText, tab = activeTab()) {
   if (!text && !tab?.stagedUploads.length && !tab?.citedRefs.length) return;
   tab ||= await createLiveTab();
   if (tab.uploading || tab.uploadQueue?.length) {
-    showToast(tab.uploading ? "附件上传中，请稍候" : "请先重试或移除未上传的文件");
+    showToast(tab.uploading ? "附件上传中，请稍候" : "请先移除未上传的文件");
     return;
   }
   const cites = tab.citedRefs.map(ref => ref.promptText).join("；");
@@ -4106,7 +4105,7 @@ async function confirmGateWithSchemeA(gateId) {
   }
 }
 
-// Local Files and signed URLs live only in this page, never in stored drafts.
+// Local files live only in this page, never in stored drafts.
 window.addEventListener("beforeunload", event => {
   if (!S.tabs.some(hasUploadDraft)) return;
   event.preventDefault();
@@ -4121,7 +4120,6 @@ function uploadRows(owner, cardId = "") {
     return `<div class="upload-item" data-render-key="${item.key}">
       <span class="upload-name" title="${esc(item.file.name)}">${esc(item.file.name)}</span>
       <span id="upload-${item.key}" class="upload-phase">${esc(item.phase)}</span>
-      ${item.failed && item.retryable ? B(action+"Retry", "重试", "chip", value) : ""}
       ${B(action+"Remove", item === owner.uploadQueue[0] && owner.uploading ? "取消" : "移除", "chip", value)}
       ${item.failed ? `<span role="alert">${esc(item.failed)}</span>` : ""}
     </div>`;
@@ -4172,7 +4170,7 @@ async function runUploads(tab, owner) {
         if (status) status.textContent = label;
       };
       try {
-        const asset = await BackendAdapter.uploadFile(item.file, tab.id, item, progress);
+        const asset = await BackendAdapter.uploadFile(item.file, tab.id, item.controller.signal, progress);
         if (item.controller.signal.aborted || !uploadCurrent(tab, owner)) continue;
         if (owner === tab) tab.stagedUploads.push(asset);
         else {
@@ -4183,17 +4181,12 @@ async function runUploads(tab, owner) {
         owner.uploadQueue.shift();
       } catch (error) {
         if (item.controller.signal.aborted) continue;
-        item.phase = item.transferred ? "确认未完成" : "上传未完成";
-        const uncertain = error.sideEffectState === "unknown";
-        item.retryable = !item.raw && !uncertain && (typeof error.retryable === "boolean" ? error.retryable :
-          ![400,401,403,404,409,413,422].includes(error.status));
+        item.phase = "上传未完成";
         const reason = error.name === "TimeoutError" ? "请求超时" :
           error instanceof SyntaxError ? "未收到有效回执" :
           error instanceof DOMException || error instanceof TypeError ? "浏览器无法完成文件上传" : error.message;
-        const guidance = item.raw || uncertain ? "请先到对话文件核对，再移除本项" :
-          item.retryable ? "请重试或移除文件" : "请移除后重新选择文件";
+        const guidance = error.sideEffectState === "none" ? "请移除后重新选择文件" : "请先到对话文件核对，再移除本项";
         item.failed = reason + "。" + guidance;
-        if ([429,503].includes(error.status)) item.retryAt = Date.now() + (error.retryAfter || 30) * 1000 * (1 + Math.random());
         break;
       }
     }
@@ -4204,15 +4197,9 @@ async function runUploads(tab, owner) {
   }
 }
 
-function uploadAction(tab, owner, key, retry) {
+function removeQueuedUpload(tab, owner, key) {
   const item = owner.uploadQueue?.find(row => row.key === key);
   if (!item) return;
-  if (retry) {
-    if (!item.failed || !item.retryable || owner.uploading) return;
-    const seconds = Math.ceil((item.retryAt - Date.now()) / 1000);
-    if (seconds > 0) return showToast(`请在 ${seconds} 秒后重试`);
-    return runUploads(tab, owner);
-  }
   const first = item === owner.uploadQueue[0];
   owner.uploadQueue.splice(owner.uploadQueue.indexOf(item), 1);
   item.controller?.abort();
@@ -4992,9 +4979,8 @@ case "newChat": {
       $("#file-picker")?.click();
       return;
 
-    case "uploadRetry":
     case "uploadRemove":
-      return uploadAction(tab, tab, v, a === "uploadRetry");
+      return removeQueuedUpload(tab, tab, v);
 
     case "removeUpload":
       S.stagedUploads.splice(Number(v), 1);
@@ -5491,7 +5477,6 @@ async function init() {
     S.sandboxHarnesses = limits.sandbox_harnesses || [];
     if(limits.director_model){S.currentModel=limits.director_model;S.availableModels=[{id:limits.director_model,label:limits.director_model,group:'小白导演'}];}
     S.sandboxHarness = S.sandboxHarnesses[0]?.id || null;
-    S.directUpload = limits.direct_upload === true;
     const ids = [...new Set(new URLSearchParams(location.search).getAll("conversation"))];
     const requested = ids.length === 1 && /^[A-Za-z0-9_-]{1,128}$/.test(ids[0]) ? ids[0] : null;
     if (ids.length && !requested) showToast("会话链接冲突或无效，已忽略指定会话");
