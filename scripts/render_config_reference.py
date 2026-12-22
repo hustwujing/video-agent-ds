@@ -38,7 +38,7 @@ SCRIPT_WRITER_FIELD_BYTES|剧本每个文本字段UTF-8字节上限，默认16Ki
 SCRIPT_WRITER_REVISION_LIMIT|每编剧任务受理操作总上限，默认64，包含确定性改词和转拍摄。
 SCRIPT_WRITER_REQUEST_LIMIT|每编剧任务累计模型步骤上限，默认8；失败不退回预留，不自动重发。
 SCRIPT_WRITER_CLARIFICATION_LIMIT|编剧反问上限，默认2；仅主导演向用户提问，等待期间释放执行资源。
-SCRIPT_WRITER_STEP_SECONDS|编剧单次模型请求总墙钟秒数，默认180，覆盖连接及完整响应。
+SCRIPT_WRITER_STEP_SECONDS|编剧单次模型请求总墙钟秒数，覆盖连接及完整响应。
 SCRIPT_WRITER_STORAGE_SECONDS|每次编剧不可变对象传输总墙钟秒数，默认30；取消和超时回收子进程。
 CLUSTER_SCRIPT_PAGE_TRANSFERS|长剧本单页读取的集群传输并发，默认4；所有API按部署数向下均分，零份额拒绝，繁忙不排队；与原API入口预算同时生效。
 SCRIPT_PAGE_BYTES|新剧本预览每页编码字节上限，默认512KiB；降低后不影响原冻结页面读取。

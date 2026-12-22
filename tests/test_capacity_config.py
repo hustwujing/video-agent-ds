@@ -6,6 +6,19 @@ from scripts.render_ingress import render
 
 
 class CapacityConfigTests(unittest.TestCase):
+    def test_single_model_deadlines_and_sandbox_envelope(self):
+        from shared.runtime_config import value
+
+        with patch.dict('os.environ', {}, clear=True):
+            for key in ('GATEWAY_TOTAL_SECONDS', 'GATEWAY_READ_SECONDS', 'DSH_PROXY_TOTAL_SECONDS',
+                        'DSH_PROXY_READ_SECONDS', 'SCRIPT_WRITER_STEP_SECONDS', 'STORYBOARD_STEP_SECONDS'):
+                with self.subTest(key=key):
+                    self.assertEqual(value(key), 240)
+            bridge = value('SANDBOX_GATEWAY_TIMEOUT_SECONDS')
+            self.assertGreater(bridge, value('GATEWAY_TOTAL_SECONDS') + value('GATEWAY_BODY_SECONDS'))
+            self.assertGreater(value('SANDBOX_DSH_TIMEOUT_SECONDS'), bridge)
+            validate()
+
     def test_sandbox_task_budgets_default_and_override_independently(self):
         import os
         from shared.runtime_config import value
