@@ -33,6 +33,15 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
     await page.goto(process.env.TEST_BASE || 'http://127.0.0.1:3460/');
     await page.waitForFunction(() => typeof activeTab === 'function' && activeTab()?.lastSyncedAt);
     await page.evaluate(card => { applyStudioEvent(activeTab(), {seq:1,kind:'interaction.required',payload:card}); }, card);
+    assert(await page.getByRole('button',{name:'跳过参考图',exact:true}).isVisible());
+    for (const [gate_type, media_modality, label] of [
+      ['reference_select','video','参考视频'], ['reference_select','image','参考图'],
+      ['catalog_assets','image','角色选择'], ['style_select','image','风格选择']]) {
+      const history = await page.evaluate(c => renderInteractionCard(activeTab(),c,true),
+        {...card, gate_type, media_modality, status:'declined', response:{action:'decline'}});
+      assert(history.includes('已跳过'+label));
+      assert(!history.includes('interactionConfirm'));
+    }
     await page.locator('[data-interaction-media]').waitFor();
     await page.waitForFunction(() => document.querySelector('[data-interaction-media]')?.naturalWidth>0);
     await page.locator('[data-interaction-text]').fill('我的想法 <script>alert(1)</script>');

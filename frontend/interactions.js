@@ -254,13 +254,20 @@ function singleDesignReview(card) {
     card.selection_mode === 'multi' && card.options.length === 1;
 }
 
+function interactionDeclineLabel(card, past = false) {
+  if (card.gate_type === 'design_review' || card.gate_type === 'script_confirm') return '暂不确认';
+  const target = card.gate_type === 'reference_select' ?
+    ({video: '参考视频', image: '参考图'}[card.media_modality] || '参考素材') :
+    ({catalog_assets: '角色选择', style_select: '风格选择'}[card.gate_type] || '此项');
+  return (past ? '已跳过' : '跳过') + target;
+}
 function renderInteractionCard(tab, card, readOnly = false) {
   if (!card) return '';
   const draft = interactionDraft(tab, card);
   const pending = card.status === 'pending' && !readOnly;
   const disabled = !pending || draft.sending || draft.uploading || draft.uploadQueue?.length || !!draft.pending;
   const writerView = writerCardView(tab, card);
-  const statuses = {pending: '等你选择', refreshing: '正在寻找新候选', answered: '已收到你的选择', declined: '已跳过',
+  const statuses = {pending: '等你选择', refreshing: '正在寻找新候选', answered: '已收到你的选择', declined: interactionDeclineLabel(card, true),
     superseded: '已有新的选择卡片', invalidated: '方案已更新，请查看新的卡片', expired: '这张卡片已过期',
     refresh_failed: '这次换选未完成，请在对话中说明如何继续', cancelled: '已停止换选'};
   const avatar = card.media_modality === 'image' && (card.options.some(option => /^(char|character):/.test(option.ref_token || '')) || /角色|人物/.test(card.title));
@@ -312,7 +319,7 @@ function renderInteractionCard(tab, card, readOnly = false) {
     ${pending && card.allow_custom ? B('interactionEditRequirements', '修改要求', 'chip', card.id, '', disabled ? 'disabled' : '') : ''}${custom}
     ${card.status === 'answered' && card.response?.action === 'custom' ? `<div class="interaction-response"><p>${esc(card.response.text || '')}</p>${(card.response.attachments || []).map(item=>'<p>'+esc(item.name)+'</p>').join('')}</div>` : ''}
     ${pending ? `<div class="interaction-actions">${B('interactionConfirm', card.selection_mode === 'confirm' ? '确认这版内容' : singleDesignReview(card) ? '确认这张图' : '就选这些', 'btn-primary', card.id, '', disabled || draft.editingScript ? 'disabled' : '')}
-      ${card.allow_refresh ? B('interactionRefresh', '换一批', 'chip', card.id, '', disabled ? 'disabled' : '') : ''}${card.gate_type === 'design_review' ? B('interactionSkipReview', '跳过验图，继续', 'chip', card.id, '', disabled ? 'disabled' : '') : ''}${B('interactionDecline', card.gate_type === 'design_review' ? '暂不确认' : '先跳过', 'chip', card.id, '', disabled ? 'disabled' : '')}</div>` : ''}
+      ${card.allow_refresh ? B('interactionRefresh', '换一批', 'chip', card.id, '', disabled ? 'disabled' : '') : ''}${card.gate_type === 'design_review' ? B('interactionSkipReview', '跳过验图，继续', 'chip', card.id, '', disabled ? 'disabled' : '') : ''}${B('interactionDecline', interactionDeclineLabel(card), 'chip', card.id, '', disabled ? 'disabled' : '')}</div>` : ''}
     ${readOnly ? '<p class="micro">历史选择记录；操作请回到最新消息。</p>' : ''}
     ${!readOnly && draft.pending && !draft.sending ? B('interactionRetry', '核对并继续提交上次选择', 'chip', card.id) : ''}
     ${!readOnly && draft.pending && draft.rejected && !draft.sending ? B('interactionDismissPending', '保留内容，重新选择', 'chip', card.id) : ''}
