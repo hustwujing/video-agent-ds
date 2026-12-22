@@ -19,6 +19,22 @@ class AwaitRemote(Exception):
         self.event_stage = event_stage
 
 
+def _close_queue(cur, job, reason):
+    media_queue.cancel_queued(cur, job)
+    if job['kind'] != 'run_generation':
+        return
+    args = db.decode(job['payload'])
+    if '_direct_order' not in args and 'quote_digest' not in args:
+        return
+    from . import credit_ledger
+    approval = args.get('approval_id')
+    if not isinstance(approval, str) or args.get('_direct_order') != 'direct.' + approval:
+        raise credit_ledger.LedgerError()
+    credit_ledger.release_unstarted(cur, job['owner_id'], order_key=args['_direct_order'],
+                                   job_id=job['id'], approval_id=approval,
+                                   quote_digest=args.get('quote_digest'), reason=reason)
+
+
 def cancel(cur, cid, jid):
     cur.execute("SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE",(cid,))
     if not cur.fetchone():return None
@@ -32,9 +48,9 @@ def cancel(cur, cid, jid):
     if job["cancel_requested"]:
         return "cancelling"
     if job["status"] == "queued":
+        _close_queue(cur, job, "cancelled_before_send")
         cur.execute("UPDATE media_jobs SET cancel_requested=NOW(6),status='cancelled',phase='done',finished_at=NOW(6) WHERE id=%s AND is_deleted=0",
                     (jid,))
-        media_queue.cancel_queued(cur,job)
         if job['kind']=='reference_analyze':
             original_reference=(db.decode(job['payload']) or {}).get('ref_id')
             if original_reference:
@@ -132,10 +148,14 @@ def artifact_names(names):
         raise ValueError("交付清单须为不重复的文件名")
 
 
-def submit(cid, lease, turn, kind, selected, args, *, analysis_operation=None):
+def submit(cid, lease, turn, kind, selected, args, *, analysis_operation=None, direct=None):
     if not isinstance(args, dict) or any(not isinstance(key,str) or key.startswith('_') for key in args):
         raise ValueError('媒体参数不能覆盖宿主协议字段')
     args = dict(args)
+    if direct is not None:
+        from .direct_admission import Sale
+        if type(direct) is not Sale or kind != 'run_generation':
+            raise ValueError('直连报价只允许用于对应生成任务')
     if analysis_operation is not None and kind != 'reference_analyze':
         raise ValueError('解析操作不能提交到其他媒体类别')
     if kind == 'reference_analyze':
@@ -173,11 +193,13 @@ def submit(cid, lease, turn, kind, selected, args, *, analysis_operation=None):
         raise ValueError("请指定一个视频素材 ID、工作区路径或镜头")
     if kind=='reference_analyze' and analysis_operation['action']=='create' and not args.get('user_confirmed'):
         raise ValueError('只有用户在后续消息或参考选择卡片中明确确认后才能解析参考视频')
-    key = db.fingerprint([turn, kind, selected, args])
+    key = direct.key(cid, selected, args) if direct else db.fingerprint([turn, kind, selected, args])
     if analysis_operation and analysis_operation['action'] != 'create':
         key = db.fingerprint([turn, kind, selected, args, analysis_operation])
     with db.tx() as cur:
         row = turns.assert_running(cur, cid, turn, lease)
+        if direct and row['owner_id'] != direct.batch.owner_id:
+            raise ValueError('生成报价不属于当前用户')
         cur.execute("SELECT id,status,JSON_UNQUOTE(JSON_EXTRACT(payload,'$._analysis.task_id')) AS analysis_task_id,"
                     "JSON_EXTRACT(payload,'$._analysis.revision') AS analysis_revision "
                     "FROM media_jobs WHERE conversation_id=%s AND dedupe_key=%s AND is_deleted=0", (cid, key))
@@ -255,6 +277,11 @@ def submit(cid, lease, turn, kind, selected, args, *, analysis_operation=None):
             if not approval or approval['status']!='approved':
                 raise ValueError('当前步骤需要用户确认最新方案和范围')
             scope=db.decode(approval['scope'])
+            if ('direct_batch' in scope) != (direct is not None):
+                raise ValueError('生成执行方式与已确认报价不一致，请重新确认')
+            if direct:
+                args['quote_digest'] = direct.batch.quote_digest
+                args['_direct_order'] = 'direct.' + approval['id']
             from .generation_scope import require_current
             require_current(cur,cid,selected,scope)
             if kind=='run_generation':
@@ -300,6 +327,8 @@ def submit(cid, lease, turn, kind, selected, args, *, analysis_operation=None):
         if kind in {'image_search', 'reference_discover'}:
             from .interactions import bind_refresh_job
             bind_refresh_job(cur, cid, turn, jid)
+        if direct:
+            direct.freeze(cur, row, approval['id'], scope, jid)
         db.wake_media_after_commit(cur,jid)
         metadata=workflow.timing(cur,"media_jobs",jid)
         obs.event("job.enqueued",conversation_id=cid,turn_id=turn,job_id=jid,kind=kind,queued_at=metadata.get("queued_at"),**context)
@@ -341,11 +370,11 @@ def claim(role=None, *, admission=None):
                 cur.execute("SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE SKIP LOCKED",
                             (job['conversation_id'],))
                 if not cur.fetchone():return None
+                _close_queue(cur, job, "expired")
                 failure=Failure('queue_wait_timeout','任务排队超时，尚未开始处理','admission','需要时重新提交',True)
                 result = {"message": failure.message,"error":failure.public(job['id'])}
                 cur.execute("UPDATE media_jobs SET status='failed',phase='done',finished_at=NOW(6),result=%s WHERE id=%s AND is_deleted=0",
                             (db.encode(result), job["id"]))
-                media_queue.cancel_queued(cur,job)
                 publish(cur, job, "failed", result, [])
                 from .materials import release
                 release(cur,'media',job['id'])

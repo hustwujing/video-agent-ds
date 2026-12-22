@@ -13,6 +13,7 @@ from pymysql.err import IntegrityError
 
 from . import credit_ledger, db, media_errors, provider_capacity, provider_costs
 from .credit_settlement import DeliveryState, ProviderState
+from .direct_batch import approved_terms
 from .direct_media import Result
 from .errors import Failure, OperationError
 from .media_routes import AcceptedRequest, ApprovedQuote, MediaRoute
@@ -51,6 +52,7 @@ class Execution:
     target: str
     approved: ApprovedQuote
     input_digest: str
+    batch_digest: str | None = None
 
     def __post_init__(self):
         if type(self.approved) is not ApprovedQuote or self.approved.quote.scope_digest != self.input_digest:
@@ -59,6 +61,8 @@ class Execution:
         _check(_KEY, self.order_key, self.target)
         _check(_ID, self.target)
         _check(_DIGEST, self.input_digest)
+        if self.batch_digest is not None:
+            _check(_DIGEST, self.batch_digest)
 
     @property
     def route(self):
@@ -72,6 +76,8 @@ class Execution:
     def binding(self):
         data = asdict(self)
         del data['lease']
+        if self.batch_digest is None:
+            del data['batch_digest']  # Preserve existing single-target bindings.
         return data
 
 
@@ -122,7 +128,8 @@ def _job(cur, e, *, observation=False):
             raise _conflict()
     # A stale worker may append facts to a retained original request only.
     cur.execute("""SELECT id,owner_id,conversation_id,generation_domain,kind,status,lease,lease_until,
-                          is_deleted,run_id,cancel_requested,JSON_UNQUOTE(payload->'$.approval_id') AS approval_id
+                          is_deleted,run_id,cancel_requested,JSON_UNQUOTE(payload->'$.approval_id') AS approval_id,
+                          JSON_UNQUOTE(payload->'$.quote_digest') AS quote_digest
                    FROM media_jobs WHERE id=%s FOR UPDATE""", (e.job_id,))
     job = cur.fetchone()
     if not job or (job['id'], job['owner_id'], job['conversation_id'], job['generation_domain'],
@@ -155,24 +162,32 @@ def _approval(cur, e, job):
             e.approved.approval_id, e.conversation_id, job['run_id'], e.job_id):
         raise _conflict()
     scope = db.decode(row['scope'])
-    targets = scope.get('shot_ids') if type(scope) is dict else None
-    if (type(targets) is not list or not 1 <= len(targets) <= credit_ledger.MAX_ITEMS
-            or e.target not in targets or scope.get('domain') != e.route.adapter.role
+    if type(scope) is not dict:
+        raise _conflict()
+    if e.batch_digest is not None:
+        terms = approved_terms(scope, e, job['run_id'])
+        if terms is None or job['quote_digest'] != e.batch_digest:
+            raise _conflict()
+        return terms
+    if ('direct_batch' in scope or scope.get('shot_ids') != [e.target]
+            or job['quote_digest'] not in (None, e.approved.quote.quote_digest)
+            or scope.get('domain') != e.route.adapter.role
             or scope.get('quote_digest') != e.approved.quote.quote_digest):
         raise _conflict()
+    return None
 
 
-def _hold(cur, e):
+def _hold(cur, e, terms):
     # Same order as credit_ledger.resolve. Keep account serialization even
     # when this operation is only checking permission to create a request.
     cur.execute('SELECT id FROM credit_accounts WHERE owner_id=%s AND is_deleted=0 FOR UPDATE', (e.owner_id,))
     if not cur.fetchone():
         raise _conflict()
-    cur.execute("""SELECT approval_id,job_id,quote_digest FROM credit_orders
+    cur.execute("""SELECT approval_id,job_id,quote_digest,total_units FROM credit_orders
                    WHERE owner_id=%s AND order_key=%s AND is_deleted=0 FOR UPDATE""", (e.owner_id, e.order_key))
     order = cur.fetchone()
     if not order or (order['approval_id'], order['job_id'], order['quote_digest']) != (
-            e.approved.approval_id, e.job_id, e.approved.quote.quote_digest):
+            e.approved.approval_id, e.job_id, e.batch_digest or e.approved.quote.quote_digest):
         raise _conflict()
     cur.execute("""SELECT id,media,state,deadline_us,amount_units,quantity,reference_images,
                           unit_weight,reference_weight,minimum FROM credit_order_items
@@ -180,6 +195,8 @@ def _hold(cur, e):
                 (e.owner_id, e.order_key, e.target))
     item = cur.fetchone()
     if not item or item['media'] != e.route.adapter.role:
+        raise _conflict()
+    if terms and (order['total_units'] != terms.total or not terms.matches(item)):
         raise _conflict()
     return item
 
@@ -233,11 +250,11 @@ def intent(cur, execution, *, authorize, recovery_only=False, check_terms=None):
     """authorize must revalidate the current plan and return its exact approved route."""
     e = execution
     job = _job(cur, e)
-    _approval(cur, e, job)
+    terms = _approval(cur, e, job)
     existing = _original(cur, e)
     if existing:
         row, link = existing
-        item = _hold(cur, e)
+        item = _hold(cur, e, terms)
         if item['id'] != link['credit_item_id']:
             raise _conflict()
         if check_terms:
@@ -271,7 +288,7 @@ def intent(cur, execution, *, authorize, recovery_only=False, check_terms=None):
     route = authorize(cur, e)
     if type(route) is not MediaRoute or route != e.route:
         raise _conflict()
-    item = _hold(cur, e)
+    item = _hold(cur, e, terms)
     if check_terms:
         check_terms(job['run_id'], item.copy())
     if item['state'] != 'frozen' or _clock(cur, job) >= item['deadline_us']:
@@ -461,9 +478,9 @@ def settle(cur, execution, *, evidence, deliver=None, undeliverable=False):
     if type(undeliverable) is not bool or (deliver is not None and (type(deliver) is not Delivery or undeliverable)):
         raise ValueError('invalid delivery facts')
     job = _job(cur, e)
-    _approval(cur, e, job)
+    terms = _approval(cur, e, job)
     original = _original(cur, e)
-    item = _hold(cur, e)
+    item = _hold(cur, e, terms)
     if original and original[1]['credit_item_id'] != item['id']:
         raise _conflict()
     provider = _PROVIDER[original[0]['state']] if original else ProviderState.NOT_SENT

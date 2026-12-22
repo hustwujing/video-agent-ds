@@ -96,7 +96,7 @@ class ApprovalEvents(unittest.TestCase):
 
     def test_scope_replacement_is_constant_sql_and_consumed_stays_intact(self):
         cid=self.conversation();ids=[db.ident() for _ in range(64)];consumed=db.ident()
-        prepared={'run_id':'scope','plan_version':1,'targets':{},'creative_hash':'1'*64}
+        prepared={'run_id':'scope','plan_version':1,'targets':{},'design_reviews':{},'creative_hash':'1'*64}
         with db.tx() as cur:
             cur.executemany("INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope,status) "
                             "VALUES(%s,%s,'scope','design',%s,'fixture','{}','approved')",[(i,cid,i) for i in ids])
@@ -106,7 +106,8 @@ class ApprovalEvents(unittest.TestCase):
             with db.tx() as cur:
                 cur.execute('SELECT id FROM conversations WHERE id=%s FOR UPDATE',(cid,))
                 generation_scope.sync(cur,cid,prepared,invalidate_all=True)
-        self.assertEqual(len(statements),7,'parent fence + sync3 + batched events3')
+        self.assertEqual(sum('FROM design_review_states' in str(sql) for sql,_,_ in statements),1)
+        self.assertEqual(len(statements),8,'parent fence + design review + sync3 + batched events3')
         with db.tx() as cur:
             cur.execute('SELECT id,status FROM approvals WHERE conversation_id=%s ORDER BY id LIMIT 66',(cid,))
             actual={row['id']:row['status'] for row in cur.fetchall()}

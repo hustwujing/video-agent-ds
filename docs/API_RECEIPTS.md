@@ -35,7 +35,7 @@
 | api | GET | `/api/conversations/{cid}/activity` | 200 | studio.deferLiveRefresh | 运行及排队布尔值和游标，202 refreshing 使用有限退避 |
 | api | GET | `/api/conversations/{cid}/history` | 200 | studio.syncLiveHistory | events 数组，按游标接续 |
 | api | GET | `/api/conversations/{cid}/events` | 200 | studio.EventSource | 事件流，按序列恢复并区分刷新竞争和真实失败 |
-| api | POST | `/api/conversations/{cid}/approvals/{approval_id}/{decision}` | 200 | backend.respondUi | 返回提交的 approved 或 declined |
+| api | POST | `/api/conversations/{cid}/approvals/{approval_id}/{decision}` | 200 | backend.respondUi | 返回提交的 approved 或 declined，已消费后重放批准返回原决定，不重复排队。直连报价过期或方案变化返回 409 |
 | api | POST | `/api/conversations/{cid}/assets` | 201 | backend.uploadFile | 资产 ID，原始上传不重放 |
 | api | POST | `/api/conversations/{cid}/assets/uploads` | 201 | backend.uploadFile | 票据 ID、地址和条件写入头 |
 | api | POST | `/api/conversations/{cid}/assets/uploads/{aid}/complete` | 200 | backend.uploadFile | 完成回执必须匹配原票据 ID |

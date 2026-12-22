@@ -1,6 +1,8 @@
 # 图片、视频直连与积分结算发布记录
 
-2026-12-22。基线 `cf4bc78`。五条路线仅用于受控探测，均为 **needs_review**。[选模方案](../MEDIA_SELECTION.md)已将现网模型的只读查询接入 API 与导演。[直连适配器](direct-adapters.md)、[候选能力](media-capabilities.md)和[积分账本](../CREDIT_LEDGER.md)保持独立，未接入生产生成。线上生成仍使用原协议，未新增可选项，不写用户账本。不得据此移除旧任务的恢复凭证。
+本次停机安装[积分与执行六表](credit-migration.md)，运行[发放工具](credit-grants.md)需要明确的批准清单。[批次](direct-batch.md)与[审批入队](direct-admission.md)已接入共享事务。未开启直连下单、自动发放或真实扣费。切换时停机替换执行器，不以 CLI 作直连故障回退。
+
+历史基线 `cf4bc78`。五条路线仅用于受控探测，均为 **needs_review**。[选模方案](../MEDIA_SELECTION.md)已将现网模型的只读查询接入 API 与导演。[直连适配器](direct-adapters.md)、[候选能力](media-capabilities.md)和[积分账本](../CREDIT_LEDGER.md)保持独立，未接入生产生成。线上生成仍使用原协议，未新增可选项，不写用户账本。不得据此移除旧任务的恢复凭证。
 
 本轮已在隔离库连通[单项 Worker](direct-worker.md)、[原请求及待核账投影](direct-execution.md)、[供应商和模型对账能力](reconciliation.md)及[明细承担方](../CREDIT_LEDGER.md#查一笔订单谁承担)。三条视频协议支持原任务号查询。无回执时按追踪号反查和按单查实际账单均未通过真实网关验收，不得开启。下方历史发布说明仅适用于对应批次。
 

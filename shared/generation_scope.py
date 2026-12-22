@@ -210,6 +210,14 @@ def freeze(prepared, domain, phase, targets):
 
 def matches(prepared, frozen):
     if not isinstance(frozen,dict) or frozen.get('version')!=SCOPE_VERSION:return False
+    if 'direct_batch' in frozen:
+        if (frozen.get('direct_plan_version') != prepared.get('plan_version')
+                or frozen.get('domain') not in ('image','video')):
+            return False
+        # Only compare the plan here. The direct consumer separately verifies
+        # the sale, expiry and item-level quote against the original approval.
+        frozen = {k:v for k,v in frozen.items() if k not in (
+            'direct_batch','direct_plan_version','direct_expires_us','quote_digest')}
     try:return frozen==freeze(prepared,frozen['domain'],frozen['phase'],frozen['shot_ids'])
     except (ValueError,KeyError,TypeError):return False
 
@@ -262,6 +270,8 @@ def job_scope(cur, job):
     if not row or row['status']!='consumed' or row['consumed_job_id']!=job['id']:
         raise ValueError('付费授权未绑定本次原任务，禁止新提交')
     frozen=db.decode(row['scope'])
+    if 'direct_batch' in frozen or '_direct_order' in args:
+        raise ValueError('直连生成授权禁止用于旧生成链路')
     if frozen.get('version') != SCOPE_VERSION:
         raise ValueError('历史已消费授权仅作审计保留，不能恢复为 V6 执行授权')
     if frozen.get('domain')!=job['generation_domain'] or frozen.get('phase')!=args.get('phase'):

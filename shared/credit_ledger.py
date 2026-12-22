@@ -120,9 +120,16 @@ def _receipt(cur, owner, key, digest, *, replayed=True):
 
 def _post(cur, owner, account, key, digest, movements, *, actor, reason, evidence,
           order_key=None, target=None, original_key=None):
+    _append(cur, owner, account, (
+        (key, part, digest, kind, units, order_key, target, original_key, reason, actor, evidence)
+        for part, (kind, units) in enumerate(movements)))
+    return _receipt(cur, owner, key, digest, replayed=False)
+
+
+def _append(cur, owner, account, postings):
     available, frozen, version = account['available_units'], account['frozen_units'], account['version']
     rows = []
-    for part, (kind, units) in enumerate(movements):
+    for key, part, digest, kind, units, order_key, target, original_key, reason, actor, evidence in postings:
         _positive(units, MAX_CREDIT_UNITS)
         da, df = _DELTAS[kind]
         next_available, next_frozen = available + da * units, frozen + df * units
@@ -141,7 +148,8 @@ def _post(cur, owner, account, key, digest, movements, *, actor, reason, evidenc
         (owner_id,op_key,part,request_hash,kind,units,available_before,available_after,frozen_before,
          frozen_after,account_version,order_key,target,original_key,reason,actor,evidence)
         VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""", rows)
-    return _receipt(cur, owner, key, digest, replayed=False)
+    if cur.rowcount != len(rows):
+        raise LedgerError()
 
 
 def grant(cur, owner, key, *, units, actor, evidence):
@@ -385,3 +393,169 @@ def reconcile_expired(transaction, *, lock_original, record_release, budget_seco
         cursor = (row['deadline_us'], item_id)
     return dict(released=released, skipped=skipped, failures=failures,
                 complete=complete, next_cursor=None if complete else cursor)
+
+
+def _queued_manifest(cur, owner, order, job_id, approval, digest):
+    from . import db
+    from .direct_batch import approved_manifest
+    from .runtime_config import OPTIONS
+
+    maximum = OPTIONS['GENERATION_SCOPE_MAX_BYTES'][2]
+    cur.execute("""SELECT id,owner_id,conversation_id,run_id,generation_domain,payload,
+                          CAST(UNIX_TIMESTAMP(queue_deadline)*1000000 AS UNSIGNED) AS expires
+                   FROM media_jobs WHERE id=%s AND owner_id=%s AND kind='run_generation'
+                   AND status='queued' AND phase='queued' AND is_deleted=0 AND result IS NULL
+                   AND started_at IS NULL AND finished_at IS NULL AND lease IS NULL AND lease_until IS NULL
+                   AND JSON_STORAGE_SIZE(payload)<=%s FOR UPDATE""", (job_id, owner, maximum))
+    job = cur.fetchone()
+    if not job or (job['id'], job['owner_id']) != (job_id, owner):
+        raise LedgerError()
+    payload = db.decode(job['payload'])
+    if (type(payload) is not dict or payload.get('_direct_order') != order
+            or payload.get('approval_id') != approval or payload.get('quote_digest') != digest):
+        raise LedgerError()
+    cur.execute("""SELECT id,conversation_id,run_id,consumed_job_id,phase,scope FROM approvals
+                   WHERE id=%s AND status='consumed' AND is_deleted=0 AND JSON_STORAGE_SIZE(scope)<=%s
+                   FOR UPDATE""", (approval, maximum))
+    row = cur.fetchone()
+    if not row or (row['id'], row['conversation_id'], row['run_id'], row['consumed_job_id'], row['phase']) != (
+            approval, job['conversation_id'], job['run_id'], job_id, payload.get('phase')):
+        raise LedgerError()
+    manifest = approved_manifest(db.decode(row['scope']), owner, job['conversation_id'], job['run_id'],
+                                 job['generation_domain'], digest)
+    if not manifest or list(manifest) != payload.get('shot_ids'):
+        raise LedgerError()
+    # Include archived requests and orphan bindings. The locked job fences all new intents.
+    cur.execute('SELECT pk_id FROM provider_attempts WHERE job_id=%s LIMIT 1 FOR UPDATE', (job_id,))
+    if cur.fetchone():
+        raise LedgerError()
+    cur.execute('SELECT id FROM direct_execution_bindings WHERE job_id=%s LIMIT 1 FOR UPDATE', (job_id,))
+    if cur.fetchone():
+        raise LedgerError()
+    return job, manifest
+
+
+def _batch_entries(cur, owner, keys):
+    cur.execute(f"""SELECT {_RECEIPT},request_hash,actor,evidence,is_deleted,
+                           CAST(UNIX_TIMESTAMP(ctime)*1000000 AS UNSIGNED) AS stamp
+                    FROM credit_transactions FORCE INDEX(uk_credit_operation)
+                    WHERE owner_id=%s AND op_key IN %s LIMIT %s FOR UPDATE""", (owner, tuple(keys), len(keys) + 1))
+    entries = {}
+    for row in cur.fetchall():
+        if row['is_deleted'] or row['part'] or row['op_key'] in entries:
+            raise LedgerError()
+        entries[row['op_key']] = row
+    return entries
+
+
+def _original_freeze(cur, owner, order, job, approval, digest, manifest, account):
+    cur.execute("""SELECT approval_id,job_id,quote_digest,total_units,
+                          CAST(UNIX_TIMESTAMP(ctime)*1000000 AS UNSIGNED) AS stamp
+                   FROM credit_orders WHERE owner_id=%s AND order_key=%s AND is_deleted=0 FOR UPDATE""",
+                (owner, order))
+    parent = cur.fetchone()
+    total = sum(t.amount for t in manifest.values())
+    if not parent or (parent['approval_id'], parent['job_id'], parent['quote_digest'], parent['total_units']) != (
+            approval, job['id'], digest, total):
+        raise LedgerError()
+    cur.execute("""SELECT id,target,media,quantity,reference_images,unit_weight,reference_weight,minimum,
+                          amount_units,deadline_us,state,decision_key,decided_us,delivered_quantity,
+                          settled_units,released_units,refunded_units,is_deleted
+                   FROM credit_order_items FORCE INDEX(uk_credit_target)
+                   WHERE owner_id=%s AND order_key=%s ORDER BY target LIMIT %s FOR UPDATE""",
+                (owner, order, MAX_ITEMS + 1))
+    items = list(cur.fetchall())
+    if [i['target'] for i in items] != list(manifest):
+        raise LedgerError()
+    terms, starts = [], set()
+    for item in items:
+        original = manifest[item['target']]
+        if (item['is_deleted'] or item['media'] != job['generation_domain'] or not original.matches(item)
+                or item['delivered_quantity'] is not None or item['settled_units'] or item['refunded_units']):
+            raise LedgerError()
+        starts.add(item['deadline_us'] - original.ttl_seconds * 1_000_000)
+        weights = [format(item[k], '.6f') for k in ('unit_weight', 'reference_weight', 'minimum')]
+        terms.append((item['target'], item['media'], item['quantity'], item['reference_images'],
+                      *weights, item['amount_units'], original.ttl_seconds))
+    freeze = _batch_entries(cur, owner, [order]).get(order)
+    if (not freeze or freeze['request_hash'] != _digest('freeze', approval, job['id'], digest, terms)
+            or (freeze['kind'], freeze['order_key'], freeze['target'], freeze['original_key'], freeze['units'],
+                freeze['reason'], freeze['actor'], freeze['evidence']) != (
+                    'freeze', order, None, None, total, 'freeze', 'approval', approval)
+            or freeze['available_before'] - freeze['available_after'] != total
+            or freeze['frozen_after'] - freeze['frozen_before'] != total
+            or len(starts) != 1 or not parent['stamp'] <= starts.pop() <= freeze['stamp']):
+        raise LedgerError()
+    cur.execute("""SELECT available_after,frozen_after,account_version FROM credit_transactions
+                   FORCE INDEX(idx_credit_history) WHERE owner_id=%s AND is_deleted=0
+                   ORDER BY id DESC LIMIT 1 FOR UPDATE""", (owner,))
+    latest = cur.fetchone()
+    if (not latest or freeze['account_version'] > account['version']
+            or (latest['available_after'], latest['frozen_after'], latest['account_version']) != (
+                account['available_units'], account['frozen_units'], account['version'])):
+        raise LedgerError()
+    return items
+
+
+def _release_receipt(cur, owner, keys, items, order, job_id, digest, reason, *, replayed):
+    entries = _batch_entries(cur, owner, keys)
+    rows = []
+    for key, item in zip(keys, items, strict=True):
+        row = entries.get(key)
+        if (not row or (row['kind'], row['order_key'], row['target'], row['original_key'], row['units'],
+                        row['reason'], row['actor'], row['evidence'], row['request_hash']) != (
+                    'release', order, item['target'], None, item['amount_units'], reason,
+                    'queue', job_id, _digest('unstarted', key, digest, reason, item['amount_units']))
+                or row['available_after'] - row['available_before'] != item['amount_units']
+                or row['frozen_before'] - row['frozen_after'] != item['amount_units']
+                or rows and (row['available_before'], row['frozen_before'], row['account_version']) != (
+                    rows[-1]['available_after'], rows[-1]['frozen_after'], rows[-1]['account_version'] + 1)):
+            raise LedgerError()
+        for field in ('request_hash', 'actor', 'evidence', 'is_deleted', 'stamp'):
+            del row[field]
+        rows.append(row)
+    return Receipt(reason=reason, entries=tuple(rows), replayed=replayed)
+
+
+def release_unstarted(cur, owner, *, order_key, job_id, approval_id, quote_digest, reason):
+    """Release one untouched direct batch. Caller holds conversation, job and queue locks.
+
+    Only call before changing queued status. Roll back the entire business
+    transaction on any exception. A replay never permits another event.
+    """
+    _write(cur, owner, order_key, job_id, approval_id)
+    if (type(quote_digest) is not str or not re.fullmatch('[0-9a-f]{64}', quote_digest)
+            or reason not in ('cancelled_before_send', 'expired', 'undeliverable')):
+        raise ValueError('invalid unstarted release')
+    job, manifest = _queued_manifest(cur, owner, order_key, job_id, approval_id, quote_digest)
+    account = _account(cur, owner, lock=True)
+    items = _original_freeze(cur, owner, order_key, job, approval_id, quote_digest, manifest, account)
+    keys = [_digest('queued-release-v1', owner, order_key, job_id, approval_id, item['target']) for item in items]
+    replayed = all(item['state'] == 'released' and item['decision_key'] == key and
+                   item['released_units'] == item['amount_units'] for key, item in zip(keys, items, strict=True))
+    if not replayed:
+        if any(i['state'] != 'frozen' or i['decision_key'] is not None or i['decided_us'] is not None
+               or i['released_units'] for i in items):
+            raise LedgerError()
+        now = _clock(cur)
+        if reason == 'expired' and not (job['expires'] is not None and job['expires'] <= now
+                                        or all(i['deadline_us'] <= now for i in items)):
+            raise LedgerError()
+        cases = ' '.join('WHEN %s THEN %s' for _ in items)
+        params = [v for key, item in zip(keys, items, strict=True) for v in (item['id'], key)]
+        cur.execute(f"""UPDATE credit_order_items FORCE INDEX(uk_credit_target)
+                        SET state='released',decision_key=CASE id {cases} END,decided_us=%s,released_units=amount_units
+                        WHERE owner_id=%s AND order_key=%s AND state='frozen' AND is_deleted=0""",
+                    (*params, now, owner, order_key))
+        if cur.rowcount != len(items):
+            raise LedgerError()
+        try:
+            _append(cur, owner, account, (
+                (key, 0, _digest('unstarted', key, quote_digest, reason, i['amount_units']), 'release',
+                 i['amount_units'], order_key, i['target'], None, reason, 'queue', job_id)
+                for key, i in zip(keys, items, strict=True)))
+        except IntegrityError as exc:
+            if exc.args[0] == 1062:
+                raise LedgerError() from exc
+            raise
+    return _release_receipt(cur, owner, keys, items, order_key, job_id, quote_digest, reason, replayed=replayed)

@@ -1,0 +1,169 @@
+"""Server-only direct approvals. No JSON path to opt in, no I/O outside caller SQL."""
+from dataclasses import dataclass
+
+from . import agent_settings, credit_ledger, db, generation_scope, materials, turns
+from .credit_pricing import format_credits
+from .direct_batch import Batch
+from .errors import Failure, OperationError
+from .media_routes import RouteChoice, RouteRegistry
+from .runtime_config import value
+
+
+def _changed():
+    return OperationError(Failure('generation_reconfirmation_required', '本次生成方案或报价已变化',
+                                  'authorization', '请重新核对生成范围和积分后再确认'))
+
+
+def require_open(cur, scope):
+    deadline = scope.get('direct_expires_us')
+    if type(deadline) is not int or credit_ledger._clock(cur) >= deadline:
+        raise OperationError(Failure('generation_quote_expired', '生成报价已过期',
+                                     'authorization', '请获取新的报价并重新确认'))
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class Sale:
+    """Construct anew from the trusted compiler, active access policy and current selection."""
+    batch: Batch
+    registry: RouteRegistry
+    choice: RouteChoice
+
+    def __post_init__(self):
+        if type(self.batch) is not Batch or type(self.registry) is not RouteRegistry or type(self.choice) is not RouteChoice:
+            raise ValueError('需要服务端生成报价和路线授权')
+
+    def key(self, cid, run_id, args):
+        batch = self.batch
+        if (cid != batch.conversation_id or run_id != batch.run_id
+                or set(args) != {'approval_id', 'shot_ids', 'phase'}
+                or args['shot_ids'] != list(batch.targets)):
+            raise _changed()
+        # Retries after a committed acceptance can come from another director
+        # turn. The original approval, not the current lease, owns the order.
+        return db.fingerprint(['direct-admission-v1', batch.owner_id, cid, run_id, args, batch.quote_digest])
+
+    def verify(self, cur, parent, frozen):
+        batch = self.batch
+        if (parent['owner_id'] != batch.owner_id or parent['id'] != batch.conversation_id
+                or self.registry.resolve(self.choice) != batch.route
+                or self.choice.selection_revision != batch.selection_revision
+                or frozen['domain'] != batch.domain or frozen['shot_ids'] != list(batch.targets)):
+            raise _changed()
+        selected = agent_settings.resolve(cur, parent, batch.domain)
+        if (selected != frozen.get('generation_settings') or selected['model'] != batch.route.model
+                or selected['selection_revision'] != batch.selection_revision):
+            raise _changed()
+        terms = credit_ledger._terms(batch.owner_id, batch.items)
+        if (tuple(row[0] for row in terms) != batch.targets or tuple(row[-2] for row in terms) != batch.amounts
+                or any(item.media != batch.domain for item in batch.items)
+                or any(q.route != batch.route or q.selection_revision != batch.selection_revision for q in batch.quotes)):
+            raise _changed()
+
+    def freeze(self, cur, parent, approval, scope, job_id):
+        batch = self.batch
+        self.verify(cur, parent, scope)
+        if (scope.get('direct_plan_version') != batch.revision
+                or any(scope.get(k) != v for k,v in batch.scope().items())):
+            raise _changed()
+        key = 'direct.' + approval
+        receipt = credit_ledger.freeze(cur, parent['owner_id'], key, approval_id=approval, job_id=job_id,
+                                       quote_digest=batch.quote_digest, items=batch.items)
+        if not receipt.posted:
+            raise credit_ledger.LedgerError()
+        # Recheck after blocking on the account. A stale sale must roll back
+        # even if the queue and the debit have both been written already.
+        require_open(cur, scope)
+        cur.execute('SELECT 1 FROM conversations WHERE id=%s AND lease=%s '
+                    'AND lease_until>NOW(6) AND is_deleted=0 FOR UPDATE', (parent['id'], parent['lease']))
+        if not cur.fetchone():
+            raise db.LeaseLost()
+        return key
+
+
+def _quote(batch, expires):
+    return dict(model=batch.route.model, provider=batch.route.provider, price_version=batch.route.price_version,
+                estimated_credits=format_credits(batch.units), expires_at=expires // 1000,
+                supports_cancel=batch.route.reconciliation.supports_cancel,
+                items=[dict(id=item.target, name=item.target, credits=format_credits(amount),
+                            hold_seconds=item.ttl_seconds)
+                       for item, amount in zip(batch.items, batch.amounts, strict=True)])
+
+
+def _reserve_approval(cur, cid):
+    """Retire stale offers under the conversation lock without fetching full scopes."""
+    limit = value('APPROVAL_ACTIVE_LIMIT')
+    cur.execute("""SELECT id, JSON_EXTRACT(scope,'$.direct_expires_us') AS expires
+                   FROM approvals FORCE INDEX(ix_approval_conv)
+                   WHERE conversation_id=%s AND is_deleted=0 AND status IN ('pending','approved')
+                   ORDER BY status,id LIMIT %s""", (cid, limit + 1))
+    active = cur.fetchall()
+    now = credit_ledger._clock(cur)
+    stale = [r['id'] for r in active if r['expires'] and r['expires'].isdigit() and int(r['expires']) <= now]
+    if len(active) > limit or len(active) - len(stale) >= limit:
+        raise ValueError('当前确认记录已达上限，请先处理已有确认')
+    if stale:
+        marks = ','.join(['%s'] * len(stale))
+        cur.execute(f"""UPDATE approvals SET status='invalidated' WHERE conversation_id=%s
+                        AND status IN ('pending','approved') AND is_deleted=0 AND id IN ({marks})""", (cid,*stale))
+        if cur.rowcount != len(stale):
+            raise _changed()
+        materials.release_approvals(cur, cid, stale)
+        db.approval_invalidated_events(cur, cid, stale)
+
+
+def request(cid, lease, turn, phase, sale, *, valid_seconds):
+    """Create a bounded pending approval and its public quote in one transaction."""
+    if type(sale) is not Sale or type(valid_seconds) is not int or not 0 < valid_seconds < 2**31:
+        raise ValueError('生成报价或有效期不正确')
+    batch = sale.batch
+    with db.tx() as cur:
+        parent = turns.assert_running(cur, cid, turn, lease)
+        if parent['owner_id'] != batch.owner_id or cid != batch.conversation_id:
+            raise _changed()
+        current = generation_scope.read(cur, cid, batch.run_id)
+        if current['plan_version'] != batch.revision:
+            raise _changed()
+        frozen = generation_scope.freeze(current, batch.domain, phase, list(batch.targets))
+        sale.verify(cur, parent, frozen)
+        if batch.domain == 'video':
+            from .script_confirmation import require_confirmed
+            from .design_reviews import require_reviewed
+            require_confirmed(cur, cid, batch.run_id)
+            require_reviewed(cur, cid, batch.run_id)
+        scope = dict(frozen, **batch.scope(), direct_plan_version=batch.revision)
+        key = db.fingerprint(['direct-offer-v1', turn, scope, valid_seconds])
+        cur.execute("""SELECT id,status,scope FROM approvals
+                       WHERE conversation_id=%s AND dedupe_key=%s AND is_deleted=0""", (cid, key))
+        prior = cur.fetchone()
+        if prior:
+            original = db.decode(prior['scope'])
+            if prior['status'] in ('pending','approved'):
+                require_open(cur, original)
+            expires = original.pop('direct_expires_us', None)
+            if original != scope or type(expires) is not int:
+                raise _changed()
+            return dict(approval_id=prior['id'], status=prior['status'], quote=_quote(batch, expires))
+        _reserve_approval(cur, cid)
+        expires = credit_ledger._clock(cur) + valid_seconds * 1_000_000
+        payload = db.encode(dict(scope, direct_expires_us=expires))
+        if len(payload.encode()) > value('GENERATION_SCOPE_MAX_BYTES'):
+            raise ValueError('确认范围过大，请减少本次生成数量')
+        approval = db.ident()
+        quote = _quote(batch, expires)
+        summary = (f"确认后将冻结 {quote['estimated_credits']} 积分，按实际交付逐项结算。"
+                   "提交后无法取消的项目仍会继续生成，未交付的项目解冻积分。")
+        cur.execute("""INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope)
+                       VALUES (%s,%s,%s,%s,%s,%s,%s)""", (approval,cid,batch.run_id,phase,key,summary,payload))
+        materials.inherit(cur,'turn',turn,'approval',approval,cid)
+        db.event(cur, cid, 'approval.required', dict(id=approval, phase=phase, run_id=batch.run_id,
+                                                    summary=summary, quote=quote), turn)
+        return dict(approval_id=approval, status='pending', quote=quote)
+
+
+def enqueue(cid, lease, turn, approval_id, phase, sale):
+    """After the owner's approval, reuse the exact director and media admission path."""
+    from . import media
+    if type(sale) is not Sale:
+        raise _changed()
+    args = dict(approval_id=approval_id, phase=phase, shot_ids=list(sale.batch.targets))
+    return media.submit(cid, lease, turn, 'run_generation', sale.batch.run_id, args, direct=sale)

@@ -678,14 +678,22 @@ def decide(cid: str, approval_id: str, decision: str, uid: str = Depends(owner))
         row = cur.fetchone()
         if not row:
             raise HTTPException(404, "确认单不存在")
-        if row["status"] == decision:
+        if row["status"] == decision or (decision == 'approved' and row['status'] == 'consumed'):
             return {"status": decision}
         if row["status"] != "pending":
             raise HTTPException(409, "确认单已处理")
         if decision=='approved':
             from shared.generation_scope import require_current
+            scope = db.decode(row['scope'])
+            if isinstance(scope, dict) and 'direct_batch' in scope:
+                from shared.direct_admission import require_open
+                from shared.errors import OperationError
+                try:
+                    require_open(cur, scope)
+                except OperationError as exc:
+                    raise HTTPException(409, '报价已过期，请重新获取报价并确认') from exc
             try:
-                require_current(cur,cid,row['run_id'],db.decode(row['scope']))
+                require_current(cur,cid,row['run_id'],scope)
             except ValueError:
                 raise HTTPException(409, '方案已变化，请确认最新生成范围') from None
         cur.execute("UPDATE approvals SET status=%s WHERE id=%s AND is_deleted=0", (decision, approval_id))

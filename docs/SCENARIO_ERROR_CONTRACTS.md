@@ -57,3 +57,7 @@
 - test_generation_recovery、test_sandbox_recovery、test_media_restart_proof 分别检查原产物、沙箱准备和重启证据。进程身份模拟与上述真实写入进程测试分别记账，不触发付费重发。
 
 多卡逆序回复与重复末卡由 check_v4_interactions 覆盖 SQL 投影、活动历史和唯一接续。check_director_inbox_flow 在原生会话未结束时提交第二卡操作并核对独立工具输入。check_v4_interactions_client.cjs 覆盖刷新后逐卡草稿与重复事件，独立验证旧请求核对失败时保留原身份。
+
+## 直连审批与排队
+
+[隔离准入用例](../tests/check_direct_admission.py)覆盖跨用户、重复确认、过期报价、改价、余额不足、队列满、提交失联和未启动取消。拒绝路径须验证无冻结、无新增任务及接续副作用。已受理重放查原任务。queue_wait_timeout 只在排队清理和整批释放一起提交后生效。

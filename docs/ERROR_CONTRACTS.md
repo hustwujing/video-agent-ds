@@ -216,3 +216,7 @@ provider_cost_conflict 表示原请求、账户、凭证、金额或可冲正余
 已受理且无法取消时用 cannot_cancel 告知将继续处理，成功交付才核销。用户承担方和原决定均取自同一已提交明细。内部按授权 scope 查询脱敏原始错误，首因与最新诊断留档，禁止在用户视图、账单说明和日志输出签名 URL、原图、凭证或提示词。
 
 提交断连或超时的 transport_issue 仅保留在私有诊断和授权 Agent 诊断，原始排查号随持久化回执恢复。没有回执时用户只收到 provider_submission_unknown。已受理后查单超时仍为 provider_task_pending。旧进程未留下诊断时不得合成供应商错误。无法核对的账单保留待核，不展示猜测的扣费金额。
+
+## 直连报价及冻结
+
+确认过期返回 409，引导重新报价。消费时 generation_quote_expired、generation_reconfirmation_required 要求获取最新方案与报价并重新确认。credit_account_missing 提示核实发放，credit_insufficient 提示核实余额或缩小范围。credit_conflict 严禁自行重扣或补退，内部按审批、任务和账务版本核对。用户只显示安全消息与处理建议。
