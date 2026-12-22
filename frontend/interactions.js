@@ -1,11 +1,16 @@
 /* Durable selection cards. Server revisions and receipts remain authoritative. */
+function interactionStorageKey(tab, card) {
+  const base = 'xiaobai:interaction:' + tab.id;
+  const slot = Array.isArray(card.member_ids) ? card.member_ids.indexOf(card.id) : -1;
+  return slot >= 0 && slot < 4 ? base + ':slot:' + slot : base;
+}
 function interactionDraft(tab, card) {
   tab.interactionDrafts ||= new Map();
   let draft = tab.interactionDrafts.get(card.id);
   if (!draft) {
     let saved;
     try {
-      const raw = localStorage.getItem('xiaobai:interaction:' + tab.id);
+      const raw = localStorage.getItem(interactionStorageKey(tab, card));
       if (raw && raw.length <= 131072) saved = JSON.parse(raw);
     } catch { /* Keep the visible draft; submission requires a successful save. */ }
     draft = saved?.id === card.id ? saved : {id: card.id, revision: card.revision, text: '', assets: [],
@@ -33,7 +38,10 @@ function saveInteractionDraft(tab, draft) {
     selected: draft.selected, scriptEdits: draft.scriptEdits, editingScript: !!draft.editingScript, pending: draft.pending || null};
   const serialized = JSON.stringify(saved);
   if (serialized.length > 131072) throw new Error('选择内容过长，请精简后再提交');
-  localStorage.setItem('xiaobai:interaction:' + tab.id, serialized);
+  const card = tab.interactions.get(draft.id);
+  if (!card || card.status !== 'pending' || (!draft.pending && card.revision !== draft.revision))
+    throw new Error('卡片状态已变化，请重新核对');
+  localStorage.setItem(interactionStorageKey(tab, card), serialized);
 }
 
 function applyInteractionSnapshot(tab, card, sequence = 0) {
@@ -308,7 +316,9 @@ function renderInteractionCard(tab, card, readOnly = false) {
     ${uploadRows(draft, card.id)}
     ${draft.assets.length && !draft.uploadQueue?.length ? '<div class="upload-ready" role="status">已上传，提交修改要求后生效</div>' : ''}
     ${B('interactionCustom', draft.uploading ? '正在上传…' : '提交修改要求', 'chip', card.id, '', disabled ? 'disabled' : '')}</div>` : '';
-  return `<article class="gate-card interaction-card" data-interaction-id="${esc(card.id)}"><div class="card-head"><span class="eyebrow">${esc(statuses[card.status] || '选择记录')}</span><h2>${esc(card.title)}</h2></div>
+  const position = Array.isArray(card.member_ids) ? card.member_ids.indexOf(card.id) : -1;
+  const groupLabel = position >= 0 ? '问题 ' + (position + 1) + ' / ' + card.member_ids.length + ' · ' : '';
+  return `<article class="gate-card interaction-card" data-interaction-id="${esc(card.id)}"><div class="card-head"><span class="eyebrow">${groupLabel}${esc(statuses[card.status] || '选择记录')}</span><h2>${esc(card.title)}</h2></div>
     ${card.description ? '<p>' + esc(card.description) + '</p>' : ''}${card.script_pages ? renderWriterPages(tab,card) : renderInteractionScript(card.script_doc)+renderWriterScript(card)}
     ${pending && card.script_doc && (!card.script_pages || writerView.script_artifact) ? draft.editingScript ? renderInteractionScriptEditor(writerView, draft, disabled) :
       B('interactionEditScript', '修改剧本', 'chip', card.id, '', disabled ? 'disabled' : '') : ''}
@@ -349,7 +359,11 @@ async function sendInteraction(tab, card, action, selected = []) {
     // a failed server request and must never create another request identity.
     draft.pending = null; draft.accepted = true;
     applyInteractionSnapshot(tab, {...(tab.interactions?.get(card.id) || card), ...result});
-    try { localStorage.removeItem('xiaobai:interaction:' + tab.id); }
+    try {
+      const key = interactionStorageKey(tab, card);
+      const saved = JSON.parse(localStorage.getItem(key) || 'null');
+      if (saved?.id === card.id && saved.revision === draft.revision) localStorage.removeItem(key);
+    }
     catch { draft.error = '选择已受理，但本地草稿清理失败；无需重复提交'; }
     void syncLiveHistory(tab).catch(() => {});
     // BackendAdapter.json schedules the one shared observer wake after POST.

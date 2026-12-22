@@ -260,6 +260,24 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
       assert.deepEqual(requests.at(-1).selected_ids,['lead']);
     }
     assert.deepEqual(errors,[]);
+    const questions = ['7'.repeat(32),'8'.repeat(32)].map((id,i,member_ids)=>({
+      ...card,id,member_ids,question_group:'9'.repeat(32),title:'并行问题'+i,
+      media_modality:'text',options:[{id:'one',label:'选项'}]}));
+    const showQuestions = cards => cards.forEach((item,i) =>
+      applyStudioEvent(activeTab(),{seq:3000+i,kind:'interaction.required',payload:item}));
+    await page.evaluate(showQuestions,questions);
+    for (const [i,item] of questions.entries()) {
+      await page.locator('[data-interaction-text="'+item.id+'"]').fill('草稿'+i);
+    }
+    await page.reload(); await page.waitForFunction(()=>activeTab()?.lastSyncedAt);
+    await page.evaluate(showQuestions,questions);
+    await page.evaluate(showQuestions,questions);
+    for (const [i,item] of questions.entries()) {
+      const node = page.locator('[data-interaction-id="'+item.id+'"]');
+      assert.equal(await node.count(),1);
+      assert((await node.innerText()).includes('问题 '+(i+1)+' / 2'));
+      assert.equal(await node.locator('[data-interaction-text]').inputValue(),'草稿'+i);
+    }
     console.log('PASS: media/focus preserved, unknown requests replayed, structural writer edits persist across reload, bounded pages preserve edits and original receipt at 320px, no page prefetch, local pages excluded from history, design-review skip differs from decline');
   } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});
