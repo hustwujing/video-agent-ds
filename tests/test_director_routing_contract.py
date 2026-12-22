@@ -84,6 +84,7 @@ class DirectorRouting(unittest.TestCase):
         self.assertEqual('deliver_original' in tools.BY_NAME, tools.template_original.enabled())
         self.assertEqual('original_blueprint_id' in tools.BY_NAME['ask_user']['properties'], tools.template_original.enabled())
         self.assertIn('沿用 refresh_spec 的 gate_type、media_modality、selection_mode，换批时省略 run_id，由服务端继承', loaded)
+        self.assertIn('固定模板省略 script_shots', loaded)
         self.assertLess(len(guide.encode()), 12 * 1024)
         blob = json.dumps(registered, ensure_ascii=False, separators=(',', ':'))
         self.assertLessEqual(len(blob.encode()), 24 * 1024)
