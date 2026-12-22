@@ -277,6 +277,50 @@ class WorkflowContracts(unittest.TestCase):
         self.assertGreater(report['observed_errors'], 0)
         self.assertIsNone(claim['tool_routing']['checks']['no_duplicate_side_effects']['passed'])
 
+    def test_unscoped_http_error_keeps_review_without_masking_process_failure(self):
+        from scripts import real_machine_acceptance as audit
+        from run_real_v6_workflows import workflow_verdict
+        from v6_workflow_acceptance import POLICY
+
+        self.events['api'].append({'event': 'http.server.end', 'status': 401, 'request_id': 'other'})
+        review, claim = self.finish()
+        self.assertEqual(review['status'], 'needs_review')
+        business = dict(self.business, passed=False)
+        receipt, code = workflow_verdict(business, review, claim)
+        self.assertEqual(code, audit.REVIEW_REQUIRED_EXIT)
+        self.assertNotIn('process_verdict', claim)
+        self.assertEqual(workflow_verdict(dict(business, business_passed=False), review, claim)[1], 1)
+        self.assertEqual(workflow_verdict(business, dict(review, status='failed'), claim)[1], 1)
+        self.assertEqual(workflow_verdict(dict(business, passed=True), dict(review, status='passed'), claim)[1], 0)
+
+        case = dict(selector=self.capture.selector, acceptance_policy=POLICY,
+                    suite_command='tests/run_real_v6_workflows.py')
+        collector = audit.ProcessCollector()
+        collector.add_source('process_output')
+        collector.finish_source('process_output')
+        collection = collector.report()
+        collection.update(process_exit_code=code, process_timed_out=False,
+                          case_scopes={case['selector']: claim['identities']})
+        for source in self.capture.collector.report()['sources']:
+            if source['source_id'].startswith('service_log_'):
+                collection['sources'].append(source)
+        collection['observations'] = list(self.capture.collector.observations)
+        def check(data, proof=receipt, single=True, definition=case):
+            return audit.evaluate_collected(definition, proof, data, single_selector=single)['status']
+        self.assertEqual(check(collection), 'needs_review')
+        self.assertEqual(check(collection, claim), 'failed')
+        self.assertEqual(check(collection, dict(receipt, business_passed=False)), 'failed')
+        self.assertEqual(check(dict(collection, process_exit_code=0)), 'needs_review')
+        self.assertEqual(check(collection, single=False), 'failed')
+        self.assertEqual(check(collection, definition=dict(case, suite_command='other.py')), 'failed')
+        for override in ({'process_exit_code': 1}, {'process_exit_code': -9}, {'process_timed_out': True},
+                         {'case_scopes': {}}, {'missing': ['log_gap']}, {'observations': []}):
+            self.assertEqual(check(dict(collection, **override)), 'failed', override)
+        owned = deepcopy(collection)
+        failure = next(o for o in owned['observations'] if o['signals'])
+        failure['identities']['conversation_id'] = CID
+        self.assertEqual(check(owned), 'failed')
+
     def test_wrong_tool_route_and_unscoped_error_are_reviewable(self):
         self.events['dsh'][4]['operation'] = 'run_sandbox_task'
         self.events['dsh'][5]['operation'] = 'run_sandbox_task'

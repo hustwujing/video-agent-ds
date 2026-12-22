@@ -17,6 +17,7 @@ import urllib.parse
 import urllib.request
 import uuid
 
+from scripts.real_machine_acceptance import REVIEW_REQUIRED_EXIT
 from live_generation_workflow import STAGES, PROMPTS as PAID_PROMPTS, execute as run_generation
 from live_analysis_workflow import FOLLOWUP, PROMPT as ANALYSIS_PROMPT, run_analysis
 from live_writer_workflow import WRITER_ACTIONS, PROMPT, run_writer
@@ -237,6 +238,15 @@ class Workflow:
         self.save()
 
 
+def workflow_verdict(report, review, claim):
+    receipt = runner_claim(claim)
+    if (report['business_passed'] is True and review['status'] == 'needs_review'
+            and 'unattributed_process_errors' in review['reasons']):
+        receipt.update(process_verdict='needs_review', business_passed=True)
+        return receipt, REVIEW_REQUIRED_EXIT
+    return receipt, 0 if report['passed'] else 1
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--case', choices=sorted(PROMPTS), required=True)
@@ -325,10 +335,11 @@ def main():
         review, claim = capture.finish(receipts, flow.report, snapshot_error=snapshot_error)
         flow.report.update(process=review, passed=bool(flow.report['business_passed'] and review['status'] == 'passed'))
         flow.save()
+        receipt, exit_code = workflow_verdict(flow.report, review, claim)
         print(json.dumps({'case': flow.report['case'], 'passed': flow.report['business_passed'],
-                          'acceptance': runner_claim(claim)}, ensure_ascii=False), flush=True)
-    if not flow.report['passed']:
-        raise SystemExit(1)
+                          'acceptance': receipt}, ensure_ascii=False), flush=True)
+    if exit_code:
+        raise SystemExit(exit_code)
 
 
 if __name__ == '__main__':

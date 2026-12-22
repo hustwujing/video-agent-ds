@@ -19,6 +19,7 @@ from scripts import corrupt_video_evidence, message_rejections, v4_live_denials
 
 HASH = re.compile(r'[0-9a-f]{64}')
 MAX_RECORD_BYTES = 128 * 1024
+REVIEW_REQUIRED_EXIT = 3
 REQUIRED_CHECKS = ('dedicated_tools_first', 'no_duplicate_side_effects', 'original_identity_preserved')
 
 
@@ -563,7 +564,6 @@ def evaluate_collected(case, evidence, collection, *, single_selector=False, for
     policy = policy if isinstance(policy, dict) else {}
     missing = list(collection.get('missing', []))
     issues = []
-    if collection.get('process_exit_code') not in (None, 0): issues.append('suite_process_exited_nonzero')
     if collection.get('process_timed_out'): missing.append('suite_process_deadline_exceeded')
     sources = {source['source_id']: source for source in collection['sources']}
     owned = _identities(evidence.get('identities', {})) if isinstance(evidence, dict) else {}
@@ -631,6 +631,24 @@ def evaluate_collected(case, evidence, collection, *, single_selector=False, for
             if not attributed_elsewhere and not (verified_foreign and verified_foreign.contains(item)):
                 unscoped_errors = True
     if unscoped_errors: missing.append('unattributed_process_errors')
+    # A review receipt cannot excuse process crashes or confer a pass. Require
+    # the runner's own observation of the unbound error and the same selector.
+    exit_code = collection.get('process_exit_code')
+    declared_review = isinstance(evidence, dict) and evidence.get('process_verdict') == 'needs_review'
+    if declared_review:
+        missing.append('suite_requested_review')
+    if exit_code not in (None, 0):
+        review_exit = (
+            exit_code == REVIEW_REQUIRED_EXIT and declared_review and single_selector
+            and case.get('suite_command') == 'tests/run_real_v6_workflows.py'
+            and evidence.get('business_passed') is True and unscoped_errors
+            and re.fullmatch(r'[0-9a-f]{32}', owned.get('conversation_id', ''))
+            and collection.get('case_scopes') == {case['selector']: owned}
+            and collection.get('process_timed_out') is False and not collection.get('missing')
+            and 'process_output' in sources and all(s['complete'] for s in sources.values())
+        )
+        if not review_exit:
+            issues.append('suite_process_exited_nonzero')
     if any(not source['complete'] for source in sources.values()): missing.append('captured_source_incomplete')
     claimed = copy.deepcopy(evidence) if isinstance(evidence, dict) else None
     if claimed:
