@@ -264,3 +264,7 @@ reference.pre_search 的阶段与命中数。发现错误保留现场，禁止�
 适用于所有同类网关实例。发布、回退和验收见[模型请求生命周期](MODEL_REQUEST_LIFECYCLE.md)。
 
 强杀恢复后核对服务 InvocationID、父子进程、原任务与供应商身份。监督脚本启动时按角色串行更新 PID 清单，仅回收本次启动同 PID 命名空间下已确认父子均退出的清单。历史无 scope 文件需核对来源并归档。作用于使用 service_runner.py 的服务下次启动，无数据库迁移。
+
+### 直连候选路线对账配置
+
+按[对账接入](providers/reconciliation.md)为每条版本化供应商和模型路线配置 MediaRoute.reconciliation。query_task、lookup_submission、lookup_charge 分别控制原任务查询、丢回执反查和原始账单读取，各自默认关闭。启用的能力必须有 evidence_id 和同版本的只读方法。所有同类实例使用相同路线快照。此配置属于服务端路线登记，不能由客户端、提示词或实例级环境覆盖。没有新增凭证、环境变量或服务。未接生产调度。

@@ -162,6 +162,7 @@ class MediaIncident:
     causes: tuple[Cause, ...]
     limit: Limit | None
     wait_seconds: int | None
+    transport_issue: str | None = None
 
     def __post_init__(self):
         if type(self.scope) is not Scope or not re.fullmatch('[0-9a-f]{32}', self.reference):
@@ -174,6 +175,10 @@ class MediaIncident:
             raise ValueError('invalid HTTP status')
         if self.wait_seconds is not None and (type(self.wait_seconds) is not int or not 1 <= self.wait_seconds <= 86400):
             raise ValueError('invalid retry advice')
+        if self.transport_issue is not None and (
+                self.transport_issue not in ('timeout', 'transport_failed')
+                or self.http_status is not None or self.outcome not in ('pending', 'unknown')):
+            raise ValueError('invalid transport evidence')
         if type(self.causes) is not tuple or len(self.causes) > 6 or any(type(c) is not Cause for c in self.causes):
             raise ValueError('invalid cause chain')
 
@@ -229,7 +234,8 @@ class MediaIncident:
                         public_error=self.public(), diagnostic=self.private_record())
 
 
-def capture(scope, *, phase, outcome, http_status, body, sensitive=(), limit=None, wait_seconds=None):
+def capture(scope, *, phase, outcome, http_status, body, sensitive=(), limit=None, wait_seconds=None,
+            transport_issue=None):
     """Called once per distinct error after original identity/terminal checks.
 
     Pass known prompt, private IDs and request secrets in sensitive. This does
@@ -238,7 +244,7 @@ def capture(scope, *, phase, outcome, http_status, body, sensitive=(), limit=Non
     if type(sensitive) is not tuple or len(sensitive) > 128 or any(type(s) is not str for s in sensitive):
         raise ValueError('invalid media redaction inputs')
     return MediaIncident(scope, uuid4().hex, phase, outcome, http_status,
-                         tuple(_causes(body, sensitive)), limit, wait_seconds)
+                         tuple(_causes(body, sensitive)), limit, wait_seconds, transport_issue)
 
 
 def restore(record, authorized_scope):
@@ -253,4 +259,5 @@ def restore(record, authorized_scope):
         raise ValueError('invalid media error chain')
     return MediaIncident(scope, record['reference'], record['phase'], record['outcome'],
                          record['http_status'], tuple(Cause(**c) for c in causes),
-                         Limit(**record['limit']) if record['limit'] is not None else None, record['wait_seconds'])
+                         Limit(**record['limit']) if record['limit'] is not None else None, record['wait_seconds'],
+                         record.get('transport_issue'))

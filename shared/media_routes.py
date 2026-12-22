@@ -5,7 +5,7 @@ and the approved quote from durable storage. Endpoint references must identify
 immutable server configuration. No URLs, secrets, prompts or provider I/O here.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields
 import re
 from types import MappingProxyType
@@ -55,6 +55,22 @@ class RouteRef:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class ReconciliationPolicy:
+    """Independent capabilities for this provider, model and immutable route."""
+    query_task: bool = False
+    lookup_submission: bool = False
+    lookup_charge: bool = False
+    evidence_id: str | None = None
+
+    def __post_init__(self):
+        flags = (self.query_task, self.lookup_submission, self.lookup_charge)
+        if any(type(flag) is not bool for flag in flags):
+            raise ValueError("对账能力必须明确启用或关闭")
+        if any(flags) or self.evidence_id is not None:
+            _identifier(self.evidence_id)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class MediaRoute:
     ref: RouteRef
     adapter: Adapter
@@ -67,12 +83,15 @@ class MediaRoute:
     upstream_id: str
     capability_version: str
     price_version: str
+    reconciliation: ReconciliationPolicy = ReconciliationPolicy()
 
     def __post_init__(self) -> None:
         if type(self.ref) is not RouteRef or type(self.adapter) is not Adapter:
             raise ValueError("生成路线缺少版本化标识或协议")
+        if type(self.reconciliation) is not ReconciliationPolicy:
+            raise ValueError("缺少合法的对账配置")
         for field in fields(self):
-            if field.name not in ("ref", "adapter"):
+            if field.name not in ("ref", "adapter", "reconciliation"):
                 _identifier(getattr(self, field.name))
         if self.upstream_kind not in ("model", "deployment"):
             raise ValueError("请明确上游使用模型编号还是私有部署编号")
@@ -162,17 +181,37 @@ class AcceptedRequest:
                 _identifier(ref)
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Reconciler:
+    """Registered read-only functions for one route, never a submission transport."""
+    route: MediaRoute
+    query_task: Callable | None = None
+    lookup_submission: Callable | None = None
+    lookup_charge: Callable | None = None
+
+    def __post_init__(self):
+        if type(self.route) is not MediaRoute:
+            raise ValueError("对账适配器需要原路线")
+        for name in ("query_task", "lookup_submission", "lookup_charge"):
+            handler = getattr(self, name)
+            if (handler is not None and not callable(handler)
+                    or getattr(self.route.reconciliation, name) != callable(handler)):
+                raise ValueError("路线对账配置与实际适配器不符")
+
+
 @dataclass(frozen=True, slots=True, init=False, eq=False)
 class RouteRegistry:
     _routes: Mapping[RouteRef, MediaRoute]
     _enabled: frozenset[RouteRef]
+    _reconcilers: Mapping[RouteRef, Reconciler]
 
     def __init__(self, *, adapters: tuple[Adapter, ...], routes: tuple[MediaRoute, ...],
-                 access: tuple[RouteAccess, ...] = (), limit: int):
+                 access: tuple[RouteAccess, ...] = (), limit: int,
+                 reconcilers: tuple[Reconciler, ...] = ()):
         """Build once per trusted snapshot. The service supplies its entry budget."""
         if type(limit) is not int or limit <= 0:
             raise ValueError("生成路线清单缺少有效上限")
-        for entries in (adapters, routes, access):
+        for entries in (adapters, routes, access, reconcilers):
             if type(entries) is not tuple or len(entries) > limit:
                 raise ValueError("生成路线清单格式无效或超过上限")
         if any(type(adapter) is not Adapter for adapter in adapters):
@@ -188,6 +227,17 @@ class RouteRegistry:
                 raise ValueError("生成路线版本重复登记")
             catalog[route.ref] = route
 
+        readers = {}
+        for reader in reconcilers:
+            if (type(reader) is not Reconciler or catalog.get(reader.route.ref) != reader.route
+                    or reader.route.ref in readers):
+                raise ValueError("对账适配器重复或与登记路线不符")
+            readers[reader.route.ref] = reader
+        for ref, route in catalog.items():
+            if ref not in readers:
+                readers[ref] = Reconciler(route=route)  # Fail if any capability lacks a handler.
+        object.__setattr__(self, "_reconcilers", MappingProxyType(readers))
+
         policies = {}
         for policy in access:
             if type(policy) is not RouteAccess or catalog.get(policy.route.ref) != policy.route:
@@ -199,6 +249,14 @@ class RouteRegistry:
                             if policy.verified and policy.deployed and policy.allowed)
         object.__setattr__(self, "_routes", MappingProxyType(catalog))
         object.__setattr__(self, "_enabled", enabled)
+
+    def reconciler(self, route: MediaRoute) -> Reconciler:
+        if type(route) is not MediaRoute or self._routes.get(route.ref) != route:
+            raise OperationError(Failure(
+                "generation_route_recovery_blocked", "原对账路线缺失或不一致", "reconciliation",
+                "请保留原任务并联系管理员核对原路线，不要重新提交", False, "unknown",
+            ))
+        return self._reconcilers[route.ref]
 
     def resolve(self, choice: RouteChoice) -> MediaRoute:
         """Resolve one role. A stale explicit choice never falls through."""

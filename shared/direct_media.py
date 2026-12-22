@@ -68,7 +68,8 @@ _ASYNC_PATHS = {
     "pixverse-v7": ("/video/text/generate", "/video/result/"),
 }
 _USAGE = ("input_tokens", "output_tokens", "total_tokens", "completion_tokens", "duration",
-          "input_images", "generated_images", "input_video_duration", "output_video_duration")
+          "input_images", "generated_images", "input_video_duration", "output_video_duration",
+          "video_count", "fps", "SR")
 
 
 def _json(path, fields):
@@ -172,7 +173,14 @@ def _usage(body):
     usage = body.get("usage")
     if type(usage) is not dict:
         return ()
-    return tuple((key, usage[key]) for key in _USAGE if type(usage.get(key)) is int and 0 <= usage[key] < 2**63)
+    # Keep totals and their components as evidence, never sum them as charges.
+    values = [(key.lower(), usage.get(key)) for key in _USAGE]
+    for side in ("input", "output"):
+        details = usage.get(side + "_tokens_details")
+        if type(details) is dict:
+            for part in ("image_tokens", "text_tokens", "cached_tokens"):
+                values.append((side + "_" + part, details.get(part)))
+    return tuple((key, value) for key, value in values if type(value) is int and 0 <= value < 2**63)
 
 
 def _task(name, source, *, query):
@@ -288,6 +296,7 @@ class DirectMediaAdapter:
             foreign = issue in ("task_identity_mismatch", "conflicting_identity", "model_mismatch")
             incident = capture(self.scope, phase=phase, outcome=outcome, body={} if foreign else body,
                                http_status=status,
+                               transport_issue=issue if issue in ("timeout", "transport_failed") else None,
                                sensitive=sensitive + (candidate or "",), wait_seconds=wait)
             state = "cancelled" if issue == "remote_cancelled" else outcome
             return finish(state, issue=issue, incident=incident, accepted=accepted,

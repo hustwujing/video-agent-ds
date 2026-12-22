@@ -36,7 +36,7 @@ def _attempt(cur, job, request):
 
 
 def _latest(cur, attempt):
-    cur.execute(f'SELECT {_FIELDS} FROM provider_cost_events WHERE attempt_id=%s '
+    cur.execute(f'SELECT {_FIELDS} FROM provider_cost_events FORCE INDEX(uk_cost_attempt) WHERE attempt_id=%s '
                 'ORDER BY revision DESC LIMIT 1 FOR UPDATE', (attempt,))
     row = cur.fetchone()
     if row and row['is_deleted']:
@@ -46,7 +46,13 @@ def _latest(cur, attempt):
 
 def inspect_cost(cur, job, request):
     """Current internal view under the original attempt lock."""
-    row = _latest(cur, _attempt(cur, job, request))
+    return summarize(_latest(cur, _attempt(cur, job, request)))
+
+
+def summarize(row):
+    """Use the latest posting from a single consistent snapshot."""
+    if row and row['is_deleted']:
+        raise _conflict()
     if row is None:
         return dict(state='unknown', revision=0, unit=None, net=None)
     charge = row['confirmed']

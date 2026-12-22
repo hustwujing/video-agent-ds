@@ -14,12 +14,13 @@ from uuid import uuid4
 
 from .http_deadline import connection_deadline
 from .media_routes import MediaRoute
-from .runtime_config import allocation
+from .runtime_config import allocation, value
 from .transfers import public_peer, remaining
 
 
 # Timed-out lookups retain their slot until libc returns. No waiting queue.
-_RESOLVERS = BoundedSemaphore(allocation("PROVIDER_INFLIGHT_LIMIT", "MEDIA_WORKER_COUNT"))
+_RESOLVERS = BoundedSemaphore(allocation("PROVIDER_INFLIGHT_LIMIT", "MEDIA_WORKER_COUNT")
+                              if value("MEDIA_WORKER_COUNT") else 0)
 
 
 def _address(host, deadline):
@@ -89,6 +90,7 @@ class HTTPS:
     root: str
     secret: str = field(repr=False)
     deadline: float
+    submission_trace: str | None = None
 
     def __post_init__(self):
         if type(self.route) is not MediaRoute or type(self.root) is not str or len(self.root) > 2048:
@@ -102,6 +104,10 @@ class HTTPS:
             raise ValueError("生成服务凭证无效")
         if type(self.deadline) not in (float, int) or not math.isfinite(self.deadline):
             raise ValueError("生成服务调用期限无效")
+        if self.submission_trace is not None and (
+                type(self.submission_trace) is not str or not re.fullmatch(
+                    r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", self.submission_trace)):
+            raise ValueError("生成提交追踪号须为规范的 UUID v4")
 
     def send(self, route: MediaRoute, request: Request) -> Response:
         if self.route != route:
@@ -111,14 +117,20 @@ class HTTPS:
                 or any(part in (".", "..") for part in request.path.split("/"))):
             raise ValueError("生成请求路径无效")
         headers = {"Accept": "application/json", "Accept-Encoding": "identity"}
+        # Correlation only. Never use this value as a task ID or as permission to retry.
+        trace = self.submission_trace if request.method == "POST" else None
         if route.adapter.protocol == "pixverse_video":
-            headers.update({"API-KEY": self.secret, "Ai-trace-id": str(uuid4())})
+            headers.update({"API-KEY": self.secret, "Ai-trace-id": trace or str(uuid4())})
         else:
             headers["Authorization"] = "Bearer " + self.secret
         if request.method == "POST":
             headers["Content-Type"] = request.content_type
             if route.adapter.protocol == "happywan_video":
                 headers["X-DashScope-Async"] = "enable"
+                if trace:
+                    headers["X-DashScope-Custom-Data"] = trace
+            elif route.adapter.protocol == "openai_image" and trace:
+                headers["X-Client-Request-Id"] = trace
 
         # One connection. No proxy inheritance, redirects, retry or media download.
         if monotonic() >= self.deadline:

@@ -201,3 +201,18 @@ runner.read_events 分流读取 activity（工具活动）、issue（脚本诊�
 ### 内部成本核查
 
 provider_cost_conflict 表示原请求、账户、凭证、金额或可冲正余额不一致。中止本次成本事务，保留原证据核对，不触发媒体重试，不修改用户余额、交付或供应商执行状态。对外仅展示已提交的用户业务事实。内部记录排查编号、原请求关联及受控错误，禁止直接发送账单正文和凭证。
+
+### 直连明细与交付
+
+| 内部分类 | 用户可见处理 |
+| --- | --- |
+| direct_input_denied、direct_input_invalid、direct_input_missing、direct_input_changed | 无法核验当前对话原素材，重新选择有权限的准确版本 |
+| direct_input_size、direct_input_format、direct_input_decode | 更换符合要求且可完整读取的素材 |
+| direct_input_busy、direct_input_read、direct_input_timeout、direct_capacity | 说明原任务等待或读取受阻，不提示重复生成 |
+| direct_identity_conflict、direct_hold_closed、direct_cancelled | 停止新发，核查原请求和积分记录。冻结截止不等于已经完成解冻 |
+| artifact_identity_unconfirmed、artifact_collection_failed | 分别说明身份待核查或已生成但尚未交付，保留原任务并核查回收 |
+| credit_order_missing | 只说明未找到当前用户的明细，不返回其他用户或供应商信息 |
+
+已受理且无法取消时用 cannot_cancel 告知将继续处理，成功交付才核销。用户承担方和原决定均取自同一已提交明细。内部按授权 scope 查询脱敏原始错误，首因与最新诊断留档，禁止在用户视图、账单说明和日志输出签名 URL、原图、凭证或提示词。
+
+提交断连或超时的 transport_issue 仅保留在私有诊断和授权 Agent 诊断，原始排查号随持久化回执恢复。没有回执时用户只收到 provider_submission_unknown。已受理后查单超时仍为 provider_task_pending。旧进程未留下诊断时不得合成供应商错误。无法核对的账单保留待核，不展示猜测的扣费金额。

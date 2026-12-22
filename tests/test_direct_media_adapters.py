@@ -9,6 +9,7 @@ from threading import BoundedSemaphore, Event
 from shared import direct_media_http
 import unittest
 from unittest.mock import MagicMock, Mock, patch
+from uuid import UUID
 
 from shared.direct_media import DirectMediaAdapter, MediaIntent
 from shared.direct_media_http import HTTPS, Response
@@ -262,9 +263,66 @@ class DirectAdapters(unittest.TestCase):
             headers = client.request.call_args.kwargs["headers"]
             self.assertEqual("X-DashScope-Async" in headers, name == "happywan")
             self.assertEqual("Ai-trace-id" in headers, name == "pixverse-v7")
+            self.assertNotIn("X-Client-Request-Id", headers)
+            self.assertNotIn("X-DashScope-Custom-Data", headers)
+            if name == "pixverse-v7":
+                self.assertEqual(UUID(headers["Ai-trace-id"]).version, 4)
             self.assertEqual("Authorization" in headers, name != "pixverse-v7")
             with self.assertRaises(ValueError):
                 api.submit(next(intents(name)), replace(transport, route=replace(api.route, region="other")))
+
+    def test_submission_trace_requires_canonical_uuid4(self):
+        api = adapter("pixverse-v7")
+        trace = "702e0384-6281-4b90-8a30-9b9dfd631416"
+        with patch("shared.direct_media_http.connection") as connect:
+            for invalid in (True, 42, "", trace.upper(), trace.replace("-", ""), "{" + trace + "}",
+                            trace.replace("-4b90", "-5b90"), trace.replace("-8a30", "-ca30"),
+                            trace + "\r\nX-Other: invalid", trace + "\n"):
+                with self.assertRaises(ValueError):
+                    HTTPS(api.route, "https://proxy.invalid/v1", "test-only", monotonic() + 5,
+                          submission_trace=invalid)
+            connect.assert_not_called()
+
+    def test_trace_is_protocol_specific_and_cannot_establish_acceptance(self):
+        headers_by_route = {"openai-image": "X-Client-Request-Id", "happywan": "X-DashScope-Custom-Data",
+                            "pixverse-v7": "Ai-trace-id"}
+        trace = "702e0384-6281-4b90-8a30-9b9dfd631416"
+        for name in PROFILES:
+            api = adapter(name)
+            transport = HTTPS(api.route, "https://proxy.invalid/v1", "test-only", monotonic() + 5,
+                              submission_trace=trace)
+            self.assertNotIn(trace, repr(transport))
+            with patch("shared.direct_media_http.connection") as connect:
+                client = MagicMock()
+                connect.return_value.__enter__.return_value = client, "/original"
+                reply = client.getresponse.return_value.__enter__.return_value
+                reply.status, reply.length = 200, 2
+                reply.read.return_value = b"{}"
+                reply.getheader.return_value = None
+                result = api.submit(next(intents(name)), transport)
+                self.assertEqual((result.state, result.accepted), ("unknown", None))
+                client.request.assert_called_once()
+                headers = client.request.call_args.kwargs["headers"]
+                self.assertEqual({k: headers[k] for k in headers_by_route.values() if k in headers},
+                                 {headers_by_route[name]: trace} if name in headers_by_route else {})
+                self.assertNotIn("Idempotency-Key", headers)
+                self.assertNotIn(trace.encode(), client.request.call_args.kwargs["body"])
+                if api.route.adapter.role == "image":
+                    continue
+                original = AcceptedRequest(api.route, SCOPE.request, "123")
+                seen = {trace}
+                for _ in range(2):
+                    api.query(original, transport, prompt=PROMPT)
+                    headers = client.request.call_args.kwargs["headers"]
+                    self.assertNotIn("X-DashScope-Custom-Data", headers)
+                    self.assertNotIn("X-Client-Request-Id", headers)
+                    if name == "pixverse-v7":
+                        fresh = headers["Ai-trace-id"]
+                        self.assertEqual(UUID(fresh).version, 4)
+                        self.assertNotIn(fresh, seen)
+                        seen.add(fresh)
+                    else:
+                        self.assertNotIn("Ai-trace-id", headers)
 
     def test_retired_or_cross_model_receipts_cannot_rebind(self):
         api = adapter("ark-video")
