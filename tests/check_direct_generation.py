@@ -166,8 +166,7 @@ class Generation(unittest.TestCase):
             metadata = db.decode(cur.fetchone()['diagnostics'])
             self.assertNotIn('usage_succeeded', metadata)
             self.assertEqual(metadata['provider_reported']['succeeded']['fields'], {
-                'usage.input_tokens':1043, 'usage.output_tokens':196,
-                'usage.input_tokens_details.image_tokens':1024, 'usage.input_tokens_details.text_tokens':19})
+                'usage.input_tokens':1043, 'usage.output_tokens':196})
 
         def crash(*args):
             finalize(*args)
@@ -434,25 +433,24 @@ def replay_case(case, row):
         self.assertGreater(complete['observed_at_us'], 0)
         snapshot = complete['fields']
         if case == 'H1-T1':
-            self.assertEqual(snapshot, {'usage.duration':2, 'usage.input_video_duration':0,
-                                        'usage.output_video_duration':2, 'usage.SR':480,
-                                        'usage.video_count':1, 'usage.fps':24})
+            self.assertEqual(snapshot, {'usage.output_video_duration': 2})
         elif case == 'A2-T1':
             self.assertEqual(snapshot, {'duration':4, 'usage.completion_tokens':40594, 'usage.total_tokens':40594})
         elif case.startswith('A1'):
-            self.assertEqual(snapshot['usage.generated_images'], 1)
-            self.assertEqual(snapshot['usage.input_images'], int(case == 'A1-E1'))
-        elif case.startswith('G1'):
             self.assertIn('usage.total_tokens', snapshot)
-            if case == 'G1.2':
-                self.assertEqual(snapshot['usage.input_tokens_details.image_tokens'], 1024)
+            self.assertNotIn('usage.generated_images', snapshot)
+            self.assertNotIn('usage.input_images', snapshot)
+        elif case.startswith('G1'):
+            self.assertEqual(set(snapshot), {'usage.input_tokens', 'usage.output_tokens', 'usage.total_tokens'})
         raw = fixture(root, alias + '/artifact', 50_000_000).read_bytes()
         result = restore_result(self.store, self.root, step.attempt, deadline=monotonic()+10)
         if case == 'H1-T1':
             self.assertEqual(dict(result.usage)['output_video_duration'], 2)
-            self.assertEqual(dict(result.usage)['sr'], 480)
-        if case == 'G1.2':
-            self.assertEqual(dict(result.usage)['input_image_tokens'], 1024)
+            self.assertNotIn('sr', dict(result.usage))
+        if case.startswith('G1'):
+            self.assertEqual(dict(result.usage), dict(prompt_tokens=snapshot['usage.input_tokens'],
+                                                      completion_tokens=snapshot['usage.output_tokens'],
+                                                      total_tokens=snapshot['usage.total_tokens']))
         with patch('shared.direct_outputs.download') as mock:
             response(mock, raw, 'video/mp4' if seconds else 'image/jpeg')
             # The only transport here is a local fixture. No live allow list is derived.

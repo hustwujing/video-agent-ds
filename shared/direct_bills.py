@@ -114,12 +114,12 @@ def _execution(row):
         raise Refused('binding_conflict') from None
 
 
-_STAGES = ('accepted', 'pending', 'succeeded', 'completed', 'failed', 'cancelled')
+_STAGES = ('succeeded', 'completed')
 # Only inspect reads these projections. Never select incident text or result references.
 _REPORT_FIELDS = ", IF(JSON_STORAGE_SIZE(diagnostics)<=65536, diagnostics->'$.provider_reported', NULL) AS reports"
 
 
-def _reports(raw):
+def _reports(route, raw):
     reported = db.decode(raw)
     if reported is None:
         return {}
@@ -130,12 +130,12 @@ def _reports(raw):
         first = latest.pop('first') if 'first' in latest else latest
         for item in (first, latest):
             require(type(item) is dict and set(item) == {'source', 'observed_at_us', 'fields'}
-                    and item['source'] in ('submit', 'query')
+                    and item['source'] == ('submit' if route.adapter.role == 'image' else 'query')
                     and type(item['observed_at_us']) is int and 0 < item['observed_at_us'] < 2**63,
                     'invalid_report')
             fields = item['fields']
             require(type(fields) is dict and 0 < len(fields) <= 64 and
-                    all(safe_report_field(k, v) for k, v in fields.items()), 'invalid_report')
+                    all(safe_report_field(route, k, v) for k, v in fields.items()), 'invalid_report')
     return reported
 
 
@@ -199,7 +199,8 @@ def inspect(cur, account, trace):
     match = 'task_id' if identity['task_id'] is not None else (
         'submission_trace' if e.route.adapter.protocol in _TRACE_PROTOCOLS else None)
     return dict(original=identity, cost={k: str(v) if isinstance(v, Decimal) else v for k, v in summary.items()},
-                execution=execution, provider_reported=_reports(raw), required_external_match=match)
+                execution=execution, provider_reported=_reports(e.route, raw),
+                required_external_match=match)
 
 
 def _check_rows(cur, statement, attempt, last):

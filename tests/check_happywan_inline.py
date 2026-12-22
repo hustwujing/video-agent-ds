@@ -134,7 +134,7 @@ async def replay(root, case):
         assert status["output_format"] == "mp4" and status["video_url"] == result.artifact
         assert status["orig_prompt"] == intent.prompt
         assert envelope["usage"] == dict(USAGE, dynamic_range="sdr", ratio="16:9")
-        assert dict(result.usage) == {k.lower(): v for k, v in USAGE.items()}
+        assert dict(result.usage) == {"output_video_duration": 2}
         stage = "collection"
         await collect(api, intent, result, output, CASES[case][2])
     except Exception:

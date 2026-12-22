@@ -426,13 +426,12 @@ def _diagnostics(e, row, link, result):
     stale = row['state'] in _TERMINAL and result.state in {'accepted', 'pending'}
     if result.reported and not stale:
         if (type(result.reported) is not tuple or len(result.reported) > 64
-                or result.report_source not in ('submit', 'query')
-                or result.state not in {'accepted', 'pending', 'succeeded', 'completed', 'failed', 'cancelled'}
-                or result.state == 'pending' and (result.issue or result.incident)):
+                or result.report_source != ('submit' if e.route.adapter.role == 'image' else 'query')
+                or result.state not in {'succeeded', 'completed'}):
             raise ValueError('invalid provider report')
         fields = {}
         for path, value in result.reported:
-            if not safe_report_field(path, value) or path in fields:
+            if not safe_report_field(e.route, path, value) or path in fields:
                 raise ValueError('invalid provider report')
             fields[path] = value
         # Keep the first observation time of identical polls. SQL time is
@@ -442,8 +441,7 @@ def _diagnostics(e, row, link, result):
         if prior.get('fields') != fields or prior.get('source') != result.report_source:
             snapshot = dict(source=result.report_source, observed_at_us=link['observed_at_us'], fields=fields)
             if prior:
-                # A partial or out-of-order response must not be combined with a price
-                # or currency from a different envelope. Retain the initial evidence.
+                # Keep each response intact, including the first observation.
                 snapshot['first'] = prior.get('first', prior)
             trial = db.encode(dict(meta, provider_reported={**reports, result.state: snapshot}))
             if len(trial.encode()) <= 65536:

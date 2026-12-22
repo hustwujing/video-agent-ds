@@ -133,10 +133,8 @@ class GenerationWireObservation(unittest.IsolatedAsyncioTestCase):
         records = [json.loads(record.getMessage()) for record in logged.records]
         observed = [r for r in records if r['event'] == 'media.direct.observed']
         self.assertEqual([(r['operation'], r['state']) for r in observed], [('submit','accepted'), ('query','accepted')])
-        self.assertEqual(observed[0]['usage'], {'credits':24})
-        reports = json.loads(self.link['diagnostics'])['provider_reported']
-        self.assertEqual(reports['accepted'], dict(source='submit', observed_at_us=1234567,
-                                                   fields={'Resp.credits': 24}))
+        self.assertEqual([r['usage'] for r in observed], [{}, {}])
+        self.assertNotIn('provider_reported', json.loads(self.link['diagnostics']))
         for row in observed:
             self.assertEqual((row['job_id'], row['request_key'], row['attempt'], row['route']),
                              (self.e.job_id, self.e.request, '5', 'pixverse-v7'))

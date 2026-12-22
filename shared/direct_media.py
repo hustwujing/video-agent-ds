@@ -76,45 +76,32 @@ _ASYNC_PATHS = {
 }
 # Each v1 protocol owns its paths. Do not infer quantities from similarly named
 # fields on other routes. See deploy/providers/direct-bills.md for provenance.
-_GPT_DETAILS = {
-    f"usage.{side}_tokens_details.{part}": f"{side}_{part}"
-    for side in ("input", "output")
-    for part in ("image_tokens", "text_tokens", "cached_tokens", "reasoning_tokens")
-}
-
-
-def _counters(*keys):
-    return {"usage." + key: key.lower() for key in keys}
-
-
-_COUNTERS = {
-    "openai-image": _counters("input_tokens", "output_tokens", "total_tokens") | _GPT_DETAILS,
-    "ark-image": _counters("prompt_tokens", "completion_tokens", "output_tokens", "total_tokens",
-                           "input_images", "generated_images") | {"usage.prompt_tokens_details.image_tokens": "image_tokens"},
-    "ark-video": _counters("completion_tokens", "total_tokens") | {
-        # Top-level duration describes the artifact. Keep it outside billable usage counters.
-        "duration": None, "usage.tool_usage.web_search": "web_search"},
-    "happywan": _counters("duration", "input_video_duration", "output_video_duration", "video_count", "fps", "SR"),
+# ai-tool a4a004cba6, common/generation/providers. Insertion order
+# expresses the primary field before its fallback for the same counter.
+_REPORT_PATHS = {
+    "openai-image": {
+        "usage.input_tokens": "prompt_tokens",
+        "usage.output_tokens": "completion_tokens",
+        "usage.total_tokens": "total_tokens",
+    },
+    "ark-image": {
+        "usage.prompt_tokens": "prompt_tokens",
+        "usage.completion_tokens": "completion_tokens",
+        "usage.output_tokens": "completion_tokens",
+        "usage.total_tokens": "total_tokens",
+        "usage.prompt_tokens_details.image_tokens": "image_tokens",
+    },
+    "ark-video": {
+        "usage.completion_tokens": "completion_tokens",
+        "usage.total_tokens": "total_tokens",
+        "usage.tool_usage.web_search": "web_search",
+        "output.duration": "duration",
+        "duration": "duration",
+    },
+    "happywan": {"usage.output_video_duration": "output_video_duration"},
     "pixverse-v7": {"Resp.credits": "credits"},
 }
-_RATES = ("price", "unit_price", "total_price", "cost", "total_cost", "amount", "fee", "credits")
-_UNIT_KEYS = ("currency", "unit", "cost_unit", "price_unit")
-# Optional price observations never become usage counters or ledger entries.
-_PRICE_OBJECTS = {
-    "openai-image": ("", "usage."),
-    "ark-image": ("", "usage."),
-    "ark-video": ("", "usage."),
-    "happywan": ("", "usage.", "output."),
-    "pixverse-v7": ("Resp.",),
-}
-_REPORT_PATHS = {
-    name: frozenset(counters) | {prefix + k for prefix in _PRICE_OBJECTS[name] for k in (*_RATES, *_UNIT_KEYS)}
-    for name, counters in _COUNTERS.items()
-}
-_REPORT_FIELDS = frozenset().union(*_REPORT_PATHS.values())
 _DECIMAL = re.compile(r"[0-9]{1,19}(?:\.[0-9]{1,18})?(?:[eE][+-]?[0-9]{1,2})?")
-_UNIT = re.compile(r"[A-Za-z]{3}|credits?|tokens?|points?|seconds?|images?|videos?|units?|fen|yuan",
-                   re.IGNORECASE | re.ASCII)
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,30 +110,35 @@ class _DecimalLiteral:
     text: str
 
 
-def safe_report_field(path, value):
+def safe_report_field(route: MediaRoute, path, value):
     """Enforce the same allowlist on extraction, SQL writes and private reads."""
-    if type(path) is not str or path not in _REPORT_FIELDS:
+    name = route.ref.route_id
+    binding = _BINDINGS.get(name)
+    if (not binding or route.adapter != binding[0] or type(path) is not str
+            or path not in _REPORT_PATHS[name]):
         return False
-    if path.rsplit(".", 1)[-1] in _UNIT_KEYS:
-        return type(value) is str and bool(_UNIT.fullmatch(value))
     if type(value) is int:
         return 0 <= value < 2**63
-    if path.rsplit(".", 1)[-1] not in _RATES and not path.endswith("duration"):
+    if not path.endswith("duration"):
         return False
     return type(value) is str and bool(_DECIMAL.fullmatch(value))
 
 
-def _reported(name, body):
+def _reported(route: MediaRoute, body):
     fields = []
-    for path in _REPORT_PATHS[name]:
+    seen = set()
+    for path, counter in _REPORT_PATHS[route.ref.route_id].items():
+        if counter in seen:
+            continue
         # Walk only declared components. A dotted top-level key cannot impersonate a nested field.
         value = body
         for key in path.split("."):
             value = value.get(key) if type(value) is dict else None
         if type(value) is _DecimalLiteral:
             value = value.text
-        if safe_report_field(path, value):
+        if safe_report_field(route, path, value):
             fields.append((path, value))
+            seen.add(counter)
     return tuple(sorted(fields))
 
 
@@ -412,12 +404,14 @@ class DirectMediaAdapter:
         status = wait = None
 
         def finish(state, **kwargs):
-            valid = state in ("accepted", "succeeded", "completed", "failed", "cancelled") or (
-                state == "pending" and "issue" not in kwargs)
-            fields = _reported(self.route.ref.route_id, body) if valid else ()
+            # Video providers extract usage on success, never at submission
+            # or from a progress response. A local validation error can follow
+            # a successful upstream response.
+            valid = state in ("succeeded", "completed")
+            fields = _reported(self.route, body) if valid else ()
             operation = {"GET": "query", "POST": "submit"}[request.method] if fields else None
-            counters = _COUNTERS[self.route.ref.route_id]
-            usage = tuple((counters[k], v) for k, v in fields if counters.get(k) and type(v) is int)
+            counters = _REPORT_PATHS[self.route.ref.route_id]
+            usage = tuple((counters[k], v) for k, v in fields if type(v) is int)
             return Result(state, elapsed_ms=round((monotonic() - started) * 1000),
                           reported=fields, report_source=operation, usage=usage, **kwargs)
 
