@@ -101,6 +101,7 @@ class SandboxSecurityTests(unittest.TestCase):
             for rule in ('音轨内序号', 'alpha>0', '用户明确要求的精度必须保持',
                          '边距内 nonzero_alpha_pixels 应为 0', '只有用户明确要求清除隐藏颜色时',
                          '不直接用原图坐标索引成品', '纯裁切用 (x-left,y-top)',
+                         'edit_kit.measure_mask(', '不能把不同长度的横竖边数组直接逐元素合并',
                          '0<=x<width 且 0<=y<height', '数组用 [y,x]', '仍须检查整个成品有无残留'):
                 self.assertIn(rule, prompt)
             self.assertIn('禁止在拼接后追加 fps',prompt)

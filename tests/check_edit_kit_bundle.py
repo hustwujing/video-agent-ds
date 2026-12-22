@@ -22,7 +22,7 @@ def observe(frame, event, arg):
     if event != 'call':
         return
     code = frame.f_code
-    if code.co_name not in ('require_input','render_text_batch','run_ffmpeg','capabilities'):
+    if code.co_name not in ('require_input','render_text_batch','run_ffmpeg','capabilities','measure_mask'):
         return
     if code.co_filename.endswith(('/edit_kit.py','/remote_worker.py')):
         assert pathlib.Path(code.co_filename).resolve().parent == root
@@ -76,6 +76,7 @@ class EditKitBundle(unittest.TestCase):
 
     def tearDown(self):
         expected, outputs = {
+            'test_measure_mask_on_decoded_non_square_frame': (['measure_mask'] * 2, 0),
             'test_agent_kit_selects_arbitrary_authorized_bytes': (['require_input'] * 6, 0),
             'test_exact_refs_distinguish_identical_names_and_preserve_arbitrary_bytes': (['require_input'] * 4, 0),
             'test_dynamic_unbound_roles_surface_selector_evidence_without_searching': (['require_input'], 0),
@@ -355,6 +356,27 @@ print(json.dumps(list(map(str,edit_kit.render_text_batch(specs)))))
             self.assertTrue(all(6 <= i % 200 < 194 for i in visible))
             ys = sorted({i // 200 for i in visible})
             self.assertEqual(1 + sum(b-a > 9 for a,b in zip(ys,ys[1:])), expected)
+
+    def test_measure_mask_on_decoded_non_square_frame(self):
+        code = """import json, subprocess
+import numpy as np
+import edit_kit
+raw = subprocess.run(['ffmpeg', '-v', 'error', '-f', 'lavfi', '-i',
+    'color=black:s=64x48,format=rgb24,drawbox=x=3:y=5:w=26:h=12:color=white:t=fill',
+    '-frames:v', '1', '-threads', '1', '-f', 'rawvideo', '-pix_fmt', 'rgb24', 'pipe:1'],
+    timeout=8, capture_output=True, check=True).stdout
+frame = np.frombuffer(raw, dtype=np.uint8).reshape(48, 64, 3)
+mask = frame.min(axis=2) >= 220
+counts = [edit_kit.measure_mask(mask, box=(3, 5, 29, 17))]
+mask[6, 8] = False
+mask[4, 2] = mask[45, 60] = True
+counts.append(edit_kit.measure_mask(mask, box=(3, 5, 29, 17)))
+print(json.dumps(counts))
+"""
+        self.assertEqual(self.execute(code, {}), [
+            dict(inside=312, missing_inside=0, outside=0, adjacent=0),
+            dict(inside=311, missing_inside=1, outside=2, adjacent=1),
+        ])
 
 
 if __name__ == '__main__': unittest.main(verbosity=2)

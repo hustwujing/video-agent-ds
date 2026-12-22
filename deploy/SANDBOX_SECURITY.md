@@ -48,3 +48,9 @@
 新建任务的工具属性按五个必填字段在先的顺序声明，导演策略与恢复输入共用交付字段示例。发布后核对所有导演实例与 check_sandbox_submission_contract，覆盖缺项、正文与文件结果及部分修改。工具序列化总量仍限制为 24 KiB，不改变输入校验、任务参数或计费边界。旧检查点使用当轮交接说明，新建任务不接受默认交付名。
 
 裁切和缩放的验收说明由 Media Worker 在准备新执行时从 sandbox-runtime/runner.py 下发。既有执行保持原文件。发布或回退核对该文件摘要，运行 test_sandbox_security 核验三种 Agent，再用 RM-SANDBOX-TOOLS-001 检查裁掉的杂点、保留像素、透明边距和全过程脚本错误。仅更新固定说明，沿用原预算和授权，无新增请求、SQL、Redis、配置或迁移。
+
+### 成品像素区域统计
+
+先下发 edit-worker/edit_kit.py，再下发 sandbox-runtime/runner.py，回退顺序相反。说明与工具以新沙箱实际下发版本为准，已下发的执行保留原文件。核对 sandbox.capabilities 的 runner 摘要及工具清单、脚本退出码、像素读回结果和原沙箱回收。工具仅在沙箱调用时导入 NumPy。每次限单帧 16,777,216 像素，用数组视图做三次有界计数，无网络、写盘或整片缓存。工具清单仍限 24 KiB，能力登记沿用原 template、runner 唯一键和原次数，不新增表、SQL、Redis、权限或名额。无额外模型调用。
+
+运行 test_edit_track_metadata、test_sandbox_security、check_agent_only_sandbox 和工具包专项用例 RM-EDIT-KIT-012。该用例在独立进程解码非正方形画面，用已知缺口、邻接点和远端杂点验证真实下发的工具文件及调用次数。真机使用 RM-VIDEO-EDIT-002 或 RM-SANDBOX-TOOLS-001 分别验证视频和图片，保留过程错误及原始记录。云端下发只证明工具可用，是否实际使用须另有执行证据。

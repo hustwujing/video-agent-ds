@@ -42,6 +42,14 @@ class TrackMetadata(unittest.TestCase):
                 self.assertEqual(info['audio_duration_seconds'],duration)
                 if len(cuts)>1 and rate in (None,12):
                     self.assertEqual(verify(path.read_bytes())['audio_order_hz'],[880,440])
+                if index == 0:
+                    import numpy as np
+                    decoded = command(['ffmpeg', '-v', 'error', '-i', 'pipe:0', '-map', '0:v:0',
+                                       '-frames:v', '49', '-threads', '1', '-pix_fmt', 'rgb24',
+                                       '-f', 'rawvideo', 'pipe:1'], path.read_bytes())
+                    for frame in np.frombuffer(decoded, dtype=np.uint8).reshape(48, 180, 320, 3):
+                        stats = kit.measure_mask(frame.min(axis=2) >= 200, box=(8, 8, 32, 24))
+                        self.assertEqual(stats, dict(inside=384, missing_inside=0, outside=0, adjacent=0))
 
     def test_segment_filters_reject_unbounded_or_invalid_intervals(self):
         kit = helper()
@@ -93,3 +101,43 @@ class TrackMetadata(unittest.TestCase):
             path.write_bytes(b'invalid fixture')
             with self.assertRaisesRegex(RuntimeError,'ffprobe exited with code'):
                 kit.probe(path)
+
+
+class MaskMeasurements(unittest.TestCase):
+    def test_non_square_box_counts_edges_corners_holes_and_distant_pixels(self):
+        import numpy as np
+        kit = helper()
+        mask = np.zeros((9, 15), dtype=bool)
+        mask[2:6, 3:11] = True
+        mask[3, 7] = False
+        for x, y in [(2, 1), (6, 1), (11, 2), (2, 5), (7, 6), (14, 8)]:
+            mask[y, x] = True
+        original = mask.copy()
+        expected = dict(inside=31, missing_inside=1, outside=6, adjacent=5)
+        self.assertEqual(kit.measure_mask(mask, box=(3, 2, 11, 6)), expected)
+        self.assertEqual(kit.measure_mask(mask.T, box=(2, 3, 6, 11)), expected)
+        np.testing.assert_array_equal(mask, original)
+
+    def test_border_is_clipped_but_the_requested_box_must_be_valid(self):
+        import numpy as np
+        kit = helper()
+        mask = np.ones((3, 5), dtype=bool)
+        self.assertEqual(kit.measure_mask(mask, box=(0, 0, 5, 3)),
+                         dict(inside=15, missing_inside=0, adjacent=0, outside=0))
+        self.assertEqual(kit.measure_mask(mask, box=(0, 0, 1, 1)),
+                         dict(inside=1, missing_inside=0, adjacent=3, outside=14))
+        for box in [(-1, 0, 1, 1), (0, 0, 6, 3), (3, 0, 3, 1), (0, 1, 1, 0),
+                    (0, 0, 1, 4), (False, 0, 1, 2), (0, 0, 1.5, 2), (0, 1)]:
+            with self.subTest(box=box), self.assertRaises(ValueError):
+                kit.measure_mask(mask, box=box)
+
+    def test_reject_implicit_thresholds_batches_and_unbounded_views(self):
+        import numpy as np
+        kit = helper()
+        for mask in [None, np.zeros((2, 2), dtype=np.uint8), np.ones((2, 3, 4), dtype=bool),
+                     np.broadcast_to(True, (4097, 4096)), np.zeros((0, 2), dtype=bool)]:
+            with self.assertRaises(ValueError):
+                kit.measure_mask(mask, box=(0, 0, 1, 1))
+        api = kit.api_reference()
+        self.assertIn('measure_mask', api['functions'])
+        self.assertIn('edit_kit.measure_mask(', api['examples']['measure_mask'])

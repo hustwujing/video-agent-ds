@@ -689,6 +689,40 @@ def render_text_png(
     return paths[0]
 
 
+def measure_mask(mask: Any, *, box: tuple[int, int, int, int]) -> dict[str, int]:
+    """Measure one decoded frame's 2-D NumPy bool mask [y,x], up to 16,777,216 pixels.
+
+    box=(left,top,right,bottom) uses output coordinates, excluding right/bottom.
+    inside counts true pixels in the box, missing_inside counts false ones.
+    outside counts all true pixels outside. adjacent is the subset in the
+    one-pixel outer ring (including corners), clipped to the image.
+    The caller chooses the mask and checks the counts against the task.
+    """
+    import numpy as np
+
+    if (type(mask) is not np.ndarray or mask.dtype != np.bool_ or mask.ndim != 2
+            or not 0 < mask.size <= 16_777_216):
+        raise ValueError("Expected one nonempty 2-D NumPy bool mask of at most 16777216 pixels")
+    if (not isinstance(box, (tuple, list)) or len(box) != 4
+            or any(isinstance(v, bool) or not isinstance(v, (int, np.integer)) for v in box)):
+        raise ValueError("Expected integer (left, top, right, bottom) coordinates")
+    left, top, right, bottom = map(int, box)
+    height, width = mask.shape
+    if not (0 <= left < right <= width and 0 <= top < bottom <= height):
+        raise ValueError("Box must be nonempty and inside the decoded image")
+    inside = int(np.count_nonzero(mask[top:bottom, left:right]))
+    # Count views separately. Opposite axes have different lengths on a
+    # non-square box, and counting edges individually can double-count corners.
+    expanded = mask[max(0, top - 1):min(height, bottom + 1),
+                    max(0, left - 1):min(width, right + 1)]
+    return {
+        "inside": inside,
+        "missing_inside": (right - left) * (bottom - top) - inside,
+        "outside": int(np.count_nonzero(mask)) - inside,
+        "adjacent": int(np.count_nonzero(expanded)) - inside,
+    }
+
+
 def api_reference() -> dict[str, Any]:
     """Describe this exact sandbox helper bundle without executing user code."""
     functions = {}
@@ -713,6 +747,7 @@ def api_reference() -> dict[str, Any]:
         "examples": {
             "report_progress": "edit_kit.report_progress('正在核对素材尺寸，随后调整排版。')",
             "reorder_video": "graph = edit_kit.segment_filters(intervals, output_fps=target_fps) + ';[cutv]scale=640:-2[v]'; args = ['-i', str(src), '-filter_complex', graph, '-map', '[v]', '-map', '[cuta]', str(target)]",
+            "measure_mask": "stats = edit_kit.measure_mask(rgba[..., 3] > 0, box=(left, top, right, bottom))  # 单帧可见像素。视频按帧用符合任务颜色条件的二维布尔数组，分别核验各计数。",
             "verify_media": "info = edit_kit.probe(target, count_frames=True); frames = info['decoded_video_frames']; audio_seconds = info['audio_duration_seconds']",
             "select_input": "ctx = edit_kit.load_context(); src = edit_kit.require_input(ref=ctx['inputs'][0]['input_ref'])",
             "render_text_png": "card = edit_kit.render_text_png(output_png=edit_kit.work_dir() / 'title.png', width=720, height=1280, text='示例标题', font_size=48, primary_hex='#FFFFFF', stroke_hex='#000000', stroke_width=4, y_position='top')",

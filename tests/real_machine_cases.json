@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1393,
-  "total_cases": 1454,
+  "new_cases": 1394,
+  "total_cases": 1455,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -71230,6 +71230,43 @@
             }
           }
         ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-EDIT-KIT-012",
+      "title": "measure mask on decoded non square frame",
+      "origin": "new",
+      "source": "actual deployment bundle in real child processes",
+      "selector": "test_measure_mask_on_decoded_non_square_frame",
+      "fidelity": "real_dependency",
+      "suite_command": "tests/check_edit_kit_bundle.py",
+      "impacts": [
+        "sandbox",
+        "input_contract",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
