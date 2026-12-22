@@ -51,6 +51,36 @@ class DesignVideo(TestCase):
             build(data, {}, policy)
         policy.assert_not_called()
 
+    def test_text_only_cast_can_describe_but_never_replace_design_media(self):
+        data, files = delivered()
+        shot = data['video_shots'][0]
+        design = data['design_image_stage'][0]
+        pack = 'adhoc_0123abcd'
+        design['replaces_pack_id'] = shot['ref_images'][0]['replaces_pack_id'] = pack
+        shot['present_pack_ids'] = [pack]
+        entry = dict(pack_id=pack, name='小青', anchor='', features='青色玩具', proportions='等比')
+        shot['shot_spec'].update(present_slots=['主角'], slot_bindings={'主角':[entry]})
+        person = dict(pack_id=pack, slot_ids=['主角'], canonical_name='小青',
+                      appearance_features='青色玩具', absolute_proportions='等比')
+        data['bound_characters'] = [person]
+        original = deepcopy(data)
+        batch = build(data, files)
+        self.assertEqual(batch.asset_ids, {'s': (direct_takes.asset_id('3'*32, 'd'),)})
+        self.assertEqual(data, original)
+        for target, change in (
+            (entry, dict(asset_id='c'*32)), (entry, dict(name='其他')), (entry, dict(pack_id='adhoc_00000000')),
+            (person, dict(available_views=[{}])), (person, dict(selected_view_url='https://invalid.example')),
+            (person, dict(slot_ids=['其他'])), (person, dict(has_local_media=True)),
+            (design, dict(replaces_pack_id=None)), (design, dict(replaces_pack_ids=[pack])),
+            (shot['ref_images'][0], dict(replaces_pack_id='adhoc_00000000')),
+            (shot, dict(present_pack_ids=[])), (data, dict(bound_characters=[person, person])),
+            (shot['shot_spec'], dict(slot_bindings={})), (shot['shot_spec'], dict(ref_audios=['extra'])),
+        ):
+            policy = Mock(return_value=POLICY)
+            with self.subTest(keys=list(change)), patch.dict(target, change), self.assertRaises(ValueError):
+                build(data, files, policy)
+            policy.assert_not_called()
+
     def test_design_profile_and_no_price(self):
         data, files = delivered()
         policy = Mock(return_value=POLICY)

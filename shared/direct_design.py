@@ -90,14 +90,44 @@ def linked(row, index):
     _require(type(target) is str and target in index and index[target][0] == 'image'
              and row.get('depends_on_design_ids') == [target]
              and generation_scope.dependencies(row) == [target] and ref.get('stage_ref') == 'design:' + target
-             and ref.keys() <= {'stage_ref','local_path','owner_name','desc','role_tag','layer_role'})
+             and ref.keys() <= {'stage_ref','local_path','owner_name','desc','role_tag','layer_role','replaces_pack_id'})
     design = index[target][1]
     _require(design.get('enabled') is True and design.get('bind_to_shots') == [row['shot_id']]
              and design.get('aspect_ratio') == '1:1' and design.get('image_resolution') in ('2K', '2048x2048')
              and ref.get('owner_name') == ref.get('desc') == (design.get('title') or target)
              and ref.get('role_tag') == (design.get('role_tag') or '参考图')
-             and ref.get('layer_role') == design.get('layer_role'))
+             and ref.get('layer_role') == design.get('layer_role')
+             and not design.get('replaces_pack_ids')
+             and ref.get('replaces_pack_id') == design.get('replaces_pack_id'))
     return design
+
+
+def check_cast(state, row):
+    """Verify the compiler's text-only cast. A slot cannot supply media."""
+    spec = row.get('shot_spec')
+    _require(type(spec) is dict)
+    slots = spec.get('slot_bindings')
+    ref = row['ref_images'][0]
+    pack = ref.get('replaces_pack_id')
+    if pack is None and not slots:
+        return
+    people = state.get('bound_characters')
+    _require(type(pack) is str and re.fullmatch('adhoc_[a-f0-9]{8}', pack)
+             and row.get('present_pack_ids') == [pack]
+             and type(people) is list and len(people) == 1 and type(people[0]) is dict
+             and type(slots) is dict and len(slots) == 1)
+    person = people[0]
+    slot, entries = next(iter(slots.items()))
+    _require(type(slot) is str and slot.strip() and person.get('slot_ids') == [slot]
+             and spec.get('present_slots') == [slot] and person.get('pack_id') == pack
+             and type(person.get('canonical_name')) is str and person['canonical_name'].strip()
+             and not any(person.get(key) for key in (
+                 'catalog_ref_token', 'has_local_media', 'has_cloud_media', 'has_ready_media',
+                 'selected_view_id', 'selected_view_path', 'selected_view_local', 'selected_view_url',
+                 'available_views', 'preloaded_audio_count', 'source_kind', 'direct_use_verified')))
+    expected = dict(pack_id=pack, name=person['canonical_name'], anchor='',
+                    features=person.get('appearance_features'), proportions=person.get('absolute_proportions'))
+    _require(all(type(value) is str for value in expected.values()) and entries == [expected])
 
 
 def check_header(row, prompt):

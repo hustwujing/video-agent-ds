@@ -247,6 +247,7 @@ def _video(state, row, prompt, *, retained=False, design=False):
             mode = 'image_to_video' if direct_video_refs.IMAGE in entry else 'reference_to_video'
     modes = ('文生视频', '多图配干声重拍') if direct_video_refs.AUDIO in entry else ('文生视频',)
     if design:
+        direct_design.check_cast(state, row)
         if (clips or direct_video_refs.FIELD in row or any(row.get(k) for k in _REF_FIELDS
                 if k not in ('ref_images', 'depends_on_design_id', 'depends_on_design_ids'))
                 or row.get('superseded_ref_images')):
@@ -259,7 +260,8 @@ def _video(state, row, prompt, *, retained=False, design=False):
     bound_dual = mode == direct_clips.DUAL and ('视频', '1') in _REF_TAG.findall(prompt)
     if (type(missing) is not list or len(missing) > limit
             or (row['shot_id'] in missing and not bound_dual) or row.get('generation_mode') not in modes
-            or spec.get('mode', '文生视频') not in modes or any(spec.get(k) for k in _REF_FIELDS)
+            or spec.get('mode', '文生视频') not in modes
+            or any(spec.get(k) for k in _REF_FIELDS if not (design and k == 'slot_bindings'))
             or mode not in ('reference_to_video', direct_clips.DUAL) and row.get('custom_prompt_override') and row.get('requires_source_video') is None and _SOURCE.search(prompt)):
         raise _unsupported()
     seconds = row.get('duration_sec')
@@ -346,6 +348,8 @@ def design_intent(state, row, route, root, original=None, *, retained=False):
     # Preflight may inspect an ungenerated dependency, never price a fictitious asset.
     if route.ref.route_id != 'ark-video' or route.model != 'sed2':
         raise _unsupported()
+    if original is None:
+        direct_design.linked(row, _index(state, retained=retained))
     prompt = _prompt(row, (original.asset, original.job, original.sha256) if original else (), root, design=True)
     intent = _video(state, row, prompt, retained=retained, design=True)
     _check_routes(row, route, intent)
