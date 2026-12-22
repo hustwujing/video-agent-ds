@@ -1,0 +1,36 @@
+# 5b3093c 追源数据库审计与阻断项
+
+2026-12-22。源 ott/ai-tool 的 a2c51887b → 5b3093cef。目标原审查 4fe6e20，补审同步至 9229a3a。期间变更涉及角色工具与提示，未改以下 SQL。按[追源数据库审计红线](../docs/standards/12-testing-release.md#追源数据库审计红线)登记。当前为迁移前审计，未放行功能合入。表名和 SQL 位置按目标版本，除专列实测外均为静态判断。
+
+## 数据库影响与 TODO
+
+| 能力 | 目标入口、表与访问依据 | 结论与待办 |
+|---|---|---|
+| T01 混编与禁音 | core/orchestrator.py 编译、post_assemble.py 合片本身不查库。改变音频引用会影响 generation_plans 的会话与 run 唯一记录、approvals 的审批范围、media_jobs 的输入及产物 | 暂无新表依据。核验报价与音轨变化后旧确认失效，历史产物不被覆盖，重放不重扣 |
+| T02 多卡 | shared/interactions.py:187,231,262,401,411,519,541，api/history.py:73，shared/director_context.py:120。interaction_gates 用 uk_interaction_gate 和会话内 uk_interaction_dedupe。interaction_receipts 以会话和 request_id 去重。turns.uk_turn_dedupe、conversation_events.uk_event_sequence 保证各自身份 | 单活跃卡由应用约束。不能仅扩大 LIMIT。定义持久组 ID、成员、封组状态和最后接续唯一键。复用已有 gate 索引，组查询须验证会话、组、状态、软删除、稳定游标前缀。先测后决定是否单列组表 |
+| T03 探测与重搜 | shared/media.py:242,595–624 → shared/research_selection.py:34,65,84,101,154,177,252。research_selection_groups 按原任务和模态唯一，research_selection_candidates 按组和 token 唯一，reference_candidates 与 reference_analysis_dispatches 按会话和 ref 唯一 | 待确认配额存在预检和落库间隙。新增探测不能占用确认坑位也不能无限累积。按会话、模态、主题和代次定位当前组，迟到旧结果不得覆盖较新决定。先验证复用现有 available 的授权边界，探测来源和直接链接须能区分 |
+| T04 旧作改稿 | shared/script_confirmation.py:70,93,104,139 对 creative_plans 按会话与 run 唯一键锁定。scriptwriter_tasks 和 storyboard_tasks 以任务 ID 唯一。两类 operations 以 input_id、call_key 去重，以 task_id、revision 定位版本。编剧另有 task_id、artifact_version 唯一键 | 任务版本不能证明原作品未改变。任务快照冻结项目、run、方案版本、内容摘要与素材版本，回填在会话锁下复核。当前 creative_plans 没有独立编剧任务列，先核实工作区能否按 run 直达原任务，禁止遍历历史 JSON 找最近稿 |
+| T05 编剧路由 | shared/scriptwriters.py:106,158,217 和 dsh-worker/scriptwriter.py:174。conversation_agent_settings、scriptwriter_tasks.effective_settings、director_model_requests.uk_director_model_request | 暂无新增表依据。核对路由变化前后模型预留、纠错、旧任务恢复次数及停用配置后的原请求对账 |
+| T06 弱命中 | shared/catalog_selection.py:29,45,65,72,135,148。catalog_character_selections.uk_catalog_selection 按会话与角色包唯一。素材按 material_items.uk_material_entity 批读，再按 conversation_material_refs 精确版本核对 | 搜索单次最多 20 条，待选展示只取 3 条。弱命中不能直接写 pending，不能降级已有强命中。验证同包跨卡不同变体的并发合并和软删除 |
+| T07 引用与历史 | frontend/studio.js → api/history.py 和 api/event_reads.py。conversation_events 用 ix_event_live 按会话、软删除、seq 游标读，ix_event_ref 按引用补上下文 | CSS 排版本身无 SQL。跨页卡片和预览会放大读取，按页批取准确身份、限制总字节，禁止逐卡查库或按最新版重建旧引用 |
+| T08 多标签与诊断 | api/auth.py:42,77，conversations.uk_conversation_id 精确定位后校验 owner。多标签订阅涉及 conversation_events、sse_quota_usage。诊断复制使用已授权页面字段 | 禁止复制动作额外查询全用户信息。复测多标签开流、冷缓存、撤销登录和跨账号隔离。未决定的管理员或邀请码需求须另审 |
+
+## 已执行的数据库验证
+
+线上只查询 information_schema.statistics，限定本节 16 表、最多 501 行和 2 秒。与隔离库按表、索引、位置、列、唯一性、可见性排序比对，双方均为 214 条索引列记录，摘要相同。范围为 T02 的两张交互表、turns、conversation_events、conversations，T03 四张搜索和分派表，T04 四张编剧分镜任务与操作表、creative_plans、conversation_material_refs 和 T06 的 catalog_character_selections。未核对全部字段、索引前缀长度、触发器和生产数据分布。
+
+隔离 MySQL 由 tests/check_real_machine_expansion.py 的 RealMySQL 创建并回收。以下为 EXPLAIN ANALYZE 读算子实测输出行数，不能外推生产耗时或锁数。
+
+| 路径与样本 | 现有计划 | 对照与结论 |
+|---|---|---|
+| 同会话 1000 张已答，pending、refreshing 各 1 张 | idx_interaction_active 按 conversation_id、state、is_deleted 两段读取 2 行，ORDER BY id LIMIT 2 有 Sort | 只取 gate_id 且按 state,id LIMIT 9 的实验无 Sort。9 只是实验值。若需全局时间顺序，在有界全集内恢复顺序，不改变产品语义 |
+| 同会话素材 1000 条软删、32 条有效 | material_snapshot 按 idx_conversation_material_current 的 conversation_id、is_deleted 读取 32 行，再按 id 排序，默认 LIMIT 2001 | 同索引按 item_id,id 对照无 Sort。先查快照消费及顺序敏感摘要。频繁改稿优先按所需素材批量核对，避免每次读全会话 |
+| 待确认预算 | idx_research_group_pending 以 conversation_id、state、is_deleted 覆盖读取，LIMIT 129 返回 129 | 索引有效，仍存在下述业务上限问题 |
+
+### 阻断项与验证方法
+
+1. 在隔离库构造同会话 126 个 pending 组。分三个事务先后执行 available_budget 均通过，再以三个不同任务调用 record_completion，每个 image_search 返回一个合法图片候选。最终有界读得到 129，超过 MAX_GROUPS 128。只复现了数据库函数调用顺序，未证明上线调度必然允许该组合。复测完整准入与取消。建议在原会话锁内按任务身份预留可产生的组数，完成时原子转换，失败、取消、超时、接管及归档恰好释放一次。不得丢弃已完成的结果。
+2. _matching 以 idx_research_candidate_token 按会话、token、usable、软删除读，最多返回 1601 条。available 不计入 pending，重复探测同一 token 可能积累可匹配行。decide 按 token 撤销其他组选中，media.py 对未处于 analyzing 的同 ref 可重写来源。必须测试跨主题重复、旧结果迟到、已解析重搜及授权保留，禁止按显示名归并。
+3. respond 先锁所属会话、查幂等回执再锁 gate，随后写接续、回复、回执和事件。expire_one 先按 idx_interaction_expiry 读最早一项，再 SKIP LOCKED 锁会话。需验证最早会话持续竞争时后续过期项是否饥饿。刷新现在按会话锁取最多两条，须改为准确身份。组完成与单卡回执分别去重，禁止逐张卡持锁回表。以两个 API 实例验证末卡竞争、死锁回滚和主事务提交前后退出。
+4. 所有新增持久状态同步 shared/conversation_deletion.py 的分页软删除、schema 校验和恢复演练。旧卡独立成组，原付费请求、确认、模板和素材历史逐项校验。停写备份后在空库验证转换与回退。写入多卡后禁止直接启动只支持单卡的旧版本。
+5. 实现后仍须补变更 SQL 全清单、实际选择索引、扫描和回表、连接占用及锁等待、热点长历史和十万到达测试，覆盖配额释放、缓存失效和恢复。以上均未作为已通过项。

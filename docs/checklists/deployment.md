@@ -10,6 +10,7 @@
 - [ ] 查询 queued/running、有效租约、provider accepted/unknown、sandbox cleanup。
 - [ ] 明确哪些任务等待完成、哪些可恢复、哪些必须停止。
 - [ ] 备份正式 runtime/service/storage 配置、当前代码和入口配置。
+- [ ] [追源数据库审计红线](../standards/12-testing-release.md#追源数据库审计红线)已执行。追源发布已核对审计版本、线上元数据与隔离验证证据，无未关闭的数据库阻断项。
 - [ ] 数据库变更已通过 [数据库变更清单](database-change.md)。
 - [ ] 新任务、子 Agent、依赖图或供应商链路已完成[任务扩展检查清单](task-extension.md)；明确拒绝、accepted、unknown、远端完成后的本地失败均有恢复与展示证据。
 - [ ] 本次验收 Case 按[统一过程验收](../standards/12-testing-release.md#所有真机-case-的统一过程验收)提供日志覆盖、错误分类和工具路径证据；业务成功不覆盖过程违规，缺失证据记 needs_review，不以此宣称发布通过。

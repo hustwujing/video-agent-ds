@@ -69,6 +69,12 @@ def main():
     for guide in scoped_guides:
         targets = set(links(guide))
         assert ROOT / 'AGENTS.md' in targets and index in targets, f"Missing shared contract links: {guide.relative_to(ROOT)}"
+    audit_link = "12-testing-release.md#追源数据库审计红线"
+    for guide in (index, CHECKLISTS[0], CHECKLISTS[2]):
+        assert audit_link in guide.read_text(), f"Missing source database review link: {guide}"
+    release = CHAPTERS[-1].read_text()
+    assert "## 追源数据库审计红线" in release and "database-change.md#追源数据库审计表" in release
+    assert "## 追源数据库审计表" in CHECKLISTS[1].read_text()
     body = "\n".join(path.read_text() for path in [index, *CHAPTERS])
     for phrase in ("MySQL 是", "Redis", "Milvus", "SQLite", "无业务意义", "现状债务",
                    "side_effect_state", "同类型服务", "数据盘", "不可变"):
