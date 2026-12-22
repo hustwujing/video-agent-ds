@@ -29,11 +29,12 @@ ROOT=Path(__file__).resolve().parents[1]
 class ProviderDeletion(unittest.TestCase):
     def setUp(self):
         self.name='xiaobai_claim_check_provider_delete_'+db.ident()[:10]
+        # Use the validated defaults or the enclosing case's complete budgets.
+        # A nested fixture must preserve intentional per-domain shutdowns.
         env=patch.dict(os.environ,{'XIAOBAI_DB_NAME':self.name,'XIAOBAI_DB_USER':'root',
             'XIAOBAI_DB_PASSWORD':os.environ['MYSQL_ROOT_PASSWORD'],'XIAOBAI_REDIS_URL':getattr(self,'redis_url',''),
             'XIAOBAI_REDIS_PREFIX':self.name+':','XIAOBAI_REDIS_CLUSTER_MODE':'0',
-            'XIAOBAI_LIBRARY_SYNC_ENABLED':'0','XIAOBAI_PROVIDER_INFLIGHT_LIMIT':'8',
-            'XIAOBAI_PROVIDER_REQUESTS_PER_MINUTE':'20'})
+            'XIAOBAI_LIBRARY_SYNC_ENABLED':'0'})
         env.start();self.addCleanup(env.stop)
         self.admin=pymysql.connect(host=os.getenv('XIAOBAI_DB_HOST','127.0.0.1'),
             port=int(os.getenv('XIAOBAI_DB_PORT','13307')),user='root',

@@ -215,6 +215,23 @@ class DirectAdapters(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn(loop_thread, threads.values())
         transport.send.assert_awaited_once()
 
+    async def test_gpt_model_echo_is_exact_and_scoped_to_one_route(self):
+        body = dict(data=[dict(b64_json=base64.b64encode(PNG).decode())],
+                    size="1024x1024", quality="low", output_format="png")
+        snapshot = "gpt-image-2-2026-04-21"
+        for name, echo, allowed in (
+            ("openai-image", "gpt-image-2", True), ("openai-image", snapshot, True),
+            ("openai-image", snapshot + "-other", False), ("openai-image", "gpt-image-2-2026-04-22", False),
+            ("openai-image", None, False), ("openai-image", [snapshot], False),
+            ("ark-image", snapshot, False),
+        ):
+            with self.subTest(name=name, echo=echo):
+                result = await adapter(name).submit(next(intents(name)), fake(body | dict(model=echo)))
+                if allowed:
+                    self.assertEqual((result.state, result.artifact), ("succeeded", PNG))
+                else:
+                    self.assertEqual((result.state, result.issue, result.artifact), ("unknown", "model_mismatch", None))
+
     async def test_sync_success_requires_one_verified_result(self):
         gpt = dict(data=[dict(b64_json=base64.b64encode(PNG).decode())], quality="low",
                    output_format="png", size="1024x1024", usage=dict(total_tokens=35,

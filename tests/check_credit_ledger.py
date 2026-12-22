@@ -126,10 +126,16 @@ class LedgerTests(CreditEvidence, unittest.TestCase):
     def test_retired_route_partial_delivery_after_cancel(self):
         # Synthetic approval, provider and delivery. The ledger and route checks are real.
         from dataclasses import replace
+        from unittest.mock import patch
+        from shared import direct_local
         from shared.media_routes import ApprovedQuote, RouteAccess, RouteChoice, RouteRegistry
         from test_direct_media_adapters import adapter, intents, fake, PROMPT, URL
         import asyncio
         from shared.media_reconciliation import direct_reader
+        # Own a real file executor for this serial adapter scenario. Join the
+        # worker before CreditEvidence checks for leaked threads or tools.
+        files = self.enterContext(ThreadPoolExecutor(max_workers=1, thread_name_prefix='ledger-file'))
+        self.enterContext(patch.dict(direct_local._POOLS, file=files))
         original = adapter('ark-video')
         route = original.route
         bindings = dict(adapters=(route.adapter,), routes=(route,), limit=1, reconcilers=(direct_reader(route),))
@@ -163,7 +169,12 @@ class LedgerTests(CreditEvidence, unittest.TestCase):
             poll = fake(dict(id=item.target, status='succeeded', content=dict(video_url=URL)))
             recovered = asyncio.run(api.query(accepted, poll, prompt=PROMPT))
             self.assertEqual(recovered.state, 'succeeded')
-            transport.send.assert_called_once()
+            for client, method, suffix in ((transport, 'POST', ''), (poll, 'GET', '/' + item.target)):
+                client.send.assert_called_once()
+                client.send.assert_awaited_once()
+                actual_route, request = client.send.await_args.args
+                self.assertEqual(actual_route, route)
+                self.assertEqual((request.method, request.path), (method, '/contents/generations/tasks' + suffix))
             with tx() as cur:
                 wait = ledger.resolve(cur, OWNER, 'receipt.' + item.target, **args,
                                       provider=ProviderState.COMPLETED, evidence='provider')

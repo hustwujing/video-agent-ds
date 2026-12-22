@@ -470,8 +470,12 @@ def isolated_schema():
                     for sql in (ROOT / 'shared' / filename).read_text().split(';'):
                         if sql.strip():
                             fixture.execute(sql)
-            with patch.dict(os.environ, XIAOBAI_PROVIDER_VIDEO_INFLIGHT_LIMIT='100',
-                            XIAOBAI_PROVIDER_REQUESTS_PER_MINUTE='100', XIAOBAI_PROVIDER_VIDEO_REQUESTS_PER_MINUTE='100'):
+            # Keep the 100 video slots for the occupancy scan. Batch and
+            # outcome fixtures reserve up to 20 image slots and 50 image RPM.
+            with patch.dict(os.environ, XIAOBAI_PROVIDER_INFLIGHT_LIMIT='120',
+                            XIAOBAI_PROVIDER_REQUESTS_PER_MINUTE='150',
+                            XIAOBAI_PROVIDER_VIDEO_INFLIGHT_LIMIT='100',
+                            XIAOBAI_PROVIDER_VIDEO_REQUESTS_PER_MINUTE='100'):
                 yield
         finally:
             cursor.execute(f'DROP DATABASE {DATABASE}')

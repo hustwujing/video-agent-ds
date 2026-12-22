@@ -38,7 +38,9 @@ class DirectBatchCase(unittest.TestCase):
         dispatch.Dispatch.start(self, units=1_000_000, **kwargs)
 
     def order(self, role, count, *, edit=False):
-        self.enterContext(patch.dict(os.environ, XIAOBAI_PROVIDER_IMAGE_INFLIGHT_LIMIT='10',
+        self.enterContext(patch.dict(os.environ, XIAOBAI_PROVIDER_INFLIGHT_LIMIT='20',
+                                     XIAOBAI_PROVIDER_REQUESTS_PER_MINUTE='40',
+                                     XIAOBAI_PROVIDER_IMAGE_INFLIGHT_LIMIT='10',
                                      XIAOBAI_PROVIDER_IMAGE_REQUESTS_PER_MINUTE='20',
                                      XIAOBAI_PROVIDER_VIDEO_INFLIGHT_LIMIT='10',
                                      XIAOBAI_PROVIDER_VIDEO_REQUESTS_PER_MINUTE='20'))

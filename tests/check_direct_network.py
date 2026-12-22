@@ -244,7 +244,8 @@ class Loss(unittest.TestCase):
             self.assertEqual(first.exitcode, -signal.SIGKILL if kill else 0)
             relay.release.set()
             state = 'submitting' if kill else 'unknown'
-            self.assertEqual(audit()['provider'], state)
+            stopped = audit()
+            self.assertEqual((stopped['provider'], stopped['attempt_state']), (state, state))
             self.assertIsNone(claim())  # Old lease still valid.
             with tx() as cur:
                 cur.execute('UPDATE media_jobs SET lease_until=NOW(6) WHERE id=%s', (e.job_id,))
@@ -268,7 +269,7 @@ class Loss(unittest.TestCase):
             state = 'unknown'
             expected = dict(before['credits'], stage='provider_unconfirmed',
                             stage_message='生成结果尚未确认，请勿重复提交')
-            self.assertEqual(audit(), {**before, 'provider': state, 'credits': expected})
+            self.assertEqual(audit(), {**before, 'provider': state, 'attempt_state': state, 'credits': expected})
             with tx() as cur:
                 cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND ref_type='job' "
                             "AND ref_id=%s AND kind='job.progress' AND is_deleted=0 ORDER BY seq LIMIT 3",
@@ -312,7 +313,9 @@ class Loss(unittest.TestCase):
                 pending = host.pending_costs(cur, e.route.account_scope)
                 self.assertEqual(e.job_id in {row['job_id'] for row in pending}, not forward)
             self.assertEqual(after['delivery'], 'not_delivered')
-            self.assertEqual(after['provider'], 'completed' if forward else state)
+            # Only the credit hold expired. The original provider slot did not.
+            final = 'completed' if forward else state
+            self.assertEqual((after['provider'], after['attempt_state']), (final, final))
             self.assertEqual(after['platform_cost'], 2 if forward else None)
             self.assertEqual(after['credits']['net_units'], 0)
             self.assertEqual(after['credits']['released_units'], 3_000_000)

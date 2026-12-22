@@ -467,7 +467,10 @@ class DirectMediaAdapter:
         name = self.route.ref.route_id
         if _unexpected_identity(name, body):
             return fail("conflicting_identity")
-        if "model" in body and body["model"] != _BINDINGS[name][1]:
+        # The image gateway can echo the exact snapshot behind the approved
+        # alias. Never use prefix matching or change the outbound model.
+        snapshot = name == "openai-image" and body.get("model") == "gpt-image-2-2026-04-21"
+        if "model" in body and body["model"] != _BINDINGS[name][1] and not snapshot:
             return fail("model_mismatch")
         if not accepted and _rejected(name, status, body):
             return fail("rejected", outcome="rejected")
