@@ -262,6 +262,12 @@ def cleanup_seed_case(case):
             result=_cleanup_seed_case(case)
         journal.cleaned(result)
         return result
+    except owned_case_cleanup.CleanupIncomplete as error:
+        try:
+            journal.cleaned(False)
+        except Exception as journal_error:
+            raise error from journal_error
+        raise
     except BaseException as error:
         result={'cleanup_complete':False,'conversation_id':case['cid'],'owner_id':case['uid'],
                 'seed_turn_id':case['tid'],'reason':'original_seed_operation_unconfirmed' if journal.blocked else
@@ -297,7 +303,7 @@ def wait_conversation(case,*,require_job=True):
     deadline=time.monotonic()+min(TIMEOUT,case['_seed'].remaining());seen=False;quiet=0
     while time.monotonic()<deadline:
         with db.tx() as cur:
-            cur.execute('SELECT pk_id,id,turn_id,status,kind FROM media_jobs FORCE INDEX(ix_media_conversation) '
+            cur.execute('SELECT pk_id,id,turn_id,status,kind,phase FROM media_jobs FORCE INDEX(ix_media_conversation) '
                         'WHERE conversation_id=%s AND is_deleted=0 ORDER BY run_id,status,id LIMIT 5',(case['cid'],));jobs=list(cur.fetchall())
             cur.execute('SELECT id,status,source FROM turns FORCE INDEX(ix_turn_conversation) '
                         'WHERE conversation_id=%s AND is_deleted=0 ORDER BY sequence_id LIMIT 65',(case['cid'],));turns=list(cur.fetchall())
@@ -305,7 +311,8 @@ def wait_conversation(case,*,require_job=True):
         jobs.sort(key=lambda item:item['pk_id'])
         seen=seen or bool(jobs)
         active=any(row['status'] in {'queued','running'} for row in [*jobs,*turns])
-        if (seen or not require_job) and not active:
+        # A terminal sandbox job can still hold its allocation after the director callback.
+        if (seen or not require_job) and not active and all(row['phase'] != 'cleanup' for row in jobs):
             quiet+=1
             if quiet>=2:return turns,jobs
         else:quiet=0

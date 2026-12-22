@@ -27,6 +27,30 @@ class DirectorCleanupHandoff(unittest.TestCase):
         self.case={'uid':'a'*32,'cid':'b'*32,'tid':'c'*32,'lease':'d'*32,'username':'real-material-'+'a'*12}
         self.case['_handoff']=entry.SeedHandoff(self.case)
 
+    def test_director_idle_waits_for_sandbox_cleanup_in_the_existing_poll(self):
+        cur = Mock()
+        job = dict(pk_id=1, status='completed', kind='agent_edit')
+        groups = []
+        for phase in ['cleanup', 'cleanup', 'done', 'done']:
+            groups.extend(([{**job, 'phase': phase}], [{'status': 'completed'}]))
+        cur.fetchall.side_effect = groups
+        @contextmanager
+        def transaction():
+            yield cur
+        with patch.object(entry.db, 'tx', transaction), patch.object(entry.time, 'sleep') as sleep:
+            _, jobs = entry.wait_conversation({'cid': self.case['cid'], '_seed': Mock(remaining=lambda: 10)})
+        self.assertEqual(sleep.call_count, 3)
+        self.assertEqual(jobs[0]['phase'], 'done')
+        self.assertEqual(cur.execute.call_count, 8)
+        self.assertIn('phase', cur.execute.call_args_list[0].args[0])
+
+    def test_known_cleanup_reason_survives_the_seed_journal(self):
+        journal = Mock(blocked=False, remaining=lambda: 30)
+        with patch.object(entry, '_cleanup_seed_case', side_effect=owned.CleanupIncomplete('media_unfinished')):
+            with self.assertRaisesRegex(owned.CleanupIncomplete, 'media_unfinished'):
+                entry.cleanup_seed_case(dict(self.case, _seed=journal))
+        journal.cleaned.assert_called_once_with(False)
+
     def test_exact_reference_fixture_uses_a_distinct_selected_take(self):
         from shared.objects import digest
         from shared.workspace import video_names
