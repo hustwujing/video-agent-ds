@@ -98,6 +98,8 @@ class SandboxSecurityTests(unittest.TestCase):
             self.assertIn('asetpts=PTS-STARTPTS', prompt)
             self.assertIn('color_range', prompt)
             self.assertIn('segment_filters(intervals, output_fps=',prompt)
+            for rule in ('音轨内序号', 'alpha>0', '用户明确要求的精度必须保持'):
+                self.assertIn(rule, prompt)
             self.assertIn('禁止在拼接后追加 fps',prompt)
             self.assertIn('decoded_video_frames', prompt)
             self.assertIn('ffprobe -of json', prompt)
