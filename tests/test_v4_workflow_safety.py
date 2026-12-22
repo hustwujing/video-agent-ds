@@ -146,7 +146,7 @@ class V4WorkflowSafety(unittest.TestCase):
 
     def test_preview_keeps_head_range_full_and_unauthenticated_checks(self):
         flow = self.flow()
-        responses = [(200,b'',{'Content-Length':'4'}), (206,b'ab',{'Content-Range':'bytes 0-1/4'}),
+        responses = [(200,b'',{'Content-Length':'4'}), (206,b'abcd',{'Content-Range':'bytes 0-3/4'}),
                      (200,b'abcd',{'Content-Type':'image/png'}), (401,b'{}',{})]
         card={'id':'gate', 'options':[{'media':[{'url':'/api/preview/frozen'}]}]}
         with patch.object(flow, 'read_preview', side_effect=responses) as read:
@@ -155,6 +155,30 @@ class V4WorkflowSafety(unittest.TestCase):
         self.assertEqual(read.call_args_list[-1].kwargs, {'authenticated': False})
         self.assertEqual(flow.report['steps'][0]['statuses'], [200,206,200])
         self.assertEqual(flow.report['steps'][0]['unauthenticated_status'], 401)
+
+    def test_preview_bytes_must_share_the_head_and_range_identity(self):
+        flow = self.flow()
+        card = {'id':'gate', 'options':[{'media':[{'url':'/api/preview/frozen'}]}]}
+        for span, body in [('bytes 1-3/4', b'abcd'), ('bytes 0-3/4', b'dcba'), ('bytes 0-3/4', b'abcde')]:
+            with self.subTest(span=span, body=body), patch.object(flow, 'read_preview', side_effect=[
+                    (200, b'', {'Content-Length':'4'}), (206, b'abcd', {'Content-Range':span}),
+                    (200, body, {'Content-Type':'image/png'})]), self.assertRaises(AssertionError):
+                flow.preview(card)
+
+    def test_signed_head_preserves_method_and_sends_no_app_credentials(self):
+        flow = self.flow()
+        origin = 'https://files.invalid'
+        first, second = Mock(), Mock()
+        first.open.return_value = Response(b'', 307, {'Location': origin + '/object?X-Amz-Signature=test'})
+        second.open.return_value = Response(b'', 200, {'Content-Length':'4'})
+        with patch.object(workflow, 'boss_public_origin', return_value=origin), \
+                patch.object(workflow.urllib.request, 'build_opener', side_effect=[first, second]):
+            result = flow.read_preview('HEAD', workflow.BASE + '/api/preview',
+                                       {'Cookie':'test', 'Authorization':'test'})
+        self.assertEqual(result[:2], (200, b''))
+        request = second.open.call_args.args[0]
+        self.assertEqual(request.get_method(), 'HEAD')
+        self.assertEqual(request.header_items(), [])
 
     def test_preview_origin_redirect_byte_and_time_bounds(self):
         flow = self.flow()
@@ -200,7 +224,7 @@ class V4WorkflowSafety(unittest.TestCase):
             opener = Mock()
             opener.open.side_effect = [Response(b'', 307, {'Location': origin + signed}) for _ in range(4)]
             with patch.object(workflow.urllib.request, 'build_opener', return_value=opener):
-                for method, auth in [('GET', False), ('HEAD', True)]:
+                for method, auth in [('GET', False), ('HEAD', False)]:
                     status, _, _ = flow.read_preview(method, workflow.BASE + '/api/preview', authenticated=auth)
                     self.assertEqual(status, 307)
                 self.assertEqual(opener.open.call_count, 2)

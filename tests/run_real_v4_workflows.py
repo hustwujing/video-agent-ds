@@ -173,7 +173,9 @@ class Workflow:
         self.save()
 
     @staticmethod
-    def storage_request(location, headers):
+    def storage_request(location, headers, method='GET'):
+        if method not in ('GET', 'HEAD'):
+            raise ValueError('Unsupported preview method')
         origin = boss_public_origin()
         if (not origin or not location or len(location) > 8192 or not location.startswith(origin + '/')
                 or '#' in location or any(ord(c) < 33 or ord(c) > 126 for c in location)):
@@ -181,8 +183,8 @@ class Workflow:
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(location).query, max_num_fields=32)
         if len(query.get('X-Amz-Signature', [])) != 1:
             raise ValueError('Expected a signed preview URL')
-        request = urllib.request.Request(location, method='GET')
-        if headers and headers.get('Range') == 'bytes=0-127':
+        request = urllib.request.Request(location, method=method)
+        if method == 'GET' and headers and headers.get('Range') == 'bytes=0-127':
             request.add_header('Range', 'bytes=0-127')
         return request
 
@@ -198,9 +200,9 @@ class Workflow:
         with wall_deadline(min(45, self.client.remaining())):
             try: response = opener.open(request, timeout=min(45, self.client.remaining()))
             except urllib.error.HTTPError as error: response = error
-            if response.status == 307 and authenticated and method == 'GET':
+            if response.status == 307 and authenticated and method in ('GET', 'HEAD'):
                 with response:
-                    storage = self.storage_request(response.headers.get('Location'), headers)
+                    storage = self.storage_request(response.headers.get('Location'), headers, method)
                 # Separate opener, no cookie jar, no further redirects, same wall deadline.
                 try:
                     response = urllib.request.build_opener(NoRedirect()).open(
@@ -224,16 +226,21 @@ class Workflow:
         target = urllib.parse.urljoin(BASE.rstrip('/') + '/', option['media'][0]['url'])
         assert urllib.parse.urlsplit(target).netloc == urllib.parse.urlsplit(BASE).netloc
         results = {}; statuses = []
+        size, prefix = 0, b''
         for method, headers in (('HEAD', {}), ('GET', {'Range': 'bytes=0-127'}), ('GET', {})):
             status, content, actual_headers = self.read_preview(method, target, headers)
             statuses.append(status)
             assert status == (206 if headers else 200)
             if method == 'HEAD':
-                assert not content and int(actual_headers['Content-Length']) > 0
+                size = int(actual_headers['Content-Length'])
+                assert not content and 0 < size <= 8*1024*1024
             elif headers:
-                assert 0 < len(content) <= 128 and actual_headers.get('Content-Range')
+                prefix = content
+                assert len(prefix) == min(128, size)
+                assert actual_headers.get('Content-Range') == f'bytes 0-{len(prefix)-1}/{size}'
             else:
-                assert content and actual_headers.get('Content-Type', '').startswith('image/')
+                assert len(content) == size and content.startswith(prefix)
+                assert actual_headers.get('Content-Type', '').startswith('image/')
                 results = {'bytes': len(content), 'sha256': hashlib.sha256(content).hexdigest()}
         # Same frozen URL, separate empty CookieJar, no redirect or credential forwarding.
         status, _, _ = self.read_preview('GET', target, authenticated=False)
