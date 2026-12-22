@@ -1,6 +1,7 @@
 """Real MySQL and synthetic jobs on private, disposable schemas only."""
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
+from contextvars import copy_context
 from pathlib import Path
 import sys
 from threading import Barrier, Event
@@ -14,8 +15,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import check_direct_admission as sales
 import check_priority_dispatch as priority
 from credit_case_evidence import CreditEvidence
+from sql_case_capture import FaultLog
 import check_direct_execution as executions
-from shared import credit_expiry as expiry, credit_ledger as ledger, db, direct_execution as host, media
+from shared import credit_expiry as expiry, credit_ledger as ledger, db, direct_execution as host, media, telemetry
 from shared.direct_media import Result
 
 
@@ -61,6 +63,22 @@ class Expiry(CreditEvidence, unittest.TestCase):
         self.approve()
         return self.submit()['job_id']
 
+    def expire_batch(self, job, **kwargs):
+        # Attach only the injection point. The error fields must come from
+        # the real job publication, not from the test's expected result.
+        self.failed_job = job
+        self.assertIsNone(self.captured_faults)
+        selector = self._testMethodName
+        faults = self.captured_faults = FaultLog(selector, telemetry.context.get().get('execution_id'))
+        telemetry.configure()
+        telemetry.log.addHandler(faults)
+        try:
+            with telemetry.bind(injection_point=selector):
+                return expiry.run_once(**kwargs)
+        finally:
+            telemetry.log.removeHandler(faults)
+            faults.close()
+
     def test_queued_batch_all_or_nothing_and_cannot_start(self):
         job = self.enqueue()
         self.assertEqual(expiry.run_once()['released'], 0)
@@ -71,7 +89,7 @@ class Expiry(CreditEvidence, unittest.TestCase):
                 self.assertEqual(ledger.balance(cur, self.uid)['frozen_units'], 20_000)
                 cur.execute('SELECT status FROM media_jobs WHERE id=%s', (job,))
                 self.assertEqual(cur.fetchone()['status'], 'queued')
-            result = expiry.run_once(limit=1)
+            result = self.expire_batch(job, limit=1)
             self.assertEqual(result['released'], 2, result)
             self.assertEqual(expiry.run_once(after=result['next_cursor'])['released'], 0)
             self.assertIsNone(media.claim('image_generation'))
@@ -86,22 +104,60 @@ class Expiry(CreditEvidence, unittest.TestCase):
             self.assertEqual([r['reason'] for r in rows if r['kind']=='release'], ['expired']*2)
 
     def test_queued_concurrent_cancellation(self):
-        job = self.enqueue()
-        gate = Barrier(2, timeout=5)
+        cancelled = self.enqueue()
+        owner, conversation = self.uid, self.cid
+        expired = self.enqueue()
+        discovered, publishing, cancelling = Event(), Event(), Event()
+        process, close = expiry._process, media.expire_queued
+
+        def observed(cur, row, batches):
+            self.assertEqual(row['owner_id'], owner)
+            discovered.set()
+            return process(cur, row, batches)
+
+        def closing(cur, job, **kwargs):
+            self.assertEqual(job['id'], expired)
+            close(cur, job, **kwargs)
+            publishing.set()
+            self.assertTrue(cancelling.wait(timeout=3))
 
         def cancel():
-            gate.wait()
+            self.assertTrue(publishing.wait(timeout=3))
             with db.tx() as cur:
-                return media.cancel(cur, self.cid, job)
+                cancelling.set()
+                return media.cancel(cur, self.cid, expired)
 
-        with future_tick(), ThreadPoolExecutor(2) as pool:
-            future = pool.submit(cancel)
-            gate.wait()
-            result = expiry.run_once()
-            status = future.result(timeout=6)
-        self.assertIn(status, ('cancelled', 'failed'))
-        self.released(job, status)
-        self.assertEqual(result['released'], 2 if status == 'failed' else 0)
+        with future_tick(), ThreadPoolExecutor(1) as pool:
+            # Cancellation holds the job lock. The scan still sees the
+            # committed freeze and must re-read it after cancellation commits.
+            with patch.object(expiry, '_process', observed):
+                with db.tx() as cur:
+                    self.assertEqual(media.cancel(cur, conversation, cancelled), 'cancelled')
+                    scan = pool.submit(copy_context().run, expiry.run_once, limit=1)
+                    self.assertTrue(discovered.wait(timeout=3))
+                result = scan.result(timeout=5)
+                self.assertEqual((result['released'], result['skipped'], result['failures']), (0, 1, []))
+
+            # Reverse the lock order on an independent batch. Only this one
+            # must publish credit_hold_expired, exactly once for both items.
+            with patch.object(media, 'expire_queued', closing):
+                late = pool.submit(copy_context().run, cancel)
+                result = self.expire_batch(expired)
+                self.assertEqual(late.result(timeout=5), 'failed')
+                self.assertEqual((result['released'], result['failures']), (2, []))
+            self.assertEqual(expiry.run_once()['released'], 0)
+        with db.tx() as cur:
+            for uid, job, status, reason in (
+                    (owner, cancelled, 'cancelled', 'cancelled_before_send'),
+                    (self.uid, expired, 'failed', 'expired')):
+                balance = ledger.balance(cur, uid)
+                self.assertEqual((balance['available_units'], balance['frozen_units']), (100_000, 0))
+                cur.execute('SELECT status FROM media_jobs WHERE id=%s', (job,))
+                self.assertEqual(cur.fetchone()['status'], status)
+                history = ledger.history(cur, uid)['items']
+                self.assertEqual([r['reason'] for r in history if r['kind']=='release'], [reason]*2)
+                cur.execute('SELECT job_id FROM provider_attempts WHERE job_id=%s LIMIT 1', (job,))
+                self.assertIsNone(cur.fetchone())
 
     def test_partial_deadline_mismatch_stays_queued_and_cannot_release_one_item(self):
         job = self.enqueue(3)
@@ -144,7 +200,7 @@ class Expiry(CreditEvidence, unittest.TestCase):
             self.assertEqual(cur.fetchone(), dict(status='running', lease=job['lease']))
 
     def test_large_queued_batch_one_transaction(self):
-        self.enqueue(100)
+        job = self.enqueue(100)
         calls = []
         execute = DictCursor.execute
 
@@ -153,8 +209,16 @@ class Expiry(CreditEvidence, unittest.TestCase):
             return execute(cur, sql, *args, **kwargs)
 
         with future_tick(), patch.object(DictCursor, 'execute', count):
-            result = expiry.run_once(limit=100, budget_seconds=5)
+            result = self.expire_batch(job, limit=100, budget_seconds=5)
         self.assertEqual(result['released'], 100, result)
+        self.assertEqual(result['failures'], [])
+        with db.tx() as cur:
+            balance = ledger.balance(cur, self.uid)
+            self.assertEqual((balance['available_units'], balance['frozen_units']), (2_000_000, 0))
+            cur.execute('SELECT status FROM media_jobs WHERE id=%s', (job,))
+            self.assertEqual(cur.fetchone()['status'], 'failed')
+            cur.execute('SELECT job_id FROM provider_attempts WHERE job_id=%s LIMIT 1', (job,))
+            self.assertIsNone(cur.fetchone())
         self.assertEqual(sum('innodb_lock_wait_timeout' in q for q in calls), 1)
         self.assertLess(len(calls), 100)
         print('PASS SQL queued 100 targets', len(calls))

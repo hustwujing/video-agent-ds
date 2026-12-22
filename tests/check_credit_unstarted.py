@@ -62,9 +62,23 @@ class Release(CreditEvidence, unittest.TestCase):
         cur.execute('SELECT id FROM media_jobs WHERE id=%s FOR UPDATE', (self.args['job_id'],))
         return ledger.release_unstarted(cur, self.batch.owner_id, reason=reason, **(self.args | changes))
 
-    def audit(self, cur):
+    def audit(self, cur, *, held):
         batch = credit_grants.Batch('grant', 'test', 'fixture', ((self.batch.owner_id, self.grant),))
-        self.assertEqual(credit_grants._audit(cur, batch), {})
+        pending, audit = credit_grants._audit(cur, batch)
+        self.assertEqual(pending, {})
+        balance = ledger.balance(cur, self.batch.owner_id)
+        self.assertEqual(balance['frozen_units'], held)
+        self.assertEqual(audit['direct_items'], len(self.batch.targets))
+        # Queue expiry is independent of the original, still-fresh hold deadline.
+        self.assertEqual((audit['overdue_items'], audit['overdue_units']), (0, '0'))
+        age = audit['oldest_hold_seconds']
+        self.assertIs(type(age), int)
+        if held:
+            self.assertGreaterEqual(age, 0)
+            self.assertLess(age, self.batch.items[0].ttl_seconds)
+        else:
+            self.assertEqual(age, 0)
+        return balance
 
     def invalid(self, *, statement=None, replaced_key=None, reason='cancelled_before_send'):
         self.enqueue()
@@ -83,8 +97,7 @@ class Release(CreditEvidence, unittest.TestCase):
                 self.assertGreater(cur.rowcount, 0)
             self.release(cur, reason, **changes)
         with tx() as cur:
-            self.audit(cur)
-            self.assertEqual(ledger.balance(cur, owner)['frozen_units'], self.batch.units)
+            self.audit(cur, held=self.batch.units)
             cur.execute("SELECT id FROM credit_transactions WHERE owner_id=%s AND kind='release' LIMIT 1", (owner,))
             self.assertIsNone(cur.fetchone())
 
@@ -156,8 +169,7 @@ class Release(CreditEvidence, unittest.TestCase):
         with self.assertRaises(ledger.LedgerError), tx() as cur:
             self.release(cur)
         with tx() as cur:
-            self.audit(cur)
-            self.assertEqual(ledger.balance(cur, self.batch.owner_id)['frozen_units'], self.batch.amounts[-1])
+            self.audit(cur, held=self.batch.amounts[-1])
 
     def test_rollback_timeout_replay_and_grant_audit(self):
         self.enqueue()
@@ -167,7 +179,7 @@ class Release(CreditEvidence, unittest.TestCase):
             self.assertTrue(self.release(cur).posted)
             raise RuntimeError('after release before status')
         with tx() as cur:
-            self.audit(cur)
+            self.audit(cur, held=self.batch.units)
             cur.execute('UPDATE media_jobs SET queue_deadline=NOW(6) WHERE id=%s', (self.args['job_id'],))
             first = self.release(cur, 'expired')
             self.assertTrue(first.posted)
@@ -178,7 +190,7 @@ class Release(CreditEvidence, unittest.TestCase):
             replay = self.release(cur, 'expired')
             self.assertTrue(replay.replayed)
             self.assertEqual(replay.entries, first.entries)
-            self.audit(cur)
+            self.audit(cur, held=0)
             facts = direct_order.customer_item(cur, self.batch.owner_id, self.order, 't001')
             self.assertEqual((facts['stage'], facts['reason'], facts['bearer']), ('expired', 'expired', 'none'))
         with self.assertRaises(ledger.LedgerError), tx() as cur:
@@ -196,7 +208,7 @@ class Release(CreditEvidence, unittest.TestCase):
         self.assertEqual(sum(c.posted for c in calls), 1)
         self.assertTrue(all(c.entries == calls[0].entries for c in calls))
         with tx() as cur:
-            self.audit(cur)
+            self.audit(cur, held=0)
             for target in self.batch.targets:
                 facts = direct_order.customer_item(cur, self.batch.owner_id, self.order, target)
                 self.assertEqual((facts['stage'], facts['net_units']), ('cancelled', 0))
@@ -216,9 +228,8 @@ class Release(CreditEvidence, unittest.TestCase):
                 self.assertEqual([r['target'] for r in result.entries], list(self.batch.targets))
                 self.assertEqual([r['part'] for r in result.entries], [0] * size)
                 self.assertEqual(len({r['op_key'] for r in result.entries}), size)
-                self.assertEqual(ledger.balance(cur, owner), dict(available_units=self.grant, frozen_units=0,
-                                                                 version=size + 2))
-                self.audit(cur)
+                balance = self.audit(cur, held=0)
+                self.assertEqual(balance, dict(available_units=self.grant, frozen_units=0, version=size + 2))
                 first = direct_order.customer_item(cur, owner, self.order, 't000')
                 self.assertEqual((first['stage'], first['reason']), ('failed', 'undeliverable'))
                 print(f'release size={size} statements={counts[-1]} elapsed_ms={elapsed*1000:.2f}')

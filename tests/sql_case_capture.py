@@ -36,6 +36,12 @@ SQL_CLASSES = {
 
 
 SQL_FAULTS = {
+    'test_queued_batch_all_or_nothing_and_cannot_start':
+        ('check_credit_expiry', 'credit_hold_expired', 'admission', 1, {'result_count': 0}),
+    'test_queued_concurrent_cancellation':
+        ('check_credit_expiry', 'credit_hold_expired', 'admission', 1, {'result_count': 0}),
+    'test_large_queued_batch_one_transaction':
+        ('check_credit_expiry', 'credit_hold_expired', 'admission', 1, {'result_count': 0}),
     'test_restart_retains_committed_counter_and_rejects_missing_projection':
         ('test_material_cache_counter', 'projection_missing', 'cache_update', 1, {'result_count': 0}),
     'test_failed_result_and_private_callback_commit_once_across_workers':
@@ -88,12 +94,15 @@ class FaultLog(logging.Handler):
                     or item.get('reason') != code or item.get('injection_point') != self.selector
                     or any(item['data'].get(k) != v for k, v in data.items())):
                 raise AssertionError('SQL failure identity or measurements differ')
-            if code in ('media_job_failed', 'queue_wait_timeout', 'edit_python_error'):
+            if code in ('media_job_failed', 'queue_wait_timeout', 'edit_python_error', 'credit_hold_expired'):
                 kind = {'media_job_failed':'image_search','queue_wait_timeout':'video_read',
-                        'edit_python_error':'edit_script'}[code]
+                        'edit_python_error':'edit_script','credit_hold_expired':'run_generation'}[code]
                 if (raw.get('event') != 'job.result.prepared' or raw.get('kind') != kind
                         or raw.get('job_id') != owner.failed_job or raw.get('status') != 'failed'):
                     raise AssertionError('SQL failure has no matching original job')
+                if code == 'credit_hold_expired' and (
+                        raw.get('conversation_id') != owner.cid or raw.get('side_effect_state') != 'none'):
+                    raise AssertionError('Expiry must match an unsubmitted job in this conversation')
             else:
                 category = ('generation', 'image_generation')[index] if code == 'generation_inflight' else 'dialogue'
                 key = {'account_limit': 'personal_tasks', 'queue_count_or_age': 'oldest_wait_seconds',

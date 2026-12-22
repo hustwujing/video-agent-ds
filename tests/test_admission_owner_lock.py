@@ -2,6 +2,7 @@
 from concurrent.futures import ThreadPoolExecutor
 import os
 import socket
+import sys
 from time import monotonic, sleep
 import unittest
 from unittest.mock import Mock, patch
@@ -15,6 +16,10 @@ from admission_fault_evidence import AdmissionEvidence
 
 class AdmissionOwnerLock(AdmissionEvidence, unittest.TestCase):
     def setUp(self):
+        # unittest -v emits an unterminated test name in startTest. Preserve
+        # the exact first JSON record the independent runner will hash.
+        sys.stderr.write('\n')
+        sys.stderr.flush()
         self.enterContext(patch.dict(os.environ, XIAOBAI_DB_HOST='127.0.0.1'))
         fixtures.DiscoveryQueue.setUp(self)
 

@@ -71639,7 +71639,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "credit_hold_expired",
+            "phase": "admission",
+            "min_count": 1,
+            "max_count": 1,
+            "injection_point": "test_large_queued_batch_one_transaction",
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -71768,7 +71779,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "credit_hold_expired",
+            "phase": "admission",
+            "min_count": 1,
+            "max_count": 1,
+            "injection_point": "test_queued_batch_all_or_nothing_and_cannot_start",
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -71811,7 +71833,18 @@
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [],
+        "expected_errors": [
+          {
+            "code": "credit_hold_expired",
+            "phase": "admission",
+            "min_count": 1,
+            "max_count": 1,
+            "injection_point": "test_queued_concurrent_cancellation",
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

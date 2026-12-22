@@ -9,6 +9,7 @@ from sql_case_capture import Profile, emit, outcome
 
 class CreditEvidence:
     ledger_database = None
+    captured_faults = None
 
     @classmethod
     def setUpClass(cls):
@@ -44,7 +45,8 @@ class CreditEvidence:
                             result_count=profile.statements, matched_count=profile.assertions))
             sources = [{'source_id': 'process_output'}]
             logs = dict(complete=True, sources=sources, phases=['execution'],
-                        phase_refs={'execution': [start, end]}, errors=[])
+                        phase_refs={'execution': [start, end]},
+                        errors=self.captured_faults.errors(self, end) if self.captured_faults else [])
             routing = dict(complete=True, mode='not_applicable', sources=sources, absence_asserted=True,
                            agent_calls=profile.tools, reason='Isolated credit SQL, no Agent, tool or subprocess calls')
             emit(dict(case=selector, passed=True, acceptance=dict(schema_version=1,
