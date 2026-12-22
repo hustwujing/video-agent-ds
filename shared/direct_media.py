@@ -54,6 +54,10 @@ class Result:
     issue: str | None = None
     candidate_task_id: str | None = None
     elapsed_ms: int = 0
+    # Original field paths for the private SQL observation, outside artifact
+    # metadata, telemetry usage counters and settlement authority.
+    reported: tuple[tuple[str, int | str], ...] = ()
+    report_source: str | None = None
 
 
 # An Ark private deployment is addressed by its deployment ID. Its responses
@@ -73,6 +77,69 @@ _ASYNC_PATHS = {
 _USAGE = ("input_tokens", "output_tokens", "total_tokens", "completion_tokens", "duration",
           "input_images", "generated_images", "input_video_duration", "output_video_duration",
           "video_count", "fps", "SR")
+
+
+USAGE_PATHS = {name.lower(): "usage." + name for name in _USAGE}
+USAGE_PATHS.update({
+    f"{side}_{part}": f"usage.{side}_tokens_details.{part}"
+    for side in ("input", "output")
+    for part in ("image_tokens", "text_tokens", "cached_tokens", "reasoning_tokens")
+})
+USAGE_PATHS["credits"] = "Resp.credits"
+_RATES = ("price", "unit_price", "total_price", "cost", "total_cost", "amount", "fee", "credits")
+_UNIT_KEYS = ("currency", "unit", "cost_unit", "price_unit")
+_REPORT_NUMBERS = frozenset((*USAGE_PATHS.values(), "duration", *(
+    prefix + field for prefix in ("", "usage.", "output.", "Resp.") for field in _RATES)))
+_REPORT_UNITS = frozenset(prefix + field for prefix in ("", "usage.", "output.", "Resp.") for field in _UNIT_KEYS)
+_DECIMAL = re.compile(r"[0-9]{1,19}(?:\.[0-9]{1,18})?(?:[eE][+-]?[0-9]{1,2})?")
+_UNIT = re.compile(r"[A-Za-z]{3}|credits?|tokens?|points?|seconds?|images?|videos?|units?|fen|yuan",
+                   re.IGNORECASE | re.ASCII)
+
+
+@dataclass(frozen=True, slots=True)
+class _DecimalLiteral:
+    # Keep the exact JSON decimal spelling. Never pass it through a float.
+    text: str
+
+
+def safe_report_field(path, value):
+    """Enforce the same allowlist on extraction, SQL writes and private reads."""
+    if type(path) is not str:
+        return False
+    if path in _REPORT_UNITS:
+        return type(value) is str and bool(_UNIT.fullmatch(value))
+    if path not in _REPORT_NUMBERS:
+        return False
+    if type(value) is int:
+        return 0 <= value < 2**63
+    if path.rsplit(".", 1)[-1] not in _RATES and not path.endswith("duration"):
+        return False
+    return type(value) is str and bool(_DECIMAL.fullmatch(value))
+
+
+def _reported(name, body):
+    # Never accept a dotted key supplied by the server as a nested path.
+    parts = [("", body), ("usage.", body.get("usage"))]
+    envelope = {"pixverse-v7": "Resp", "happywan": "output"}.get(name)
+    if envelope:
+        parts.append((envelope + ".", body.get(envelope)))
+    usage = body.get("usage")
+    if type(usage) is dict:
+        for key in ("input_tokens_details", "output_tokens_details"):
+            parts.append((f"usage.{key}.", usage.get(key)))
+    fields = []
+    for prefix, obj in parts:
+        if type(obj) is not dict:
+            continue
+        for key, value in obj.items():
+            if len(key) > 32 or "." in key:
+                continue
+            path = prefix + key
+            if type(value) is _DecimalLiteral:
+                value = value.text
+            if safe_report_field(path, value):
+                fields.append((path, value))
+    return tuple(sorted(fields))
 
 
 def _json(path, fields):
@@ -172,7 +239,8 @@ def _parse(raw, limit):
     # Bound parsing overhead even for a large base64 image response.
     if raw.count(b",") + raw.count(b"{") + raw.count(b"[") > 2048:
         raise ValueError("response structure")
-    body = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique, parse_constant=_invalid_number)
+    body = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique, parse_constant=_invalid_number,
+                      parse_float=_DecimalLiteral)
     if type(body) is not dict:
         raise ValueError("response type")
     return body
@@ -350,7 +418,12 @@ class DirectMediaAdapter:
         status = wait = None
 
         def finish(state, **kwargs):
-            return Result(state, elapsed_ms=round((monotonic() - started) * 1000), **kwargs)
+            valid = state in ("accepted", "succeeded", "completed", "failed", "cancelled") or (
+                state == "pending" and "issue" not in kwargs)
+            fields = _reported(self.route.ref.route_id, body) if valid else ()
+            operation = {"GET": "query", "POST": "submit"}[request.method] if fields else None
+            return Result(state, elapsed_ms=round((monotonic() - started) * 1000),
+                          reported=fields, report_source=operation, **kwargs)
 
         def fail(issue, *, candidate=None, outcome=None):
             outcome = outcome or ("pending" if accepted else "unknown")

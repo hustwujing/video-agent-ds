@@ -14,7 +14,7 @@ from pymysql.err import IntegrityError
 from . import credit_ledger, db, media_errors, provider_capacity, provider_costs
 from .credit_settlement import DeliveryState, ProviderState
 from .direct_batch import approved_terms
-from .direct_media import Result
+from .direct_media import Result, USAGE_PATHS, safe_report_field
 from .errors import Failure, OperationError
 from .media_routes import AcceptedRequest, ApprovedQuote, MediaRoute
 from .runtime_config import OPTIONS, value
@@ -271,7 +271,8 @@ def _original(cur, e, *, retained=False):
                    WHERE job_id=%s AND request_key=%s FOR UPDATE""", (e.job_id, e.request))
     row = cur.fetchone()
     cur.execute("""SELECT id,attempt_id,credit_item_id,remote_identity,submission_lease_hash,binding,diagnostics,result_ref,
-                          delivery_digest,delivery_evidence,is_deleted,submission_trace,account_scope,cost_pending
+                          delivery_digest,delivery_evidence,is_deleted,submission_trace,account_scope,cost_pending,
+                          CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(6))*1000000 AS UNSIGNED) AS observed_at_us
                    FROM direct_execution_bindings WHERE job_id=%s AND target=%s FOR UPDATE""", (e.job_id, e.target))
     link = cur.fetchone()
     if not row and not link:
@@ -422,16 +423,38 @@ def _diagnostics(e, row, link, result):
         if result.state != 'unknown':
             raise _conflict()
         meta.setdefault('candidate', result.candidate_task_id)
-    if result.usage:
+    stale = row['state'] in _TERMINAL and result.state in {'accepted', 'pending'}
+    if result.usage and not stale:
         if type(result.usage) is not tuple or len(result.usage) > 32:
             raise ValueError('invalid usage evidence')
         usage = {}
         for name, amount in result.usage:
-            if (type(name) is not str or not re.fullmatch('[a-z_]{1,40}', name)
+            if (type(name) is not str or name not in USAGE_PATHS
                     or type(amount) is not int or not 0 <= amount < 2**63 or name in usage):
                 raise ValueError('invalid usage evidence')
             usage[name] = amount
         meta.setdefault('usage_' + result.state, usage)
+    if result.reported and not stale:
+        if (type(result.reported) is not tuple or len(result.reported) > 64
+                or result.report_source not in ('submit', 'query')
+                or result.state not in {'accepted', 'pending', 'succeeded', 'completed', 'failed', 'cancelled'}
+                or result.state == 'pending' and (result.issue or result.incident)):
+            raise ValueError('invalid provider report')
+        fields = {}
+        for path, value in result.reported:
+            if not safe_report_field(path, value) or path in fields:
+                raise ValueError('invalid provider report')
+            fields[path] = value
+        # Keep the first observation time of identical polls. SQL time is
+        # the platform observation, never a provider charge timestamp.
+        reports = meta.get('provider_reported', {})
+        prior = reports.get(result.state, {})
+        if prior.get('fields') != fields or prior.get('source') != result.report_source:
+            snapshot = dict(source=result.report_source, observed_at_us=link['observed_at_us'], fields=fields)
+            trial = db.encode(dict(meta, provider_reported={**reports, result.state: snapshot}))
+            if len(trial.encode()) <= 65536:
+                return trial
+            # Ancillary observations cannot invalidate the original receipt.
     encoded = db.encode(meta)
     if len(encoded.encode()) > 65536:
         raise ValueError('direct evidence overflow')

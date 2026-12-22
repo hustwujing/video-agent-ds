@@ -206,7 +206,8 @@ class DirectBills(unittest.TestCase):
                 if 'FROM provider_attempts' in sql:
                     # Commit between the binding and attempt reads on another connection.
                     with tx() as other:
-                        host.observe(other, e, Result('succeeded', accepted=remote), result_ref='private-artifact')
+                        host.observe(other, e, Result('succeeded', accepted=remote,
+                                     report_source='query', reported=(('usage.total_tokens', 40594),)), result_ref='private-artifact')
                         host.observe(other, e, Result('pending', accepted=remote))
                 return execute(sql, *args)
 
@@ -215,7 +216,12 @@ class DirectBills(unittest.TestCase):
                 self.assertEqual(reads.call_count, 3)
         self.assertEqual(inspection['execution'], dict(attempt_state='expired_unknown', late_state=None,
                                                        delivery_recorded=False))
+        self.assertEqual(inspection['provider_reported'], {})
         late = self.call('--inspect', self.trace)
+        snapshot = late['provider_reported']['succeeded']
+        self.assertEqual(snapshot['fields'], {'usage.total_tokens':40594})
+        self.assertEqual(snapshot['source'], 'query')
+        self.assertGreater(snapshot['observed_at_us'], 0)
         self.assertEqual(late['original'], self.data['original'])
         self.assertEqual(late['execution'], dict(attempt_state='expired_unknown', late_state='completed',
                                                  delivery_recorded=False))
@@ -229,6 +235,82 @@ class DirectBills(unittest.TestCase):
         with tx() as cur:
             self.assertEqual(before, credit_ledger.history(cur, e.owner_id))
             self.assertEqual(credit_ledger.balance(cur, e.owner_id)['available_units'], 50000)
+
+    def test_provider_snapshots_never_add_or_authorize_charges(self):
+        e = self.e
+        self.assertEqual(self.call('--inspect', self.trace)['provider_reported'], {})
+        credits = (('Resp.credits', 24),)
+        with tx() as cur:
+            before = credit_ledger.history(cur, e.owner_id)
+            remote = accepted(e, prepare(cur, e))
+            host.observe(cur, e, Result('accepted', accepted=remote, report_source='submit', reported=credits))
+            for amount in (18, 24):
+                host.observe(cur, e, Result('pending', accepted=remote, report_source='query',
+                                            reported=(('Resp.credits', amount),)))
+        first = self.call('--inspect', self.trace)['provider_reported']
+        self.assertEqual(first['pending']['fields'], dict(credits))
+        self.assertEqual(first['accepted']['source'], 'submit')
+        self.assertEqual(first['pending']['source'], 'query')
+        self.assertGreaterEqual(first['pending']['observed_at_us'], first['accepted']['observed_at_us'])
+        with tx() as cur:
+            host.observe(cur, e, Result('pending', accepted=remote, report_source='query', reported=credits))
+            host.observe(cur, e, Result('pending', accepted=remote))
+        with self.assertRaises(RuntimeError), tx() as cur:
+            host.observe(cur, e, Result('pending', accepted=remote, report_source='query', reported=(('Resp.credits', 99),)))
+            raise RuntimeError('rollback')
+        with tx() as cur:
+            host.observe(cur, e, Result('succeeded', accepted=remote, report_source='query', reported=credits +
+                         (('usage.cost', '0.12300000001'), ('usage.currency', 'USD'), ('price', 0))))
+            host.observe(cur, e, Result('pending', accepted=remote, report_source='query', reported=(('Resp.credits', 88),)))
+        report = self.call('--inspect', self.trace)
+        expected = report['provider_reported']
+        complete = expected['succeeded']
+        self.assertEqual(expected, dict(first, succeeded=complete))
+        self.assertEqual(complete['source'], 'query')
+        self.assertGreater(complete['observed_at_us'], first['pending']['observed_at_us'])
+        self.assertEqual(complete['fields'], {
+            'Resp.credits':24, 'usage.cost':'0.12300000001', 'usage.currency':'USD', 'price':0})
+        self.assertEqual(report['original'], self.data['original'])
+        self.assertEqual((report['cost']['state'], report['cost']['net']), ('unknown', None))
+        self.assertEqual(len(self.call('--pending')['items']), 1)
+        self.assertTrue(self.post(self.data)['posted'])
+        checked = self.call('--inspect', self.trace)
+        self.assertEqual(checked['provider_reported'], expected)
+        self.assertEqual((checked['cost']['unit'], checked['cost']['net']), ('CNY', '3.250001'))
+        with tx() as cur:
+            self.assertEqual(before, credit_ledger.history(cur, e.owner_id))
+
+    def test_reports_are_whitelisted_at_write_and_read(self):
+        e = self.e
+        with tx() as cur:
+            remote = accepted(e, prepare(cur, e))
+            host.observe(cur, e, Result('pending', accepted=remote, usage=(('input_image_tokens', 23), ('sr', 480))))
+        self.assertEqual(self.call('--inspect', self.trace)['provider_reported'],
+                         {'pending':dict(source=None, observed_at_us=None, fields={
+                             'usage.input_tokens_details.image_tokens':23, 'usage.SR':480})})
+        for fields in ((('url', 3),), (('usage.cost', True),), (('currency', 'synthetic-private'),),
+                       (('cost', 'synthetic-private'),), (('cost', 1), ('cost', 2))):
+            with self.assertRaises(ValueError), tx() as cur:
+                host.observe(cur, e, Result('pending', accepted=remote, report_source='query', reported=fields))
+        bad = dict(source='query', observed_at_us=23, fields=dict(cost='synthetic-private'))
+        with tx() as cur:
+            cur.execute('UPDATE direct_execution_bindings SET diagnostics=%s WHERE job_id=%s AND target=%s',
+                        (db.encode(dict(provider_reported=dict(pending=bad))), e.job_id, e.target))
+        self.call('--inspect', self.trace, ok=False)
+        self.assertEqual(len(self.call('--pending')['items']), 1)
+
+    def test_full_diagnostics_does_not_reject_success(self):
+        e = self.e
+        with tx() as cur:
+            remote = accepted(e, prepare(cur, e))
+            cur.execute('UPDATE direct_execution_bindings SET diagnostics=%s WHERE job_id=%s AND target=%s',
+                        (db.encode(dict(existing='x' * 65465)), e.job_id, e.target))
+            fact = Result('succeeded', accepted=remote, report_source='query', reported=(('price', 24),))
+            stored = host.observe(cur, e, fact, result_ref='artifact')
+            self.assertEqual((stored.state, stored.result_ref), ('completed', 'artifact'))
+        inspection = self.call('--inspect', self.trace)
+        self.assertEqual(inspection['provider_reported'], {})
+        self.assertEqual(inspection['cost']['state'], 'unknown')
 
     def test_success_and_delivery_have_separate_evidence(self):
         e = self.e
@@ -315,6 +397,16 @@ class DirectBills(unittest.TestCase):
         self.assertEqual(len(self.call('--pending')['items']), 2)
 
     def test_bounded_read_plans(self):
+        with tx() as cur:
+            with patch.object(cur, 'execute', wraps=cur.execute) as calls:
+                bills.inspect(cur, self.account, self.trace)
+            self.assertEqual(calls.call_count, 3)
+            sql, params = calls.call_args_list[0].args
+            self.assertIn('JSON_STORAGE_SIZE(diagnostics)', sql)
+            cur.execute('EXPLAIN ANALYZE ' + sql, params)
+            plan = cur.fetchone()['EXPLAIN']
+            self.assertNotIn('Table scan', plan)
+            self.assertNotIn('Sort:', plan)
         args = self.sign(self.data)
         auth = cli.approval(self.data, args[1], self.signature)
         with tx() as cur:

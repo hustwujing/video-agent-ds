@@ -6,6 +6,7 @@ import re
 from uuid import UUID
 
 from . import db, direct_execution as host, direct_snapshot, provider_costs
+from .direct_media import USAGE_PATHS, safe_report_field
 from .media_routes import AcceptedRequest, ApprovedQuote, RouteQuote
 
 
@@ -113,7 +114,41 @@ def _execution(row):
         raise Refused('binding_conflict') from None
 
 
-def _load(cur, account, trace, *, locked=None):
+_STAGES = ('accepted', 'pending', 'succeeded', 'completed', 'failed', 'cancelled')
+# Only inspect reads these projections. Never select incident text or result references.
+_REPORT_FIELDS = ", IF(JSON_STORAGE_SIZE(diagnostics)<=65536, JSON_OBJECT(" + ", ".join(
+    f"'{key}', diagnostics->'$.{key}'" for key in ('provider_reported', *('usage_' + stage for stage in _STAGES))
+) + "), NULL) AS reports"
+
+
+def _reports(raw):
+    data = db.decode(raw) or {}
+    reported = data.get('provider_reported')
+    require(reported is None or type(reported) is dict, 'invalid_report')
+    result = {}
+    for stage in _STAGES:
+        snapshot = (reported or {}).get(stage)
+        if snapshot is None:
+            # Earlier observations stored only normalized integer counters.
+            counters = data.get('usage_' + stage)
+            if type(counters) is dict:
+                fields = {USAGE_PATHS[key]: n for key, n in counters.items()
+                          if key in USAGE_PATHS and type(n) is int and 0 <= n < 2**63}
+                if fields:
+                    result[stage] = dict(source=None, observed_at_us=None, fields=fields)
+            continue
+        require(type(snapshot) is dict and set(snapshot) == {'source', 'observed_at_us', 'fields'}
+                and snapshot['source'] in ('submit', 'query')
+                and type(snapshot['observed_at_us']) is int and 0 < snapshot['observed_at_us'] < 2**63,
+                'invalid_report')
+        fields = snapshot['fields']
+        require(type(fields) is dict and 0 < len(fields) <= 64 and
+                all(safe_report_field(k, v) for k, v in fields.items()), 'invalid_report')
+        result[stage] = snapshot
+    return result
+
+
+def _load(cur, account, trace, *, locked=None, reports=False):
     _scope(account)
     _trace(trace)
     # Under write authorization, lock the original attempt first. This also
@@ -124,8 +159,9 @@ def _load(cur, account, trace, *, locked=None):
     if locked is not None:
         cur.execute(fields + 'WHERE job_id=%s AND request_key=%s FOR UPDATE', (locked['job_id'], locked['request']))
         attempt = cur.fetchone()
-    cur.execute("""SELECT job_id,target,attempt_id,credit_item_id,remote_identity,account_scope,submission_trace,
+    cur.execute(f"""SELECT job_id,target,attempt_id,credit_item_id,remote_identity,account_scope,submission_trace,
                           binding,cost_pending,delivery_digest IS NOT NULL AS delivery_recorded
+                          {_REPORT_FIELDS if reports else ''}
                    FROM direct_execution_bindings WHERE submission_trace=%s AND account_scope=%s
                      AND JSON_STORAGE_SIZE(binding)<=%s""" + (' FOR UPDATE' if locked is not None else ''),
                 (trace, account, MAX_MANIFEST))
@@ -157,11 +193,11 @@ def _load(cur, account, trace, *, locked=None):
             and bool(row['cost_pending']) == (not last or last['confirmed'] is None), 'cost_projection_conflict')
     execution = dict(attempt_state=attempt['state'], late_state=attempt['late_state'],
                      delivery_recorded=bool(row['delivery_recorded']))
-    return identity, e, row['attempt_id'], last, execution
+    return identity, e, row['attempt_id'], last, execution, row.get('reports')
 
 
 def inspect(cur, account, trace):
-    identity, e, _, last, execution = _load(cur, account, trace)
+    identity, e, _, last, execution, raw = _load(cur, account, trace, reports=True)
     # Late evidence belongs to the expired attempt. Never send arbitrary receipt
     # data or fold mutable facts into the signed original request identity.
     if execution['late_state'] is not None:
@@ -172,7 +208,7 @@ def inspect(cur, account, trace):
     match = 'task_id' if identity['task_id'] is not None else (
         'submission_trace' if e.route.adapter.protocol in _TRACE_PROTOCOLS else None)
     return dict(original=identity, cost={k: str(v) if isinstance(v, Decimal) else v for k, v in summary.items()},
-                execution=execution, required_external_match=match)
+                execution=execution, provider_reported=_reports(raw), required_external_match=match)
 
 
 def _check_rows(cur, statement, attempt, last):
@@ -206,7 +242,7 @@ def reconcile(cur, data, *, authorize=None):
     """Default read-only. Only the trusted CLI supplies a verified, exact authorization callback."""
     require(not cur.connection.get_autocommit(), 'transaction_required')
     original, item = data['original'], data['statement']
-    identity, e, attempt, last, _ = _load(cur, original['account_scope'], original['submission_trace'],
+    identity, e, attempt, last, _, _ = _load(cur, original['account_scope'], original['submission_trace'],
                                          locked=original if authorize is not None else None)
     exists = _check_rows(cur, item, attempt, last)
     if exists and authorize is None and original['task_id'] is None:

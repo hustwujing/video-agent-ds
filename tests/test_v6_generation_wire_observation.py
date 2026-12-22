@@ -60,7 +60,7 @@ class GenerationWireObservation(unittest.IsolatedAsyncioTestCase):
         self.choice = RouteChoice(role='video', explicit=route.ref, selection_revision=batch.selection_revision)
         self.trace = str(uuid4())
         self.row = dict(pk_id=5, state='submitting', task_id=None)
-        self.link = dict(submission_trace=self.trace, diagnostics=None, result_ref=None)
+        self.link = dict(submission_trace=self.trace, diagnostics=None, result_ref=None, observed_at_us=1234567)
         self.authority = Mock(return_value=(self.choice, self.e.approved.quote))
         self.enterContext(patch('shared.direct_channel.current', return_value=None))
         self.enterContext(patch.object(host, 'intent', side_effect=self.intent))
@@ -134,6 +134,9 @@ class GenerationWireObservation(unittest.IsolatedAsyncioTestCase):
         observed = [r for r in records if r['event'] == 'media.direct.observed']
         self.assertEqual([(r['operation'], r['state']) for r in observed], [('submit','accepted'), ('query','accepted')])
         self.assertEqual(observed[0]['usage'], {'credits':24})
+        reports = json.loads(self.link['diagnostics'])['provider_reported']
+        self.assertEqual(reports['accepted'], dict(source='submit', observed_at_us=1234567,
+                                                   fields={'Resp.credits': 24}))
         for row in observed:
             self.assertEqual((row['job_id'], row['request_key'], row['attempt'], row['route']),
                              (self.e.job_id, self.e.request, '5', 'pixverse-v7'))

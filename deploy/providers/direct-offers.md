@@ -1,6 +1,6 @@
 # 直连路线的正式售价和新单准入
 
-复用[路线目录](direct-runtime.md)、[实测参数](media-capabilities.md)、[审批与冻结](direct-admission.md)、[原单快照](direct-snapshot.md)和[执行围栏](direct-worker.md)。本次仅增加服务端价格和授权配置的装载、查询与校验，无新增供应商、接口、任务类别或计费规则，未设定线上价格。遵循[媒体规范](../../docs/standards/13-media-providers.md)、[积分规范](../../docs/standards/14-credit-settlement.md)、[任务恢复](../../docs/checklists/task-extension.md)及[积分故障矩阵](../../docs/checklists/credit-fault-recovery.md)。
+复用[路线目录](direct-runtime.md)、[实测参数](media-capabilities.md)、[审批与冻结](direct-admission.md)、[原单快照](direct-snapshot.md)和[执行围栏](direct-worker.md)。本次仅增加服务端价格和授权配置的装载、查询与校验，无新增供应商、接口、任务类别或计费规则，[候选价格导入](ai-tool-prices.md)不授予售卖权限。遵循[媒体规范](../../docs/standards/13-media-providers.md)、[积分规范](../../docs/standards/14-credit-settlement.md)、[任务恢复](../../docs/checklists/task-extension.md)及[积分故障矩阵](../../docs/checklists/credit-fault-recovery.md)。
 
 ## 设计与恢复矩阵
 

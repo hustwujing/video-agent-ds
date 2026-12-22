@@ -402,6 +402,7 @@ class Generation(unittest.TestCase):
 
 def replay_case(case, row):
     from check_media_probe_evidence import fixture
+    from shared.direct_bills import inspect
 
     def replay(self):
         from shared.direct_archive import restore_result
@@ -422,6 +423,27 @@ def replay_case(case, row):
             step = self.step(query, recovery_only=True)
             self.assertEqual(query.send.call_args.args[1].method, 'GET')
         self.assertEqual(step.attempt.state, 'completed')
+        with tx() as cur:
+            report = inspect(cur, self.e.route.account_scope, step.attempt.submission_trace)
+        self.assertEqual(report['cost']['state'], 'unknown')
+        self.assertEqual(set(report['provider_reported']), {'succeeded'})
+        complete = report['provider_reported']['succeeded']
+        self.assertEqual(complete['source'], 'query' if queries else 'submit')
+        self.assertGreater(complete['observed_at_us'], 0)
+        snapshot = complete['fields']
+        if case == 'H1-T1':
+            self.assertEqual(snapshot, {'usage.duration':2, 'usage.input_video_duration':0,
+                                        'usage.output_video_duration':2, 'usage.SR':480,
+                                        'usage.video_count':1, 'usage.fps':24})
+        elif case == 'A2-T1':
+            self.assertEqual(snapshot, {'duration':4, 'usage.completion_tokens':40594, 'usage.total_tokens':40594})
+        elif case.startswith('A1'):
+            self.assertEqual(snapshot['usage.generated_images'], 1)
+            self.assertEqual(snapshot['usage.input_images'], int(case == 'A1-E1'))
+        elif case.startswith('G1'):
+            self.assertIn('usage.total_tokens', snapshot)
+            if case == 'G1.2':
+                self.assertEqual(snapshot['usage.input_tokens_details.image_tokens'], 1024)
         raw = fixture(root, alias + '/artifact', 50_000_000).read_bytes()
         result = restore_result(self.store, self.root, step.attempt, deadline=monotonic()+10)
         if case == 'H1-T1':

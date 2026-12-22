@@ -217,7 +217,8 @@ class DirectAdapters(unittest.IsolatedAsyncioTestCase):
 
     async def test_sync_success_requires_one_verified_result(self):
         gpt = dict(data=[dict(b64_json=base64.b64encode(PNG).decode())], quality="low",
-                   output_format="png", size="1024x1024", usage=dict(total_tokens=35))
+                   output_format="png", size="1024x1024", usage=dict(total_tokens=35,
+                       output_tokens_details=dict(reasoning_tokens=0, image_tokens=23)))
         ark = dict(data=[dict(url=URL, size="2048x2048", output_format="jpeg")])
         for name, body, expected in (("openai-image", gpt, PNG), ("ark-image", ark, URL)):
             api = adapter(name)
@@ -231,6 +232,53 @@ class DirectAdapters(unittest.IsolatedAsyncioTestCase):
         result = await adapter("openai-image").submit(next(intents("openai-image")), invalid)
         self.assertEqual((result.state, result.incident.failure().side_effect_state), ("completed", "completed"))
         self.assertIsNone(result.artifact)
+        self.assertEqual(dict(result.reported), {"usage.total_tokens": 35,
+                         "usage.output_tokens_details.reasoning_tokens": 0,
+                         "usage.output_tokens_details.image_tokens": 23})
+
+    async def test_exact_provider_fields_require_a_consistent_receipt(self):
+        api = adapter("ark-video")
+        original = AcceptedRequest(api.route, SCOPE.request, "123")
+        transport = fake({})
+        transport.send.return_value = Response(200, (
+            b'{"id":"123","status":"succeeded","duration":4,"content":{"video_url":"https://output.invalid/v"},'
+            b'"usage":{"total_tokens":40594,"completion_tokens":40594,"cost":0.000123456789123400,'
+            b'"currency":"USD","unit_price":"1.200","amount":0,"fee":true,"price":-5,'
+            b'"unit":"private still life prompt","private":12},"usage.cost":123,"cost":"https://unsafe.invalid"}'))
+        result = await api.query(original, transport, prompt=PROMPT)
+        self.assertEqual(result.state, "succeeded")
+        self.assertEqual(dict(result.reported), {
+            "duration": 4, "usage.total_tokens": 40594, "usage.completion_tokens": 40594,
+            "usage.cost": "0.000123456789123400", "usage.currency": "USD", "usage.amount": 0,
+            "usage.unit_price": "1.200"})
+        self.assertEqual(dict(result.usage), {"total_tokens": 40594, "completion_tokens": 40594})
+        for changes in (dict(id="different"), dict(model="other"), dict(status="unknown"),
+                        dict(status="running", error=dict(code="bad"))):
+            body = dict(id="123", status="running", price="0.1", usage=dict(total_tokens=12))
+            result = await api.query(original, fake(body | changes), prompt=PROMPT)
+            self.assertTrue(result.issue)
+            self.assertFalse(result.reported)
+        for bad in (True, -1, 2**63, ["USD"], dict(secret="unused"), "1" * 200, "NaN", "1e999", URL):
+            result = await api.query(original, fake(dict(id="123", status="running", cost=bad)), prompt=PROMPT)
+            self.assertEqual((result.state, result.reported), ("pending", ()))
+
+    async def test_pending_terminal_and_failed_receipts_record_their_own_units(self):
+        api = adapter("pixverse-v7")
+        reply = await api.submit(next(intents("pixverse-v7")), fake(dict(ErrCode=0, Resp=dict(video_id=123, credits=24))))
+        self.assertEqual(reply.report_source, "submit")
+        self.assertEqual(dict(reply.reported), {"Resp.credits": 24})
+        for status, state in ((5, "pending"), (1, "succeeded"), (7, "failed")):
+            row = dict(id=123, status=status, credits=24)
+            if status == 1:
+                row["url"] = URL
+            result = await api.query(reply.accepted, fake(dict(ErrCode=0, Resp=row)), prompt=PROMPT)
+            self.assertEqual(result.report_source, "query")
+            self.assertEqual((result.state, dict(result.reported)), (state, {"Resp.credits": 24}))
+        wan = adapter("happywan")
+        usage = dict(duration=4, input_video_duration=2, output_video_duration=2, video_count=1, SR=480, fps=24)
+        result = await wan.query(AcceptedRequest(wan.route, SCOPE.request, "123"), fake(dict(
+            output=dict(task_id="123", task_status="SUCCEEDED", video_url=URL), usage=usage)), prompt=PROMPT)
+        self.assertEqual(dict(result.reported), {"usage." + k: v for k, v in usage.items()})
 
     async def test_async_submission_and_original_poll(self):
         for name, receipt, pending, success, path in (

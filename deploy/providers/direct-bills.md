@@ -8,6 +8,9 @@
 
 | 故障与边界 | 证据及处理 |
 | --- | --- |
+| 供应商上报用量、价格、点数或零值 | 仅在核验原任务身份后随回执事务记录，查单单列 provider_reported。没有正式凭证仍待核，禁止改变用户账本或用量换算 |
+| 多次轮询、重复回执、迟到回执、交付回滚 | 同阶段仅保留最近非空快照、真实请求操作及数据库观测时间。内容相同不刷新时间，不做加法。终态后迟到的处理中回执不能替换终态。提交前退出不补造回执，原任务仍只查原号 |
+| 原号不符、错误信封、畸形金额、单位无效、夹带私密字段 | 不采信冲突回执。白名单外信息不落入上报记录。查询再次过滤，账单签核仍只绑定原身份。诊断空间不足时优先保留原执行事实，不能把成功变成失败 |
 | 无明细、总账差异、无准确关联、未证实零费用 | 保留原账户和原币种待核。不凭时间、模型、任务状态或同金额猜测，不把未确认写成零 |
 | 原始交易已有关联任务号 | 复核人必须在原账户凭证中确认同一任务号、区域和账号。提交追踪号不能替代已知任务号 |
 | 没有外部任务号 | 只允许传输协议确实携带平台追踪号且上游在正式明细或书面确认中明确回显同一 UUID 时逐笔核对。未证实透传不得签名 |
@@ -17,6 +20,30 @@
 | 两个实例同时处理、自动查询并发、迟到任务号 | 以原请求锁、原绑定和唯一凭证为准。相同凭证重放无新增。绑定变化拒绝旧授权 |
 | 锁超时、网络断开、进程退出、提交不明 | 不自动重试。先按原文件和单据只读核验，已存在返回原事实。未入账且授权仍有效才允许原样重入 |
 | 回滚代码、服务重启 | 移除运维入口不删除凭证。按原账户从首屏复查，不能靠日志恢复成本或把命令退出当作入账证明 |
+
+## ai-tool 的参考范围
+
+对照 ai-tool 提交 a4a004cba6。common/generation/providers/video/pixverse.py 第 60 至 91 行提交时取任务号，查询成功后把 credits 放入 usage。video/ark.py 第 1086 至 1117 行取任务返回的 usage。backend/app/domains/generation_platform/application/video_generation.py 第 4004 至 4069 行从用户积分结算取得 credits_cost，单独上报输入、输出 token。图像路径 image_generation.py 第 2114 至 2133 行汇总调用用量。backend/app/models/usage_record.py 与 credit_transaction.py 记录用户用量、费率和余额变化。
+
+本项目自行增加按阶段保留供应商上报字段及按账单凭证登记成本的逻辑。用 [attempt_id](../../shared/direct_execution_schema.sql) 将原请求与[成本事件](../../shared/provider_cost_schema.sql)关联。每个原请求限同一计费账户与单位，可有一次估算、一次确认总额和多次部分冲正。凭证按账户和 evidence 去重，revision 记录追加次序。取最新行的 confirmed 减 reversed_amount 得净额，尚无 confirmed 时未知。ctime 是平台入账时间。账单分多个单位或分多笔扣款且无可核实的同单位总额时保持待核，不能把第一笔当作总额。
+
+## 供应商返回了什么，什么时候返回
+
+`--inspect` 在原单 `original`、执行情况 `execution`、成本账本 `cost` 之外单列 `provider_reported`。按原请求读取 MySQL 中 `direct_execution_bindings.diagnostics.provider_reported`，沿用原事务、原身份核对和行锁。该信息限对账人员查看，不发给用户，不放进复核签名或交付物。缺少上报信息时返回空对象，实际费用仍查 `cost`。
+
+每个非空阶段保留一份快照。阶段为受理 accepted、处理中 pending、生成成功 succeeded、已完成但结果校验异常 completed、失败 failed 或取消 cancelled。`source` 按实际请求标明提交 submit 或原号查询 query。`observed_at_us` 是平台在原回执事务中读取的数据库 Unix 微秒时间，不能据此判断供应商计费或结算时刻。相同内容重复出现保留首见时间，内容变化后整份替换，空回执不覆盖。旧记录仅有整数计数时按已知字段路径展示，来源、时间填 null。
+
+`fields` 使用原始字段路径、数值和单位，不推定单价、货币、换算关系或实扣。每个阶段最多 64 项，仅接收白名单标量。小数保留原十进制文本，避免浮点舍入。计量以外的 `price`、`unit_price`、`total_price`、`cost`、`total_cost`、`fee`、`amount` 和币种、单位字段仅通过合成回执验证解析，现有实测没有单独金额凭证。未知字段、私密文本、链接和非法数值不录入。不得将整份供应商返回值写入诊断或日志。
+
+以下是本批授权探测样本的观测，具体返回轮次不保证固定。
+
+| 路线与样本 | 首见时机与原字段 |
+| --- | --- |
+| GPT Image 2，G1 五例 | 成功提交时返回 `usage.input_tokens`、`usage.output_tokens`、`usage.total_tokens`，保留实际返回的图像、文本及推理 token 明细，如 `usage.input_tokens_details.image_tokens` |
+| Ark 图像，A1 三例 | 成功提交时返回输出和总 token、`usage.input_images`、`usage.generated_images` |
+| Ark 视频，A2-T1 | 第 30 次原号查询成功时首次返回 `duration=4` 秒与 `usage.completion_tokens=40594`、`usage.total_tokens=40594`。两项 token 不相加 |
+| HappyWan，H1-T1 | 第 14 次原号查询成功时首次返回 `usage.duration=2` 秒、输入 0 秒、输出 2 秒、帧率、数量和 SR。[参考视频样本](happywan-reference-probe.md)的总秒数 4 已包含输入和输出各 2 秒 |
+| [PixVerse PVT1](pixverse-v7.md) | 探测记录中提交、四次处理中查询和一次成功查询均为 `Resp.credits=24`。查单可在三个阶段看到同一条 24 点观测，禁止按次数求和或映射为用户积分。无原始信封可供离线重放，此协议使用合成夹具验证 |
 
 ## 启用和权限
 
@@ -84,8 +111,8 @@ umask 077
 | 入口 | 查询形状、边界和复核 |
 | --- | --- |
 | pending | 复用原 [pending_costs](../../shared/direct_execution.py) 的 ix_direct_pending_cost，1 条 SQL，按账户和待核标记限量主键续页 |
-| inspect | uk_direct_trace 点读原绑定，JSON_STORAGE_SIZE 限 16 KiB。仅从该绑定补读交付摘要是否存在。按主键读原尝试，核对直连标记及远端身份摘要，提取至多 16 字符的迟到状态并校验枚举。uk_cost_attempt 按版本倒序读 1 条。共 3 条 |
+| inspect | uk_direct_trace 点读原绑定，binding 限 16 KiB。补读交付摘要是否存在。diagnostics 仅在 JSON_STORAGE_SIZE 不超过 64 KiB 时投影固定上报节点及原整数计量，读取后再次验证字段、来源和时间。按主键读原尝试，核对直连标记及远端身份摘要，提取至多 16 字符的迟到状态并校验枚举。uk_cost_attempt 按版本倒序读 1 条。共 3 条 |
 | preview 与 verify | inspect 的三条查询加 uk_cost_evidence 按账户与 1–2 个精确凭证键批读，至多 2 行。无跨表 JOIN、用户表回源、全表排序或逐行放大 |
 | apply | 先按 uk_provider_request 加锁，再按 uk_direct_trace 锁绑定，读最新版本与原始收费凭证。同事务复用 [record_cost](../../shared/direct_execution.py) 最多 7 条复核与写入语句，原接口再次检查绑定及成本唯一键，确认和退出待核标志原子提交。写前与写后各 1 次数据库时钟及库名核对，失效即回滚。单笔写事务最多 13 条，提交后另行 4 条只读核查 |
 
-在项目隔离测试环境执行 `PYTHONPATH=.:tests:edit-worker .venv/bin/python -B tests/check_direct_bills.py`。测试只创建和销毁随机本机 MySQL 库。签名私钥每次内存生成，原件、脱敏标识和信任表均为合成夹具。[11 组专项用例](../../tests/check_direct_bills.py)验证真实 db.tx、权限与过期、原件和签名篡改、追踪号与迟到任务号、不可关联拒绝、归档后确认零费用、超额和重复冲正、四连接抢同证、提交回执丢失以及写后授权失效整体回滚。新增覆盖占位到期后迟到成功、查询中途另一连接提交回执、原账实扣后余额不变、生成与交付先后提交，以及异常回执拒绝。单笔 inspect 仍为 3 条只读查询，首次收费写事务计数为 13 条。两条原身份加锁查询及四条只读复核 SQL 的 EXPLAIN ANALYZE 无表扫描和排序。原对账、直连执行、积分账本回归分别通过 4、16、14 项。未连接真实供应商，未部署信任密钥，未验证生产权限、真实账单真实性或十万并发。
+在项目隔离测试环境执行 `PYTHONPATH=.:tests:edit-worker .venv/bin/python -B tests/check_direct_bills.py`。测试只创建和销毁随机本机 MySQL 库。签名私钥每次内存生成，原件、脱敏标识和信任表均为合成夹具。[14 组专项用例](../../tests/check_direct_bills.py)验证真实 db.tx、权限与过期、原件和签名篡改、追踪号与迟到任务号、不可关联拒绝、归档后确认零费用、超额和重复冲正、四连接抢同证、提交回执丢失以及写后授权失效整体回滚。新增覆盖占位到期后迟到成功、查询中途另一连接提交回执、原账实扣后余额不变、生成与交付先后提交，以及异常回执拒绝。另验证重复查询、价格变化、跨币种隔离、超限诊断和原始用量快照。单笔 inspect 仍为 3 条只读查询，首次收费写事务计数为 13 条。两条原身份加锁查询及四条只读复核 SQL 的 EXPLAIN ANALYZE 无表扫描和排序。原对账、直连执行、积分账本回归分别通过 4、16、14 项。用授权私有样本离线运行 [适配器回放](../../tests/check_direct_media_adapter_replay.py) 覆盖 15 次提交和 45 次原号查询，[执行回放](../../tests/check_direct_generation.py) 对 10 个成功样本逐笔验证查单来源、时机、计量及成本待核。未连接真实供应商，未部署信任密钥，未验证生产权限、真实账单真实性或十万并发。

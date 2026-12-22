@@ -2,7 +2,7 @@
 
 图片和视频只走[直连入口](direct-cutover.md)。[API 与导演选模](../MEDIA_SELECTION.md)、[审批](direct-director.md)、[订单冻结](direct-admission.md)、[媒体调度](direct-dispatch.md)和[交付写回](direct-publication.md)共用同一套直连协议。切换不兼容旧生成项目、账号、上传及作品。必须保留素材库数据，见[素材绑定](direct-materials.md)与[直连 Take](direct-local-takes.md)。
 
-五条[协议](direct-adapters.md)仅用于受控探测，状态均为 **needs_review**。其中四条有[运行配置](direct-runtime.md)，均为 unpriced 且 active 关闭。PixVerse 缺实测下载域名证据，未安装。可售集为空，未开放生产报价、生成下单、自动发放或用户扣费。没有[正式售价及授权](direct-offers.md)时保持停发，禁止改用旧报价、默认账号或 CLI。
+五条[协议](direct-adapters.md)仅用于受控探测，状态均为 **needs_review**。其中四条有[运行配置](direct-runtime.md)，已另设 [ai-tool 候选价](ai-tool-prices.md)，四条均未激活。PixVerse 缺实测下载域名证据，未安装。可售集为空，未开放生产报价、生成下单、自动发放或用户扣费。没有[正式售价及授权](direct-offers.md)时保持停发，禁止改用旧报价、默认账号或 CLI。
 
 [积分与执行六表](credit-migration.md)的安装不授予新发权限。[发放工具](credit-grants.md)要求明确的批准清单。隔离库已连通[单项 Worker](direct-worker.md)、[原请求及待核账投影](direct-execution.md)、[对账能力](reconciliation.md)和[明细承担方](../CREDIT_LEDGER.md#查一笔订单谁承担)。三条视频支持原任务号查询。无回执反查及自动读取实际账单均未通过网关验收，禁止开启。经批准的账单独立[签核入账](direct-bills.md)。
 
@@ -41,7 +41,7 @@ PYTHONPATH=. python3 tests/check_media_routes.py
 ## 开放报价前必须保持的边界
 
 1. [路线注册](../../shared/media_routes.py)为服务端不可变快照，适配器按媒体域、协议与版本复用。新请求需通过实测验收、部署登记和管理员允许三项检查。实际报价复核当前会话的有效选择或默认值，失效选择禁止静默回退。确认前后复核完整绑定、范围和报价，切换后须重新确认。原请求按原账户、端点、协议版本及任务或受保护的同步结果引用恢复。禁止将恢复对象当作新提交许可。
-2. [计价](../../shared/credit_pricing.py)及[单项结算](../../shared/credit_settlement.py)是无 I/O 的计算模块。金额、冻结、时间和已交付事实都须来自服务端。接线时先在隔离库验证[积分接入](../../docs/checklists/credit-integration.md)与[故障恢复](../../docs/checklists/credit-fault-recovery.md)。生产售价、期限、初始发放数量未设置。没有真实供应商账单时保持成本未知。
+2. [计价](../../shared/credit_pricing.py)及[单项结算](../../shared/credit_settlement.py)是无 I/O 的计算模块。金额、冻结、时间和已交付事实都须来自服务端。接线时先在隔离库验证[积分接入](../../docs/checklists/credit-integration.md)与[故障恢复](../../docs/checklists/credit-fault-recovery.md)。候选售价与期限未授权销售，初始发放数量未设置。没有真实供应商账单时保持成本未知。
 3. 实测统一用经授权的参考测试身份、自制静物、单请求单产物、同路线串行。逐例登记输入摘要与意图，再直接请求对应端点。禁止重试创建。分开记录 HTTP、业务码、远端受理、真实文件、计费用量和独立账单。请求与原始结果仅留在受限目录，禁止进入普通日志及仓库。这里的直调只验证供应商协议，产品工具、用户交付和积分消费仍待验收。
 4. 按[模型探测](../../docs/checklists/model-probing.md)补齐所有拟开放模式与边界，按[供应商接入](../../docs/checklists/provider-integration.md)验收报价、错误透传、直连原单恢复、取消、无 CLI 和跨供应商切换。按[部署清单](../../docs/checklists/deployment.md)清点历史任务和未决成本，验证备份、迁移、回滚不重发。单例探测不证明十万用户到达下的分批准入与持续交付。
 
