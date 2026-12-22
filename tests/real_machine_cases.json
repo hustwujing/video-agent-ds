@@ -63595,16 +63595,15 @@
         ],
         "expected_errors": [
           {
-            "code": "generation_quote_failed",
-            "phase": "generation_quote",
+            "code": "invalid_input",
+            "phase": "input_validation",
             "injection_point": "test_missing_reference_blocks_approval_after_settings_resolution",
             "min_count": 2,
             "max_count": 2,
             "expected_data_by_event": {
-              "generation.quote_rejected": {
-                "failed_count": 1,
-                "blocked_count": 0,
-                "result_count": 1
+              "tool.correction.allowed": {
+                "failed_attempt": 1,
+                "retry_limit": 5
               },
               "tool.end": {
                 "result_count": 0

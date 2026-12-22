@@ -1358,19 +1358,22 @@ class Tools:
             raise ValueError("无效的 Studio 操作")
         return self.call(action, args)
 
+    def refresh_generation_settings(self, selected):
+        from shared import generation_scope, generation_settings
+        with db.tx() as cur:
+            parent = turns.assert_running(cur, self.cid, self.turn, self.lease)
+            settings = generation_settings.resolve(cur, parent)
+            prepared = generation_scope.read(cur, self.cid, selected)
+        if settings != prepared['targets'].get('generation_settings'):
+            self.plan('plan_patch', selected, {'stage':'generation_models', 'payload':settings}, model_settings=True)
+
     def approval(self, selected, args):
         if args.get('phase') != 'post':
             if direct_channel.current() is None:
                 raise ValueError('直连生成目录未就绪，未创建订单')
             import direct_sales
-            from shared import generation_scope, generation_settings
             selected = run_id(selected)
-            with db.tx() as cur:
-                parent = turns.assert_running(cur, self.cid, self.turn, self.lease)
-                settings = generation_settings.resolve(cur, parent)
-                prepared = generation_scope.read(cur, self.cid, selected)
-            if settings != prepared['targets'].get('generation_settings'):
-                self.plan('plan_patch', selected, {'stage':'generation_models', 'payload':settings}, model_settings=True)
+            self.refresh_generation_settings(selected)
             return direct_sales.prepare(self, selected, args)
         if args['phase'] == 'post' and args.get('shot_ids'):
             raise ValueError('后期合片只支持整片范围；请移除 shot_ids 后创建确认卡，无需修改方案或重复提交生成任务')

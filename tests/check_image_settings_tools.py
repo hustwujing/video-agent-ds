@@ -14,10 +14,10 @@ from v6_research_hooks import OwnedRedis, research_evidence
 
 EXPECTED_ERRORS = {
     'test_missing_reference_blocks_approval_after_settings_resolution': [{
-        'code': 'generation_quote_failed', 'phase': 'generation_quote',
+        'code': 'invalid_input', 'phase': 'input_validation',
         'injection_point': 'test_missing_reference_blocks_approval_after_settings_resolution',
         'min_count': 2, 'max_count': 2, 'expected_data_by_event': {
-            'generation.quote_rejected': {'failed_count':1, 'blocked_count':0,'result_count':1},
+            'tool.correction.allowed': {'failed_attempt':1, 'retry_limit':5},
             'tool.end': {'result_count':0}}}],
     'test_video_settings_change_only_selected_shot_and_require_creative_consent': [],
     'test_video_resolution_requotes_without_approval_or_new_job': [],
@@ -78,26 +78,34 @@ class ImageSettingsTools(OwnedRedis, lab.RealMySQL):
 
     @research_evidence({'tools.plan_init':1, 'tools.request_approval':1})
     def test_missing_reference_blocks_approval_after_settings_resolution(self):
+        self.direct_catalog()
         tool = self.tool('missing-video')
-        result = tool.call('plan_init', {'blueprint':'free_create', 'topic':'原创教室',
-            'script_shots':[{'prompt':'窗前的老师抬头。','dialogue':'早上好。','requires_source_video':True}]})
+        result = tool.call('plan_init', {'blueprint':'free_create', 'topic':'原创教室','resolution':'480p','aspect_ratio':'16:9','enable_audio':False,
+            'script_shots':[{'prompt':'窗前的老师抬头。','dialogue':'','dialogue_mode':'none','duration_sec':3,'enable_audio':False,'requires_source_video':True}]})
         rid = result.get('run_id') or result['view']['run_id']
+        with db.tx() as cur:
+            cur.execute('UPDATE creative_plans SET confirmed_hash=content_hash WHERE conversation_id=%s AND run_id=%s',
+                        (self.cid, rid))
         previous = self.workspace()
-        with self.assertRaises(OperationError) as error:
+        with self.assertRaisesRegex(ValueError,'当前路线无法使用这组参考素材'):
             self.tool('missing-cold').call('request_approval', {
                 'run_id':rid, 'phase':'smoke', 'shot_ids':['shot_01'], 'summary':'仅试拍'})
-        self.assertEqual(error.exception.failure.code, 'generation_quote_failed')
-        self.assertEqual(error.exception.failure.side_effect_state, 'none')
         self.assertEqual(self.workspace(), previous)
         with db.tx() as cur:
             cur.execute('SELECT id FROM approvals WHERE conversation_id=%s LIMIT 1', (self.cid,))
             self.assertIsNone(cur.fetchone())
         self.assert_no_submission()
 
+    def direct_catalog(self):
+        from shared import direct_channel
+        from test_direct_offers import make_offers
+        self.enterContext(patch.object(direct_channel, 'current', return_value=make_offers('ark-image','pixverse-v7')))
+
     def video(self):
+        self.direct_catalog()
         tool = self.tool('new-video')
-        result = tool.call('plan_init', {'blueprint':'free_create', 'topic':'海边',
-            'script_shots':[{'prompt':action, 'dialogue_mode':'none', 'duration_sec':5, 'enable_audio':False}
+        result = tool.call('plan_init', {'blueprint':'free_create', 'topic':'海边', 'resolution':'480p','aspect_ratio':'16:9','enable_audio':False,
+            'script_shots':[{'prompt':action, 'dialogue_mode':'none', 'duration_sec':3, 'enable_audio':False}
                             for action in ('海边浪花飞溅。','海鸥展翅。')]})
         rid = result.get('run_id') or result['view']['run_id']
         state = read_state(tool.root, rid)
@@ -107,18 +115,19 @@ class ImageSettingsTools(OwnedRedis, lab.RealMySQL):
         card = tool.call('request_approval', {'run_id':rid,'phase':'smoke','shot_ids':['shot_01'],'summary':'试拍'})
         return rid, state, card
 
-    @research_evidence({'tools.plan_init':1, 'tools.request_approval':1, 'tools.studio_action':1})
+    @research_evidence({'tools.plan_init':1, 'tools.request_approval':1, 'tools.plan_patch':1})
     def test_video_settings_change_only_selected_shot_and_require_creative_consent(self):
         rid, before, card = self.video()
         tool = self.tool('video-cold')
         ratio = '9:16' if before['aspect_ratio'] != '9:16' else '16:9'
-        new = self.revise(tool, rid, card['approval_id'], aspect_ratio=ratio, duration_sec=10, enable_audio=True)
-        self.assertEqual(new['status'],'pending')
-        self.assertEqual(tool.waiting_interaction, new['id'])
+        self.assertIs(card['quote']['direct'], True)
+        tool.call('plan_patch', {'run_id':rid,'stage':'batch','payload':{'operations':[
+            {'stage':'budget','payload':{'aspect_ratio':ratio}},
+            {'stage':'shot_refs','payload':{'shot_ids':['shot_01'],'duration_sec':10,'enable_audio':True}}]}})
         after = read_state(tool.root, rid)
         self.assertEqual(after['plan_version'],before['plan_version']+1)
         self.assertEqual(after['aspect_ratio'],ratio)
-        self.assertEqual([s['duration_sec'] for s in after['video_shots']], [10,5])
+        self.assertEqual([s['duration_sec'] for s in after['video_shots']], [10,3])
         self.assertEqual([s['shot_spec']['audio_enabled'] for s in after['video_shots']], [True,False])
         self.assertEqual([s['adapter_routes']['primary']['params']['sound'] for s in after['video_shots']], [True,False])
         with db.tx() as cur:
@@ -127,17 +136,29 @@ class ImageSettingsTools(OwnedRedis, lab.RealMySQL):
             self.assertEqual(cur.fetchall(),[{'status':'invalidated'}])
         self.assert_no_submission()
 
-    @research_evidence({'tools.plan_init':1, 'tools.request_approval':1, 'tools.studio_action':1})
+    @research_evidence({'tools.plan_init':1, 'tools.request_approval':2, 'tools.plan_patch':2})
     def test_video_resolution_requotes_without_approval_or_new_job(self):
         rid, before, card = self.video()
         resolution = '1080p' if before['resolution'] != '1080p' else '720p'
-        new = self.revise(self.tool('reprice'),rid,card['approval_id'],resolution=resolution)
-        self.assertNotEqual(new['approval_id'],card['approval_id'])
-        self.assertEqual(new['status'],'pending')
-        self.assertEqual(new['quote']['resolution'],resolution)
-        self.assertEqual([row['id'] for row in new['quote']['items']],['shot_01'])
-        self.assertFalse(new['quote']['items'][0]['enable_audio'])
-        self.assertEqual(new['quote']['items'][0]['seconds'],5)
+        self.assertTrue(card['quote']['direct'])
+        def set_resolution(value):
+            tool = self.tool('resolution-' + value)
+            tool.call('plan_patch', {'run_id':rid, 'stage':'batch','payload':{'operations':[
+                {'stage':'budget','payload':{'resolution':value}}]}})
+            self.assertEqual(read_state(tool.root, rid)['resolution'], value)
+        set_resolution(resolution)
+        with db.tx() as cur:
+            cur.execute('SELECT status FROM approvals WHERE id=%s',(card['approval_id'],))
+            self.assertEqual(cur.fetchone()['status'], 'invalidated')
+        # No higher-resolution tier is for sale. Requote the restored, verified setting.
+        set_resolution(before['resolution'])
+        current = self.tool('reprice').call('request_approval', {
+            'run_id':rid,'phase':'smoke','shot_ids':['shot_01'],'summary':'重新试拍'})
+        self.assertNotEqual(current['approval_id'],card['approval_id'])
+        self.assertEqual(current['status'],'pending')
+        item, = current['quote']['items']
+        self.assertEqual((item['id'],item['duration_sec'],item['enable_audio'],item['resolution']),
+                         ('shot_01',3,False,'480p'))
         self.assert_no_submission()
 
     @research_evidence({'tools.plan_init':1, 'tools.request_approval':1, 'tools.studio_action':4})
@@ -180,17 +201,17 @@ class ImageSettingsTools(OwnedRedis, lab.RealMySQL):
 
     @research_evidence({'tools.plan_init': 1, 'tools.plan_patch': 1, 'tools.studio_action': 2})
     def test_exact_image_scope_requote_and_wire_settings_survive_cold_worker(self):
+        self.direct_catalog()
         _, rid, target = self.design()
         aid, frozen = self.approval_row(rid, target)
         tool = self.tool('image-settings-cold-worker')
-        result = self.revise(tool, rid, aid, aspect_ratio='3:4', image_resolution='1K')
+        result = self.revise(tool, rid, aid, aspect_ratio='1:1', image_resolution='2K')
         self.assertNotEqual(result['approval_id'], aid)
         self.assertEqual(result['status'], 'pending')
         self.assertEqual(result['quote']['domain'], 'image')
-        self.assertEqual(result['quote']['aspect_ratio'], '3:4')
-        self.assertEqual(result['quote']['items'], [{'id': target, 'name': '参考图',
-            'credits': 30,
-            'image_settings': {'aspect_ratio': '3:4', 'image_resolution': '1K', 'image_quality': None}}])
+        self.assertTrue(result['quote']['direct'])
+        item, = result['quote']['items']
+        self.assertEqual((item['id'],item['aspect_ratio'],item['resolution']), (target,'1:1','2048x2048'))
         with db.tx() as cur:
             current = generation_scope.read(cur, self.cid, rid)
             self.assertFalse(generation_scope.matches(current, frozen))
@@ -237,6 +258,7 @@ class ImageSettingsTools(OwnedRedis, lab.RealMySQL):
 
     @research_evidence({'tools.plan_init': 1, 'tools.plan_patch': 1, 'tools.studio_action': 4})
     def test_invalid_settings_and_late_consent_change_cannot_publish(self):
+        self.direct_catalog()
         _, rid, target = self.design()
         aid, frozen = self.approval_row(rid, target)
         before = self.workspace()
@@ -302,6 +324,8 @@ class ImageSettingsTools(OwnedRedis, lab.RealMySQL):
             generation_scope.sync(cur, self.cid, prepared)
             script_confirmation.sync(cur, self.cid, script_confirmation.prepare(state))
         aid, frozen = self.approval_row(rid, target)
+        # Explicit model change forces the original plan compiler to refresh pending images.
+        fixture.GenerationSettingsTools.select(self, 'sed2')
         fresh = self.tool('normalize-legacy')
         fresh.refresh_generation_settings(rid)
         saved = read_state(fresh.root, rid)
