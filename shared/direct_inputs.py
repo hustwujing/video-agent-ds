@@ -4,22 +4,27 @@ Parent, asset rows, run state and root come from the fenced worker, never tool
 arguments. Persist the identities, not this transient read authority or its bytes.
 """
 
+import asyncio
+from contextlib import ExitStack
 from dataclasses import dataclass
 import hashlib
+import inspect
 import json
 import math
 import os
 from pathlib import Path
 import re
 import stat
-import subprocess
 import tempfile
 from threading import BoundedSemaphore
 from time import monotonic
 
-from . import db, process, run_state, storyboard_storage
+from . import db, direct_bos, run_state, storyboard_storage
 from .business import IDENTIFIER
 from .discovery_contract import MAX_IMAGE_BYTES, MAX_IMAGE_PIXELS, validate_image_dimensions
+from .direct_local import limit_io, run_local, run_storage
+from .direct_outputs import CollectionError, _probe
+from .direct_storage import transfer
 from .errors import Failure, OperationError
 from .objects import ObjectStore, WORKSPACE
 from .runtime_config import allocation, value
@@ -219,65 +224,147 @@ class InputScope:
                  and row.get('size_bytes', ref['size']) == ref['size'])
         return self._bind(kind, 'reference', ref, name, run_id=run_id, stage=stage, item_id=item_id, index=index)
 
-    def load(self, bound: BoundInput, *, max_bytes: int, deadline: float, expected_sha256: str | None = None,
-             root=None, store=None, check=None) -> LoadedInput:
-        """Use outside SQL. deadline is an absolute monotonic deadline from the host."""
+    def _authorize(self, bound, max_bytes, deadline, expected_sha256):
         _require(type(bound) is BoundInput and bound._scope is self._token, 'direct_input_denied',
                  '请重新核对当前对话的素材授权')
-        identity = bound.identity()
-        _require(type(max_bytes) is int and 0 < identity['size'] <= max_bytes,
+        _require(type(bound._identity_json) is str and type(bound._object_json) is str)
+        identity = _decode(bound._identity_json, 16384)
+        _require(identity.get('schema') == 'direct-input/v1' and identity.get('source') in ('asset', 'reference', 'take')
+                 and (identity['source'] == 'asset') == (bound._relative is None)
+                 and identity.get('owner_id') == self._owner and identity.get('conversation_id') == self._conversation)
+        _require(type(max_bytes) is int and type(identity.get('size')) is int and 0 < identity['size'] <= max_bytes,
                  'direct_input_size', '原始素材超过本次可读字节上限')
         _require(expected_sha256 is None or _digest(expected_sha256))
         _require(type(deadline) in (int, float) and 0 < deadline < math.inf)
         deadline = min(deadline, monotonic() + value('VIDEO_REVIEW_TIMEOUT_SECONDS'))
-        _remaining(deadline, check)
-        ref = json.loads(bound._object_json)
+        _remaining(deadline)
+        ref = _decode(bound._object_json, 16384)
+        _require(ref == _object(ref, identity.get('kind'), attachment=identity['source'] == 'asset')
+                 and identity.get('ref_digest') == db.fingerprint({'object': ref, 'key': bound._relative})
+                 and identity['size'] == ref['size'] and 'sha256' in identity
+                 and identity['sha256'] == ref.get('sha256'))
+        _require(expected_sha256 is None or identity['sha256'] in (None, expected_sha256),
+                 'direct_input_changed', '原始素材内容与已选版本不一致')
         if bound._relative is not None:
             _require(ref == _object(self._manifest.get(bound._relative), identity['kind']),
                      'direct_input_changed', '原始素材归档版本发生变化')
+        return identity, ref, deadline
+
+    async def async_load(self, bound: BoundInput, *, max_bytes: int, deadline: float,
+                         expected_sha256: str | None = None, root=None, store=None, check=None) -> LoadedInput:
+        """Load one host-bound input outside SQL. No provider calls, writes to storage or retries."""
+        identity, ref, deadline = self._authorize(bound, max_bytes, deadline, expected_sha256)
+        _require(root is None or bound._relative is not None)
         _require(_SLOTS.acquire(blocking=False), 'direct_input_busy', '原始素材读取暂时繁忙')
+        stack = ExitStack()
         try:
-            require_data_path(DATA)
-            DATA.mkdir(parents=True, exist_ok=True)
-            require_space(DATA, identity['size'] + 65536)
-            with tempfile.TemporaryDirectory(dir=DATA, prefix='direct-input-') as folder:
-                path = Path(folder) / 'media'
+            async with asyncio.timeout(deadline - monotonic()):
+                await _checkpoint(check, deadline)
+                if check is not None:
+                    self._authorize(bound, max_bytes, deadline, expected_sha256)
+                path = await run_local(_temporary_path, stack, ref['size'])
                 if root is None:
-                    try:
-                        returned = storyboard_storage.run(
-                            store or ObjectStore(), 'get', path, ref=ref, deadline=deadline,
-                            check=check, purpose='plan_upload')
-                        _require(returned == ref, 'direct_input_changed', '原始素材归档版本不一致')
-                    except OperationError as error:
-                        if error.failure.phase != 'plan_upload':
-                            raise
-                        raise OperationError(Failure('direct_input_read', '原始素材归档暂不可读',
-                                                     'input_validation', '请核对原始素材与版本')) from error
-                    data = _read(path.parent, path.name, identity['size'])
+                    await _fetch_input(store, ref, path, deadline)
                 else:
-                    _require(bound._relative is not None)
-                    data = _read(root, bound._relative, identity['size'])
-                    with path.open('xb') as output:
-                        os.fchmod(output.fileno(), 0o600)
-                        output.write(data)
-                sha = hashlib.sha256(data).hexdigest()
-                _require(all(d is None or sha == d for d in (identity['sha256'], expected_sha256)),
-                         'direct_input_changed', '原始素材内容与已选版本不一致')
-                mime = _decode_media(path, data, identity['kind'], deadline, check)
+                    await run_local(_copy_from_root, root, bound._relative, ref['size'], path)
+                await _checkpoint(check, deadline)
+                fd, stamp, data, sha = await run_local(_read_input, stack, path, identity, expected_sha256)
+                mime = await _async_decode(fd, data, identity['kind'], deadline, check)
                 _require(identity.get('media_type', mime) == mime, 'direct_input_format', '附件格式与声明不一致')
-                _remaining(deadline, check)
+                await _checkpoint(check, deadline)
+                await run_local(_unchanged, fd, stamp)
+                self._authorize(bound, max_bytes, deadline, expected_sha256)
                 return LoadedInput(bound, data, sha, mime)
-        except subprocess.TimeoutExpired:
+        except TimeoutError:
             _require(False, 'direct_input_timeout', '读取或校验原始素材超时')
-        except (OSError, process.OutputLimitExceeded):
+        except direct_bos.VersionChanged:
+            _require(False, 'direct_input_changed', '原始素材内容与已选版本不一致')
+        except OSError:
             _require(False, 'direct_input_read', '原始素材不可读或校验输出超限')
         finally:
-            _SLOTS.release()
+            try:
+                await run_local(stack.close)
+            finally:
+                _SLOTS.release()
 
 
-def _remaining(deadline, check):
-    if check:
-        check()
+async def _checkpoint(check, deadline):
+    _remaining(deadline)
+    if check is not None:
+        if inspect.iscoroutinefunction(check):
+            await check()
+        else:
+            result = await run_local(check)
+            if inspect.isawaitable(result):
+                await result
+        _remaining(deadline)
+
+
+def _temporary_path(stack, size):
+    require_data_path(DATA)
+    DATA.mkdir(parents=True, exist_ok=True)
+    require_space(DATA, size + 65536)
+    folder = stack.enter_context(tempfile.TemporaryDirectory(dir=DATA.resolve(strict=True), prefix='direct-input-'))
+    return Path(folder) / 'media'
+
+
+async def _fetch_input(store, ref, path, deadline):
+    end = min(deadline, monotonic() + value('TRANSFER_SECONDS'))
+    async with asyncio.timeout(end - monotonic()), limit_io('storage', end):
+        if ref.get('storage') == 'bos':
+            await direct_bos.fetch_bos(ref, path, end)
+            return
+        bucket = os.getenv('XIAOBAI_S3_BUCKET')
+        if store is None and not bucket:
+            store = await run_local(ObjectStore)
+        _require(type(store) is ObjectStore and store.profile is None and not store.prefix
+                 and store.bucket == bucket, 'direct_input_denied', '原始素材存储绑定无效')
+        if bucket:
+            await transfer(store, 'GET', {'size': ref['size'], 'sha256': ref['sha256']}, path, end)
+            return
+        # Isolated fixtures only. Recheck the environment before spawning the existing helper.
+        try:
+            returned = await run_storage(_fixture_get, store, ref, path, end)
+        except OperationError as error:
+            if error.failure.phase != 'plan_upload':
+                raise
+            raise OperationError(Failure('direct_input_read', '原始素材归档暂不可读',
+                                         'input_validation', '请核对原始素材与版本')) from error
+        _require(returned == ref, 'direct_input_changed', '原始素材归档版本不一致')
+
+
+def _fixture_get(store, ref, path, deadline):
+    _require(not store.bucket and not os.getenv('XIAOBAI_S3_BUCKET') and ref.get('storage') is None)
+    return storyboard_storage.run(store, 'get', path, ref=ref, deadline=deadline, purpose='plan_upload')
+
+
+def _copy_from_root(root, relative, size, path):
+    data = _read(root, relative, size)
+    with path.open('xb') as output:
+        os.fchmod(output.fileno(), 0o600)
+        _require(output.write(data) == size)
+
+
+def _read_input(stack, path, identity, expected_sha256):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    stream = stack.enter_context(os.fdopen(fd, 'rb'))
+    info = os.fstat(fd)
+    size = identity['size']
+    _require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1 and info.st_uid == os.geteuid()
+             and info.st_size == size, 'direct_input_size', '原始素材文件类型或大小与归档不一致')
+    data = stream.read(size + 1)
+    sha = hashlib.sha256(data).hexdigest()
+    _require(len(data) == size and all(d is None or d == sha for d in (identity['sha256'], expected_sha256)),
+             'direct_input_changed', '原始素材内容与已选版本不一致')
+    _unchanged(fd, info.st_ctime_ns)
+    return fd, info.st_ctime_ns, data, sha
+
+
+def _unchanged(fd, stamp):
+    _require(os.fstat(fd).st_ctime_ns == stamp, 'direct_input_changed', '读取期间原始素材发生变化')
+
+
+def _remaining(deadline):
     remaining = deadline - monotonic()
     _require(remaining > 0, 'direct_input_timeout', '读取或校验原始素材超时')
     return remaining
@@ -308,7 +395,7 @@ def _read(root, relative, size):
         os.close(fd)
 
 
-def _decode_media(path, data: bytes, kind: str, deadline: float, check) -> str:
+def _commands(path, data: bytes, kind: str):
     """Force a single local demuxer before probing. Never let a playlist select secondary inputs."""
     header = data[:16]
     if (kind == 'image' and header.startswith(b'\x89PNG\r\n\x1a\n')
@@ -332,17 +419,16 @@ def _decode_media(path, data: bytes, kind: str, deadline: float, check) -> str:
     if fmt == 'mov':
         options += ['-enable_drefs', '0', '-use_absolute_path', '0']
 
-    def run(argv):
-        argv = ['prlimit', '--as=1073741824', '--', *argv]
-        result = process.run(argv, check=check, timeout=_remaining(deadline, check),
-                             stdin=subprocess.DEVNULL, env={'PATH': '/usr/bin:/bin'},
-                             output_limit=16384, on_stderr=lambda line: None)
-        _require(not result.returncode and not result.stderr, 'direct_input_decode', '原始素材无法完整解码')
-        return result.stdout
-
     count = ['-count_packets'] if kind == 'image' else []
-    raw = run(['ffprobe', *options, *count, '-show_entries', 'stream=codec_type,width,height,nb_read_packets',
-               '-of', 'json', str(path)])
+    probe = ['ffprobe', *options, *count, '-show_entries', 'stream=codec_type,width,height,nb_read_packets',
+             '-of', 'json', str(path)]
+    decode = ['ffmpeg', '-nostdin', '-xerror', '-abort_on', 'empty_output_stream', '-filter_threads', '1',
+              '-filter_complex_threads', '1', *options, '-i', str(path), '-map', '0', '-threads', '1',
+              '-f', 'null', '-']
+    return mime, probe, decode
+
+
+def _validate_streams(raw, kind):
     try:
         streams = json.loads(raw)['streams']
         video = [s for s in streams if s['codec_type'] == 'video']
@@ -356,7 +442,16 @@ def _decode_media(path, data: bytes, kind: str, deadline: float, check) -> str:
              and (kind != 'image' or video[0].get('nb_read_packets') == '1')
              and (len(audio) <= 1 if kind == 'video' else len(audio) == int(kind == 'audio')),
              'direct_input_format', '原始素材的媒体流与用途不一致')
-    run(['ffmpeg', '-nostdin', '-xerror', '-abort_on', 'empty_output_stream', '-filter_threads', '1',
-         '-filter_complex_threads', '1', *options, '-i', str(path), '-map', '0', '-threads', '1',
-         '-f', 'null', '-'])
+
+
+async def _async_decode(fd, data, kind, deadline, check):
+    mime, probe, decode = _commands(f'/proc/self/fd/{fd}', data, kind)
+    prefix = ['prlimit', '--as=1073741824', '--']
+    try:
+        raw = await _probe(prefix + probe, fd, deadline, output_limit=16384)
+        _validate_streams(raw, kind)
+        await _checkpoint(check, deadline)
+        await _probe(prefix + decode, fd, deadline, output_limit=16384)
+    except CollectionError:
+        _require(False, 'direct_input_decode', '原始素材无法完整解码')
     return mime

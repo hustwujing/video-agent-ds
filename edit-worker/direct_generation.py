@@ -14,6 +14,7 @@ from shared.direct_media_http import HTTPS
 from shared.direct_outputs import collect_output
 from shared.direct_plan import Plan
 from shared.errors import Failure, OperationError
+from shared.error_diagnostics import exception_details, report
 from shared.media_reconciliation import reconcile
 from shared.transfers import remaining
 
@@ -89,9 +90,8 @@ def _publish(transaction, e, compiled, prior, finalize, output, ref):
     return Step(prior, receipt)
 
 
-def _prepare(e, plan, authority, registry, deadline, finalize, transaction, recovery_only):
+def _prepare(e, plan, authority, registry, deadline, finalize, transaction, recovery_only, compiled):
     remaining(deadline)
-    compiled = plan.compile()
     if (compiled.quote != e.approved.quote or (plan.owner_id, plan.conversation_id, plan.target)
             != (e.owner_id, e.conversation_id, e.target)):
         raise _invalid()
@@ -138,9 +138,8 @@ def _prepare(e, plan, authority, registry, deadline, finalize, transaction, reco
     return compiled, Step(prior, None)
 
 
-@admitted_step
-async def advance(e, plan: Plan, *, authority, registry, transport, store, root, deadline, allowed_hosts,
-                  finalize, transaction=db.tx, recovery_only=False):
+async def _advance(e, plan: Plan, *, authority, registry, transport, store, root, deadline, allowed_hosts,
+                  finalize, transaction=db.tx, recovery_only=False, recovered=None):
     """Advance one step under host admission and a bounded transport.
 
     authority(cur,e) reloads selection and validated scope under parent locks.
@@ -153,14 +152,19 @@ async def advance(e, plan: Plan, *, authority, registry, transport, store, root,
     if isinstance(transport, HTTPS) and (transport.route != e.route or transport.deadline > deadline):
         raise _invalid()
     remaining(deadline)
+    if recovered is not None and not recovery_only:
+        raise _invalid()
+    compiled = recovered or await run_local(plan.compile)
     compiled, step = await run_sql(_prepare, e, plan, authority, registry, deadline,
-                                     finalize, transaction, recovery_only)
+                                   finalize, transaction, recovery_only, compiled)
     prior = step.attempt
     if step.receipt is not None:
         return step
     remaining(deadline)
     adapter = DirectMediaAdapter(e.route, prior.scope)
     if prior.fresh:
+        if recovered is not None:
+            raise _invalid()
         if isinstance(transport, HTTPS):
             transport = replace(transport, submission_trace=prior.submission_trace)
         result = await adapter.submit(compiled.intent, transport)
@@ -176,6 +180,7 @@ async def advance(e, plan: Plan, *, authority, registry, transport, store, root,
             output = await collect_output(
                 adapter, compiled.intent, result, directory, allowed_hosts=allowed_hosts, deadline=deadline,
                 before_verify=lambda: _progress(transaction, e, 'artifact_verifying'),
+                recovered_edit=recovered is not None and compiled.item.reference_images == 1,
             )
             await run_sql(_progress, transaction, e, 'publishing')
             ref = await direct_archive.async_archive_output(store, output, deadline=deadline)
@@ -192,3 +197,75 @@ async def advance(e, plan: Plan, *, authority, registry, transport, store, root,
     else:
         return Step(prior, None)
     return await finish_receipt(_save, transaction, store, root, deadline, e, prior, result)
+
+
+advance = admitted_step(_advance)
+
+
+def _input_source(e, selector):
+    """Only a new authorized intent needs the original asset. Never fetch while locked."""
+    from shared import direct_references
+    with db.tx() as cur:
+        job = execution._job(cur, e)
+        terms = execution._approval(cur, e, job)
+        if execution._original(cur, e):
+            return None
+        if job['cancel_requested'] is not None:
+            raise OperationError(Failure('direct_cancelled','已停止提交','submission'))
+        scope, assets = direct_references.verify(cur,e.owner_id,e.conversation_id,{e.target:selector})
+        item = execution._hold(cur,e,terms)
+        if item['state'] != 'frozen' or execution._clock(cur,job) >= item['deadline_us']:
+            raise OperationError(Failure('direct_hold_closed','本次积分冻结已失效','authorization'))
+        return scope,assets[selector['asset_id']]
+
+
+def _without_submission(e, code):
+    with db.tx() as cur:
+        job = execution._job(cur,e)
+        if execution._original(cur,e):
+            raise _invalid()
+        receipt = execution.settle(cur,e,evidence=code + '.' + e.request,
+                                   undeliverable=job['cancel_requested'] is None)
+        return Step(None,receipt)
+
+
+@admitted_step
+async def advance_original(e, snapshot, *, authority, store, deadline, **resources):
+    """Reconstruct one approved target. Only host-selected asset IDs are accepted."""
+    from shared import direct_references, direct_snapshot
+    key = dict(expected_quote_digest=e.batch_digest,target=e.target)
+    plan, compiled = await run_local(direct_snapshot.recover_one, snapshot, **key)
+    if compiled.quote != e.approved.quote:
+        raise _invalid()
+    if not compiled.item.reference_images:
+        return await _advance(e,plan,authority=authority,store=store,deadline=deadline,**resources)
+    selectors = await run_local(direct_snapshot.reference_identities, snapshot, expected_quote_digest=e.batch_digest)
+    selector = selectors[e.target]
+
+    def authorized(cur, original):
+        direct_references.verify(cur,e.owner_id,e.conversation_id,{e.target:selector})
+        return authority(cur,original)
+
+    try:
+        source = await run_sql(_input_source,e,selector)
+        if source is None:
+            # Existing committed intent. Metadata can verify outputs, never authorize a POST.
+            return await _advance(e,plan,authority=authority,store=store,deadline=deadline,
+                                  recovered=compiled,recovery_only=True,**resources)
+        scope,bound = source
+        await run_sql(_progress,db.tx,e,'processing_inputs')
+        reference = await scope.async_load(bound,store=store,deadline=deadline,
+                                           max_bytes=direct_references.MAX_REFERENCE_BYTES,
+                                           expected_sha256=selector['sha256'])
+        restored = await run_local(direct_snapshot.decode_one,snapshot,reference=reference,**key)
+        return await _advance(e,restored,authority=authorized,store=store,deadline=deadline,**resources)
+    except OperationError as error:
+        code = error.failure.code
+        if code not in ('direct_cancelled','direct_hold_closed') and not code.startswith('direct_input_'):
+            raise
+        if code in ('direct_input_busy','direct_input_read','direct_input_timeout'):
+            raise
+        step = await run_sql(_without_submission,e,code)
+        report('media.direct.input_closed',job_id=e.job_id,error_code=code,target=e.target,
+               request_key=e.request, **exception_details(error))
+        return step

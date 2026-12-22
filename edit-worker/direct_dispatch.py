@@ -4,23 +4,21 @@ import time
 
 from shared import (agent_settings, credit_ledger, db, direct_execution, direct_snapshot,
                     generation_scope, materials, media, media_errors, media_queue, telemetry)
-from shared.direct_batch import compile_batch
 from shared.direct_local import CapacityBusy, run_sql
 from shared.errors import Failure, OperationError
 from shared.error_diagnostics import exception_details, report
 from shared.media_routes import RouteChoice
 from shared.runtime_config import value
-from direct_generation import advance
+from direct_generation import advance_original
 
 
 def _batch(job, args):
-    plans = direct_snapshot.decode(args['_direct_snapshot'],expected_quote_digest=args['quote_digest'])
-    batch = compile_batch(plans)
+    batch = direct_snapshot.batch_manifest(args['_direct_snapshot'],expected_quote_digest=args['quote_digest'])
     if (args['_direct_order'] != 'direct.' + args['approval_id'] or batch.targets != tuple(args['shot_ids'])
             or (job['owner_id'],job['conversation_id'],job['run_id'],job['generation_domain']) !=
                (batch.owner_id,batch.conversation_id,batch.run_id,batch.domain)):
         raise credit_ledger.LedgerError()
-    return batch, {p.target:p for p in plans}
+    return batch
 
 
 def _execution(job, args, batch, target):
@@ -89,7 +87,7 @@ def _assets(cur, job, settled):
     return [dict(rows[aid],url=f"./api/conversations/{job['conversation_id']}/assets/{aid}") for aid in ids]
 
 
-def _failure(cur, job, args, batch, released):
+def _failure(cur, job, args, batch, released, releases):
     # Preserve the raw bounded incident for the authorized agent only.
     marks = ','.join(['%s'] * len(released))
     cur.execute(f"""SELECT target,attempt_id,diagnostics FROM direct_execution_bindings
@@ -108,6 +106,17 @@ def _failure(cur, job, args, batch, released):
         diagnostic = incident.for_agent(scope)['untrusted_diagnostic']
     else:
         diagnostic = None
+    for release in releases:
+        target = release['target']
+        code, _, request = release['evidence'].partition('.')
+        if (release['reason'] != 'undeliverable' or not code.startswith('direct_input_')
+                or target not in released or request != direct_execution.request_key(job['id'],target)):
+            continue
+        if diagnostic is None:
+            diagnostic = dict(phase='input_validation',code=code,target=target)
+        failure = Failure('direct_input_unavailable','参考图无法使用，未交付项已解冻',
+                          'input_validation','请重新选择当前对话中的原图并确认生成方案')
+        return failure.public(job['id']), diagnostic
     failure = Failure('direct_delivery_unavailable','部分生成结果未能交付，未交付项已解冻',
                       'delivery','请查看原任务的交付与积分记录，避免重复提交',False,'unknown')
     return failure.public(job['id']), diagnostic
@@ -127,10 +136,11 @@ def _finish(cur, job, args, batch, items):
     if released:
         keys = [i['decision_key'] for i in items if i['state']=='released']
         marks = ','.join(['%s']*len(keys))
-        cur.execute(f"""SELECT reason FROM credit_transactions WHERE owner_id=%s AND order_key=%s
-                        AND op_key IN ({marks}) AND kind='release' AND is_deleted=0 LIMIT %s""",
+        cur.execute(f"""SELECT target,reason,evidence FROM credit_transactions WHERE owner_id=%s AND order_key=%s
+                        AND op_key IN ({marks}) AND kind='release' AND is_deleted=0 ORDER BY target LIMIT %s""",
                     (job['owner_id'],args['_direct_order'],*keys,len(keys)+1))
-        reasons = [r['reason'] for r in cur.fetchall()]
+        releases = cur.fetchall()
+        reasons = [r['reason'] for r in releases]
         if len(reasons) != len(released):
             raise credit_ledger.LedgerError()
         if job['cancel_requested'] and all(r in ('cancelled_before_send','provider_cancelled') for r in reasons):
@@ -141,7 +151,7 @@ def _finish(cur, job, args, batch, items):
             result['message'] = '已停止生成，已交付的结果保留，未交付项已解冻'
         else:
             status = 'failed'
-            result['error'],diagnostic = _failure(cur,job,args,batch,released)
+            result['error'],diagnostic = _failure(cur,job,args,batch,released,releases)
             result['message'] = result['error']['message']
     elif job['cancel_requested']:
         result['message'] = '已受理的生成无法取消，结果已交付并按实际交付结算'
@@ -182,12 +192,12 @@ def _start(job):
     if job.get('recovering'):
         media.progress(job,'recovering')
     args = db.decode(job['payload'])
-    batch, plans = _batch(job,args)
-    return args,batch,plans,_select(job,args,batch)
+    batch = _batch(job,args)
+    return args,batch,_select(job,args,batch)
 
 
 async def _step(job, runtime):
-    args,batch,plans,target = await run_sql(_start,job)
+    args,batch,target = await run_sql(_start,job)
     if target is None:
         return
     e = _execution(job,args,batch,target)
@@ -196,8 +206,8 @@ async def _step(job, runtime):
         raise OperationError(Failure('direct_route_unavailable','生成通道暂不可用','authorization'))
     deadline = time.monotonic() + value('TRANSFER_SECONDS')
     try:
-        step = await advance(e,plans[target],authority=_authority,finalize=_finalize,
-                             **runtime.resources(e.route,deadline=deadline))
+        step = await advance_original(e,args['_direct_snapshot'],authority=_authority,finalize=_finalize,
+                                      **runtime.resources(e.route,deadline=deadline))
     except (OperationError, CapacityBusy) as exc:
         if isinstance(exc,OperationError) and exc.failure.code != 'direct_capacity':
             raise

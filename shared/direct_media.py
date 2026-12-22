@@ -239,8 +239,10 @@ class DirectMediaAdapter:
         elif self.route.upstream_kind != "model" or self.route.upstream_id != binding[1]:
             raise ValueError("生成路线与已验证的上游模型不符")
 
-    def prepare(self, intent: MediaIntent) -> Request:
-        """Compile exactly one observed combination. There is no model or mode fallback."""
+    def validate_profile(self, intent: MediaIntent, *, reference_images: int) -> None:
+        """Validate declared parameters, without reading or preparing any reference."""
+        if type(reference_images) is not int or reference_images not in (0, 1):
+            raise ValueError("不支持该参考图数量")
         if (type(intent) is not MediaIntent or type(intent.prompt) is not str
                 or not 0 < len(intent.prompt) <= CANDIDATE_PROMPT_LIMIT or not intent.prompt.strip()):
             raise ValueError(f"请提供非空生成描述，当前适配器最多接收 {CANDIDATE_PROMPT_LIMIT} 个字符")
@@ -249,7 +251,7 @@ class DirectMediaAdapter:
         except UnicodeError:
             raise ValueError("生成描述包含无效字符") from None
         values = dict(mode=intent.mode, resolution=intent.resolution, aspect_ratio=intent.aspect_ratio,
-                      reference_images=int(intent.reference_png is not None), reference_videos=0, reference_audios=0)
+                      reference_images=reference_images, reference_videos=0, reference_audios=0)
         for key in ("duration_sec", "enable_audio", "quality"):
             if getattr(intent, key) is not None:
                 values[key] = getattr(intent, key)
@@ -261,6 +263,11 @@ class DirectMediaAdapter:
         check = validate(self.route.adapter.role, self.route.model, values, route=self.route.ref.route_id)
         if not check["valid"]:
             raise ValueError(check["issues"][0]["message"])
+
+    def prepare(self, intent: MediaIntent) -> Request:
+        """Compile exactly one observed combination. There is no model or mode fallback."""
+        has_reference = type(intent) is MediaIntent and intent.reference_png is not None
+        self.validate_profile(intent, reference_images=int(has_reference))
         return _image(self.route, intent) if self.route.adapter.role == "image" else _video(self.route, intent)
 
     async def submit(self, intent: MediaIntent, transport: Transport) -> Result:

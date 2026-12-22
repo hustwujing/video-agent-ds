@@ -89,12 +89,17 @@ class _Spec:
     seconds: int = 0
 
 
-def _spec(adapter, intent):
+def _spec(adapter, intent, recovered_edit=False):
     if type(adapter) is not DirectMediaAdapter:
         raise CollectionError("identity")
     # Use the same exact combination as submission. No fresh provider request.
     try:
-        adapter.prepare(intent)
+        if recovered_edit:
+            if intent.mode != "edit_image" or intent.reference_png is not None:
+                raise CollectionError("identity")
+            adapter.validate_profile(intent, reference_images=1)
+        else:
+            adapter.prepare(intent)
     except ValueError:
         raise CollectionError("identity") from None
     name = adapter.route.ref.route_id
@@ -215,13 +220,15 @@ async def _download(url, hosts, out, spec, deadline):
         raise CollectionError("network")
 
 
-async def _capture(proc, deadline):
+async def _capture(proc, deadline, *, output_limit=65536):
     """Read raw, non-blocking pipes with a single combined limit and no read-ahead."""
     loop = asyncio.get_running_loop()
     ready = asyncio.Event()
     pipes = {proc.stdout, proc.stderr}
     stdout = bytearray()
-    left = 65536
+    if type(output_limit) is not int or not 0 < output_limit <= 65536:
+        raise ValueError("invalid media probe output limit")
+    left = output_limit
     try:
         for pipe in pipes:
             os.set_blocking(pipe.fileno(), False)
@@ -268,7 +275,7 @@ async def _kill_probe(proc):
         raise asyncio.CancelledError
 
 
-async def _probe(argv, fd, deadline):
+async def _probe(argv, fd, deadline, *, output_limit=65536):
     proc = None
 
     def spawn():
@@ -286,7 +293,9 @@ async def _probe(argv, fd, deadline):
         try:
             async with asyncio.timeout(deadline - monotonic()):
                 await run_local(spawn)
-                return await _capture(proc, deadline)
+                if output_limit == 65536:
+                    return await _capture(proc, deadline)
+                return await _capture(proc, deadline, output_limit=output_limit)
         finally:
             if proc is not None:
                 try:
@@ -477,10 +486,10 @@ def _stage(stack, directory, adapter, spec, expected_sha256):
 
 async def collect_output(adapter: DirectMediaAdapter, intent: MediaIntent, result: Result, directory: Path, *,
                          allowed_hosts: frozenset[str], deadline: float,
-                         expected_sha256: str | None = None, before_verify=None) -> CollectedOutput:
+                         expected_sha256: str | None = None, before_verify=None, recovered_edit=False) -> CollectedOutput:
     """One collection only. A trusted digest permits re-entry without downloading."""
     with _budget(adapter, deadline, expected_sha256) as end:
-        spec = await run_local(_spec, adapter, intent)
+        spec = await run_local(_spec, adapter, intent, recovered_edit)
         if (type(result) is not Result or result.state != "succeeded" or result.issue or result.incident
                 or result.candidate_task_id or type(result.artifact) is not (bytes if spec.codec == "png" else str)):
             raise CollectionError("identity")

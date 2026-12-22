@@ -2,6 +2,10 @@
 import asyncio
 import os
 from pathlib import Path
+from dataclasses import replace
+from time import monotonic
+import json
+import base64
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import unittest
@@ -9,7 +13,7 @@ import unittest
 import check_direct_admission as admission
 from shared import db, credit_ledger, media
 from shared.objects import ObjectStore
-from test_direct_media_adapters import fake, URL, PROMPT
+from test_direct_media_adapters import fake, intents, URL, PROMPT
 from test_direct_outputs import generated, response, HOSTS
 import direct_dispatch as worker
 
@@ -18,18 +22,36 @@ class Dispatch(unittest.TestCase):
     for method in ('setUp','close_database','start','offer','approve','submit'):
         locals()[method] = getattr(admission.Admission, method)
 
-    def setup_job(self, count=1, role='image'):
+    def setup_job(self, count=1, role='image', *, edit=False):
         self.start(count=count,role=role)
-        self.approve()
-        self.jid = self.submit()['job_id']
         self.root = Path(self.enterContext(TemporaryDirectory(dir=Path(__file__).resolve().parents[1]/'.data')))
         self.enterContext(patch.dict(os.environ,XIAOBAI_S3_BUCKET='',XIAOBAI_BOS_BUCKET=''))
         self.store = ObjectStore()
         self.store.local = self.root/'objects'
+        if edit:
+            self._edit()
+        self.approve()
+        self.jid = self.submit()['job_id']
         self.transport = fake(dict(data=[dict(url=URL,size="2048x2048",output_format="jpeg")]))
         self.download = self.enterContext(patch('shared.direct_outputs.download'))
         response(self.download, generated('mjpeg','2048x2048'))
         self.routes = {self.sale.batch.route.ref:self.sale.batch.route}
+
+    def _edit(self):
+        from shared.direct_references import prepare_edit
+        from shared.direct_admission import Sale
+        self.input_id = db.ident()
+        self.image = generated('png')
+        path = self.root/'origin.png'
+        path.write_bytes(self.image)
+        ref = self.store.put(path)
+        with db.tx() as cur:
+            cur.execute("""INSERT INTO assets(id,conversation_id,name,media_type,object_ref)
+                           VALUES (%s,%s,'input.png','image/png',%s)""",(self.input_id,self.cid,db.encode(ref)))
+        intent = next(i for i in intents('ark-image') if i.mode=='edit_image')
+        self.blank = replace(self.plans[0],intent=replace(intent,reference_png=None))
+        plan = asyncio.run(prepare_edit(self.blank,self.input_id,store=self.store,deadline=monotonic()+10))
+        self.sale = Sale.from_plans([plan,*self.plans[1:]],self.sale.registry,self.sale.choice)
 
     def resources(self, route, *, deadline):
         return dict(transport=self.transport, registry=self.sale.registry, store=self.store, root=self.root,
@@ -52,7 +74,7 @@ class Dispatch(unittest.TestCase):
             cur.execute("SELECT result,status FROM media_jobs WHERE id=%s",(self.jid,))
             row = cur.fetchone()
             self.assertNotIn(PROMPT,str(row['result']))
-            cur.execute('SELECT id FROM assets WHERE conversation_id=%s LIMIT 101',(self.cid,))
+            cur.execute('SELECT id FROM assets WHERE conversation_id=%s AND is_deleted=0 LIMIT 101',(self.cid,))
             rows = cur.fetchall()
             balance = credit_ledger.balance(cur,self.uid)
         return row['status'],len(rows),balance['available_units'],balance['frozen_units']
@@ -63,6 +85,89 @@ class Dispatch(unittest.TestCase):
                 break
             self.step()
         return self.inspect()
+
+    def delete_input(self):
+        with db.tx() as cur:
+            cur.execute('UPDATE assets SET is_deleted=1 WHERE id=%s',(self.input_id,))
+
+    def test_edit_image_survives_source_loss_after_submission(self):
+        self.setup_job(edit=True)
+        with db.tx() as cur:
+            cur.execute('SELECT payload FROM media_jobs WHERE id=%s',(self.jid,))
+            payload = db.decode(cur.fetchone()['payload'])
+            self.assertIn(self.input_id,str(payload))
+            self.assertNotIn('reference_png',str(payload))
+            self.assertNotIn('object_ref',str(payload))
+        self.step()
+        self.transport.send.assert_awaited_once()
+        req = self.transport.send.await_args.args[1]
+        self.assertEqual(json.loads(req.body)['image'],'data:image/png;base64,'+base64.b64encode(self.image).decode())
+        self.delete_input()
+        self.assertEqual(self.finish(),('completed',1,90_000,0))
+        self.transport.send.assert_awaited_once()
+
+    def test_missing_reference_releases_only_unsent_target(self):
+        self.setup_job(2,edit=True)
+        self.delete_input()
+        self.step()
+        self.transport.send.assert_not_awaited()
+        self.assertEqual(self.finish(),('failed',1,90_000,0))
+        self.transport.send.assert_awaited_once()
+        with db.tx() as cur:
+            cur.execute('SELECT result FROM media_jobs WHERE id=%s',(self.jid,))
+            result = db.decode(cur.fetchone()['result'])
+            self.assertEqual(result['error']['code'],'direct_input_unavailable')
+            self.assertNotIn('direct_input_changed',str(result))
+            cur.execute("SELECT payload FROM turns WHERE conversation_id=%s AND dedupe_key=%s",(self.cid,'media:'+self.jid))
+            self.assertEqual(db.decode(cur.fetchone()['payload'])['untrusted_diagnostic']['code'],'direct_input_changed')
+
+    def test_storage_timeout_expires_without_request(self):
+        from shared import credit_expiry
+        self.setup_job(edit=True)
+        with patch('shared.direct_inputs._fetch_input',side_effect=TimeoutError):
+            self.step()
+        self.assertEqual(self.inspect(),('running',1,90_000,10_000))
+        with db.tx() as cur:
+            cur.execute('SELECT 1 FROM provider_attempts WHERE job_id=%s LIMIT 1',(self.jid,))
+            self.assertIsNone(cur.fetchone())
+            cur.execute('UPDATE credit_order_items SET deadline_us=1 WHERE owner_id=%s',(self.uid,))
+        self.assertEqual(credit_expiry.run_once()['released'],1)
+        self.assertEqual(self.finish(),('failed',1,100_000,0))
+        self.transport.send.assert_not_awaited()
+        with db.tx() as cur:
+            cur.execute('SELECT result FROM media_jobs WHERE id=%s',(self.jid,))
+            self.assertEqual(db.decode(cur.fetchone()['result'])['error']['code'],'direct_delivery_unavailable')
+
+    def test_change_after_fetch_before_intent(self):
+        from shared.direct_inputs import InputScope
+        self.setup_job(edit=True)
+        original = InputScope.async_load
+
+        async def change(scope, *args, **kwargs):
+            loaded = await original(scope,*args,**kwargs)
+            self.delete_input()
+            return loaded
+
+        with patch.object(InputScope,'async_load',change):
+            self.step()
+        self.assertEqual(self.finish(),('failed',0,100_000,0))
+        self.transport.send.assert_not_awaited()
+
+    def test_owner_and_cancel_before_read(self):
+        from shared.direct_references import prepare_edit
+        from shared.errors import OperationError
+        self.setup_job(edit=True)
+        with self.assertRaises(OperationError):
+            asyncio.run(prepare_edit(replace(self.blank,owner_id=db.ident()),self.input_id,
+                                     store=self.store,deadline=monotonic()+8))
+        row = self.claim()
+        with db.tx() as cur:
+            media.cancel(cur,self.cid,self.jid)
+        with patch('shared.direct_inputs.InputScope.async_load',side_effect=AssertionError) as get:
+            asyncio.run(worker.execute(row,self))
+            get.assert_not_awaited()
+        self.assertEqual(self.inspect(),('cancelled',1,100_000,0))
+        self.transport.send.assert_not_awaited()
 
     def test_rollback_asset_and_recover(self):
         self.setup_job()

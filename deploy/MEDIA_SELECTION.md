@@ -91,3 +91,5 @@ PYTHONPATH=.:tests:experiments/video-agent .venv/bin/python -B -m unittest check
 ## 直连执行边界
 
 只读选模工具保持原权限。新增[服务端原计划快照](providers/direct-snapshot.md)和[媒体调度](providers/direct-dispatch.md)。私有绑定不授予新发权限，未定价的路线不能通过调用参数启用。引用素材尚未接通的模式拒绝进入直连队列，禁止丢弃引用继续。
+
+[单参考图](providers/direct-reference.md)目前覆盖 Ark 和 OpenAI 图片编辑的精确样本。选模必须同时核验输入数量、格式、大小、输出规格和路线授权。视频和音频可从平台读取，仍须逐路线验证实际提交协议才能作为生成输入。

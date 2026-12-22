@@ -91,7 +91,7 @@ class Generation(unittest.TestCase):
         scope = InputScope.from_parent(parent, owner_id=self.owner, conversation_id=self.cid)
         bound = scope.take(state, run_id='run1', kind='image', item_id='d1',
                            take_id='d1_v1', version=1, root=self.root)
-        return scope.load(bound, max_bytes=1_316_572, deadline=monotonic()+10, root=self.root)
+        return asyncio.run(scope.async_load(bound, max_bytes=1_316_572, deadline=monotonic()+10, root=self.root))
 
     def start(self, name='openai-image', *, edit=False, index=None):
         route = replace(adapter(name).route, reconciliation=CANDIDATE_POLICIES[name])

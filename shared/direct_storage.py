@@ -52,9 +52,16 @@ def _signed(store, method, ref):
     _check(target.port is None or 1 <= target.port <= 65535)
     credentials = store.client._request_signer._credentials
     _check(type(credentials) is Credentials)
-    auth = S3SigV4Auth(credentials.get_frozen_credentials(), "s3", meta.region_name)
     path = "/" + store.bucket + "/" + ObjectStore.key(ref)
-    req = AWSRequest(method=method, url=origin + path, headers={"Host": target.netloc})
+    return target, _signed_request(target, path, method, ref, credentials, meta.region_name)
+
+
+def _signed_request(target, path, method, ref, credentials, region, *, if_match=None):
+    """Sign one host-selected path on the already validated storage origin."""
+    auth = S3SigV4Auth(credentials.get_frozen_credentials(), "s3", region)
+    req = AWSRequest(method=method, url=target.geturl() + path, headers={"Host": target.netloc})
+    if if_match is not None:
+        req.headers["If-Match"] = if_match
     # add_auth() would log the canonical request, token and signature at DEBUG.
     # Use botocore's canonicalization and signing primitives with our pinned payload hash.
     req.context["timestamp"] = datetime.now(timezone.utc).strftime(SIGV4_TIMESTAMP)
@@ -67,7 +74,7 @@ def _signed(store, method, ref):
     signature = auth.signature(auth.string_to_sign(req, auth.canonical_request(req)), req)
     auth._inject_signature_to_request(req, signature)
     headers = list(req.headers.items()) + [("Connection", "close"), ("Accept-Encoding", "identity")]
-    return target, h11.Request(method=method, target=path, headers=headers)
+    return h11.Request(method=method, target=path, headers=headers)
 
 
 def validate_storage(store):
@@ -153,6 +160,8 @@ async def transfer(store, method, ref, path, deadline):
                elapsed_ms=round((monotonic() - started) * 1000), **exception_details(error))
         if isinstance(error, asyncio.CancelledError):
             raise
+        if isinstance(error, TimeoutError):
+            raise TimeoutError("private storage transfer timed out") from None
         raise OSError("private storage transfer failed") from None
     finally:
         await run_local(stack.close)

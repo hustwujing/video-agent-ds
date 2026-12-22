@@ -192,7 +192,8 @@ class RuntimeTests(unittest.TestCase):
         with patch.object(worker, '_prepare', return_value=(compiled, worker.Step(prior, None))), \
                 patch.object(worker, '_save', side_effect=lambda *args: args[-1]), \
                 patch('shared.direct_media_http._exchange', return_value=Response(200, b'{"id":"original"}')) as send:
-            result = asyncio.run(worker.advance(SimpleNamespace(route=route), None, authority=None, finalize=None,
+            result = asyncio.run(worker.advance(SimpleNamespace(route=route), SimpleNamespace(compile=lambda: compiled),
+                                                authority=None, finalize=None,
                                                 **runtime.resources(route, deadline=monotonic()+10)))
         self.assertEqual(result.state, 'accepted')
         send.assert_awaited_once()

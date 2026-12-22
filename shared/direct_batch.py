@@ -1,5 +1,5 @@
 """Bounded, host-only direct quotes. Compile trusted plans before opening the approval transaction."""
-from dataclasses import asdict, dataclass, field
+from dataclasses import InitVar, asdict, dataclass, field
 from decimal import Decimal
 import re
 
@@ -7,7 +7,7 @@ from . import credit_ledger, db
 from .credit_pricing import MAX_CREDIT_UNITS
 from .direct_plan import Plan
 from .media_routes import ApprovedQuote, MediaRoute, RouteQuote
-from .runtime_config import value
+from .runtime_config import OPTIONS, value
 
 
 _TARGET = re.compile('[A-Za-z0-9][A-Za-z0-9_.-]{0,95}')
@@ -35,6 +35,7 @@ class Batch:
     items: tuple[credit_ledger.Item, ...]
     quotes: tuple[RouteQuote, ...]
     amounts: tuple[int, ...]
+    _approved_digest: InitVar[str | None] = field(default=None, kw_only=True)
     quote_digest: str = field(init=False)
     _encoded: str = field(init=False, compare=False)
 
@@ -58,7 +59,7 @@ class Batch:
     def units(self):
         return sum(self.amounts)
 
-    def __post_init__(self):
+    def __post_init__(self, _approved_digest):
         # Compute once outside SQL. Executing N targets must not hash N full batches.
         rows = []
         for item, quote, amount in zip(self.items, self.quotes, self.amounts, strict=True):
@@ -73,7 +74,12 @@ class Batch:
         digest = _digest(self.owner_id, self.conversation_id, self.run_id, self.domain, targets, detail)
         scope = dict(domain=self.domain, shot_ids=targets, quote_digest=digest, direct_batch=detail)
         encoded = db.encode(scope)
-        if len(encoded.encode()) > value('GENERATION_SCOPE_MAX_BYTES'):
+        # A reduced new-approval size limit must not strand a frozen order.
+        if _approved_digest is not None and (type(_approved_digest) is not str or digest != _approved_digest):
+            raise ValueError('direct batch approval mismatch')
+        limit = (OPTIONS['GENERATION_SCOPE_MAX_BYTES'][2] if _approved_digest is not None
+                 else value('GENERATION_SCOPE_MAX_BYTES'))
+        if len(encoded.encode()) > limit:
             raise ValueError('direct batch exceeds scope budget')
         object.__setattr__(self, 'quote_digest', digest)
         object.__setattr__(self, '_encoded', encoded)

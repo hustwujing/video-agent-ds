@@ -30,3 +30,5 @@
 ## 直连原单与资源隔离
 
 tests/check_direct_network.py 注入网关收到或未转发时断开及强杀。tests/check_direct_occupancy.py 和 check_credit_expiry.py 验证占用、冻结分别到期。tests/test_direct_pool_limits.py、test_direct_storage.py、test_direct_outputs.py 核验并发边界、超时、取消、磁盘与续租隔离及进程回收。见[恢复矩阵](../deploy/providers/direct-dispatch.md)。隔离验证不能代替真实账单与容量验收。
+
+[读取参考图](../deploy/providers/direct-reference.md)时中断，未记录意图可重验同一原件，已有意图只按原请求恢复，无需重读附件。临时读失败不发单，到期由独立扫描释放。明确无原请求且输入失效时按不可交付释放，保留受控原因及原目标。

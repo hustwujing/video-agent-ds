@@ -224,3 +224,5 @@ provider_cost_conflict 表示原请求、账户、凭证、金额或可冲正余
 ## 直连交付终态
 
 供应商事件先按原请求记录私有回执及受控日志。任务终态只取未交付项的公开分类、建议及解冻事实。内部接续在公开事件写入后追加 untrusted_diagnostic，禁止进入用户视图。无可用拒绝证据时使用 direct_delivery_unavailable，不推断上游是否执行或扣费。存储日志只记录受控阶段、状态码和错误类型，不留签名。
+
+[参考图核验](../deploy/providers/direct-reference.md)在确认前发现错版返回 direct_input_changed。发单前失效并已释放时向用户展示 direct_input_unavailable，指引选择本对话原图后重新确认。内部保留输入原因、目标与原请求关联。禁止把存储超时解释为用户操作失误。

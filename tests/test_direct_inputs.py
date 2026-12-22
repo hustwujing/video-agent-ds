@@ -1,15 +1,19 @@
-"""No network. Real local archive, PNG, H.264 MP4 and PCM WAV fixtures."""
+"""Only loopback storage. Real local archive, PNG, H.264 MP4 and PCM WAV fixtures."""
+import asyncio
+from dataclasses import replace
 import hashlib
 import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
+from threading import get_ident
 from time import monotonic
 import unittest
 from unittest.mock import patch
 
-from shared import db, direct_inputs as di
+from shared import db, direct_inputs as di, direct_local, direct_outputs
 from shared.errors import Cancelled, OperationError
 from shared.objects import ObjectStore, WORKSPACE
 
@@ -31,7 +35,7 @@ def scope(parent):
 
 
 def load(scope, bound, **kwargs):
-    return scope.load(bound, **{'max_bytes': 500000, 'deadline': monotonic() + 10, **kwargs})
+    return asyncio.run(scope.async_load(bound, **{'max_bytes': 500000, 'deadline': monotonic() + 10, **kwargs}))
 
 
 class DirectInputs(unittest.TestCase):
@@ -121,12 +125,11 @@ class DirectInputs(unittest.TestCase):
         bound = self.scope.asset(self.asset, kind='image')
         self.assertIsNone(bound.identity()['sha256'])
 
-        def read(store, action, path, **kw):
-            self.assertEqual((action, kw['ref']), ('get', obj))
-            path.write_bytes(self.data[IMAGE])
-            return obj
+        async def read(reference, path, deadline):
+            self.assertEqual(reference, obj)
+            await di.run_local(path.write_bytes, self.data[IMAGE])
 
-        with patch.object(di.storyboard_storage, 'run', side_effect=read):
+        with patch.object(di.direct_bos, 'fetch_bos', side_effect=read):
             result = load(self.scope, bound, store=self.store)
             self.assertEqual(result.identity()['sha256'], self.manifest[IMAGE]['sha256'])
             with self.assertRaises(OperationError):
@@ -188,7 +191,7 @@ class DirectInputs(unittest.TestCase):
 
         with self.assertRaises(Cancelled):
             load(self.scope, bound, root=self.root, check=cancelled)
-        with patch.object(di.process, 'run', side_effect=subprocess.TimeoutExpired('probe', 1)):
+        with patch.object(di, '_probe', side_effect=TimeoutError):
             with self.assertRaises(OperationError) as error:
                 load(self.scope, bound, root=self.root)
             self.assertEqual(error.exception.failure.code, 'direct_input_timeout')
@@ -263,6 +266,199 @@ class DirectInputs(unittest.TestCase):
             self.manifest[IMAGE] = ref(data)
             with self.assertRaises(OperationError):
                 load(self.scope, self.image(), root=self.root)
+
+    def read_async(self, bound, **kwargs):
+        return self.scope.async_load(bound, **{'max_bytes': 500000, 'deadline': monotonic() + 10, **kwargs})
+
+    def test_async_local_archive_and_exact_workspace_inputs(self):
+        async def scenario():
+            owner = get_ident()
+            read = di._read
+
+            def checked_read(*args):
+                self.assertNotEqual(get_ident(), owner)
+                return read(*args)
+
+            def checkpoint():
+                self.assertNotEqual(get_ident(), owner)
+
+            with patch.object(di, '_read', checked_read), patch.object(di, '_probe', wraps=di._probe) as probe, \
+                    patch.object(di, 'run_storage', wraps=di.run_storage) as helper, \
+                    patch.object(di, 'transfer', side_effect=AssertionError('no network')):
+                for kind, name in [('image', IMAGE), ('video', VIDEO), ('audio', AUDIO)]:
+                    bound = self.reference(kind)
+                    item = await self.read_async(bound, root=self.root, check=checkpoint)
+                    self.assertEqual(item.data, self.data[name])
+                    self.assertEqual(item.identity(), bound.identity())
+                item = await self.read_async(self.image(), store=self.store)
+                self.assertEqual(item.identity(), self.image().identity())
+                helper.assert_awaited_once()
+                self.assertEqual([call.args[0][3] for call in probe.await_args_list], ['ffprobe', 'ffmpeg'] * 4)
+                self.assertTrue(all(call.kwargs['output_limit'] == 16384 for call in probe.await_args_list))
+            self.assertFalse(list(di.DATA.iterdir()))
+        asyncio.run(scenario())
+
+    def test_async_private_s3_only_one_signed_get(self):
+        async def scenario():
+            requests = []
+            data = self.data[IMAGE]
+            expected = 'GET /isolated/' + ObjectStore.key(self.manifest[IMAGE]) + ' HTTP/1.1'
+            payload = data
+
+            async def serve(reader, writer):
+                try:
+                    async with asyncio.timeout(2):
+                        head = await reader.readuntil(b'\r\n\r\n')
+                        requests.append((head.split(b'\r\n')[0].decode(), b'authorization: aws4-' in head.lower()))
+                        writer.write(f'HTTP/1.1 200 OK\r\nContent-Length: {len(payload)}\r\n\r\n'.encode() + payload)
+                        await writer.drain()
+                finally:
+                    writer.close()
+
+            async with await asyncio.start_server(serve, '127.0.0.1', 0) as server:
+                endpoint = 'http://127.0.0.1:' + str(server.sockets[0].getsockname()[1])
+                with patch.dict(os.environ, XIAOBAI_S3_BUCKET='isolated', XIAOBAI_S3_ENDPOINT=endpoint,
+                                AWS_ACCESS_KEY_ID='fixture', AWS_SECRET_ACCESS_KEY='fixture',
+                                AWS_CONFIG_FILE=os.devnull, AWS_SHARED_CREDENTIALS_FILE=os.devnull,
+                                AWS_DEFAULT_REGION='us-east-1', AWS_EC2_METADATA_DISABLED='true'), \
+                        patch('boto3.DEFAULT_SESSION', None), \
+                        patch.object(di, 'run_storage', side_effect=AssertionError('sync fallback')), \
+                        patch.object(di.storyboard_storage, 'run', side_effect=AssertionError('helper')):
+                    store = await di.run_local(ObjectStore, retry_attempts=0)
+                    self.addCleanup(store.client.close)
+                    with patch.object(store.client, '_make_api_call', side_effect=AssertionError('SDK')):
+                        item = await self.read_async(self.image(), store=store)
+                        self.assertEqual(item.data, data)
+                        self.assertEqual(requests, [(expected, True)])
+                        for invalid in (None, self.store):
+                            with self.assertRaises(OperationError):
+                                await self.read_async(self.image(), store=invalid)
+                        self.assertEqual(len(requests), 1)
+                        payload = bytes(len(data))
+                        with self.assertRaises(OperationError) as failed:
+                            await self.read_async(self.scope.asset(self.asset, kind='image'), store=store)
+                        self.assertEqual(failed.exception.failure.code, 'direct_input_changed')
+                        self.assertEqual(requests, [(expected, True)] * 2)
+                        with patch('asyncio.open_connection', side_effect=TimeoutError('private URL')) as dial, \
+                                patch('shared.direct_storage.report') as log, self.assertRaises(OperationError) as error:
+                            await self.read_async(self.image(), store=store)
+                        dial.assert_awaited_once()
+                        self.assertEqual(error.exception.failure.code, 'direct_input_timeout')
+                        self.assertNotIn('private URL', repr((log.call_args_list, error.exception.failure.public())))
+                        self.assertFalse(list(di.DATA.iterdir()))
+        asyncio.run(scenario())
+
+    def test_async_bos_attachment_checks_actual_digest_size_and_mime(self):
+        data = self.data[IMAGE]
+        row = dict(storage='bos', prefix='private', etag='"original"', size=len(data), object_id='a' * 32)
+        self.asset['object_ref'] = row
+        bound = self.scope.asset(self.asset, kind='image')
+        slots = di.BoundedSemaphore(1)
+        payload = data
+
+        async def bos(reference, path, deadline):
+            self.assertEqual(row, reference)
+            self.assertLess(monotonic(), deadline)
+            self.assertFalse(slots.acquire(blocking=False))
+            self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
+            self.assertFalse(path.exists())
+            await di.run_local(path.write_bytes, payload)
+
+        with patch.dict(direct_local._IO, storage=slots), patch.object(di.direct_bos, 'fetch_bos', side_effect=bos), \
+                patch.object(di, 'run_storage', side_effect=AssertionError('sync fallback')), \
+                patch.object(di, 'transfer', side_effect=AssertionError('wrong store')):
+            item = asyncio.run(self.read_async(bound))
+            self.assertEqual(item.identity()['sha256'], ref(data)['sha256'])
+            mismatch = self.scope.asset(dict(self.asset, media_type='image/jpeg'), kind='image')
+            with self.assertRaises(OperationError):
+                asyncio.run(self.read_async(mismatch))
+            for payload in (data[:-1], bytes(len(data))):
+                with self.assertRaises(OperationError):
+                    asyncio.run(self.read_async(bound, expected_sha256=item.sha256))
+            self.assertTrue(slots.acquire(blocking=False))
+            self.assertFalse(list(di.DATA.iterdir()))
+
+    def test_async_revocation_tampering_and_over_budget(self):
+        bound = self.image()
+        fake = replace(bound, _object_json=db.encode(self.manifest[AUDIO]))
+        wrong_owner = scope(self.parent).asset(self.asset, kind='image')
+        for item, kwargs in [(fake, {}), (wrong_owner, {}), (bound, {'expected_sha256': '0' * 64}),
+                             (bound, {'deadline': monotonic() - 1}), (bound, {'max_bytes': 1})]:
+            with self.assertRaises(OperationError):
+                asyncio.run(self.read_async(item, root=self.root, **kwargs))
+        checks = []
+
+        async def revoke():
+            checks.append(True)
+            if len(checks) == 3:
+                raise Cancelled()
+
+        with self.assertRaises(Cancelled):
+            asyncio.run(self.read_async(bound, root=self.root, check=revoke))
+        self.assertFalse(list(di.DATA.iterdir()))
+        with self.assertRaises(OperationError):
+            asyncio.run(self.read_async(bound, root=self.root, check=lambda: self.manifest.pop(IMAGE, None)))
+
+    def test_async_storage_wait_and_inflight_cancellation_release(self):
+        async def scenario():
+            slots = di.BoundedSemaphore(1)
+            read_slots = di.BoundedSemaphore(1)
+            entered = asyncio.Event()
+
+            async def pending(reference, path, deadline):
+                entered.set()
+                await asyncio.Event().wait()
+
+            self.asset['object_ref'] = dict(self.manifest[IMAGE], storage='bos')
+            bound = self.scope.asset(self.asset, kind='image')
+            with patch.dict(direct_local._IO, storage=slots), patch.object(di, '_SLOTS', read_slots), \
+                    patch.object(di.direct_bos, 'fetch_bos', side_effect=pending) as bos:
+                with slots, self.assertRaises(OperationError) as error:
+                    await self.read_async(bound, deadline=monotonic() + .05)
+                self.assertEqual(error.exception.failure.code, 'direct_input_timeout')
+                bos.assert_not_awaited()
+                task = asyncio.create_task(self.read_async(bound))
+                await asyncio.wait_for(entered.wait(), 2)
+                with self.assertRaises(OperationError) as busy:
+                    await self.read_async(bound)
+                self.assertEqual(busy.exception.failure.code, 'direct_input_busy')
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+                self.assertTrue(slots.acquire(blocking=False))
+                self.assertTrue(read_slots.acquire(blocking=False))
+                self.assertFalse(list(di.DATA.iterdir()))
+        asyncio.run(scenario())
+
+    def test_async_probe_cleanup_and_output_cap(self):
+        async def scenario():
+            entered = asyncio.Event()
+            processes = []
+            capture = direct_outputs._capture
+
+            async def monitor(proc, deadline, **kwargs):
+                processes.append(proc)
+                entered.set()
+                return await capture(proc, deadline, **kwargs)
+
+            async def stalled(argv, fd, deadline, **kwargs):
+                return await direct_outputs._probe([sys.executable, '-I', '-c', 'import time;time.sleep(5)'],
+                                                   fd, deadline, **kwargs)
+
+            with patch.object(direct_outputs, '_capture', monitor), patch.object(di, '_probe', stalled):
+                task = asyncio.create_task(self.read_async(self.image(), root=self.root))
+                await asyncio.wait_for(entered.wait(), 2)
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+                self.assertIsNotNone(processes[0].returncode)
+            self.assertFalse(list(di.DATA.iterdir()))
+            with (self.root / IMAGE).open('rb') as source:
+                argv = [sys.executable, '-I', '-c', 'import sys;sys.stdout.write("x" * 16385)']
+                with self.assertRaises(direct_outputs.CollectionError):
+                    await direct_outputs._probe(argv, source.fileno(), monotonic()+3, output_limit=16384)
+                self.assertEqual(len(await direct_outputs._probe(argv, source.fileno(), monotonic()+3)), 16385)
+        asyncio.run(scenario())
 
 
 if __name__ == '__main__':

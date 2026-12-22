@@ -1,7 +1,7 @@
 """Server-only direct approvals. No JSON path to opt in, no I/O outside caller SQL."""
 from dataclasses import dataclass
 
-from . import agent_settings, credit_ledger, db, generation_scope, materials, turns
+from . import agent_settings, credit_ledger, db, direct_references, direct_snapshot, generation_scope, materials, turns
 from .credit_pricing import format_credits
 from .direct_batch import Batch, compile_batch
 from .errors import Failure, OperationError
@@ -31,18 +31,21 @@ class Sale:
 
     @classmethod
     def from_plans(cls, plans, registry, choice):
-        from .direct_snapshot import encode
-        if type(plans) not in (tuple,list) or any(p.reference is not None for p in plans):
-            raise ValueError('此直连执行路径暂不接受参考素材，不能省略素材继续生成')
-        return cls(compile_batch(plans), registry, choice, db.encode(encode(plans)))
+        return cls(compile_batch(plans), registry, choice, db.encode(direct_snapshot.encode(plans)))
 
     def __post_init__(self):
         if type(self.batch) is not Batch or type(self.registry) is not RouteRegistry or type(self.choice) is not RouteChoice:
             raise ValueError('需要服务端生成报价和路线授权')
-        from .direct_snapshot import decode
-        plans = decode(db.decode(self.snapshot), expected_quote_digest=self.batch.quote_digest)
-        if compile_batch(plans) != self.batch or len({item.ttl_seconds for item in self.batch.items}) != 1:
+        manifest = direct_snapshot.batch_manifest(db.decode(self.snapshot), expected_quote_digest=self.batch.quote_digest)
+        if manifest != self.batch or len({item.ttl_seconds for item in self.batch.items}) != 1:
             raise _changed()
+        if any(ref['source'] != 'asset' for ref in self.references().values()):
+            raise direct_references.changed()
+
+    def references(self):
+        if not any(item.reference_images for item in self.batch.items):
+            return {}
+        return direct_snapshot.reference_identities(db.decode(self.snapshot),expected_quote_digest=self.batch.quote_digest)
 
     def key(self, cid, run_id, args):
         batch = self.batch
@@ -61,6 +64,7 @@ class Sale:
                 or self.choice.selection_revision != batch.selection_revision
                 or frozen['domain'] != batch.domain or frozen['shot_ids'] != list(batch.targets)):
             raise _changed()
+        direct_references.verify(cur,batch.owner_id,batch.conversation_id,self.references())
         selected = agent_settings.resolve(cur, parent, batch.domain)
         if (selected != frozen.get('generation_settings') or selected['model'] != batch.route.model
                 or selected['selection_revision'] != batch.selection_revision):
@@ -103,12 +107,14 @@ class Sale:
         return key
 
 
-def _quote(batch, expires):
+def _quote(sale, expires):
+    batch,refs = sale.batch,sale.references()
     return dict(model=batch.route.model, provider=batch.route.provider, price_version=batch.route.price_version,
                 estimated_credits=format_credits(batch.units), expires_at=expires // 1000,
                 supports_cancel=batch.route.reconciliation.supports_cancel,
                 items=[dict(id=item.target, name=item.target, credits=format_credits(amount),
-                            hold_seconds=item.ttl_seconds)
+                            hold_seconds=item.ttl_seconds,
+                            **(dict(reference_asset_id=refs[item.target]['asset_id']) if item.target in refs else {}))
                        for item, amount in zip(batch.items, batch.amounts, strict=True)])
 
 
@@ -165,14 +171,14 @@ def request(cid, lease, turn, phase, sale, *, valid_seconds):
             expires = original.pop('direct_expires_us', None)
             if original != scope or type(expires) is not int:
                 raise _changed()
-            return dict(approval_id=prior['id'], status=prior['status'], quote=_quote(batch, expires))
+            return dict(approval_id=prior['id'], status=prior['status'], quote=_quote(sale, expires))
         _reserve_approval(cur, cid)
         expires = credit_ledger._clock(cur) + valid_seconds * 1_000_000
         payload = db.encode(dict(scope, direct_expires_us=expires))
         if len(payload.encode()) > value('GENERATION_SCOPE_MAX_BYTES'):
             raise ValueError('确认范围过大，请减少本次生成数量')
         approval = db.ident()
-        quote = _quote(batch, expires)
+        quote = _quote(sale, expires)
         summary = (f"确认后将冻结 {quote['estimated_credits']} 积分，按实际交付逐项结算。"
                    "提交后无法取消的项目仍会继续生成，未交付的项目解冻积分。")
         cur.execute("""INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope)

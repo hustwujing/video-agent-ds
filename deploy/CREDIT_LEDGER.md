@@ -115,3 +115,5 @@ MySQL 8.0.46、Python 3.12 隔离验证覆盖五连接同批发放、余额竞�
 ## 运行清理及交付
 
 [到期清理](providers/credit-expiry.md)接入现有 Media Worker 对账线程，与生成协程分开。每个实例每轮最多启动一页，默认 20 项，2 秒后停止开新事务。监测 credit.expiry、credit.expiry_failed 和 provider.direct_expiry_failed。已解冻目标不再交付及补扣。已结算目标保留资产。只有原账单凭证才能确认平台成本。[本地占用到期](providers/direct-execution.md)独立维护，无权改变余额。
+
+[取件失败](providers/direct-reference.md)须锁内确认无原请求，才可按原目标不可交付释放。读取超时等待调度复核，冻结不延长。供应商已受理或状态未知时继续原单恢复。目标释放凭证与供应商费用记录独立。

@@ -4,7 +4,7 @@
 
 ## 设计与恢复矩阵
 
-外层只面向平台 job，按已有 owner、conversation、revision、approval、target、lease 与 request 发起或接续同一项。每步调用 await advance，绝对期限沿用原预算。每次网络前先有已提交的意图与全局占位，网络期间不持有事务。各路线上游的 sync 和 async 只表示首个有效响应是否直接包含结果。两种协议均使用异步 I/O。
+外层只面向平台 job，按已有 owner、conversation、revision、approval、target、lease 与 request 发起或接续同一项。调度入口调用 await advance_original，绝对期限沿用原预算。每次供应商生成请求前先有已提交的意图与全局占位。平台只读取件先核验所属范围，取件后再复验权限及原摘要，网络期间不持有事务。各路线上游的 sync 和 async 只表示首个有效响应是否直接包含结果。两种协议均使用异步 I/O。
 
 | 位置 | 证据和恢复 | 允许的操作 |
 | --- | --- | --- |
@@ -22,7 +22,7 @@
 
 回归需覆盖慢连接并行、并发上限、取消释放、无重复请求、跨进程接管、历史回执与产物、配置漂移、错误传播。未验证真实供应商异步传输、新生产调度与十万用户容量前，保持候选禁用。升级回退按[部署清单](../../docs/checklists/deployment.md)核查原订单与在途，整组恢复匹配的适配器、执行器及配置。
 
-传输使用 asyncio TLS 流和 h11 0.16.0。发布前核对版本。验证使用 test_direct_async_http.py、test_direct_local.py、check_direct_generation.py、check_direct_network.py 和 check_media_reconciliation.py。测试覆盖本地 TLS 代理转发前后断开、进程强杀、未确认接手、冻结到期和模拟账单。私有回执与媒体文件仅离线回放。没有用这些结果认定真实供应商支持账单反查。
+传输使用 asyncio TLS 流和 h11 0.16.0。发布前核对版本。验证使用 test_direct_async_http.py、test_direct_local.py、check_direct_generation.py、check_direct_network.py 和 check_media_reconciliation.py。测试覆盖本地 TLS 代理转发前后断开、进程强杀、未确认接手、冻结到期和模拟账单。上述回放不请求供应商。另有[单参考图真机验证](direct-reference.md)。没有用这些结果认定真实供应商支持账单反查。
 
 ## 直连并发预算
 
@@ -34,7 +34,7 @@
 | DNS | 30 | 15 | 按需启动系统解析线程，阻塞调用实际结束才归还 |
 | SQL | 8 | 4 | 短事务，核销与发布同线程同事务。调度前后工作量由已租用分类名额限定 |
 | FILE | 8 | 4 | 文件分块、哈希、签名、局部编解码和进程创建。线程返回前不关闭文件 |
-| STORAGE | 8 | 4 | [异步私有归档](direct-archive.md)包括回读，跨原截止停止。无桶离线夹具单独使用同预算线程池 |
+| STORAGE | 8 | 4 | [异步私有归档](direct-archive.md)和回读，与[平台取件](direct-inputs.md)共用配额，跨原截止停止。无桶离线夹具单独使用同预算线程池 |
 | VERIFY | 4 | 2 | [校验子进程](direct-outputs.md)从创建到回收，异步等候。超时、输出超限、重复取消均须终止并回收 |
 | RENEW | 8 | 4 | [独立续租](direct-loop.md)按原租约异步计时，短 SQL 在专属池。每租约最多一个在途续租 |
 

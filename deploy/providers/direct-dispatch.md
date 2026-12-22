@@ -18,3 +18,5 @@
 - 导演和 API 共用原审批与终态接续。入队增加一次 job 和 approval 唯一键关联，核对两份二进制 JSON 在恢复读上限内。隔离 MySQL 单目标和 100 目标均为 43 条受理语句、42 条取消语句，原受理基线为 42 条。无新增 Redis 键或唤醒种类。
 - Worker 每步按会话及任务唯一键加锁，再按 uk_credit_target 读取单一订单，最多 101 行含越界哨兵。续办游标仅轮换未结项。关闭时按目标定位最多 100 个确定资产及解冻凭证，原任务绑定只读取未交付目标的首份有效诊断。先公开净化结果，再向受权接续添加不可信诊断。交付事务内的资产、进度和结算一起回滚。
 - 后台独立扫描见[积分](credit-expiry.md)和[本地占用](direct-execution.md)。不改网关、索引服务、浏览器路由及共享存储协议。复核 tests/check_direct_dispatch.py、check_direct_network.py、check_credit_expiry.py 和 check_direct_occupancy.py，关注取消、丢租约、事务回滚、混合交付、两种上游断线及强杀。不将模拟供应商收费当作真实账单。
+
+[单张参考图](direct-reference.md)按目标取件，processing_inputs 只代表平台准备素材。既有请求只校验授权快照，后续处理不再读图。判断素材失败必须核对对应目标的解冻原因和证据，以免把同批另一项未交付或到期误报为参考图问题。

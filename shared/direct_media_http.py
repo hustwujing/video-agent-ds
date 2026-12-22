@@ -42,7 +42,8 @@ def validate_gateway_ipv4(address):
     raise ValueError('invalid private gateway binding')
 
 
-async def _address(host, deadline, *, gateway_ipv4=None):
+async def _resolve(host, port, deadline):
+    """Bounded DNS only. Each caller must validate every peer before connecting."""
     remaining(deadline)
     slots = _RESOLVERS
     if not slots.acquire(blocking=False):
@@ -52,7 +53,7 @@ async def _address(host, deadline, *, gateway_ipv4=None):
 
     def lookup():
         try:
-            result.set_result(socket.getaddrinfo(host, _HTTPS_PORT, type=socket.SOCK_STREAM))
+            result.set_result(socket.getaddrinfo(host, port, type=socket.SOCK_STREAM))
         except UnicodeError:
             result.set_exception(OSError("invalid media DNS name"))
         except Exception as error:
@@ -66,7 +67,11 @@ async def _address(host, deadline, *, gateway_ipv4=None):
         slots.release()
         raise OSError("media resolver unavailable") from error
     async with asyncio.timeout(remaining(deadline)):
-        records = await asyncio.wrap_future(result)
+        return await asyncio.wrap_future(result)
+
+
+async def _address(host, deadline, *, gateway_ipv4=None):
+    records = await _resolve(host, _HTTPS_PORT, deadline)
     if gateway_ipv4 is not None:
         expected = validate_gateway_ipv4(gateway_ipv4)
         if not records or len(records) > 128 or any(item[4][0] != expected for item in records):

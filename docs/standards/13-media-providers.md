@@ -119,3 +119,5 @@
 ## 直连执行验收
 
 必须核对[原计划](../../deploy/providers/direct-snapshot.md)、[实际 I/O 与并发](../../deploy/providers/async-execution.md)和[新发权限](../../deploy/providers/direct-runtime.md)。路线存在不代表已售。没有接通引用素材的模式必须拒绝，不得删去引用降级。缺绑定不能改走 CLI。
+
+[单图编辑](../../deploy/providers/direct-reference.md)须在已验证的精确规格内按原版本读取素材。仅允许已授权原件进入请求体。所有直连平台 GET、供应商请求上传与结果下载、归档 PUT 及回读使用原生异步 I/O。文件、签名与计算受本地池约束。
