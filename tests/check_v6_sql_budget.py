@@ -28,7 +28,8 @@ import check_provider_deletion as fixtures
 import direct_dispatch
 from direct_generation import advance
 from shared import agent_settings, db, discovery_models as models, provider, storyboards
-from shared.errors import OperationError
+from shared.errors import Failure, OperationError
+from shared.external_reconciliation import expire_discovery
 from shared import direct_chain, direct_execution as host, direct_snapshot, generation_progress
 from shared.direct_media import Result
 from shared.media_reconciliation import direct_reader
@@ -161,6 +162,67 @@ class SqlBudget(unittest.TestCase):
                     shot_ids=list(fixture.batch.targets))
         return fixture, job, args
 
+    def receipt_budget(self, groups, name, job, token, *, fallback=False, **values):
+        with measured() as statements:
+            models.receipt(job['id'], token, **values)
+        groups['discovery.' + name] = statements
+        self.assertEqual(len(statements), 2 if fallback else 1)
+        self.assertIn("state IN ('started','unknown')", statements[0][0])
+        for sql, params, _ in statements:
+            self.assertIn('WHERE job_id=%s AND request_key=%s', sql)
+            self.assertEqual(params[-2:], (job['id'], token))
+        if fallback:
+            self.assertIn('response=COALESCE(response,%s)', statements[1][0])
+            self.assertIn("AND state='expired_unknown'", statements[1][0])
+
+    def original_attempt(self, job, token):
+        with db.tx() as cur:
+            cur.execute("SELECT state,response,error,is_deleted FROM discovery_model_attempts "
+                        "WHERE job_id=%s AND request_key=%s", (job['id'], token))
+            return cur.fetchone()
+
+    def check_expired_receipts(self, groups, job, token):
+        failure = Failure('owned_timeout','等待超时','execution',side_effect_state='unknown')
+        self.receipt_budget(groups, 'receipt_unknown', job, token, failure=failure)
+        with db.tx() as cur:
+            cur.execute("UPDATE discovery_model_attempts SET is_deleted=1,unconfirmed_until=NOW(6)-INTERVAL 1 SECOND "
+                        "WHERE job_id=%s AND request_key=%s AND state='unknown'", (job['id'], token))
+            self.assertEqual(cur.rowcount, 1)
+        self.assertTrue(expire_discovery())
+        expired = self.original_attempt(job, token)
+        self.assertEqual((expired['state'], expired['response'], expired['is_deleted']), ('expired_unknown', None, 1))
+        self.assertEqual(db.decode(expired['error'])['code'], failure.code)
+        self.assertTrue(db.decode(expired['error'])['occupancy_expiry']['local_occupancy_released'])
+        self.receipt_budget(groups, 'receipt_expired', job, token, result={'late':1}, fallback=True)
+        self.receipt_budget(groups, 'receipt_expired_duplicate', job, token, result={'late':2}, fallback=True)
+        self.receipt_budget(groups, 'receipt_expired_error', job, token, failure=failure)
+        current = self.original_attempt(job, token)
+        self.assertEqual(db.decode(current['response']), {'late':1})
+        self.assertEqual(current, {**expired, 'response':current['response']})
+        with self.assertRaises(OperationError) as blocked:
+            models.reserve(job,'reference_analysis',job['analysis_input'])
+        self.assertEqual(blocked.exception.failure.code, 'discovery_model_unknown')
+
+    def check_locked_projection(self, statement, original):
+        sql, params, _ = statement
+        self.assertEqual(params, (original['id'], original['lease'], original['conversation_id']))
+        self.assertTrue(sql.endswith('FOR UPDATE'))
+        for kind in ('reference_analyze', 'image_search', 'video_read'):
+            job = original if kind == 'reference_analyze' else self.job(kind)
+            with db.tx() as cur:
+                cur.execute(sql, (job['id'], job['lease'], job['conversation_id']))
+                row = cur.fetchone()
+                self.assertEqual(set(row), {'kind','status','cancel_requested','payload'})
+                self.assertEqual(row['kind'], kind)
+                if kind == 'reference_analyze':
+                    self.assertIn('_analysis', db.decode(row['payload']))
+                else:
+                    self.assertIsNone(row['payload'])
+                cur.execute(sql, (job['id'], job['lease'], db.ident()))
+                self.assertIsNone(cur.fetchone())
+                cur.execute(sql, (job['id'], db.ident(), job['conversation_id']))
+                self.assertIsNone(cur.fetchone())
+
     def test_query_budgets_and_explain_with_unrelated_history(self):
         self.install_direct()
         self.seed_history()
@@ -208,8 +270,9 @@ class SqlBudget(unittest.TestCase):
         self.assertEqual([i for i,(sql,_,_) in enumerate(cold) if 'GET_LOCK(' in sql],[7])
         self.assertTrue(cold[6][0].startswith('SELECT is_deleted FROM media_admission'))
         self.assertTrue(cold[8][0].startswith('INSERT INTO media_admission'))
-        with measured() as statements:models.receipt(job['id'],token,result={'ok':True})
-        groups['discovery.receipt']=statements;self.assertEqual(len(statements),2)
+        self.check_locked_projection(cold[2], job)
+        self.receipt_budget(groups, 'receipt', job, token, result={'ok':True})
+        self.receipt_budget(groups, 'receipt_duplicate', job, token, result={'ok':False}, fallback=True)
         with measured() as statements:
             self.assertEqual(models.reserve(job,'reference_analysis',job['analysis_input']),(None,{'ok':True}))
         groups['discovery.replay']=statements;self.assertEqual(len(statements),4)
@@ -222,7 +285,7 @@ class SqlBudget(unittest.TestCase):
         self.assertEqual(len(statements),11)
         self.assertEqual([sql for sql,_,_ in statements],[sql for sql,_,_ in cold[:7]+cold[9:]])
         self.assertTrue(warm_token)
-        models.receipt(warm_job['id'],warm_token,result={'ok':True})
+        self.check_expired_receipts(groups, warm_job, warm_token)
         fixture, running, args = self.bind_direct('openai-image', 100)
         for cancelling in (False, True):
             if cancelling:
@@ -243,9 +306,17 @@ class SqlBudget(unittest.TestCase):
         with db.tx() as cur:
             cur.execute('SELECT VERSION() AS version,@@transaction_isolation AS isolation')
             metadata=cur.fetchone()
+        plans = self.plans([r for rows in groups.values() for r in rows])
         RESULTS['plans']={'history_rows_per_table':10000,**metadata,
                          'business_statements':{name:len(rows) for name,rows in groups.items()},
-                         'plans':self.plans([r for rows in groups.values() for r in rows])}
+                         'plans':plans}
+        by_sql = {plan['sql']:plan['tables'] for plan in plans}
+        self.assertEqual(by_sql[cold[2][0]][0]['key'], 'uk_media_id')
+        for sql, _, _ in groups['discovery.receipt_expired']:
+            row = by_sql[sql][0]
+            self.assertEqual(row['table_name'], 'discovery_model_attempts')
+            self.assertIn(row['key'], {'uk_discovery_request','uk_discovery_call','idx_discovery_job'})
+            self.assertEqual(row['used_key_parts'][0], 'job_id')
 
     def test_committed_take_drains_only_accepted_tiers_under_current_lease(self):
         """The current contract binds one request per target, never a fallback tier."""
@@ -399,6 +470,32 @@ class SqlBudget(unittest.TestCase):
         RESULTS['visibility_and_capacity']={'isolation':'READ-COMMITTED','old_transaction_sees_new_checkpoint':True,
                                            'all_transactions_read_empty_pool_before_competing':True,
                                            'competing_connections':8,'capacity':1,'accepted':1}
+
+    def test_competing_receipts_and_expiry_preserve_first_evidence(self):
+        job = self.job('image_search')
+        token, _ = models.reserve(job, 'responses', {'max_tokens':200})
+        with db.tx() as cur:
+            cur.execute("UPDATE discovery_model_attempts SET unconfirmed_until=NOW(6)-INTERVAL 1 SECOND "
+                        "WHERE job_id=%s AND request_key=%s", (job['id'], token))
+            self.assertEqual(cur.rowcount, 1)
+        barrier = Barrier(3)
+        def compete(index):
+            barrier.wait(timeout=10)
+            if index == 0:
+                return expire_discovery()
+            models.receipt(job['id'], token, result={'winner':index})
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            expired, _, _ = pool.map(compete, range(3))
+        row = self.original_attempt(job, token)
+        self.assertEqual(row['state'], 'expired_unknown' if expired else 'completed')
+        self.assertIn(db.decode(row['response']), ({'winner':1}, {'winner':2}))
+        if expired:
+            self.assertTrue(db.decode(row['error'])['occupancy_expiry']['local_occupancy_released'])
+        else:
+            self.assertIsNone(row['error'])
+        models.receipt(job['id'], token, result={'winner':3})
+        self.assertEqual(self.original_attempt(job, token), row)
+        RESULTS['receipt_race'] = {'connections':3, 'state':row['state'], 'first_response_preserved':True}
 
     def test_same_load_baseline_pressure(self):
         baseline_source=subprocess.check_output(['git','show',BASELINE_COMMIT+':shared/discovery_models.py'],cwd=ROOT,text=True)

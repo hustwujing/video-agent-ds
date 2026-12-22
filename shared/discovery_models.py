@@ -7,7 +7,7 @@ from contextvars import ContextVar
 from time import monotonic
 from typing import Callable, Any
 
-from . import db, media, telemetry as obs
+from . import db, telemetry as obs
 from .admission import lock_resource
 from .error_diagnostics import exception_details, report
 from .errors import Cancelled, Failure, OperationError, safe_reason
@@ -82,7 +82,14 @@ def reserve(job: dict, kind: str, payload: dict) -> tuple[str | None, Any]:
         cur.execute('SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE', (parent['conversation_id'],))
         if not cur.fetchone():
             raise db.LeaseLost()
-        current = media.owned(cur, job, lock=True)
+        # Bind the locked job to the parent just fenced. Only analysis needs
+        # the frozen payload; the workspace and prior results stay in SQL.
+        cur.execute("SELECT kind,status,cancel_requested,IF(kind='reference_analyze',payload,NULL) AS payload "
+                    "FROM media_jobs WHERE id=%s AND lease=%s AND lease_until>NOW(6) AND is_deleted=0 "
+                    "AND conversation_id=%s FOR UPDATE", (job['id'], job['lease'], parent['conversation_id']))
+        current = cur.fetchone()
+        if current is None:
+            raise db.LeaseLost()
         analysis = current['kind'] == 'reference_analyze'
         review = current['kind'] == 'video_read'
         if (current['kind'] not in DISCOVERY_KINDS | {'reference_analyze', 'video_read'} or current['status'] != 'running'
@@ -187,15 +194,15 @@ def receipt(job_id: str, request_key: str, *, result=None, failure: Failure | No
     if encoded is not None and len(encoded.encode()) > MAX_RESPONSE_BYTES:
         raise ValueError('检索模型结果超过持久化字节上限')
     with db.tx() as cur:
-        if failure is None:
-            # A late result remains evidence for the original request. Local
-            # forced expiry is irreversible and cannot restart the parent job.
-            cur.execute("UPDATE discovery_model_attempts SET response=COALESCE(response,%s) "
-                        "WHERE job_id=%s AND request_key=%s AND state='expired_unknown'",
-                        (encoded,job_id,request_key))
         cur.execute('UPDATE discovery_model_attempts SET state=%s,response=%s,error=%s '
                     "WHERE job_id=%s AND request_key=%s AND state IN ('started','unknown')",
                     (state, encoded, db.encode(failure.public()) if failure else None, job_id, request_key))
+        # A successful active write always transitions to completed. If expiry
+        # won the race, only append evidence under the original request key.
+        if failure is None and cur.rowcount == 0:
+            cur.execute("UPDATE discovery_model_attempts SET response=COALESCE(response,%s) "
+                        "WHERE job_id=%s AND request_key=%s AND state='expired_unknown'",
+                        (encoded, job_id, request_key))
 
 
 def unresolved_for_conversation(cur, cid):

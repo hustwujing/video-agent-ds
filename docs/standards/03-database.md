@@ -186,6 +186,8 @@ V6 研究候选在线批查固定 `idx_research_candidate_token`，最多 64 个
 
 定向视频审片复用 `discovery_model_attempts` 现有业务唯一键与索引，不增加第二套模型容量。`video_read/video_review` 的原请求列表最多 2 行（协议 1 次 + 越界探测），与发现/参考分析共用全局有界 state/ctime 查询。摘要计算与 HTTPS 在 SQL 锁外；原 raw 文本回执有 256 KiB 持久化边界，解析失败不降级 completed 或清除原行。已知 V5/前一 V6 的列注释通过停写 `migrate_storyboards` 精确校验后更新，未知漂移拒绝，不在线兼容或迁移重发模型。见[审片迁移与SQL边界](../../deploy/V6_VIDEO_REVIEW_REQUESTS.md)。
 
+发现模型预约必须先锁原会话，再在同一事务按任务唯一键、原会话和有效租约锁定未删除任务。只返回类别、状态、取消标记，参考分析另取原载荷。不得为普通检索或审片读回工作区和载荷。回执先按原 job_id 和 request_key 条件更新活动行。仅成功且活动行未命中时才可向已过期的同一请求追加首份响应。详见[预约及回执预算](../../deploy/V6_SQL_REVIEW.md#发现模型的任务锁与回执)。
+
 审片共享账本原job读取使用idx_discovery_job准确范围；会话未决检查以同一SQL中started/unknown两个等值LIMIT1分支查询，不能以state IN加LIMIT或FORCE INDEX自行宣称有界。10k实测旧IN路径扫10001行，新等值分支各读1行；证据见定向审片专项。
 
 导演当前编剧身份保存在每会话唯一的 `director_context_state.writer_task_id`，只指向原任务，不复制状态或授权。创建步骤受理、成功读取当前版本及准确稿件确认，在原父围栏事务中更新；立项成功同事务清空。历史版本查询与迟到完成不切换指针，回滚保留原值。恢复按会话唯一键和任务唯一键各至多一行，禁止遍历历史按 mtime 推测。新增表纳入离线迁移、启动结构校验和有界软删除。协议与查询证据见[上下文迁移](../../deploy/SOURCE_TODOS_CONTEXT.md)。

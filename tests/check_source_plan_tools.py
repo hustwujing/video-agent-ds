@@ -191,7 +191,7 @@ class SourcePlanTools(lab.RealMySQL):
             music = self.init(dialogue='', dialogue_mode='none', enable_audio=True, native_bgm=True,
                               voice_direction='无对白，风铃与柔和弦乐。')
             self.confirm(music)
-            with self.assertRaisesRegex(ValueError, '不支持指定对白、配音或原生配乐'):
+            with self.assertRaisesRegex(ValueError, '^当前路线不支持此组合的指定对白、配音或原生配乐，请核对声音设置$'):
                 self.tool('music-approval').call('request_approval', {'run_id': music, 'phase': 'smoke',
                     'shot_ids': ['shot_01'], 'summary': '仅环境音与弦乐，无对白'})
             self.no_order(music)
