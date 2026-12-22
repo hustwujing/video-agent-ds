@@ -1,0 +1,49 @@
+# 媒体直连协议适配器
+
+2026-12-22，基线 `d7a1ba7`。五条候选路线均未接生产。新增的[协议代码](../../shared/direct_media.py)与[单次 HTTPS 传输](../../shared/direct_media_http.py)没有入口、定时任务、数据库变更或新增配置项。导入模块不会发送请求。运行验证无需凭证、付费创建或 UpDream CLI。现网执行器不变。
+
+## 调用约束
+
+服务端按[准入与恢复规范](../../docs/standards/13-media-providers.md)核验当前用户、角色、路线、报价、审批与素材。按[路线契约](../../shared/media_routes.py)取得不可变 `MediaRoute`，用同一业务项的 `Scope` 构造 `DirectMediaAdapter(route, scope)`。逻辑请求号须唯一并绑定用户，禁止用供应商任务号代替。端点、账户、区域、协议及模型版本由受信注册表提供。此层不签发授权。
+
+| 路线 | 协议 v1 | 提交与回执 | 查询身份 |
+| --- | --- | --- | --- |
+| [openai-image](openai-image.md) | openai_image | 文生图 JSON 或编辑 multipart，low 单张 PNG，校验 base64、文件头与请求尺寸 | 同步，无查询 |
+| [ark-image](ark.md) | ark_image | 文生图或单张 PNG data URL 编辑，单张 JPEG，核对尺寸与 HTTPS 定位符 | 同步，无查询 |
+| [ark-video](ark.md) | ark_video | 4 秒，以原私有部署号提交，若返回模型名则另核对底模 | 原 `id` |
+| [happywan](happywan.md) | happywan_video | 2 秒，开启异步请求头，核验 `output.task_status=PENDING` | 原 `output.task_id` |
+| [pixverse-v7](pixverse-v7.md) | pixverse_video | 3 秒，`ErrCode=0` 且 `Resp.video_id` 为正整数。每次请求的跟踪号不提供幂等保证 | `Resp.id` 等于原视频编号 |
+
+- `prepare(MediaIntent(...))` 仅编译请求。按[能力表](media-capabilities.md)匹配同一成功样本，禁止混配、切模和静默降级。模式、提示词、分辨率、画幅必填。视频另需明确时长和静音，仅支持 480p、16:9、无参考文生视频。图片编辑限单张 1024×1024 PNG。1,316,572 字节的参考图限制和 1 至 4096 字符的提示词限制是本地保护，供应商最大值仍待测。文件头检查不能代替上游归属核验和完整解码。
+- 经准入、冻结、持久化提交意图和租约校验后，宿主才可执行一次 `submit(intent, transport)`。原路线的每次查询通过 `query(accepted, transport, prompt=original_prompt)` 单独调度。原提示词仅用于诊断脱敏，GET 不携带。取消、上传、自动重试及新建替代任务均未开放。
+- `HTTPS(route, root, secret, deadline)` 由宿主按原绑定注入白名单内的 HTTPS 版本根路径、凭证和单调时钟截止时刻。根路径无尾斜线，禁止用户提供。仅走 443，不跟随重定向、不使用环境代理。每次至多一个连接和一个截止计时器，图片与视频响应分别限 24,000,000 和 1,000,000 字节。独立校验全部解析地址，只允许公网，固定首次地址并使用原域名验证证书。DNS 等待受剩余时限和现有 socket 超时限制，每个媒体进程的解析名额按 PROVIDER_INFLIGHT_LIMIT 除以 MEDIA_WORKER_COUNT 向下取整，无等待队列。超时后系统解析可能继续占用该名额，完成后释放，不能发送请求。上线前仍须核验服务端端点白名单和实际网关连通性。
+
+## 回执与恢复矩阵
+
+`Result` 表达单次交换证据。宿主按原用户、业务项、版本、尝试、请求号和租约原子登记。不得凭单次回执直接操作积分。
+
+| 状态或故障 | 证据与允许的后续动作 |
+| --- | --- |
+| 校验失败、提交前失租 | 停止发送。核查原意图和冻结，禁止旧实例覆盖新状态 |
+| rejected | 仅承认已登记的协议、HTTP 状态及错误体组合。确证未受理后按原项解冻 |
+| unknown、提交断网、上线中断、回执未落库 | 停止创建并对账。候选任务号仅供核查。告知用户正在确认及冻结期限，超限按平台兜底规则处理 |
+| accepted、pending | 保存原绑定。按受限队列延迟查询原任务。查询超时、身份冲突、未知状态保留受理事实并带诊断，转核查。禁止按终败处理 |
+| failed、cancelled | 仅采信原任务明确终态。核查取消竞争及交付事实，未交付由平台承担。无主动取消证据时告知用户无法取消，继续跟踪，成功交付仍由用户承担 |
+| completed | 上游报告完成但产物规格或定位符异常。只恢复原结果、重新收集或人工核查 |
+| succeeded | 仅收到候选字节或定位符。校验下载地址、完整解码、规格、音轨、摘要和归属，归档并持久交付后才能幂等核销 |
+| 重复或迟到回执、回滚、下架 | 按原绑定与账本幂等键对账。阻断新提交，保留原协议版本、账户和收集路径。禁止旧结果覆盖新交付或重复扣款 |
+
+`usage` 只记录有界用量，禁止直接折算用户积分。宿主须在受限存储保存回执证据和[异常记录](../../shared/media_errors.py)，日志仅按白名单记录阶段、耗时、状态、排查编号及安全原码。对外仅使用 `incident.public()` 及宿主审核的进度和积分状态。禁止直接展示请求、结果、签名地址、原报文或私有记录。
+
+## 验证与发布门槛
+
+在仓库根目录使用项目虚拟环境执行以下离线验证。第二条仅在受控回执目录可用时执行。
+
+```sh
+python3 -m unittest discover -s tests -p 'test_direct_media_adapters.py'
+python3 -I -B tests/check_direct_media_adapter_replay.py --evidence-root "$PRIVATE_PROBE_DIR"
+```
+
+[本地替身](../../tests/test_direct_media_adapters.py)检查 11 组请求、身份冲突、终态、超时、单次发送、原码与隐私边界。[回放脚本](../../tests/check_direct_media_adapter_replay.py)离线通过 15 份提交回执及 45 份查询回执，按已存证据补入 HTTP 状态。负例仅回放响应。PVT1 缺原始报文，仅验证本地替身。上述验证未发起真实调用。
+
+生产启用前逐路线补齐[接入清单](../../docs/checklists/provider-integration.md)。尚缺真实账户端点绑定、准入和账务事务、持久回执恢复、受限收集与交付、进程退出与迟到回执演练、真实工具路径和过程日志验收。按十万用户同时到达的目标验证分批准入、连接与内存峰值、队列和重试预算。本次未做该并发验证。仅同步这些文件无需重启现网执行器，未来接线时按部署清单保护在途任务。

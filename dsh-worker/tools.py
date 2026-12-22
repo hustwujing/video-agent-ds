@@ -8,6 +8,7 @@ from threading import Lock
 from pathlib import Path
 
 import template_original
+import media_tools
 from shared import db, edit_runtime, sandbox_agents, turns, telemetry as obs
 from shared.runtime_config import value as configured
 from shared.business import MEDIA, checked_id, options, run_cli, run_id
@@ -103,6 +104,7 @@ def schema(name, description, properties, required=()):
 
 
 SCHEMAS = [
+    *media_tools.schemas(schema),
     schema('ask_user', '发卡等待。图/视频用 ref_token，禁止传 cover_ref_token。库内先 catalog_get，角色用 catalog_assets，默认 image/multi。design_review 传 run_id、image，单张也用 selection_mode=multi，ref_token=design:编号，每个设计编号只出现一次，禁用 asset:，最多12项；用户点击确认或明确跳过后才能申请视频。方案剧本确认传 run_id，编剧原稿确认传 script_task_id 和 script_version，二者不能混用，都不是付费授权。换批仅更新原卡。refresh_of、expected_revision 按当前回执核对。',
            {'gate_type': {'enum': ['catalog_assets','reference_select','style_select','script_confirm','clarify_choice','design_review']},
             'title': {'type':'string','minLength':1,'maxLength':160},
@@ -123,7 +125,7 @@ SCHEMAS = [
            {"stage": {"enum": list(REPORT_STAGES)}}, ["stage"]),
     schema("catalog_search", "检索视频模板、角色、小队和剪辑预设，返回系统 ID。",
            {"query": STRING, "types": IDS, "top_k": INTEGER}, ["query"]),
-    schema("catalog_get", "读取模板、角色、画风或剪辑预设详情，各版本、slot 和素材以返回为准。画风有实际预览时用 style:ID 展示，否则用文本选择卡。",
+    schema("catalog_get", '查详情。实际画风预览用 style:ID，否则文本卡。',
            {"type": {"enum": ["blueprint", "character", "style", "editing_preset"]}, "id": STRING}, ["type", "id"]),
     schema("editing_presets", "列出剪辑预设。", {"category": STRING}),
     schema("image_search", "按用途搜图，新词 page=1。异步完成后用 ask_user 展示候选。",
@@ -138,7 +140,7 @@ SCHEMAS = [
                                "items": {"type": "string", "pattern": "^(?:research_img:[0-9a-f]{12}|[0-9a-f]{40})$"}},
             "limit": {"type": "integer", "minimum": 1, "maximum": MAX_RESULTS, "default": 4},
             "enable_site_guided": BOOLEAN, "enable_vlm_filter": BOOLEAN}, ["query"]),
-    schema("reference_discover", "原片、角色分查，缺项或指定时联网。热梗找原片用 bilibili，跨站资料用 web，陌生角色先用 character 确认设定与视觉锚点。query 和 url 至少提供一个；max_candidates 为 1～5，省略默认 3。返回后台任务号；视频候选必须展示给用户确认后才能分析。",
+    schema("reference_discover", '原片、角色分查，缺项或指定才联网。热梗 bilibili，跨站 web，陌生角色 character。传 query 或 url。视频候选须展示确认后分析。',
            {**SEARCH_FIELDS, "url": {"type": "string", "maxLength": 2048},
             "scope": {"enum": ["auto", "bilibili", "moegirl", "character", "web"]},
             "context_hint": {"type": "string", "maxLength": 1000},
@@ -146,7 +148,7 @@ SCHEMAS = [
             "probe": {"type":"boolean","description":"仅查证，不阻塞立项。采用须按组展示并确认。"}, "direct_analyze": BOOLEAN, "task_type": {"enum": ["", *TASK_TYPES]}}),
     schema("reference_analyze", "分析用户已经明确确认的参考候选并生成结构化分镜。必须来自后续用户消息或视频参考选择卡片的实际选项；user_confirmed 本身不构成授权。",
            {"ref_id":STRING,"asset_id":STRING,"user_confirmed":BOOLEAN,"creative_goal":STRING,"max_shots":INTEGER,"start_sec":NUMBER,"end_sec":NUMBER},["user_confirmed"]),
-    schema('video_analysis_a2a', '持久视频解析子 Agent，在媒体 Worker 执行。create 分析已确认的参考候选或附件；get 读取当前或指定 revision 原结果；query 只基于已归档事实回答 question，不重新观看视频；refine 仅在用户要求精查后按原视频秒数分析指定窗口，focus 是关注点。query/refine/cancel 必须给准确 task_id 与 expected_revision。精查建议不等于授权，未知原请求不能重建或重发。',
+    schema('video_analysis_a2a', 'create 分析已确认候选或附件，get 读原版。query 查归档，refine 仅按用户授权精查指定窗口。query/refine/cancel 传 task_id 与 expected_revision。未知禁重发。',
            {'action':{'enum':['create','get','query','refine','cancel']},'task_id':STRING,'revision':INTEGER,
             'expected_revision':INTEGER,'ref_id':STRING,'asset_id':STRING,'user_confirmed':BOOLEAN,
             'creative_goal':STRING,'max_shots':INTEGER,'start_sec':NUMBER,'end_sec':NUMBER,
@@ -177,18 +179,18 @@ SCHEMAS = [
             'script_edits': OBJECT, 'video_specs': WRITER_VIDEO_SPECS}, ['action']),
     schema("plan_init", "topic 立项，asset_ids 选附件。独立分镜照 present_slots 绑定。编剧稿仅绑 required_asset_slots，列表为空时省略 slots。手写 script_doc 概要、script_shots 分镜，禁止自确认。定稿传 storyboard_task_id、storyboard_revision，必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组。其他修改单独提交。混编分段引用，顶层仅补无任务自由段，全片重确认。",
            PLAN),
-    schema("plan_patch", "定妆 stage=add_ref_image，payload={design_id,title,role_tag:角色名,prompt,bind_to_shots:[镜头ID]}。char: 造型须已选。视频比例按模型（paiwo-v7 支持 21:9），勿套用图片。保留画风仅免转绘，不免多外角定妆。勿自行启用 allow_raw_research_characters。分镜修订传 storyboard_task_id、storyboard_revision，必须使用 stage=\"script\"、payload={}，必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组。其他修改单独提交。stage=image_settings 的 payload 可选 design_ids，至少填 aspect_ratio(1:1/3:4/4:3/9:16/16:9)、image_resolution(1K/2K/4K)、image_quality(medium/high) 之一，add_ref_image/update_ref_image 同。已完成或待核对图禁改设置，变更重确认。手写 stage=script_doc 可改标题、概要、shots_outline:[{shot_id,dialogue}]，传 script_version=run_get.script_confirmation_version 防覆盖，改后重确认。stage=bind_uploads 传 payload.asset_ids，可选 payload.shot_ids。用户确认声音要求后 stage=post_audio 传 payload={expect_audio:布尔值}，false 可无声，true 须有声，仅改验收不改音轨。逐镜 script.items、shot_refs、qc_repair 可设 native_bgm/native_subtitles/requires_source_video，null 恢复默认。",
+    schema("plan_patch", '定妆 stage=add_ref_image，payload={design_id,title,role_tag:角色名,prompt,bind_to_shots:[镜头ID]}。char: 造型须已选。视频按模型（paiwo-v7 支持 21:9）。保留画风不免多外角定妆。勿自行启用 allow_raw_research_characters。分镜修订传 storyboard_task_id、storyboard_revision，stage="script"、payload={}，必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组。其他修改单独提交。其余 stage 见导演规则。',
            {**RUN, "stage": STRING, "payload": OBJECT, "script_version": STRING,
             "storyboard_task_id": STRING, "storyboard_revision": INTEGER}, ["run_id", "stage", "payload"]),
     schema("run_list", "列出本对话计划。", {}),
     schema("run_get", "读取计划、镜头状态、费用概览和产物。", RUN),
     schema("asset_list", "列素材与下载地址，after 续 next_cursor。", {"after": STRING,"limit": INTEGER}),
-    schema("read_file", "限对话 UTF-8、PDF、Word 正文或识图。视频用 video_read，解包等无专用工具时用 run_sandbox_task。asset_id 和 path 二选一。用 next_offset 续读正文。PDF 可指定 page，识别图片可填写 question。已知完整图片清单时，首次 image_batch 列出引用以显示真实进度，后续仍逐张调用。",
+    schema("read_file", '限对话文本、PDF、Word 和识图。asset_id 或 path，next_offset 续读。PDF 可指定 page，图片填 question。已知清单首传 image_batch，仍逐张识别。',
            {"asset_id": STRING, "path": STRING, "offset": INTEGER, "question": STRING, "page": INTEGER,
             "image_batch": {"type":"array","items":{"type":"object","properties":{"asset_id":STRING,"path":STRING},"additionalProperties":False}}}),
-    schema("workspace_list", "读取当前对话的文件清单和字节大小。用返回的 path 指定需要读取的素材。",
+    schema("workspace_list", '查文件路径和大小。',
            {"prefix": STRING, "after": STRING, "limit": INTEGER}),
-    schema("edit_context", "读取可选素材引用及元数据，不传输文件。按 contract 把所选 input_refs 交给 run_sandbox_task；沙箱 Agent 自行编写和执行代码。", RUN),
+    schema("edit_context", '取输入引用，按 contract 传 run_sandbox_task.input_refs。', RUN),
     schema("request_approval", "图、视频分开确认和返修。图可先做，shot_ids 用 design_id；视频和合片先确认剧本。post 仅整片，省略 shot_ids。",
            {**GEN, "summary": STRING}, ["run_id", "phase", "summary"]),
     schema("run_generation", "提交异步生成，必须有对应用户确认。dry_run 只预览。",
@@ -199,7 +201,7 @@ SCHEMAS = [
                            "description": "合片分辨率仅支持 480p、720p、1080p；省略沿用原合片配置，不转换其他写法。"},
             "hook_title": STRING,
             "fallback_source": BOOLEAN,"approval_id":STRING}, ["run_id"]),
-    schema("extract_qc", "异步抽取计划镜头的代表帧和联系表，也可通过 shot_ids 指定设计图验图。抽帧、看画面和联系表优先用此工具，勿启沙箱。", {**RUN, "shot_ids": IDS}, ["run_id"]),
+    schema("extract_qc", '异步抽帧或验图，shot_ids 可填设计编号。优先于沙箱。', {**RUN, "shot_ids": IDS}, ["run_id"]),
     schema("media_preprocess", "异步前置媒体预处理。", {**RUN, "shot_ids": IDS}, ["run_id"]),
     schema("extract_style_frame", "异步从原片或镜头提取可复用的画风参考帧。", {**RUN,"source":STRING,"timestamp_sec":NUMBER,"ratio":NUMBER,"frame_id":STRING,"label":STRING},["run_id","source"]),
     schema("video_read", "按 asset_id、workspace_list 返回的 path 或镜头 source 异步读取一个视频。",
@@ -504,6 +506,8 @@ class Tools:
         if name == 'deliver_original' and not template_original.enabled():
             raise template_original.disabled_error()
         validate(name, args)
+        if name in media_tools.NAMES:
+            return media_tools.call(self, name, args)
         if (self.source == 'interaction' and self.request.get('question_group') and
                 self.request.get('group_complete') is False and self.request.get('action') != 'refresh' and
                 name in {'plan_init','plan_patch','run_generation','post_assemble','request_approval','run_sandbox_task',
@@ -1353,29 +1357,8 @@ class Tools:
                         if (not isinstance(ref.get('sha256'), str) or not re.fullmatch('[0-9a-f]{64}', ref['sha256'])
                                 or type(ref.get('size')) is not int or ref['size'] <= 0):
                             raise ValueError('接续来源 Take 缺少原文件摘要或字节记录，不能报价')
-            budget = state["budget"]
-            rate = budget.get("rate_per_video_sec", 0)
-            design_rate = budget["image_per_task"]
-            if type(design_rate) is not int or design_rate < 0:
-                raise ValueError("图片单次费用配置无效，无法生成报价")
-            seconds = {shot["shot_id"]: float(shot["duration_sec"]) for shot in state["video_shots"]}
-            audio = {shot['shot_id']:bool((shot.get('shot_spec') or {}).get('audio_enabled',
-                     (shot.get('adapter_routes') or {}).get('primary', {}).get('params', {}).get('sound')))
-                     for shot in state['video_shots']}
-            items = [{"id": item["shot_id"], "name": "视频镜头", "seconds": seconds[item["shot_id"]],
-                      "enable_audio": audio[item["shot_id"]],
-                      "credits": round(seconds[item["shot_id"]] * rate)}
-                     for item in videos]
-            prices = budget.get('image_per_task_by_resolution', {})
-            for item in designs:
-                settings = item['image_settings']
-                cost = prices.get(settings['image_resolution'], design_rate)
-                if type(cost) is not int or cost <= 0:
-                    raise ValueError("图片分辨率费用配置无效，无法生成报价")
-                items.append({"id": item["design_id"], "name": "参考图", "credits": cost,
-                              "image_settings": settings})
-            return {"estimated_credits": sum(item["credits"] for item in items), "items": items,
-                    "phase": args["phase"], "resolution": state.get("resolution")}
+            from shared.media_quote import approval_items
+            return approval_items(state, videos, designs, args['phase'])
 
     def refresh_generation_settings(self, selected):
         from shared.generation_settings import resolve, needs_image_settings

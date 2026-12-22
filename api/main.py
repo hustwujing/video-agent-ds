@@ -24,6 +24,7 @@ from api.auth import COOKIE, conversation, owner, live_owner
 from api.state_errors import unavailable as state_unavailable
 from api.interactions import router as interactions_router
 from api.agent_settings import router as agent_settings_router
+from api.media_models import router as media_models_router
 from api.conversation_reads import LATEST_MEDIA_SEQUENCE_SQL
 from api.pagination import bounds,pack,authorize
 from shared import live_state
@@ -49,6 +50,7 @@ validate()
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.include_router(interactions_router)
 app.include_router(agent_settings_router)
+app.include_router(media_models_router)
 WEB = ROOT / "frontend"
 MAX_UPLOAD = configured("MAX_UPLOAD_BYTES")
 request_gate = Gate()

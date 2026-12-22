@@ -9,7 +9,7 @@ import sys
 from threading import Thread, RLock
 from time import perf_counter
 
-from shared import db, telemetry as obs, turns
+from shared import db, media_planning, telemetry as obs, turns
 from shared.error_diagnostics import exception_details
 from shared.errors import Failure, OperationError, from_exception, exception_site, safe_reason
 from shared.runtime_config import value as configured
@@ -18,7 +18,7 @@ log = logging.getLogger("xiaobai.mcp")
 LIMIT = 2 * 1024 * 1024
 
 
-READ_ONLY = frozenset({'catalog_search','catalog_get','editing_presets','asset_list','workspace_list',
+READ_ONLY = frozenset({*media_planning.FIELDS, 'catalog_search','catalog_get','editing_presets','asset_list','workspace_list',
                        'run_get','run_list','edit_context','job_status','read_file'})
 
 

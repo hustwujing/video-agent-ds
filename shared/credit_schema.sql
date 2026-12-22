@@ -1,0 +1,95 @@
+CREATE TABLE credit_accounts (
+  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',
+  owner_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '积分归属用户',
+  available_units BIGINT NOT NULL DEFAULT 0 COMMENT '可用余额，万分之一积分',
+  frozen_units BIGINT NOT NULL DEFAULT 0 COMMENT '未结冻结，万分之一积分',
+  version BIGINT NOT NULL DEFAULT 0 COMMENT '已提交的末笔流水版本',
+  is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '归档标记，业务键不复用',
+  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',
+  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '最后修改时间',
+  PRIMARY KEY(id),
+  UNIQUE KEY uk_credit_owner(owner_id) COMMENT '账户串行写入',
+  CHECK (available_units >= 0 AND frozen_units >= 0 AND available_units + frozen_units <= 999999999999999999)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='用户个人积分余额';
+
+CREATE TABLE credit_orders (
+  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',
+  owner_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '积分归属用户',
+  order_key VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '用户内唯一的整单冻结操作号',
+  approval_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '一次性审批身份',
+  job_id VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '原媒体任务',
+  quote_digest CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '批准报价快照摘要',
+  total_units BIGINT NOT NULL COMMENT '原整单冻结，万分之一积分',
+  is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '归档标记，业务键不复用',
+  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',
+  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '最后修改时间',
+  PRIMARY KEY(id),
+  UNIQUE KEY uk_credit_order(owner_id,order_key) COMMENT '用户原订单',
+  UNIQUE KEY uk_credit_approval(approval_id) COMMENT '审批只允许一个订单',
+  UNIQUE KEY uk_credit_job(job_id) COMMENT '同一任务禁止重复冻结',
+  CHECK (total_units BETWEEN 1 AND 999999999999999999)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='批准消费的订单身份与原价上限';
+
+CREATE TABLE credit_order_items (
+  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',
+  owner_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '积分归属用户',
+  order_key VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '用户内唯一的整单冻结操作号',
+  target VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '准确收费目标',
+  media VARCHAR(8) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '图片或视频',
+  quantity BIGINT NOT NULL COMMENT '报价张数或计费秒数',
+  reference_images BIGINT NOT NULL COMMENT '报价参考图数',
+  unit_weight DECIMAL(18,6) NOT NULL COMMENT '每张或每秒积分',
+  reference_weight DECIMAL(18,6) NOT NULL COMMENT '每张参考图附加积分',
+  minimum DECIMAL(18,6) NOT NULL COMMENT '批准最低积分',
+  amount_units BIGINT NOT NULL COMMENT '原冻结，万分之一积分',
+  deadline_us BIGINT NOT NULL COMMENT '不可延长的冻结截止，数据库纪元微秒',
+  state VARCHAR(12) CHARACTER SET ascii COLLATE ascii_bin NOT NULL DEFAULT 'frozen' COMMENT '冻结、已核销或全额解冻',
+  decision_key VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NULL COMMENT '终态决策操作号',
+  decided_us BIGINT NULL COMMENT '持锁决策的数据库纪元微秒',
+  delivered_quantity BIGINT NULL COMMENT '实际核销张数或计费秒数',
+  settled_units BIGINT NOT NULL DEFAULT 0 COMMENT '累计核销，万分之一积分',
+  released_units BIGINT NOT NULL DEFAULT 0 COMMENT '累计解冻，万分之一积分',
+  refunded_units BIGINT NOT NULL DEFAULT 0 COMMENT '累计退款，万分之一积分',
+  is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '归档标记，业务键不复用',
+  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',
+  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '最后修改时间',
+  PRIMARY KEY(id),
+  UNIQUE KEY uk_credit_target(owner_id,order_key,target) COMMENT '准确定位同一冻结目标',
+  KEY idx_credit_expiry(state,is_deleted,deadline_us,id) COMMENT '未结到期候选按截止时间分页',
+  CHECK (amount_units BETWEEN 1 AND 999999999999999999 AND deadline_us > 0),
+  CHECK (settled_units >= 0 AND released_units >= 0 AND refunded_units BETWEEN 0 AND settled_units),
+  CHECK ((state='frozen' AND settled_units+released_units=0 AND decision_key IS NULL AND decided_us IS NULL)
+      OR (decision_key IS NOT NULL AND decided_us IS NOT NULL AND settled_units+released_units=amount_units
+          AND ((state='settled' AND settled_units>0 AND decided_us<deadline_us AND delivered_quantity IS NOT NULL)
+              OR (state='released' AND settled_units=0))))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='逐项计价快照及互斥终态';
+
+CREATE TABLE credit_transactions (
+  id BIGINT NOT NULL AUTO_INCREMENT COMMENT '无业务意义聚簇主键',
+  owner_id CHAR(32) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '积分归属用户',
+  op_key VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '用户内唯一操作号',
+  part TINYINT NOT NULL COMMENT '同次操作顺序，差额解冻为一',
+  request_hash CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '规范化操作摘要',
+  kind VARCHAR(12) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '发放、冻结、核销、解冻或退款',
+  units BIGINT NOT NULL COMMENT '本次正数金额，万分之一积分',
+  available_before BIGINT NOT NULL COMMENT '操作前可用最小单位',
+  available_after BIGINT NOT NULL COMMENT '操作后可用最小单位',
+  frozen_before BIGINT NOT NULL COMMENT '操作前冻结最小单位',
+  frozen_after BIGINT NOT NULL COMMENT '操作后冻结最小单位',
+  account_version BIGINT NOT NULL COMMENT '本行记账后账户版本',
+  order_key VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NULL COMMENT '关联冻结操作号',
+  target VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NULL COMMENT '关联收费目标',
+  original_key VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NULL COMMENT '退款引用的原核销',
+  reason VARCHAR(40) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '业务原因码',
+  actor VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '经核实的操作角色或人员',
+  evidence VARCHAR(96) CHARACTER SET ascii COLLATE ascii_bin NOT NULL COMMENT '内部审计证据标识',
+  is_deleted TINYINT(1) NOT NULL DEFAULT 0 COMMENT '归档标记，业务键不复用',
+  ctime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) COMMENT '创建时间',
+  mtime DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6) COMMENT '最后修改时间',
+  PRIMARY KEY(id),
+  UNIQUE KEY uk_credit_operation(owner_id,op_key,part) COMMENT '一项操作最多两条不可变流水',
+  KEY idx_credit_history(owner_id,is_deleted,id) COMMENT '用户流水键集分页',
+  KEY idx_credit_refund(owner_id,original_key,id) COMMENT '原核销的退款审计',
+  CHECK (part IN (0,1) AND units BETWEEN 1 AND 999999999999999999),
+  CHECK (available_before >= 0 AND available_after >= 0 AND frozen_before >= 0 AND frozen_after >= 0)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='追加式个人积分流水';

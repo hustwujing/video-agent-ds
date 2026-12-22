@@ -154,6 +154,12 @@ runner.read_events 分流读取 activity（工具活动）、issue（脚本诊�
 
 `shared.vision.responses` 解析 HTTP 200 的顶层及子步骤 `incomplete`，保留 `vision_response_incomplete`、`result_validation` 及原外部执行状态。只有明确给出的 `max_output_tokens` 和 `content_filter` 对应具体用户提示，其他值仅显示固定分类。原检索账本、媒体任务失败和交付均不使用半成品，不自动重发。参见[诊断与恢复](../deploy/ERROR_BOUNDARY_DIAGNOSTICS.md#检索模型未完成回执)。
 
+## 选模预览与积分核对
+
+[只读入口](../deploy/MEDIA_SELECTION.md)沿用登录与会话归属错误。参数结构错误 media_query_invalid、错误角色 media_role_invalid、不可选 generation_model_unavailable、缺价 media_estimate_missing 都没有外部副作用。HTTP 业务校验失败返回 422。可修正的规格冲突返回 200 和 valid=false，列出 issues 中的字段、允许范围与调整原因。报价缺项时返回 required。禁止回显任意字符串。未取得计费事实不得显示已扣款或已退款。
+
+[隔离账本](../deploy/CREDIT_LEDGER.md)的 credit_insufficient 提供所需、可用和差额。credit_owner_missing、credit_account_missing 要求核对账户。credit_key_conflict、credit_order_conflict、credit_conflict、credit_range、credit_refund_invalid、credit_refund_exceeded 均须中止事务并核对原记录。credit_lock_conflict 为扫描争用，后续按原项恢复。账本异常不直接暴露给用户。
+
 ## 直连路线与收费生成
 
 [路线解析](../shared/media_routes.py)的离线契约由[路线测试](../tests/check_media_routes.py)验证。尚未接入 API 或队列。授权错误发生在新意图前，保留方案。恢复错误保留原受理和冻结核查责任。均禁止自动切换或重发。

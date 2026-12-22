@@ -10,6 +10,7 @@
 | api | POST | `/api/conversations/{cid}/interactions/{gate_id}/responses` | 202 | backend.respondInteraction | 核对卡片 ID、轮次、动作对应状态和版本，刷新版本加一 |
 | api | GET | `/api/conversations/{cid}/interactions/{gate_id}/script-pages/{index}` | 200 | interactions.script-pages | 页码、总页数、行数组及首页目录，失败保留编辑内容 |
 | api | GET,HEAD | `/api/conversations/{cid}/interactions/{gate_id}/media/{option_id}/{index}` | 200 | interactions.media | 选项的媒体流，按卡片版本加载 |
+| api | GET | `/api/conversations/{cid}/media-models/{operation}` | 200 | - | 会话鉴权后查询图片或视频模型，规格校验、推荐和估算仅预览，无提交授权。见[选模方案](../deploy/MEDIA_SELECTION.md) |
 | api | GET | `/api/agent-settings/policies/{role}` | 200 | - | 全局策略及权限，编辑器通过会话设置读取策略摘要 |
 | api | GET | `/api/agent-settings/policies/{role}/prompt` | 200 | agent-settings.policies | 角色、策略版本和原文，过期版本禁止覆盖 |
 | api | PUT | `/api/agent-settings/policies/{role}` | 200 | agent-settings.write | 策略角色及预期版本加一 |
