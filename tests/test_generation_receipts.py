@@ -1,16 +1,18 @@
-import copy
-from contextlib import nullcontext,contextmanager
-from pathlib import Path
+"""Receipt identity, late siblings and deduplication with isolated direct assets."""
+from copy import deepcopy
 import os
+from pathlib import Path
 import sys
-import threading
 import unittest
-from unittest.mock import patch,Mock
+from unittest.mock import patch
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'experiments/video-agent'))
-from core import executor
-from shared.generation_receipts import reconcile_receipts,committed_result,reuse_completion
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'edit-worker'))
+import direct_dispatch
+from shared import db
+from shared.credit_ledger import LedgerError
+from shared.generation_receipts import reconcile_receipts, reuse_completion
 from shared.workspace import generation_inputs
+from test_direct_takes import fixture, state, update
 
 
 class ReceiptTests(unittest.TestCase):
@@ -25,17 +27,6 @@ class ReceiptTests(unittest.TestCase):
             self.assertIsNone(result['prompt']);self.assertIsNone(result['model'])
             self.assertNotIn('submitted_prompt',result);self.assertNotIn('generation_input_ref',result)
             self.assertEqual(result['version'],1);self.assertEqual(item['takes'],[take])
-
-    def test_recovery_flag_alone_cannot_bypass_authorization(self):
-        with patch.dict(os.environ,{'XIAOBAI_MEDIA_RECOVERY_ONLY':'1','XIAOBAI_MEDIA_JOB_ID':'','XIAOBAI_MEDIA_JOB_LEASE':''}):
-            with self.assertRaisesRegex(PermissionError,'RECOVERY_IDENTITY_REQUIRED'):
-                executor._validate_generation_auth_and_isolation('run',{},'design',[],[],[],False)
-
-    def authorize_fixture(self, state, phase='batch', targets=None):
-        state.update(run_id='run', plan_version=1)
-        state['generation_auth']={'approved_run_id':'run','scope':phase,
-                                  'approved_plan_version':1,
-                                  'approved_shot_ids':targets or [shot['shot_id'] for shot in state['video_shots']]}
 
     def test_legacy_duplicate_estimate_preserves_active_and_archives_history(self):
         state={'resolution':'720p','credits_spent':13000,'video_shots':[
@@ -53,67 +44,58 @@ class ReceiptTests(unittest.TestCase):
         state['video_shots'].append({'shot_id':'unknown','duration_sec':1,'takes':[{},{}]})
         self.assertEqual(reconcile_receipts(state,{})['duplicate_receipts'],0)
 
-    def test_committed_job_never_calls_upstream_again(self):
-        runner=Mock(side_effect=AssertionError('upstream called'))
-        with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':'same-job'}),patch('shared.provider.poll_accepted_siblings',return_value=None) as poll:
-            item={'shot_id':'s','takes':[{'media_job_id':'same-job','task_id':'receipt','version':1,'local_path':'v1.mp4'}]}
-            result=executor._execute_single_video_shot('run',Path('.'),item,{},None,False,runner)
-            self.assertTrue(result['reused']);runner.assert_not_called();poll.assert_not_called()
-            result=executor._execute_single_video_shot('run',Path('.'),item,{},None,False,executor.default_updream_runner)
-            self.assertTrue(result['reused']);poll.assert_called_once_with('s','video',executor.default_updream_runner)
-        class Cursor:
-            def execute(self,*args):pass
-            def fetchall(self):return []
-        @contextmanager
-        def tx():yield Cursor()
-        with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':'different-job'}),patch('shared.db.tx',tx):
-            self.assertIsNone(committed_result(item,'video'))
+    def test_recovery_flag_alone_cannot_bypass_authorization(self):
+        data = state()
+        job, _ = fixture(data)
+        args = db.decode(job['payload'])
+        with patch.dict(os.environ, XIAOBAI_MEDIA_RECOVERY_ONLY='1'):
+            direct_dispatch._batch(job, args)
+            for change in (dict(owner_id='x'*32), dict(conversation_id='c'*32), dict(run_id='other')):
+                with self.assertRaises(LedgerError):
+                    direct_dispatch._batch(dict(job, **change), args)
+            with self.assertRaises(LedgerError):
+                direct_dispatch._batch(job, dict(args, approval_id='f'*32))
 
-    def test_polling_one_pending_shot_does_not_recommit_completed_sibling(self):
-        state={'resolution':'720p','aspect_ratio':'16:9','phase':'PLAN','updream_project_id':'fixture','credits_spent':0,
-               'video_shots':[{'shot_id':sid,'shot_state':'generate','duration_sec':6,'status':'pending','ref_images':[]} for sid in ('a','b')],
-               'design_image_stage':[],'summary':{'hero_smoke_shot_id':'a'},'budget':{}}
-        self.authorize_fixture(state)
-        round_number=[1];lock=threading.RLock()
-        def load(_):return copy.deepcopy(state)
-        def save(data):state.clear();state.update(copy.deepcopy(data))
-        def summary(data):data['budget']={'spent_credits':data['credits_spent']}
-        def result(run,root,shot,*args,original_attempts=None,quote_predecessors=None):
-            sid=shot['shot_id']
-            if sid=='b' and round_number[0]==1:return {'shot_id':sid,'status':'failed','error':{'code':'PROVIDER_PENDING'}}
-            tid='new-task' if round_number[0]==4 and sid=='a' else 'task-'+sid
-            return {'shot_id':sid,'status':'completed','task_id':tid,'version':round_number[0],'local_path':sid+str(round_number[0])+'.mp4','result_url':'https://example/'+tid,'attempts':[]}
-        with patch.multiple(executor,load_run_state=load,save_run_state=save,_run_state_lock=lambda _:lock,
-                load_adapter_policy=lambda settings:{},run_dir_of=lambda _:Path('.'),preprocess_run_media=lambda *a,**k:{},
-                _recompute_summary=summary,_execute_checked_video_shot=result,_emit_progress=lambda *a,**k:None):
-            for n in (1,2,3):
-                round_number[0]=n;executor.run_generation('run',phase='batch',shot_ids=['a','b'],runner=lambda _:None)
-            self.assertEqual(state['credits_spent'],900)
-            self.assertEqual([len(s['takes']) for s in state['video_shots']],[1,1])
-            self.assertEqual(state['video_shots'][0]['generated_local_path'],'a1.mp4')
-            self.authorize_fixture(state, 'repair', ['a'])
-            round_number[0]=4;executor.run_generation('run',phase='repair',shot_ids=['a'],runner=lambda _:None)
-            self.assertEqual(state['credits_spent'],1350);self.assertEqual(len(state['video_shots'][0]['takes']),2)
+    def test_committed_job_replays_original_fields_without_resubmitting(self):
+        data = state()
+        job, assets = fixture(data)
+        current, manifest = update(data, job, assets)
+        saved = deepcopy(current)
+        with patch('shared.direct_media.DirectMediaAdapter.submit', side_effect=AssertionError), \
+                patch('shared.db.tx', side_effect=AssertionError):
+            replay = update(current, job, assets, manifest)
+            self.assertEqual(replay, (saved, manifest))
+            current['design_image_stage'][0]['takes'][0]['prompt'] = 'edited'
+            with self.assertRaises(ValueError):
+                update(current, job, assets, manifest)
 
-    def test_fatal_halt_still_stops_queued_batch_work(self):
-        state={'resolution':'720p','aspect_ratio':'16:9','phase':'PLAN','updream_project_id':'fixture','credits_spent':0,
-               'video_shots':[{'shot_id':str(i),'shot_state':'generate','duration_sec':4,'status':'pending','ref_images':[]} for i in range(9)],
-               'design_image_stage':[],'summary':{},'budget':{}}
-        self.authorize_fixture(state)
-        lock=threading.RLock();calls=[]
-        def load(_):return copy.deepcopy(state)
-        def save(data):state.clear();state.update(copy.deepcopy(data))
-        def result(run,root,shot,policy,project,dry,runner,repair,snapshot,cancel,*,original_attempts=None,quote_predecessors=None):
-            calls.append(shot['shot_id'])
-            if shot['shot_id']!='0':self.assertTrue(cancel.wait(timeout=3))
-            return {'shot_id':shot['shot_id'],'status':'halted','error':{'code':'INSUFFICIENT_CREDIT'},'attempts':[]}
-        with patch.multiple(executor,load_run_state=load,save_run_state=save,_run_state_lock=lambda _:lock,
-                load_adapter_policy=lambda settings:{},run_dir_of=lambda _:Path('.'),preprocess_run_media=lambda *a,**k:{},
-                _recompute_summary=lambda _:None,_execute_checked_video_shot=result,_emit_progress=lambda *a,**k:None):
-            output=executor.run_generation('run',phase='batch',runner=lambda _:None,max_concurrency=1)
-        self.assertTrue(output['halted']);self.assertFalse(output['ok'])
-        self.assertEqual(calls,['0'])
-        self.assertLess(len(calls),len(state['video_shots']))
+    def test_pending_sibling_then_replay_does_not_recommit_original(self):
+        data = state()
+        data['video_shots'].append(dict(data['video_shots'][0], shot_id='t'))
+        job, assets = fixture(data, 'ark-video')
+        current, manifest = update(data, job, {'s':assets['s']})
+        first = deepcopy(current['video_shots'][0])
+        self.assertEqual(current['video_shots'][1]['status'], 'pending')
+        for _ in range(2):
+            current, manifest = update(current, job, assets, manifest)
+            self.assertEqual([len(s['takes']) for s in current['video_shots']], [1,1])
+            self.assertEqual(current['video_shots'][0], first)
+            self.assertEqual(len(manifest), 2)
+        current['video_shots'][0]['status'] = 'pending_repair'
+        repair, rows = fixture(current, 'ark-video', jid='6'*32)
+        final, _ = update(current, repair, rows, manifest)
+        self.assertEqual([len(s['takes']) for s in final['video_shots']], [2,1])
+        self.assertEqual(final['video_shots'][0]['takes'][0], first['takes'][0])
+
+    def test_batch_identity_mismatch_stops_before_new_work(self):
+        data = state()
+        data['design_image_stage'].append(dict(data['design_image_stage'][0], design_id='e'))
+        job, _ = fixture(data)
+        args = db.decode(job['payload'])
+        for ids in (['e'], ['d', 'd'], ['e', 'd'], ['d', 'e', 'extra']):
+            with self.assertRaises(LedgerError):
+                direct_dispatch._batch(job, dict(args, shot_ids=ids))
 
 
-if __name__=='__main__':unittest.main()
+if __name__ == '__main__':
+    unittest.main()

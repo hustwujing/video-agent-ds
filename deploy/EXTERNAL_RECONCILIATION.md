@@ -1,49 +1,48 @@
 # 原请求对账与本地占位释放
 
-报价 KeyError 已先独立发布。本次机制处理原媒体任务退出以后无人查询的供应商记录，以及模型返回丢失后永久计入未决额度的问题。MySQL 原账本继续唯一权威；不移植源系统调度架构，不增加服务。
+图片与视频只走[直连执行](providers/direct-dispatch.md)。MySQL 原请求、原绑定和用户流水分别保存证据。媒体续办、后台释放本地占位、到期解冻和人工账单核对分别执行，任何一个入口都不能代替其他入口的授权。
 
 ## 协议与风险口径
 
-- 提交前原事务写 provider_attempts、原幂等键、查询身份、第一次查询时间和 unconfirmed_until。UpDream UUID-v5 查询身份来自供应商账号/空间/媒体类型/原键；已在实际 5 条成功记录逐条核对。供应商真实 task_id 优先。账号身份由部署时 auth status 验证后配置 XIAOBAI_PROVIDER_ACCOUNT_ID；密钥或空间更换必须重新核对，不凭节点失败、404 或空历史推断原请求未受理。
-- 独立后台线程每次取 1 条 due 记录，先提交 token，再事务外执行只读 task get；单次墙钟默认 20 秒，输出 256 KiB，超时杀子进程组。领取保护窗为墙钟加 10 秒。返回只更新原行，不占父媒体租约，不产生新媒体任务或用户费用确认。
-- 明确原任务 completed/failed 后释放占位；明确仍 pending/processing/running 时继续占位并刷新未确认期限。查询失败从 30 秒指数退避至 300 秒，最后一次不能越过未确认期限（调度及最后查询有有限延迟）。没有原身份也进入同一期限流程。
-- 用户明确授权到期查不到时强制释放：expired_unknown 表示本地名额已释放、远端结果和账单仍未知。默认 UpDream 图片 3600 秒、**视频 3600 秒**、音频/音乐 3600 秒、文本 1800 秒；素材发现模型 1800 秒。后 3 个 UpDream 类型仅预留独立策略，不扩大现有图片/视频授权入口。
-- 本政策不能证明远端并发也已减少，强制释放后的远端残留是用户选择的明确风险。原账本/审核原因/期限完整保留；提交速率仍计算原请求，禁止自动重发／换档位／把未知当未扣费。不得用本地 30 个占位宣称远端绝对并发不超过 30。
-- 迟到回执只补原请求的缺失计费字段和结果证据，不重开 expired_unknown/closed_unknown，不推进父任务，不重复结算或退款。素材发现同一任务即使变更输入，也不能绕过已过期未知请求再调用模型。
-- provider 的 review_at/review_reason 是持久异常队列。自动释放后停止高频查询，运维通过原身份核对；历史数据保留，不能用软删除代替账本处理。
-- `scripts/observe_external_reviews.py --limit 50` 只读浏览异常队列，最大 100 行；后续页传回原 through 与 next 的时间/主键，禁止 OFFSET 和全表读取。此工具不会重发、取消或写入用户记录。
+| 边界 | 行为及恢复 |
+| --- | --- |
+| 原请求提交 | 锁内核实原任务、租约、批准条款、冻结与额度。同事务提交 provider_attempts 和 direct_execution_bindings，保留原请求键、UUID v4 提交追踪号、原账户、未确认期限和成本待核标记。仅成功新建意图的原调用者可发一次。提交回执丢失时接管者只复核原单，旧租约的 submitting 转 unknown。 |
+| 原任务查询 | [适配器](providers/reconciliation.md)按原账户和原任务号异步查单。同步图片只恢复受控原结果。网络中断、无任务号、未找到、权限异常和身份冲突均不能证明未受理。无已验证的反查能力就保留未知，不猜测、不重发。 |
+| 执行占位 | submitting、accepted 和 unknown 占用本地在途名额。只有原身份匹配、无错误且明确仍在处理的查询回执可刷新未确认期限。图片和视频分别按 `PROVIDER_IMAGE_UNKNOWN_RELEASE_SECONDS` 与 `PROVIDER_VIDEO_UNKNOWN_RELEASE_SECONDS` 设置，默认均为 3600 秒。 |
+| 独立释放 | 达到原 unconfirmed_until 且复核通过后标记 expired_unknown，保存原期限、原状态和核查原因。后台不调用供应商。此操作仅释放本地在途名额，不证明远端已停止或取消，也不返还提交速率。远端实际并发仍可能更高。 |
+| 迟到证据 | 迟到任务号、状态、诊断只按原请求和原提交身份复核留证，不重开已释放状态，不授予旧 Worker 交付或扣款权限。归档不抹除原单。 |
+| 到期解冻 | [用户冻结](providers/credit-expiry.md)独立截止。未交付按原账本解冻，已交付与已解冻明细不可重开。用户解冻不提前释放本地在途名额。 |
+| 成本核对 | [人工核对](providers/direct-bills.md)按原账户逐笔验证单据、签名授权和唯一关联。明确总额含零费用时才退出成本待核。估算、解冻、占位释放或拒绝均不足以结清。冲正只追加成本凭证。 |
+
+私有运维终端执行 `PYTHONPATH=. .venv/bin/python -B scripts/observe_external_reviews.py --resource provider --limit 50` 只读浏览异常队列，最大 100 行。后续页传回原 through 及 next 的时间和主键，分别用 `--through`、`--after-time`、`--after-pk`。禁止 OFFSET、批量重发或记录公开日志。待核费用另用 `scripts/direct_bills.py --account-scope "$SCOPE" --pending`。
 
 ## SQL、资源和跨服务影响
 
 | 路径 | 边界与索引 | 锁与影响 |
 | --- | --- | --- |
-| 新 provider 提交 | 原授权/全局准入后插入 1 行，无新增查询 | 原 media→provider mutex；原事务保存查询身份与期限 |
-| provider 后台 | ix_provider_reconcile(state,reconcile_at,pk_id)，LIMIT 1 | SKIP LOCKED，短事务；网络完全在事务外；按 token 更新原 PK |
-| 异常列表 | ix_provider_review(review_at,pk_id)，固定页 | 只读，保留截止时间和键集游标 |
-| 模型过期 | idx_discovery_expiry(state,unconfirmed_until,id)，LIMIT 1 | 原请求锁；不锁或改父媒体/会话，不退款 |
+| 新提交 | [原单意图](providers/direct-execution.md)按 job 和 target 去重，原请求和绑定各一行 | 先取得原业务锁及新发准入，提交后才调用远端 |
+| 占位候选 | ix_provider_reconcile(state,reconcile_at,pk_id)，三种状态分别取 reconcile_at IS NULL 的一页，每组最多 32 项 | 先按主键截取，再合并取前 32 项。截止不在索引中，未到期项也推进游标 |
+| 占位复核 | 最多 32 个主键，按序 FOR UPDATE SKIP LOCKED | 持锁核对直连标志、请求键、状态、无领取令牌和数据库截止时间，条件更新并核对行数。只改原请求，不锁父任务或积分账户 |
+| 异常列表 | ix_provider_review(review_at,pk_id)，固定页加一条哨兵 | 只读，保留截止和键集游标 |
+| 发现模型过期 | idx_discovery_expiry(state,unconfirmed_until,id)，started 和 unknown 各取 1 项 | SKIP LOCKED，按最早截止处理一条。不改父媒体或会话，不退款、不重放 |
 | 迟到模型回执 | uk_discovery_request(job_id,request_key) | 只补原已过期请求 response，不恢复执行 |
-| 离线回填 | PK 键集、每批最多 500 行 | 仅写新列，显式保持旧 mtime/updated_at；不修改原 request/task/receipt |
 
-默认后台集群共 2 线程，两个 Media Worker 各 1；每实例最多一个在途后台查询，池满不继续入队。所有实例同配置，扩副本不放大全局线程预算。图片/视频全局与分域在途和一分钟速率保留原准入；API 不新增远程调用、Redis 键或 SQL 回源。目标仍为十万用户同时到达按容量分批准入；本次隔离多连接/真实 SQL 故障测试不是新十万用户容量认证。
+[占位扫描](../shared/direct_execution.py)首个满页记录本圈主键上限。短事务提交后才推进进程游标。跳过的锁下一圈重读，重启从头开始。刷新或回执优先提交时，以锁内重读的状态和期限为准。先释放时，迟到证据只补原单。并发实例不依赖共享游标。
 
-导演和 Media CLI 共享 provider/discovery 账本生产协议；API 删除守卫通过原状态规则释放已过期未知记录的删除阻断。启动 require_ready 增加列/索引门禁，因此需要统一停写迁移后启动，禁止混用旧 schema。
+[Media Worker](../edit-worker/main.py)按 `CLUSTER_EXTERNAL_RECONCILE_SLOTS` 除以 `MEDIA_WORKER_COUNT` 向下取整，按 `EXTERNAL_RECONCILE_POLL_SECONDS` 调度，满额不积压排队。先做独立积分扫描，再由[外部清理](../shared/external_reconciliation.py)处理直连、沙箱模型、导演模型和发现模型。本地占位和用户解冻各自限制为每进程同时最多一页。无新增服务、Redis 键或 API 远程调用。隔离多连接故障测试不能证明十万并发容量。
 
 ## 发布与恢复
 
-时限真机测试使用隔离库注入期限到期前/后，真实 SQL、线程和子进程执行领取/释放/重启接管；另验证默认视频 3600 秒在提交前实际持久化。无需等待真实一小时。Manifest 标记 `real_dependency_with_fault_injection`，不冒充真实供应商端到端或完整一小时浸泡验收。
-
-1. 验证新增 SQL/竞争/超时/迟到/不重放 Case，再执行受影响回归；保留真实 CLI 查询证据。
-2. 检查全部活动任务/租约/外部占位，备份代码及配置，Nginx -t。
-3. 全部写服务停机，maintenance.offline 集群屏障与本机锁；全库快照、空隔离库恢复演练。
-4. scripts/migrate_external_reconciliation.py 安装新列/索引并有界回填；对所有旧列逐表摘要比较。DDL 部分失败不能以事务回滚掩盖，保留停机与备份，修复漂移后可重复执行。
-5. 新协议代码部署后先 Indexer readiness，再其他服务；验证实际账号身份配置、两个后台份额和视频 3600 秒配置。报价专项及新增对账 Case 先跑，随后受影响回归。
-6. 回退须停写。原表/身份完整保留，新列可以保留；旧程序不了解 expired_unknown，不能仅 Git 回退后继续服务，需核对所有强制释放记录并恢复兼容处理，不能自动将未知记录改回允许生成的状态。
+1. 按[隔离占位测试](../tests/check_direct_occupancy.py)、[中断测试](../tests/check_direct_network.py)、[超期解冻测试](../tests/check_credit_expiry.py)和[人工成本测试](../tests/check_direct_bills.py)核对截止前后、查询续期、跳锁、重启、迟到和并发结果。时间注入、合成单据和本机 TLS 不证明真实出账或线上负载。
+2. 按[停写切换](providers/direct-cutover.md)核对任务、租约、未决外部请求、冻结和成本待核。发现未解决旧生成请求须停止切换。备份代码、配置和数据库，检查 Nginx，按[迁移步骤](providers/credit-migration.md)持维护屏障恢复演练并核验表和索引。
+3. 同类服务统一版本和配置。核对实际对账份额、期限与原账户恢复能力。观察 `provider.reconciliation`、`provider.direct_expiry_failed`、`credit.expiry`、`credit.expiry_failed`。检查 review_at、review_reason 和原账本，不能用日志替代提交证据。
+4. 故障先停新发，保留原单恢复、独立释放、解冻和账务。回退须保留原请求、已释放状态、所有新流水与原单凭证，不得恢复旧生成命令、改写未知状态或用旧快照覆盖已提交账目。
 
 ## 全外部调用后续覆盖
 
 视觉模型补充：Responses 与 Chat 非流式原先一次 read() 可能被缓慢字节持续续期，响应头同样不能只依赖 socket 空闲超时。现在请求共用总墙钟、到期 shutdown socket、正文 read1 有界读取；保留原 request_id，上传阶段开始后异常一律按可能已发送处理，不自动重提。每个已准入视觉请求最多增加一个定时线程，退出取消并回收；API/SQL/Redis 准入路径不变。新增 4 条真实 TCP 故障 Case；原代码可复现其中 3 条期限失效，修复后全部通过。仅涉及宿主导演与 Media 子进程代码，无数据库或前端变更；发布备份代码/配置并重启对应服务，先新增 Case 再受影响视觉回归。
 
-该提交先覆盖 UpDream 生成与素材发现模型账本。沙箱分配/执行/清理、导演/沙箱模型网关总墙钟、视觉 Responses、对象存储和素材索引调用继续逐类审查并补齐；未完成前不宣称所有外部调用已经解决。
+本文只覆盖列明的原请求和占用。沙箱分配、执行、模型网关、存储和索引调用按各自恢复协议验收。
 
 沙箱分配与清理的未知占位、重复创建和迟到回执另见 [沙箱对账部署](SANDBOX_RECONCILIATION.md)；模型网关/执行模型、存储和索引后续覆盖仍需完成，不能据此宣称所有外部链路已经补齐。
 
@@ -51,10 +50,4 @@
 
 ## 2026-12-15 后台查询环境修复
 
-真实服务环境缺少 HOME，安装的 UpDream CLI 在发送 GET 前解析配置路径失败；交互终端自带 HOME 掩盖了缺陷。原日志只留 INVALID_ARGUMENT，不能定位到本地环境。使用实际 Media 子进程环境和原请求只读 GET 已复现，补充 HOME 后同一身份可查到原失败结果。
-
-现在每个查询创建数据盘 tmp 下独立私有临时 HOME，仅传给 CLI 子进程，查询结束/异常退出清理；关闭遥测，保留显式服务凭证、原项目/团队/任务身份及现有总时限和输出上限，不读取运维配置。父服务环境不变。同类型实例行为相同，每实例临时目录数不超过已分配的后台线程数；硬杀后的空临时目录沿现有临时文件清理规则回收。没有新增 SQL、Redis 键、配置或服务；原 claim/finish token、索引、退避和准入不变，不声称新十万并发认证。
-
-4 条新增真实依赖 Case：安装 CLI + 无 HOME 环境先复现再确认仅一次 GET 和原 SQL 终态；忽略运维无效配置；查询 429 保持原 unknown 并保留脱敏诊断；并发子进程目录独立且退出回收。原超时、输出超限、多实例竞争、迟到回执和到期释放一并回归。测试不提交付费任务。
-
-本补丁无 DDL/迁移/前端变更：保留代码与配置备份、检查 Nginx，滚动重启两个 Media Worker 后先新 Case，再核对后台原身份对账、服务配置、有效租约和原用户任务继续推进。回退只还原本补丁代码并重启 Media，保留已查询到的真实终态和全部历史账本，不回滚业务数据；恢复旧版本会重新出现无 HOME 查询故障。
+此标题保留供历史链接定位。原命令行查询器及其临时运行环境已退出生成链路。新版本不得安装、传入凭证、启动旧查询器或用历史验收代替直连原单核验。

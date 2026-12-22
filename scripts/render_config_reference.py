@@ -298,12 +298,11 @@ PROVIDER_IMAGE_INFLIGHT_LIMIT|图片供应商未决请求上限；归档、unkno
 PROVIDER_VIDEO_INFLIGHT_LIMIT|视频供应商未决请求上限；与图片之和不得超过全局上限，0 暂停视频新提交；原请求查询不受此门禁限制。
 PROVIDER_IMAGE_REQUESTS_PER_MINUTE|图片供应商每分钟新提交上限；与视频之和不得超过全局速率，归档不释放额度；0 暂停新提交。
 PROVIDER_VIDEO_REQUESTS_PER_MINUTE|视频供应商每分钟新提交上限；与图片之和不得超过全局速率；0 暂停新提交。
-PROVIDER_ASSET_RECOVERY_PAGES|上传素材结果未知时，按每页最多 500 条扫描 UpDream 项目素材的最大页数，默认 20；只用于以内容哈希核对原上传，找到后复用原素材，达到上限则明确失败，禁止盲目重复上传。
-PROVIDER_IMAGE_UNKNOWN_RELEASE_SECONDS|UpDream 图片原请求持续无法确认时，本地占位强制释放秒数，默认 3600；不证明远端停止或未扣费，不授权重提。
-PROVIDER_VIDEO_UNKNOWN_RELEASE_SECONDS|UpDream 视频原请求持续无法确认时，本地占位强制释放秒数，默认 3600；确认仍在运行则重新计算未确认期限。
-PROVIDER_AUDIO_UNKNOWN_RELEASE_SECONDS|UpDream 音频原请求未确认占位期限，默认 3600 秒；预留资源类型策略，不增加音频生成入口。
-PROVIDER_MUSIC_UNKNOWN_RELEASE_SECONDS|UpDream 音乐原请求未确认占位期限，默认 3600 秒；预留资源类型策略，不增加音乐生成入口。
-PROVIDER_TEXT_UNKNOWN_RELEASE_SECONDS|UpDream 文本原请求未确认占位期限，默认 1800 秒；预留资源类型策略，不增加文本生成入口。
+PROVIDER_IMAGE_UNKNOWN_RELEASE_SECONDS|供应商图片原请求持续无法确认时，本地占位强制释放秒数，默认 3600；不证明远端停止或未扣费，不授权重提。
+PROVIDER_VIDEO_UNKNOWN_RELEASE_SECONDS|供应商视频原请求持续无法确认时，本地占位强制释放秒数，默认 3600；确认仍在运行则重新计算未确认期限。
+PROVIDER_AUDIO_UNKNOWN_RELEASE_SECONDS|供应商音频原请求未确认占位期限，默认 3600 秒；预留资源类型策略，不增加音频生成入口。
+PROVIDER_MUSIC_UNKNOWN_RELEASE_SECONDS|供应商音乐原请求未确认占位期限，默认 3600 秒；预留资源类型策略，不增加音乐生成入口。
+PROVIDER_TEXT_UNKNOWN_RELEASE_SECONDS|供应商文本原请求未确认占位期限，默认 1800 秒；预留资源类型策略，不增加文本生成入口。
 DISCOVERY_MODEL_UNKNOWN_RELEASE_SECONDS|素材发现模型原请求未确认占位期限，默认 1800 秒；释放执行占位，保留原请求和账单未知证据。
 CLUSTER_EXTERNAL_RECONCILE_SLOTS|集群外部请求后台对账线程总数，默认 2，按 Media Worker 部署数向下均分，余数保留；0 或本地份额为 0 时不启动对账请求。
 EXTERNAL_RECONCILE_POLL_SECONDS|外部对账调度间隔，默认 5 秒；前次尚未退出且池满时不排队更多工作。
@@ -322,7 +321,6 @@ MEDIA_LEASE_SECONDS|媒体任务及清理任务租约有效秒数；失效后允
 DSH_LEASE_SECONDS|导演对话租约有效秒数；用于防止同一对话被多个 Worker 同时执行。
 LEASE_HEARTBEAT_SECONDS|运行任务续租间隔秒数；必须严格小于导演和媒体租约有效期。
 SANDBOX_POLL_SECONDS|剪辑任务查询沙箱执行状态的间隔秒数。
-GENERATION_LEGACY_POLL_TIMEOUT_SECONDS|仅旧工作区原生成任务的续查期限秒数，自媒体作业首次处理起算，必须大于查询间隔。
 GENERATION_POLL_SECONDS|生成任务查询已受理上游状态的间隔秒数。
 MEDIA_RETRY_SECONDS|媒体任务异常核对或恢复时延后再次处理的秒数。
 MEDIA_COLLECTION_RETRY_SECONDS|结果回收失败后的重试间隔秒数。

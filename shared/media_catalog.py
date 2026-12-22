@@ -37,7 +37,7 @@ class Catalog:
         return dict(role=self.role, policy_revision=self.policy_revision, selection_revision=self.selection_revision,
                     current_model=self.current if self.current in self.models else None,
                     selection_unavailable=self.current not in self.models, default_model=self.default,
-                    provider=providers.get(self.current) if providers is not None else 'updream',
+                    provider=providers.get(self.current) if providers is not None else None,
                     preview_only=True, **({'providers': providers} if providers is not None else {}))
 
 

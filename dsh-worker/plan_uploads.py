@@ -109,3 +109,110 @@ def hydrate(arguments, root, manifest, store, *, check, deadline):
                 check()
             stage.replace(target)
     return chosen
+
+
+def assets(cur, cid, ids):
+    """The caller holds the fenced conversation. Lock only this bounded selection."""
+    from shared.settings import MAX_INPUT_FILES
+    from shared.errors import Failure, OperationError
+    if (type(ids) is not list or not 1 <= len(ids) <= MAX_INPUT_FILES
+            or any(type(aid) is not str or not re.fullmatch('[a-f0-9]{32}',aid) for aid in ids)
+            or len(ids) != len(set(ids))):
+        raise ValueError(f'请选择当前对话的附件 ID，每次最多 {MAX_INPUT_FILES} 个，不可重复')
+    marks = ','.join(['%s'] * len(ids))
+    cur.execute(f"""SELECT id,name,media_type,object_ref FROM assets FORCE INDEX(uk_asset_id)
+                    WHERE conversation_id=%s AND is_deleted=0 AND id IN ({marks})
+                    AND JSON_STORAGE_SIZE(object_ref)<=16384 ORDER BY id LIMIT %s FOR SHARE""",
+                (cid,*ids,len(ids)))
+    rows = {row['id']:row for row in cur.fetchall()}
+    if set(rows) != set(ids):
+        raise ValueError('当前对话找不到指定附件')
+    for asset in rows.values():
+        if not asset['media_type'].startswith(('image/', 'video/', 'audio/')):
+            raise OperationError(Failure('plan_attachment_type_unsupported', '只有图片、视频和音频能绑定为分镜素材',
+                                         'input_validation', '选择同一对话里的媒体附件'))
+        ref = db.decode(asset['object_ref'])
+        if (type(ref) is not dict or type(ref.get('size')) is not int
+                or not 0 < ref['size'] <= value('MAX_UPLOAD_BYTES')
+                or not (type(ref.get('sha256')) is str and re.fullmatch('[a-f0-9]{64}',ref['sha256'])
+                        or ref.get('storage') == 'bos' and ref.get('object_id') and ref.get('etag'))):
+            raise ValueError('附件缺少有效的原件身份或超出大小上限')
+    return {aid:rows[aid] for aid in ids}
+
+
+def register(tools, rows, *, check, deadline):
+    """Stage one immutable original at a time. upload-add only builds the local V6 index."""
+    selected = {}
+    for aid, asset in rows.items():
+        check()
+        ref = db.decode(asset['object_ref'])
+        require_space(tools.root, 2 * ref['size'])
+        filename = re.sub(r'^[0-9a-f]{32}-', '', Path(asset['name']).name)
+        suffix = Path(filename).suffix[:12]
+        with tempfile.TemporaryDirectory(prefix='.plan-input-', dir=tools.root) as folder:
+            source = Path(folder) / ('input' + suffix)
+            transfer(tools.store, 'get', source, ref=ref, check=check, deadline=deadline, purpose='plan_upload')
+            check()
+            registered = tools.cli(['upload-add', '--path', str(source), '--filename=' + filename,
+                                    '--mime', asset['media_type']], tools.root, check=check)
+        digest = registered.get('sha256')
+        if (type(digest) is not str or not re.fullmatch('[a-f0-9]{64}',digest)
+                or registered.get('size_bytes') != ref['size'] or ref.get('sha256',digest) != digest
+                or registered.get('kind') != asset['media_type'].partition('/')[0]
+                or registered.get('upload_id') != 'upl_' + digest[:10]
+                or registered['upload_id'] in selected.values()):
+            raise ValueError('附件内容重复或与登记的原件不一致，请核对附件')
+        selected[aid] = registered['upload_id']
+    return selected
+
+
+def check_role(rows, payload):
+    sounds = sum(row['media_type'].startswith('audio/') for row in rows.values())
+    if payload is None:
+        if sounds:
+            raise ValueError('请先创建方案，再用 bind_uploads 明确音频用途')
+        return
+    role = payload.get('audio_role')
+    if sounds and role not in ('voice','bgm') or not sounds and 'audio_role' in payload:
+        raise ValueError('请仅在绑定音频时明确用途，角色干声用 voice，背景音乐用 bgm')
+    if role == 'bgm' and (sounds != 1 or payload.get('shot_ids')):
+        raise ValueError('背景音乐用于全片，每次只能绑定一条，请省略镜头列表')
+
+
+def check_targets(state, shot_ids, role):
+    if role == 'bgm' and shot_ids:
+        raise ValueError('背景音乐用于全片，请省略镜头列表')
+    if role != 'voice':
+        return
+    targets = set(shot_ids)
+    for shot in state.get('video_shots', []):
+        if (not targets and shot.get('shot_state') != 'generate') or (targets and shot['shot_id'] not in targets):
+            continue
+        spec = shot.get('shot_spec') or {}
+        if (shot.get('shot_state') != 'generate' or shot.get('dialogue_mode',spec.get('dialogue_mode')) == 'none'
+                or not spec.get('audio_enabled',shot.get('enable_audio',state.get('enable_audio')))):
+            raise ValueError('角色干声只能绑定到启用声音且允许对白的待拍镜头，请核对所选镜头')
+
+
+def require_bound(rows, mapping, state, payload):
+    """Do not publish a successful bind when the compiler could not attach a requested input."""
+    targets = set((payload or {}).get('shot_ids', []))
+    shots = [shot for shot in state.get('video_shots', []) if shot.get('shot_state') == 'generate'
+             and (not targets or shot['shot_id'] in targets)]
+    for aid, asset in rows.items():
+        token = mapping[aid]
+        kind = asset['media_type'].partition('/')[0]
+        if payload is None and kind == 'image':
+            candidates = [*shots, *state.get('design_image_stage', [])]
+            ok = any(ref.get('upload_id') == token for row in candidates for ref in row.get('ref_images', []))
+            ok = ok or any(bc.get('pack_id') == 'user_' + token for bc in state.get('bound_characters', []))
+        elif kind == 'audio' and (payload or {}).get('audio_role') == 'bgm':
+            track = state.get('post_assembly', {}).get('aligned_audio_track') or {}
+            ok = track.get('upload_id') == token
+        elif kind == 'video':
+            ok = any(shot.get('source_clip_asset_id') == 'upload://' + token for shot in shots)
+        else:
+            key = 'ref_images' if kind == 'image' else 'ref_audios'
+            ok = bool(shots) and all(any(ref.get('upload_id') == token for ref in shot.get(key, [])) for shot in shots)
+        if not ok:
+            raise ValueError('所选附件未能绑定到目标镜头，请核对镜头状态和原有素材')

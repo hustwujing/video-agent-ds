@@ -4,17 +4,9 @@
 
 `shared/configure.sh` 依次加载各节点本地的 `.data/mysql.env`、`.data/runtime.env`、`.data/sandbox-agent.env`、对应服务环境文件、`.data/storage.env`。后加载的同名变量覆盖前面的值。所有同类型实例使用内容相同的配置副本，但不得通过 NFS、CIFS、CephFS 等共享同一份配置文件或运行目录；跨节点只共享明确的 MySQL、Redis、Milvus 和对象存储服务。修改环境后重启对应服务。
 
-生成 Take 原输入继续使用现有 S3/BOSS 配置，不增加存储服务或公开地址。图片／视频
-Media 使用相同 `XIAOBAI_GENERATION_INPUT_MAX_BYTES`（默认 65536）与
-`XIAOBAI_GENERATION_INPUT_STORAGE_SECONDS`（默认 30）配置。配置变更随整轮停写发布
-生效，恢复旧请求只读原 receipt 引用；不执行补造历史输入或重发生成的数据迁移。
-Media 启动的生成 CLI 继承宿主校验后的状态、原输入和下载预算。生成产物逐文件遵守
-`XIAOBAI_MAX_UPLOAD_BYTES`（默认 1 GiB），每次下载总期限默认 115 秒、套接字
-超时默认 15 秒、最多 4 次跳转，分别受 `XIAOBAI_TRANSFER_SECONDS`、
-`XIAOBAI_TRANSFER_SOCKET_SECONDS`、`XIAOBAI_TRANSFER_MAX_REDIRECTS` 控制。
-该 CLI 不继承导入工具的内网可信主机配置。发布前应核对真实产物域名与大小，缩小上限
-可能阻止已有任务产物收集。回退或恢复时沿原任务重新收集，禁止重新计费生成。
-细节与回滚限制见[实际输入历史](SOURCE_TODOS_TAKE_INPUTS.md)。
+图片和视频生成只通过[直连目录和报价](#图片和视频直连配置)执行。当前只有探测配置，未开放生产报价。部署不安装 UpDream CLI，不向服务或子进程提供旧生成账号、密钥与外部项目身份。仓内计划编译、本地预处理和视觉审看工具与供应商提交分开管理。
+
+`XIAOBAI_GENERATION_INPUT_MAX_BYTES` 限制新单的私有[计划快照](providers/direct-snapshot.md)，默认 65536 字节。原件和结果按[输入](providers/direct-inputs.md)、[产物校验](providers/direct-outputs.md)和[私有归档](providers/direct-archive.md)逐项限制。只接受登记的结果域名，禁止重定向和通用导入工具的可信主机例外。回收时只核验原直连请求和平台对象，不迁移旧作品或补发任务。
 
 ## 路径、入口与日志
 
@@ -104,9 +96,7 @@ V6 分镜子 Agent 由 DSH Worker 在原 turn 租约下调用，使用同一宿�
 见数值配置；设置写入 SQL、提示词正文写入不可变对象。配置改变只影响新任务解析，
 原任务继续按冻结的模型、Profile 版本及正文引用恢复。
 
-图片/视频模型同时要求内置适配及部署登记；管理员不能仅靠模型字符串增加未知能力。
-新方案和下一次生成确认前使用当前选择编译路由，再把准确模型存入确认范围与任务；
-已受理原请求继续恢复原身份。细节见[生成设置契约](SOURCE_TODOS_GENERATION.md)。
+图片和视频在内置能力与部署政策范围内，另须存在已验证、部署、准售和定价的直连规格。可售集为空时，默认值不赋予实际选择或发单权限。确认前若设置已变更，先刷新计划再绑定准确模型和价格。已受理原请求仍按原身份恢复。细节见[生成设置与选模](MEDIA_SELECTION.md)。
 
 | 参数 | 默认值／要求 | 含义 |
 | --- | --- | --- |
@@ -114,7 +104,7 @@ V6 分镜子 Agent 由 DSH Worker 在原 turn 租约下调用，使用同一宿�
 | `XIAOBAI_SCRIPT_WRITER_MODEL` | `hy4-flash` | 编剧部署默认模型。 |
 | `XIAOBAI_VIDEO_ANALYSIS_MODEL` | 依次使用 `XIAOBAI_VIDEO_REVIEW_MODEL`、`XIAOBAI_VISION_MODEL`、`qwen3.8-flash` | 解析部署默认模型，必须通过对应视觉输入能力验证。 |
 | `XIAOBAI_IMAGE_MODEL` | `seedream-5.0-pro` | 图片部署默认；不会自动扩展供应商已验证能力。 |
-| `XIAOBAI_VIDEO_MODEL` | `paiwo-v7` | 视频部署默认，本轮保持 paiwo-v7。 |
+| `XIAOBAI_VIDEO_MODEL` | `paiwo-v7` | 视频策略默认。当前只记录探测证据，未开放报价。 |
 | `XIAOBAI_SCRIPT_WRITER_ALLOWED_MODELS` / `XIAOBAI_STORYBOARD_ALLOWED_MODELS` / `XIAOBAI_VIDEO_ANALYSIS_ALLOWED_MODELS` / `XIAOBAI_IMAGE_ALLOWED_MODELS` / `XIAOBAI_VIDEO_ALLOWED_MODELS` | 对应角色的部署默认模型 | 运维先核验能力再登记的逗号分隔模型集合；无重复、必须包含部署默认。管理员仅能在此集合中维护全局允许清单和默认值；用户只能选择其子集。 |
 
 模型名称不是地址，用户不能提交 endpoint、供应商凭证或对象引用。个人 Profile
@@ -148,8 +138,6 @@ V6 分镜子 Agent 由 DSH Worker 在原 turn 租约下调用，使用同一宿�
 
 | 参数／参数族 | 默认值／要求 | 含义 |
 | --- | --- | --- |
-| `UPDREAM_API_KEY` | 实际生成服务需要，保密 | UpDream CLI 的服务凭证；接入真实生成时按服务要求配置。 |
-| `XIAOBAI_PROVIDER_ACCOUNT_ID` | 启用生成时配置，由实际凭证只读核验 | UpDream 原幂等请求的 UUID-v5 查询身份；提交前和原键一并持久化。账号/团队变更必须重新验证，真实返回 task_id 优先；不得猜测身份后重发。 |
 | `VIDEO_AGENT_EDIT_SANDBOX_TEMPLATE` | 必填 | 阿里云剪辑沙箱的基础模板 ID。 |
 | `VIDEO_AGENT_EDIT_SANDBOX_API_KEY` | 必填，保密 | 沙箱控制面访问密钥。 |
 | `VIDEO_AGENT_EDIT_SANDBOX_API_URL` | 必填 | 沙箱控制 API 地址。 |
@@ -209,7 +197,7 @@ LSA 使用固定 24 维源协议；API/DSH 不导入 numpy、不缓存全库文�
 同类型服务配置相同，词表／算法变化通过新基线切换生效，不能原地更换旧索引编码器。
 迁移及验证要求见 [共享检索](SOURCE_TODOS_SEARCH.md)。
 
-DSH 和 Media 共用 STORYBOARD_REVISION_STATE_BYTES 控制新方案、修订和新生成累计正文预算，默认 8 MiB。降额前核查历史，原回收与历史读取硬上限 32 MiB。详见[生成历史](SOURCE_TODOS_TAKE_INPUTS.md)。
+DSH 和 Media 共用 STORYBOARD_REVISION_STATE_BYTES 控制新方案、修订和新生成累计正文预算，默认 8 MiB。降额前核查历史，原回收与历史读取硬上限 32 MiB。详见[直连方案写回](providers/direct-publication.md)。
 
 ### 可选远程素材向量
 
@@ -267,19 +255,22 @@ reference.pre_search 的阶段与命中数。发现错误保留现场，禁止�
 
 ### 直连候选路线对账配置
 
-按[对账接入](providers/reconciliation.md)为每条版本化供应商和模型路线配置 MediaRoute.reconciliation。query_task、lookup_submission、lookup_charge 分别控制原任务查询、丢回执反查和原始账单读取，各自默认关闭。启用的能力必须有 evidence_id 和同版本的只读方法。所有同类实例使用相同路线快照。此配置属于服务端路线登记，不能由客户端、提示词或实例级环境覆盖。没有新增凭证、环境变量或服务。未接生产调度。
+按[对账接入](providers/reconciliation.md)为每条版本化供应商和模型路线配置 MediaRoute.reconciliation。query_task、lookup_submission、lookup_charge 分别控制原任务查询、丢回执反查和原始账单读取，各自默认关闭。启用的能力必须有 evidence_id 和同版本的只读方法。所有同类实例使用相同路线快照。此配置属于服务端路线登记，不能由客户端、提示词或实例级环境覆盖。三条候选视频只支持按原任务号查询。两条图片同步返回。各路线均不支持缺回执反查或自动读取实际账单。独立成本核查见[账单导入](providers/direct-bills.md)。
 
 ## 直连候选的并发预算
 
-[异步执行器](providers/async-execution.md)沿用 PROVIDER_INFLIGHT_LIMIT 除以 MEDIA_WORKER_COUNT 向下取整，余量保留。每进程执行步骤、网络连接、DNS 解析、本地执行池各自按该上限约束。停用媒体 Worker 时不分配容量。步骤预留本地处理能力，等候网络时释放线程。沿用原全局在途与速率准入，禁止按排队人数创建协程。本次不增加环境变量或启用候选调度。
+[异步执行器](providers/async-execution.md#直连并发预算)把各项 CLUSTER_DIRECT_*_SLOTS 按 MEDIA_WORKER_COUNT 向下均分，余量保留。单实例 DNS 份额须覆盖 NETWORK。启用执行资源时每池、PROVIDER_INFLIGHT_LIMIT 和 CLUSTER_EXTERNAL_RECONCILE_SLOTS 至少每实例一个名额。新发步骤还受原分类领取、网络、全局在途及速率约束。等待网络不持有数据库事务或本地线程。禁止按排队人数预建协程。
 
 ## 图片和视频直连配置
 
-每个 Media Worker 在启动时加载本机 DATA/config 下成对的 direct-catalog.json 和 direct-runtime.json。目录归运行身份且权限 0700，文件 0600，单独备份和安装，禁止入库或传入沙箱。前者只有路线及版本，后者含端点、结果域名、凭证、可选 gateway_ipv4 和完整性绑定。无 Worker 文件时不提供直连资源，内容不合法则拒绝启动。内网供应商网关仅允许精确绑定 RFC1918 IPv4、所有 DNS 结果一致且原域名 TLS 验证通过。结果下载仍只准核实的公网地址。当前四条路线均为保留配置，尚无生产价格，启动要求 active 全部关闭。详见[部署和轮换](providers/direct-runtime.md)。
+进程启动时读取本机 DATA/config 私有快照。目录归运行身份且权限 0700，文件 0600 或 0400，单独备份和安装，禁止提交、传入子进程或沙箱。API 和导演加载 direct-catalog.json 和可选的 direct-offers.json，媒体 Worker 读取相同快照，另外加载 direct-runtime.json。前两份不含执行凭证。详见[部署和轮换](providers/direct-runtime.md)及[售价审批](providers/direct-offers.md)。
+
+- 没有目录且没有报价和执行文件时，服务使用空可售集。只有目录、缺少售价或全 unpriced 时亦不产生售卖授权。配置已安装但内容非法、悬空绑定或版本冲突必须启动失败。媒体 Worker 有新发授权却无执行文件时拒绝启动。仍有直连原单时必须保留其完整执行资源。
+- 当前四条保留配置均为 unpriced 且 active 关闭。第五条 PixVerse 缺结果域名证据，未安装。执行文件含端点、精确结果域名、凭证、可选 gateway_ipv4 和完整性绑定。内网供应商网关仅允许精确绑定 RFC1918 IPv4、所有 DNS 结果一致且原域名 TLS 验证通过。结果下载仍只准核实的公网地址。
 
 直连私有归档仅使用默认共享 S3 桶，启动预检静态凭证、本地签名、数字 IPv4 端点和路径寻址。配置不得转发给外部模型。当前私有存储使用内网 HTTP，传输未加密，保护依赖内网隔离。变更端点前验证原桶、回读能力及 TLS 证书与地址匹配。禁止用公开上传桶替代。
 
-按[直连并发预算](providers/async-execution.md#直连并发预算)统一更新 runtime.env 并重启。核对两份配置、启动日志 media.direct.ready 中的路线数、已启用数和 direct_slots，以及各 PID 实际配置。缺原单绑定或需回退时先停新发，检查在途、原租约、冻结及账单，保留私有配置、归档与对账能力。禁止回退后将直连订单送往 CLI。
+按[直连并发预算](providers/async-execution.md#直连并发预算)统一更新 runtime.env 并重启。核对各进程配置及启动日志 media.direct.ready 中的 routes、active 和 direct_slots。active 仅代表目录开关数量，另以 API 和导演实际可售集及未授权拒绝验证售卖状态。缺原单绑定或需回退时先停新发，检查在途、原租约、冻结及账单，保留私有配置、归档与对账能力。禁止回退后将直连订单送往 CLI。
 
 [直连参考图](providers/direct-reference.md)沿用已有默认存储、BOS 和集群分池，无新环境变量。核对 HTTP 私网范围、签名、真实 ETag 和回读摘要。所有 Media Worker 采用同一份配置。部署代码不改变模型的定价和启用状态。
 

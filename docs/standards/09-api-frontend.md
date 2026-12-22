@@ -271,3 +271,7 @@ API 速率拒绝沿用 503、waiting、Retry-After 与原追踪编号，并返�
 ## 直连生成的方案写回
 
 结果按 phase 和每项 asset_id 关联已交付附件，部分失败时不显示未交付项。plan_update 为 unavailable 时须说明附件已保留、方案未同步、避免重复生成。严禁把内部对象引用发给用户。 恢复与验收见[交付写回](../../deploy/providers/direct-publication.md)。
+
+## 直连交付投影
+
+只在已完成明细保留通过校验的 asset_id。方案同步结果仅允许 attached 或 unavailable，不向公开任务、事件、SSE 返回内部回执。

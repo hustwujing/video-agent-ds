@@ -22,7 +22,7 @@ B 站只读检索的 `reference.search_outcome` 失败记录保留固定 stage/r
 
 ## 直连媒体生成的诊断证据
 
-本节是[新直连路线](13-media-providers.md#错误日志与进度)的启用要求。下文 UpDream CLI 的项目、节点、字段及日志格式只约束原实现。诊断遵守[内部事实与公开错误](07-errors.md#内部事实与公开错误)的身份和用途限制。
+本节适用于所有[直连路线](13-media-providers.md#错误日志与进度)。
 
 1. **保留原始原因。** 在适配器首次捕获失败时提取实际错误来源、操作和阶段、传输状态、上游各层机器码与脱敏原因片段、受理和终态证据、失败字段、实际值、阈值及单位。保留已知异常类型、受控调用位置、时间及原排查编号。解析失败保留错误位置、预计与实际结构及截断情况。只看到包装层错误时不得虚构底层原因。
 2. **贯通原请求。** 在正常日志级别即可按排查编号找到受控失败详情。按真实工具调用、原任务明细、修订、尝试、路线及请求身份关联私有持久记录、日志、Agent 回执和重读结果。分别记录观察到响应、SQL 提交或回滚、通知、对账和最终处置。提交前观察到的响应不能证明已入账，日志不能充当业务恢复的唯一来源。
@@ -59,7 +59,7 @@ B 站只读检索的 `reference.search_outcome` 失败记录保留固定 stage/r
 - 阶段变化：只在实际阶段变化或固定采样周期记录。
 - 外部 `submit.start/end`、`wait.start/end`：带原远端 ID 和单次耗时。
 - `*.result.prepared`：结果准备完成但业务事务尚未提交。
-- 既有 UpDream CLI 原任务查询的错误字段兼容对象和字符串；Worker 轮询的 `reason` 与后台对账的 `terminal_reason/upstream_error_code` 必须保留有界脱敏失败详情。只读取固定错误字段，截断正文标记后的内容，总原因最多 280 字；详情可进入私有日志、[原请求诊断回执](05-external-effects.md#原生成请求的诊断回执)与授权 Agent 接续。不得进入公开回执、参与拒绝分类或重试判断。只有原身份匹配且返回明确终态的对账才记录终态诊断。
+- 原任务查询保留实际阶段、HTTP 状态、供应商码和原订单身份。缺少查单能力时不能伪造查询进度。
 - `*.end`：最终事务成功后的唯一终态日志。
 - cleanup start/end/retry：资源回收独立记录。
 
@@ -84,7 +84,7 @@ B 站只读检索的 `reference.search_outcome` 失败记录保留固定 stage/r
 - 对用户可见字段完全相同的重复进度在数据库事件前去重；纯进度刷新必须保留浏览器阅读位置。
 - 多项任务显示实际 item index/total、completed/pending；未知总数不编造。
 - 部分生成对象明确拒绝时，在原拒绝落账后发布 `provider_rejected` 进度；已有受理请求继续按原身份查询。`generation_counts` 同时保留 completed/pending/failed 和固定公开原因 reasons，后续等待、下载及历史重放不能隐藏部分失败。按对象合并不同路线：已完成优先，其次受理／未决，均无时才计明确失败；不能把 unknown 算成拒绝。进度不更改父任务终态。摘要复用原进度事务的一次供应商查询，按 job 唯一索引最多读取 301 行，超过支持的 300 条回执明确拒绝生成不完整摘要。取消、旧租约和事务回滚不得发布进度。详见[部分生成失败提示](../../deploy/GENERATION_PARTIAL_FAILURE_PROGRESS.md)。
-- 生成 CLI 的 `batch_progress` 将带原任务号的等待／回收计入 `waiting`，不得累加到 `failed` 或显示为“失败/中止”。内部兼容结果的 `halted` 仍表示本轮未完成，必须同时检查 error code 与原 task ID；它不等于业务终态或整批致命中止。
+- 批次只统计已确认的交付、待处理和失败项。进度按下文生成任务分阶段展示。
 - 外部系统无法提供队列/推理区分时显示“正在等待服务返回”，不要猜测。
 - 用户显式要求的视频理解必须绑定原后台任务和原模型请求；未知结果、明确拒绝或已完成但无法解析的回执均不得自动切换模型或重发。已完成回执复用原文解析，语义失败不能伪装成技术检查通过。显式离线测试必须标明“离线检查”，不能冒充外部服务不可用。
 - 不逐 token、逐帧或每 0.5 秒写 MySQL；流式阶段做内存去重和按配置采样。
@@ -192,9 +192,9 @@ SSE 名额拒绝在已有 `http.server.end` 中记录固定词表 `sse_rejection
 
 沙箱创建子进程失败记录 `sandbox.create.failed`，携带原 job_id/allocation_token、异常类型；SDK 明确错误增加脱敏 reason 和有界 frames。超时/输出超限只记录类型，不记录捕获的 stdout/stderr、API key 或 envd token；原 SQL 分配身份保留用于对账，不将进程失败解释为供应商未受理。
 
-外部提交失败必须同时保留规范化错误码、原 CLI／供应商码、HTTP 状态及判定证据。UpDream 固定保存 submission_error 的 cli_code/backend_code/http_status，不保存任意 details、提示词或凭证。导演上游拒绝诊断沿用私有 director-failures.jsonl（0600、4 MiB×3、有界锁），保存原请求号、HTTP 状态、capture_state、截取字节数与哈希及脱敏原因；哈希仅代表实际截取片段，不能冒充完整响应。INFO 不含原错误正文。诊断写入失败不改变拒绝／未知结算，也不能恢复历史已经丢弃的错误内容。
+外部提交失败必须同时保留规范化错误码、受控供应商码、HTTP 状态及判定证据。缺少字段应记录缺口。
 
-后台 `provider.reconciliation` 在查询未确认时同时记录受控的 lookup_error_code、lookup_http_status、lookup_backend_code 和 lookup_reason（固定错误字段、脱敏且最多 280 字符）；本地 CLI 配置错误不能只剩 INVALID_ARGUMENT。日志不能含原命令、密钥、任意 details 或请求正文，不增加成功路径事件或远程查询。查询错误与原生成请求的拒绝严格分开。
+对账区分提交追踪、任务查询和供应商费用证明。没有账单证据时成本未知。
 
 sandbox.create.failed 保留实际创建 POST 的 http_status/outcome；sandbox.creation.rejected 记录原 allocation 身份、归一化 code 及 allocation_closed。这不等于媒体资源投影已释放：投影仍由原 cleanup 事务只释放一次，job.cleanup.completed 的 remote_outcome 必须区分 rejected/deleted/unknown，不能将拒绝解释为删除成功。固定 SDK 的回执观察适配器只存在于短命创建子进程，不能全局修改父 Worker 的 SDK。
 
@@ -206,9 +206,8 @@ sandbox.create.failed 保留实际创建 POST 的 http_status/outcome；sandbox.
 
 共享视觉模型的 `vision.headers` 失败事件与 `vision.end/vision.responses.end` 必须保留实际 Failure 的 `error_code/error_phase/side_effect_state`、固定 reason 和真实 HTTP 状态（headers）；`phase` 仍表示传输阶段，不能代替错误阶段。`request_sent` 仅表示 POST 已开始尝试，不是远端受理证明。未确认 HTTP 5xx 及审片／参考分析 CLI 父超时不得标为无副作用；固定网关 401/403/404/429 的明确拒绝契约不因错误正文读取失败而丢失。诊断不读取或记录错误正文，宿主保持原任务身份和标量白名单。见[审片传输边界](../../deploy/V6_REVIEW_TRANSPORT.md)。
 
-视频生成的实际 CLI 调用必须在 INFO 保留 `updream.generate.invoked`：原 job/request_key、duration/generate_type、原参数文件字节数及 SHA256、按实际顺序的引用图字符串 SHA256 和整个引用数组 SHA256。参数读取最多 1 MiB、引用最多 32 个且每项最多 16 KiB；不输出原参数、提示词、路径、URL 或凭证。只在真实子进程调用返回或超时后记录，调用前后原文件身份和字节必须一致；未启动、文件变化或无法核验不得伪造有效事件。宿主精确匹配原 job、固定事件/字段及格式；不得信任子进程覆盖任务身份。
+生成验收核对实际请求摘要、原请求标识、受理证据和产物。请求发出不能证明受理或完成。
 
-`updream.generate.invoked` 只证明本地 CLI 调用，不等于供应商受理或完成。验收必须结合原 provider accepted、准确 task/request/job 账本和不可变持久参数逐项核对；超时、unknown、缺失、重复及哈希冲突不能通过。历史缺失证据保持 needs_review，不能补造或为补证据重发已受理请求。详见[生成 CLI 安全证据](../../deploy/V6_GENERATION_WIRE_EVIDENCE.md)。
 导演补出已保存产物链接后记录 `assistant.delivery.links` 的有界数量；文字与地址格式修整记录 `assistant.message.formatted`，不得把补充交付误记为内部字段删除。事件仍按原输入和 lease 落账，日志不含下载签名或供应商正文。
 
 生成任务部分失败时，归一化错误不能丢弃本次已成功文件的交付摘要：完成回执保留 video_results/design_results 各最多 100 条 completed 输出的原对象 ID、status、local_path，供导演与本次已保存 assets 取交集。失败状态和明确错误仍保留；未知、拒绝或没有文件的条目不能伪装为成功，禁止为补交付重提生成或扫描历史资产。
@@ -299,7 +298,7 @@ director.append.unknown 记录子输入和父轮次、错误码、阶段、零�
 
 ### 生成产物下载诊断
 
-生成 CLI 每次下载只上报一条结果。文件原子替换后发出 generation.download_completed，下载异常发出 generation.download_failed。Media Worker 按白名单转发。采集阶段限定为 resolve、connect_send、headers、response、body、file、verify、publish。每次重定向清除上一跳状态。仅记录经验证的公网对端 IP、阶段、错误码、耗时、速率、重定向次数、HTTP 状态和字节数。回收次数只取自宿主任务。缺失长度表示远端未提供可用长度。禁止转发签名链接、正文、异常文本或子进程指定的任务身份。一次下载失败不能推断生成失败，任务终态以原任务回执和媒体发布结果为准。
+按原请求记录下载、媒体校验、对象入库和回读的失败阶段。禁止将请求签名、原始地址和媒体内容放入日志。
 
 网关输入预估对照记录原估值、图片调整值、校准值、未加权输入、前缀命中及实际启用标记。只按请求身份关联，禁止输出正文、图片、凭证和前缀摘要。没有可信回执时不得用加权预算或预留量冒充实际输入。
 

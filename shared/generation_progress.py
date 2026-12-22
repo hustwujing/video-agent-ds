@@ -1,5 +1,6 @@
 """Bounded, public generation counts from the original provider receipts."""
 from .errors import ACCEPTED_FAILURES, PROVIDER
+from .media_errors import progress_message
 
 
 # At most 100 authorized targets and three routes per generation job. Use the
@@ -37,8 +38,9 @@ def counts(cur, job_id):
                     # Only a confirmed terminal task is failed. Pre-dispatch refusals are rejected.
                     if row['state'] == 'failed':
                         failure = ACCEPTED_FAILURES.get(code, failure)
-                    if failure.message not in summary['reasons']:
-                        summary['reasons'].append(failure.message)
+                    message = progress_message(code) or failure.message
+                    if message not in summary['reasons']:
+                        summary['reasons'].append(message)
     for summary in result.values():
         summary['reasons'].sort()
     return result

@@ -75,7 +75,7 @@ class DirectScheduling(unittest.TestCase):
             executor.return_value.__enter__.return_value.submit.assert_not_called()
             legacy.assert_not_called()
 
-    def test_missing_loop_fails_closed_and_old_jobs_keep_their_pool(self):
+    def test_missing_loop_fails_closed_even_if_payload_is_missing(self):
         for direct in (True, False):
             stop, legacy = threading.Event(), Mock()
             job = dict(kind='run_generation', payload={'quote_digest': 'digest'} if direct else {})
@@ -87,11 +87,8 @@ class DirectScheduling(unittest.TestCase):
                     patch.object(scheduler.media, 'claim', side_effect=claim), \
                     patch.object(scheduler, 'report') as log:
                 scheduler.run_category('generation', stop, legacy)
-            if direct:
-                legacy.assert_not_called()
-                self.assertEqual(log.call_args.kwargs['error_phase'], 'dispatch')
-            else:
-                legacy.assert_called_once_with(job)
+            legacy.assert_not_called()
+            self.assertEqual(log.call_args.kwargs['error_phase'], 'dispatch')
 
     def test_failed_future_reaped_and_shutdown_cancels_pending_step(self):
         entered, cancelled = threading.Event(), threading.Event()

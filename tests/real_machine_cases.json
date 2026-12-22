@@ -11365,7 +11365,7 @@
         "VideoReadTakesAndViewModelTests.test_technical_audio_expectation_accepts_non_speech_and_rejects_silence",
         "-v"
       ],
-      "evidence_scope": "real technical media checks; inherited upload stub is unused; no model/cloud or speech recognition claim",
+      "evidence_scope": "real technical media checks; no model/cloud or speech recognition claim",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -50601,10 +50601,10 @@
     },
     {
       "id": "RM-PROVIDER-ASSET-DIAGNOSTICS-001",
-      "title": "real upload query parse and receipt causes survive host boundary",
+      "title": "real local references and missing originals",
       "origin": "new",
-      "source": "actual owned CLI processes and host projection; original upload and reconciliation",
-      "selector": "test_real_upload_query_parse_and_receipt_causes_survive_host_boundary",
+      "source": "isolated FFmpeg and FFprobe on platform originals with blocked provider access",
+      "selector": "test_real_local_references_and_missing_originals",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/test_provider_asset_diagnostics.py",
       "impacts": [
@@ -50613,7 +50613,7 @@
         "external_effects"
       ],
       "asserts": [
-        "distinct_failure_stages",
+        "missing_sources_reported",
         "original_identity_preserved",
         "process_log_review",
         "tool_path_review",
@@ -50621,46 +50621,15 @@
         "no_duplicate_side_effects"
       ],
       "suite_args": [
-        "ProviderAssetDiagnostics.test_real_upload_query_parse_and_receipt_causes_survive_host_boundary"
+        "ProviderAssetDiagnostics.test_real_local_references_and_missing_originals"
       ],
-      "evidence_scope": "seven owned CLI subprocess calls with injected rejection, invalid JSON, missing receipt and original-name recovery; no public or paid requests",
+      "evidence_scope": "generated PNG, MP4 and WAV beside missing sources and a poisoned cache, with no provider binaries, network calls or paid requests",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
-        "expected_errors": [
-          {
-            "code": "provider_asset_upload_failed",
-            "phase": "provider_input_transfer",
-            "injection_point": "owned_asset_cli_failures",
-            "min_count": 3,
-            "max_count": 3,
-            "expected_data": {
-              "exit_code": 1
-            }
-          },
-          {
-            "code": "provider_asset_query_failed",
-            "phase": "provider_input_transfer",
-            "injection_point": "owned_asset_cli_failures",
-            "min_count": 2,
-            "max_count": 2,
-            "expected_data": {
-              "exit_code": 1
-            }
-          },
-          {
-            "code": "provider_asset_receipt_failed",
-            "phase": "provider_input_transfer",
-            "injection_point": "owned_asset_cli_failures",
-            "min_count": 1,
-            "max_count": 1,
-            "expected_data": {
-              "exit_code": 0
-            }
-          }
-        ],
+        "expected_errors": [],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -65314,20 +65283,17 @@
       "origin": "new",
       "source": "CharacterAdaptation",
       "selector": "test_direct_character_reference_and_scene_are_distinct",
-      "fidelity": "real_dependency_with_fault_injection",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_character_adaptation.py",
       "impacts": [
         "source_todos",
         "plan",
         "storyboard",
-        "provider",
-        "recovery",
-        "mysql"
+        "provider"
       ],
       "asserts": [
         "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
+        "original_identity_preserved",
         "diagnostic_trace",
         "process_log_review",
         "tool_path_review",
@@ -65338,7 +65304,7 @@
         "CharacterAdaptation",
         "-v"
       ],
-      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "evidence_scope": "owned offline plans, character bindings and synthetic media with no paid requests",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -65359,20 +65325,17 @@
       "origin": "new",
       "source": "CharacterAdaptation",
       "selector": "test_explicit_direct_choice_keeps_independent_style_requirement",
-      "fidelity": "real_dependency_with_fault_injection",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_character_adaptation.py",
       "impacts": [
         "source_todos",
         "plan",
         "storyboard",
-        "provider",
-        "recovery",
-        "mysql"
+        "provider"
       ],
       "asserts": [
         "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
+        "original_identity_preserved",
         "diagnostic_trace",
         "process_log_review",
         "tool_path_review",
@@ -65383,7 +65346,7 @@
         "CharacterAdaptation",
         "-v"
       ],
-      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "evidence_scope": "owned offline plans, character bindings and synthetic media with no paid requests",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -65404,20 +65367,17 @@
       "origin": "new",
       "source": "CharacterAdaptation",
       "selector": "test_external_mixed_cast_still_needs_per_shot_design",
-      "fidelity": "real_dependency_with_fault_injection",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_character_adaptation.py",
       "impacts": [
         "source_todos",
         "plan",
         "storyboard",
-        "provider",
-        "recovery",
-        "mysql"
+        "provider"
       ],
       "asserts": [
         "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
+        "original_identity_preserved",
         "diagnostic_trace",
         "process_log_review",
         "tool_path_review",
@@ -65428,7 +65388,7 @@
         "CharacterAdaptation",
         "-v"
       ],
-      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "evidence_scope": "owned offline plans, character bindings and synthetic media with no paid requests",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -65444,25 +65404,22 @@
       }
     },
     {
-      "id": "RM-TODOS-CHARACTER-ADAPTATION-004",
-      "title": "preupgrade batch only queries accepted original and blocks new shot",
+      "id": "RM-TODOS-CHARACTER-ADAPTATION-015",
+      "title": "pricing rejects unverified character batch before charging",
       "origin": "new",
       "source": "CharacterAdaptation",
-      "selector": "test_preupgrade_batch_only_queries_accepted_original_and_blocks_new_shot",
-      "fidelity": "real_dependency_with_fault_injection",
+      "selector": "test_pricing_rejects_unverified_character_batch_before_charging",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_character_adaptation.py",
       "impacts": [
         "source_todos",
         "plan",
         "storyboard",
-        "provider",
-        "recovery",
-        "mysql"
+        "provider"
       ],
       "asserts": [
         "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
+        "original_identity_preserved",
         "diagnostic_trace",
         "process_log_review",
         "tool_path_review",
@@ -65473,7 +65430,7 @@
         "CharacterAdaptation",
         "-v"
       ],
-      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "evidence_scope": "owned offline plans, character bindings and synthetic media with no paid requests",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -65489,25 +65446,22 @@
       }
     },
     {
-      "id": "RM-TODOS-CHARACTER-ADAPTATION-005",
-      "title": "quote and execution recompute only selected shots",
+      "id": "RM-TODOS-CHARACTER-ADAPTATION-016",
+      "title": "recompute redraw targets from current bindings",
       "origin": "new",
       "source": "CharacterAdaptation",
-      "selector": "test_quote_and_execution_recompute_only_selected_shots",
-      "fidelity": "real_dependency_with_fault_injection",
+      "selector": "test_recompute_redraw_targets_from_current_bindings",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_character_adaptation.py",
       "impacts": [
         "source_todos",
         "plan",
         "storyboard",
-        "provider",
-        "recovery",
-        "mysql"
+        "provider"
       ],
       "asserts": [
         "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
+        "original_identity_preserved",
         "diagnostic_trace",
         "process_log_review",
         "tool_path_review",
@@ -65518,7 +65472,7 @@
         "CharacterAdaptation",
         "-v"
       ],
-      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "evidence_scope": "owned offline plans, character bindings and synthetic media with no paid requests",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -65539,20 +65493,17 @@
       "origin": "new",
       "source": "CharacterAdaptation",
       "selector": "test_reference_preset_requires_unconstrained_compatible_cast",
-      "fidelity": "real_dependency_with_fault_injection",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_character_adaptation.py",
       "impacts": [
         "source_todos",
         "plan",
         "storyboard",
-        "provider",
-        "recovery",
-        "mysql"
+        "provider"
       ],
       "asserts": [
         "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
+        "original_identity_preserved",
         "diagnostic_trace",
         "process_log_review",
         "tool_path_review",
@@ -65563,7 +65514,7 @@
         "CharacterAdaptation",
         "-v"
       ],
-      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "evidence_scope": "owned offline plans, character bindings and synthetic media with no paid requests",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -65584,20 +65535,17 @@
       "origin": "new",
       "source": "CharacterAdaptation",
       "selector": "test_single_verified_character_does_not_exempt_covers_or_small_images",
-      "fidelity": "real_dependency_with_fault_injection",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_character_adaptation.py",
       "impacts": [
         "source_todos",
         "plan",
         "storyboard",
-        "provider",
-        "recovery",
-        "mysql"
+        "provider"
       ],
       "asserts": [
         "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
+        "original_identity_preserved",
         "diagnostic_trace",
         "process_log_review",
         "tool_path_review",
@@ -65608,7 +65556,7 @@
         "CharacterAdaptation",
         "-v"
       ],
-      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "evidence_scope": "owned offline plans, character bindings and synthetic media with no paid requests",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -65629,20 +65577,17 @@
       "origin": "new",
       "source": "CharacterAdaptation",
       "selector": "test_storyboard_and_plan_choose_independent_or_chain_root",
-      "fidelity": "real_dependency_with_fault_injection",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_character_adaptation.py",
       "impacts": [
         "source_todos",
         "plan",
         "storyboard",
-        "provider",
-        "recovery",
-        "mysql"
+        "provider"
       ],
       "asserts": [
         "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
+        "original_identity_preserved",
         "diagnostic_trace",
         "process_log_review",
         "tool_path_review",
@@ -65653,7 +65598,7 @@
         "CharacterAdaptation",
         "-v"
       ],
-      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "evidence_scope": "owned offline plans, character bindings and synthetic media with no paid requests",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -65674,20 +65619,17 @@
       "origin": "new",
       "source": "CharacterAdaptation",
       "selector": "test_target_style_preserves_negation_mixed_and_custom_briefs",
-      "fidelity": "real_dependency_with_fault_injection",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_character_adaptation.py",
       "impacts": [
         "source_todos",
         "plan",
         "storyboard",
-        "provider",
-        "recovery",
-        "mysql"
+        "provider"
       ],
       "asserts": [
         "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
+        "original_identity_preserved",
         "diagnostic_trace",
         "process_log_review",
         "tool_path_review",
@@ -65698,7 +65640,7 @@
         "CharacterAdaptation",
         "-v"
       ],
-      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "evidence_scope": "owned offline plans, character bindings and synthetic media with no paid requests",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -65719,20 +65661,17 @@
       "origin": "new",
       "source": "CharacterAdaptation",
       "selector": "test_catalog_rename_preserves_dry_voice_through_script_and_view",
-      "fidelity": "real_dependency_with_fault_injection",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_character_adaptation.py",
       "impacts": [
         "source_todos",
         "plan",
         "storyboard",
-        "provider",
-        "recovery",
-        "mysql"
+        "provider"
       ],
       "asserts": [
         "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
+        "original_identity_preserved",
         "diagnostic_trace",
         "process_log_review",
         "tool_path_review",
@@ -65743,7 +65682,7 @@
         "CharacterAdaptation",
         "-v"
       ],
-      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "evidence_scope": "owned offline plans, character bindings and synthetic media with no paid requests",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -66107,20 +66046,17 @@
       "origin": "new",
       "source": "CharacterAdaptation",
       "selector": "test_new_shots_keep_scene_and_only_visible_global_designs",
-      "fidelity": "real_dependency_with_fault_injection",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_character_adaptation.py",
       "impacts": [
         "source_todos",
         "plan",
         "storyboard",
-        "provider",
-        "recovery",
-        "mysql"
+        "provider"
       ],
       "asserts": [
         "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
+        "original_identity_preserved",
         "diagnostic_trace",
         "process_log_review",
         "tool_path_review",
@@ -66131,7 +66067,7 @@
         "CharacterAdaptation",
         "-v"
       ],
-      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "evidence_scope": "owned offline plans, character bindings and synthetic media with no paid requests",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -66152,20 +66088,17 @@
       "origin": "new",
       "source": "CharacterAdaptation",
       "selector": "test_script_visibility_detaches_and_restores_locked_character_design",
-      "fidelity": "real_dependency_with_fault_injection",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_character_adaptation.py",
       "impacts": [
         "source_todos",
         "plan",
         "storyboard",
-        "provider",
-        "recovery",
-        "mysql"
+        "provider"
       ],
       "asserts": [
         "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
+        "original_identity_preserved",
         "diagnostic_trace",
         "process_log_review",
         "tool_path_review",
@@ -66176,7 +66109,7 @@
         "CharacterAdaptation",
         "-v"
       ],
-      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "evidence_scope": "owned offline plans, character bindings and synthetic media with no paid requests",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -67489,20 +67422,17 @@
       "origin": "new",
       "source": "CharacterAdaptation",
       "selector": "test_confirmed_image_handoff_checks_actual_shot_binding",
-      "fidelity": "real_dependency_with_fault_injection",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_character_adaptation.py",
       "impacts": [
         "source_todos",
         "plan",
         "storyboard",
-        "provider",
-        "recovery",
-        "mysql"
+        "provider"
       ],
       "asserts": [
         "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
+        "original_identity_preserved",
         "diagnostic_trace",
         "process_log_review",
         "tool_path_review",
@@ -67513,7 +67443,7 @@
         "CharacterAdaptation",
         "-v"
       ],
-      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "evidence_scope": "owned offline plans, character bindings and synthetic media with no paid requests",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -67534,20 +67464,17 @@
       "origin": "new",
       "source": "CharacterAdaptation",
       "selector": "test_storyboard_cast_aliases_preserve_declared_order_empty_shot_and_original_pack",
-      "fidelity": "real_dependency_with_fault_injection",
+      "fidelity": "real_dependency",
       "suite_command": "tests/check_character_adaptation.py",
       "impacts": [
         "source_todos",
         "plan",
         "storyboard",
-        "provider",
-        "recovery",
-        "mysql"
+        "provider"
       ],
       "asserts": [
         "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
+        "original_identity_preserved",
         "diagnostic_trace",
         "process_log_review",
         "tool_path_review",
@@ -67558,7 +67485,7 @@
         "CharacterAdaptation",
         "-v"
       ],
-      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "evidence_scope": "owned offline plans, character bindings and synthetic media with no paid requests",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [

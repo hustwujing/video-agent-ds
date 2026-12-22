@@ -50,7 +50,7 @@ PY
 
 1. 核查现有订单、在途尝试、待审批范围、异常恢复和回退版本。备份代码与所有私有文件。禁止在原版本上更换价格、期限、售卖组合、模型、部署或供应商账号。保留全部原版本，新增版本须重新验收。仅停发可从售价文件删除对应行，最后一条删除时撤下整个售价文件。
 2. 停发后将核对过的一组文件以私有临时文件原子替换，受影响的 API、导演与媒体 Worker 统一更新和重启。禁止在 SQL 事务中重读文件、按实例覆盖或部分更新后混跑。目录和服务授权版本不一致时维持停发。新单前验证实际服务启动结果、各模型的开放范围、禁用场景、历史查询和到期解冻，再按已批准预算执行端到端验收。
-3. 报价进程传 `load_offers(load_catalog())`。媒体端先取得 `runtime = load_runtime()`，有原单时必须保留其完整目录、身份和资源。应用 `runtime.with_access(load_offers(runtime).access)` 的返回值，原 registry 默认无新发权限。缺少正式售价时返回空授权，保留已有版本的 reconciler 和 recover。配置损坏应在停发期间更正或撤下售价文件并重启，不能用错误配置跳过原账本。
+3. API 与导演启动时调用 `direct_channel.configure(load_catalog())`，内部执行 `load_offers`。媒体端先取得 `runtime = load_runtime()`，有原单时必须保留其完整目录、身份和资源。执行 `offers = direct_channel.configure(runtime or load_catalog())`。无执行配置但 offers.access 非空时拒绝启动。有执行资源时应用 `runtime.with_access(offers.access)` 的返回值，原 registry 默认无新发权限。缺少正式售价时返回空授权，保留已有版本的 reconciler 和 recover。配置损坏应在停发期间更正或撤下售价文件并重启，不能用错误配置跳过原账本。
 4. `offers.installed` 表示存在已安装目录。`offers.has_model(role, model)` 包含未启用和历史版本。`offers.resolve(role, model)` 仅返回已授权 Offer。缺少可用模型或未售卖的实测组合抛出 generation_route_unavailable。消费者只使用 `offer.samples` 已授权的行和 `offer.policy_for(intent, reference_images=count)` 生成原始 Plan，意图中不含图片字节，引用计数来自宿主授权绑定。Plan 使用 `offer.route` 和 `offer.ttl_seconds`，审批使用 `offers.registry` 及 `offer.valid_seconds`。配置及原始样本对象不能直接返回给用户。仍须核验会话设置、owner、额度、版本和本次选择。
 
 ## 验证边界
@@ -68,11 +68,11 @@ PYTHONPATH=.:tests:edit-worker:experiments/video-agent .venv/bin/python -B -m un
 
 | 操作 | 约束与失败恢复 |
 | --- | --- |
-| API 或导演查询 | 先核对登录会话或运行租约，按原 SQL 读取策略与会话设置，再使用本进程的启动快照。进入正式直连模式时，只列出登记、策略、正式授权三者交集。当前选择失效仍可读取目录并显式切换，不自动改为其他模型。 |
+| API 或导演查询 | 先核对登录会话或运行租约，按原 SQL 读取策略与会话设置，再使用本进程的启动快照。只列出登记、策略、正式授权三者交集。未装目录或仅有未定价的探测目录时返回空集。当前选择失效仍可读取目录并显式切换，不自动改为其他模型。 |
 | 规格、估算与推荐 | 仅使用同一模型的已授权完整规格。部分字段多解时列出有区别的字段，禁止推测默认价。缺价或超预算不进入限定预算的推荐。无素材读取、任务入队、冻结或外部调用，不夺取用户选择权。 |
 | 切换或跨实例重复保存 | 读取已保存选择与当前可售范围。保存按原 owner、角色、revision 和 request_id 核验，首次写入需重验实际生效模型的售卖授权，含切回默认模型。已有回执按原内容读回。冲突或失效不写入，既有订单不切换或重计价。 |
 | 发布、部分配置不可用或回滚 | 查询和选择使用同一版本的配置，不能从未授权路线或旧估算器补价。停发时先核对原在途任务，原身份查询与积分结算保持运行。恢复一致版本后再放行。 |
 
-[五项查询](../MEDIA_SELECTION.md)在正式直连模式下同时返回当前 provider 和按模型索引的 providers。单模型查询以此次明确指定的模型为准。能力限制、样本、跨字段校验与推荐使用已定价组合，过滤内部证据编号。唯一匹配时估算回显 specification、版本、单价和同规格总价，未确定报价的规格不得通过预算筛选。仍以正式审批、授权素材与真实计划为最终依据。会话设置的 policy.allowed_models 仅列出当前可售模型，旧选择保留并标记不可用。policy.providers 用于显示供应商。管理员编辑全局策略仍取完整的 policy.managed_models。后端保存前验证精确投放模型，不能凭页面列表授信。前端须按[部署清单](../../docs/checklists/deployment.md)通过不可变静态目录发布。
+[五项查询](../MEDIA_SELECTION.md)同时返回当前 provider 和按模型索引的 providers。单模型查询以此次明确指定的模型为准。能力限制、样本、跨字段校验与推荐使用已定价组合，过滤内部证据编号。唯一匹配时估算回显 specification、版本、单价和同规格总价，未确定报价的规格不得通过预算筛选。仍以正式审批、授权素材与真实计划为最终依据。会话设置的 policy.allowed_models 仅列出当前可售模型，旧选择保留并标记不可用。policy.providers 用于显示供应商。管理员编辑全局策略仍取完整的 policy.managed_models。后端保存前验证精确投放模型，不能凭页面列表授信。前端须按[部署清单](../../docs/checklists/deployment.md)通过不可变静态目录发布。
 
 授权查询沿用同一策略与会话点查，模型列表由 AGENT_ALLOWED_MODEL_LIMIT 约束。各模型的筛选、估算无 SQL 和文件读取，推荐最多返回五个候选和五个排除原因。设置写入沿用原锁序、CAS 和幂等回执。没有新增 SQL 或 Redis 操作。直连和旧规划合计 93 项本地测试通过，另以隔离 MySQL、API TestClient 与导演 MCP 比对五项返回，检查停发拒绝、原保存回执复用且任务和供应商记录不增加。旧规划隔离测试 2 项通过。Chromium 使用受控 HTTP 回执验证不可用选择、供应商标签、可用模型切换和管理员全量编辑。首次脚本的 Playwright 选项禁用断言失败，改用浏览器原生 option.disabled 复测通过。以上均未发起真实生成。

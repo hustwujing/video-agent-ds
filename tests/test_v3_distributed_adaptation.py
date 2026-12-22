@@ -1,6 +1,6 @@
 import importlib.util
 import json
-import os
+from dataclasses import replace
 from pathlib import Path
 import sys
 import unittest
@@ -68,11 +68,12 @@ class V3DistributedAdaptation(unittest.TestCase):
     def test_external_model_calls_use_xiaobai_gateways_and_ledgers(self):
         video=(ROOT/'experiments/video-agent/core/video_read.py').read_text()
         research=(ROOT/'experiments/video-agent/core/web_research.py').read_text()
-        executor=(ROOT/'experiments/video-agent/core/executor.py').read_text()
+        generation=(ROOT/'edit-worker/direct_generation.py').read_text()
         self.assertNotIn('generativelanguage.googleapis.com',video)
         self.assertIn('vision_complete',video)
         self.assertIn('from shared.vision import responses',research)
-        self.assertIn('submit_and_wait',executor)
+        for boundary in ('execution.intent(', 'await adapter.submit(', 'execution.observe(', 'execution.settle('):
+            self.assertIn(boundary, generation)
 
     def test_director_describes_serial_media_audits_truthfully(self):
         runtime=(ROOT/'dsh-worker/runtime.py').read_text()
@@ -98,7 +99,8 @@ class V3DistributedAdaptation(unittest.TestCase):
         self.assertIn('elif args.cmd == "template-upgrade":\n            from core.template_upgrader import',cli)
 
     def test_script_gate_is_server_side_and_scope_aware(self):
-        tools=load('v3_tools',Path('dsh-worker/tools.py')).Tools
+        with patch.object(sys, 'path', [str(ROOT/'dsh-worker'), *sys.path]):
+            tools=load('v3_tools',Path('dsh-worker/tools.py')).Tools
         state={'summary':{'has_script_stage':True,'script_filled':False,'hero_smoke_shot_id':'s1'},
                'script_stage':{'status':'pending'},'video_shots':[
                    {'shot_id':'s1','shot_state':'generate','status':'pending','dialogue_text':'','prompt_needs_script_fill':True},
@@ -121,20 +123,32 @@ class V3DistributedAdaptation(unittest.TestCase):
             tools.require_script_batch(state,{'items':[{'shot_id':str(index)} for index in range(3)]},0,2)
 
     def test_paid_submission_uses_xiaobai_provider_ledger(self):
-        business=ROOT/'experiments/video-agent'
-        if str(business) not in sys.path:sys.path.insert(0,str(business))
-        from core import executor
-        command=['updream','generate','video','--idempotency-key','demo','--wait']
-        with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':'a'*32}), \
-             patch('shared.provider.submit_and_wait',return_value={'ok':True}) as submit:
-            result=executor._submit_media(command,'shot_01','primary',executor.default_updream_runner)
-        self.assertTrue(result['ok']);submit.assert_called_once_with(
-            command,'shot_01','primary',executor.default_updream_runner,continuation=None,take_input=None,unchanged=False,duplicate=False)
-        pending={'code':'PROVIDER_PENDING','data':{'task_id':'task-existing'}}
-        collecting={'code':'COLLECTION_FAILED','data':{'task_id':'task-existing'}}
-        self.assertEqual(executor._durable_pending_task(pending),'task-existing')
-        self.assertEqual(executor._durable_pending_task(collecting),'task-existing')
-        self.assertIsNone(executor._durable_pending_task({'code':'TASK_FAILED','data':{'task_id':'task-old'}}))
+        from shared import direct_execution as host, direct_snapshot
+        from shared.direct_batch import approved_terms, compile_batch
+        from shared.direct_media import Result
+        from shared.errors import OperationError
+        from shared.media_routes import AcceptedRequest
+        from test_direct_snapshot import plan
+
+        original = plan('ark-video')
+        batch = compile_batch([original])
+        execution = batch.execution(original.target, job_id='a'*32, approval_id='b'*32, lease='c'*32,
+                                    order_key='order')
+        restored, compiled = direct_snapshot.recover_one(
+            direct_snapshot.encode([original]), expected_quote_digest=batch.quote_digest, target=original.target)
+        self.assertEqual(restored, original)
+        self.assertEqual(compiled.quote, execution.approved.quote)
+        self.assertEqual(approved_terms(batch.scope(), execution, original.run_id).amount, compiled.units)
+        self.assertEqual(replace(execution, lease='d'*32).request, execution.request)
+        self.assertNotEqual(replace(execution, job_id='e'*32).request, execution.request)
+        self.assertNotEqual(replace(execution, target='another').request, execution.request)
+        accepted = AcceptedRequest(execution.route, execution.request, 'task-existing')
+        row = dict(state='accepted', task_id=accepted.provider_task_id)
+        for outcome, expected in (('pending', 'accepted'), ('completed', 'completed'), ('failed', 'failed')):
+            with self.subTest(outcome=outcome):
+                self.assertEqual(host._merge(row, execution, Result(outcome, accepted)), (expected, 'task-existing'))
+        with self.assertRaises(OperationError):
+            host._merge(row, execution, Result('completed', replace(accepted, provider_task_id='foreign')))
 
 
 if __name__=='__main__':unittest.main()

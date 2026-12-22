@@ -220,9 +220,8 @@ def recheck_source(cur, parent, source):
 def existing_brief(state, source, intent, *, task_id=None):
     """Project only creative facts. File names and authorization never enter the brief."""
     from .runtime_config import value
-    if (state.get('run_id')!=source['run_id'] or state.get('conversation_id')!=source['conversation_id']
-            or state.get('updream_project_id') not in (None,'',source['conversation_id'])):
-        raise ValueError('原作品与当前会话、项目或作品编号不一致')
+    if state.get('run_id') != source['run_id'] or state.get('conversation_id') != source['conversation_id']:
+        raise ValueError('原作品与当前会话或作品编号不一致')
     if state.get('segments'):
         raise ValueError('多段融合作品不能通过单一编剧改写，请按单段重新立项')
     lineage = state.get('script_lineage') or {}

@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'experiments/video-agent'))
 from core import generation_models, loader, orchestrator
@@ -51,14 +51,9 @@ class GenerationSettings(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, '积分估算'):
                 generation_models.apply(base, settings())
 
-    def test_mixed_resolution_estimates_follow_submitted_settings_and_deduplicate_receipts(self):
-        from core import executor
-        from shared.generation_control import WaveControl
-
-        def generated(run, folder, design, *args, **kwargs):
-            key = design['design_id']
-            return {'design_id':key, 'status':'completed', 'task_id':'test-'+key, 'version':1,
-                    'model':'seedream-5.0-pro', 'result_url':'https://example.invalid/'+key}
+    def test_mixed_resolution_estimates_do_not_override_direct_pricing(self):
+        from core import design_settings
+        from test_direct_story import build
 
         with tempfile.TemporaryDirectory() as directory, patch.object(orchestrator, 'RUNS_ROOT', Path(directory)):
             frozen = settings()
@@ -67,27 +62,44 @@ class GenerationSettings(unittest.TestCase):
             run = state['run_id']
             for name, size in [('first','1K'), ('second','2K'), ('third','4K')]:
                 state = orchestrator.patch_run_stage(run, 'add_ref_image',
-                    {'design_id':name, 'prompt':'blue vase', 'image_resolution':size})
+                    {'design_id':name, 'prompt':'blue vase', 'image_resolution':size, 'aspect_ratio':'1:1'})
             tasks = state['design_image_stage']
             self.assertEqual(orchestrator.estimate_plan_credits(state)['design_image_credits'], 150)
             default = deepcopy(state)
             default['design_image_stage'][0]['uses_default_image_resolution'] = True
             self.assertEqual(orchestrator.estimate_plan_credits(default)['design_image_credits'], 180)
-            with patch.object(executor, '_execute_single_design_image', generated), \
-                    patch.object(executor, '_validate_generation_auth_and_isolation'):
-                results, failure = executor._run_design_stage(run, Path(directory), tasks, 'design',
-                    policy, 'project', False, 2, None, 60, 'parallel', WaveControl(dry_run=True))
-            self.assertIsNone(failure)
-            self.assertEqual(len(results), 3)
-            restored = orchestrator.load_run_state(run)
-            self.assertEqual(restored['credits_spent'], 150)
-            self.assertEqual([item['takes'][0]['estimated_credits'] for item in restored['design_image_stage']],
-                             [30, 60, 60])
-            self.assertEqual(orchestrator.estimate_plan_credits(restored)['design_image_credits'], 0)
-            original = next(item for item in results if item['design_id']=='first')
-            restored = executor._merge_design_result(run, original, 60)
-            self.assertEqual(restored['credits_spent'], 150)
-            self.assertEqual(restored['design_image_stage'][0]['takes'][0]['estimated_credits'], 30)
+            self.assertEqual([design_settings.estimated_credits(task, policy, 60) for task in tasks], [30, 60, 60])
+            # A compiler estimate cannot authorize unsupported profiles or omit a target.
+            policy_for = Mock()
+            with self.assertRaisesRegex(ValueError, '分辨率'):
+                build(state, run_id=run, policy_for=policy_for)
+            policy_for.assert_not_called()
+            self.assertEqual(orchestrator.load_run_state(run), state)
+
+    def test_direct_batch_prices_each_profile_once_and_replays_settled_takes(self):
+        from shared.credit_pricing import credit_units
+        from shared.direct_batch import compile_batch
+        from test_direct_story import build
+        from test_direct_takes import fixture, update
+
+        state = orchestrator.init_run_plan(blueprint_id='free_create', generation_settings=settings(),
+                                           run_id='run', max_shots=1, _persist=False)
+        for name in ('first', 'second', 'third'):
+            orchestrator._apply_patch_stage_in_memory(state, {}, stage='add_ref_image', payload=dict(
+                design_id=name, prompt='blue vase', image_resolution='2K', aspect_ratio='1:1'))
+        state['design_image_stage'][1]['image_resolution'] = '960x960'
+        plans = build(state).plans
+        self.assertEqual([p.intent.resolution for p in plans], ['2048x2048', '960x960', '2048x2048'])
+        batch = compile_batch(plans)
+        self.assertEqual(batch.targets, ('first', 'second', 'third'))
+        self.assertEqual(batch.amounts, (credit_units(2),) * 3)
+        self.assertEqual(batch.units, credit_units(6))
+        job, assets = fixture(state)
+        updated, files = update(state, job, assets)
+        self.assertEqual(orchestrator.estimate_plan_credits(updated)['design_image_credits'], 0)
+        self.assertEqual([len(item['takes']) for item in updated['design_image_stage']], [1, 1, 1])
+        self.assertEqual(updated.get('credits_spent'), state.get('credits_spent'))
+        self.assertEqual((updated, files), update(updated, job, assets, files))
 
     def test_supported_routes_do_not_fall_back_to_unselected_models(self):
         frozen = settings()

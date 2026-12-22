@@ -32,22 +32,9 @@ runner.read_events 分流读取 activity（工具活动）、issue（脚本诊�
 
 完整坏行记 invalid，半行等待写完，最终仍不完整记 truncated。超长或超过总量记 oversized，写入端报告缺口记 writer_gap，日志已满记 journal_full，已读文件消失记 missing，读写异常记 io。验证见 test_v6_sandbox_tool_events。
 
-## UpDream 生成与原请求对账
+## 直连生成与原请求对账
 
-适用于统一账本的 image、video、audio、music 和 text 类型。资源类型覆盖不代表五种产品入口都已接入。原始响应文本不能决定是否受理、释放或重发。
-
-| 调用点 | 判据 | 错误传递与恢复 |
-|---|---|---|
-| executor.default_updream_runner | 本地找不到程序或没有执行权限 | LocalStartFailure 映射 CLI_START_FAILED，提示检查安装和权限。远端同名字段无效 |
-| provider.submission_error | 缺少结构化回执、身份冲突、无明确拒绝证据 | SUBMISSION_UNKNOWN，保留原身份核对。空输出记 CLI_RECEIPT_MISSING，不能根据 stderr 判断参数错误 |
-| provider._submit_or_collect | 明确拒绝且无受理证据 | rejected，区分限流、队列满、鉴权、权限、积分、参数、引用、审核与升级 |
-| provider._submit_or_collect | 原任务仍在执行或状态不可用 | 保持 accepted，分别显示等待与状态暂不可用，查询失败不等于生成失败 |
-| provider.terminal_task_code | 匹配的失败或取消终态 | 轮询与对账共用判定，取消优先，视频保留模型专属映射 |
-| external_reconciliation.finish_provider | 查询缺身份、身份冲突、缺状态、未知状态 | 记录不同原因，按原 token 有界续查或到期释放本地占位，迟到回执不重开 |
-| errors.generation_error 和 generation_progress.counts | 原任务失败与提交前拒绝可返回同码 | 原任务 ID 或账本 failed 决定已受理提示，固定文案供进度和终态使用，不自动换路由 |
-| executor._classify_error | 已带原任务 ID、缺失回执或本地启动失败 | 停止重发，已有查询及回收按原身份继续 |
-
-测试见 test_provider_error_contracts、test_v6_generation_wire_observation、check_provider_outcomes、check_external_reconciliation。提交次数、原身份、终态、进度文案和迟到结果需同时检查。
+只接收平台审批绑定的订单。失去租约不代表请求没有发出。未取得有效回执时保留原请求状态和追踪证据，禁止按任务名、时间或相近金额匹配。交付、积分、执行、实际费用分别核对。见[签名账单核验](../deploy/providers/direct-bills.md)。
 
 ## Media Worker 执行与发布
 
@@ -57,7 +44,7 @@ runner.read_events 分流读取 activity（工具活动）、issue（脚本诊�
 | 保存工作区 | 文件变更、符号链接、文件或变更数超限按发布错误分类 | 保留原任务和工作区，不引导用户修改输入参数 |
 | 归档交付物 | 缺文件标为 media_output_missing，拒绝访问和存储写入失败保留具体分类 | 已成功执行的沙箱仅在预算内回收原产物 |
 | 执行失败后再次发生发布异常 | result.error 保留原始失败，publication_error 记录后续异常，日志 job.publication_failed 带步骤和错误码 | 保留原副作用状态与缺失项，不能因归档故障重做任务 |
-| 生成账本有在途请求 | 已受理先 recover_provider，未知或提交中优先展示 provider_submission_unknown | 不开新路由 |
+| 生成账本有在途请求 | 原单接管，按已知阶段展示，不能将开始发送显示为已受理 | 不开新路由 |
 | 提交终态 | media.finish 事务中校验租约和沙箱修订 | 失租停止写入，旧修订转 revision_pending，继续原任务 |
 
 验证见 test_generation_worker_resume、test_sandbox_failure_semantics、test_workspace_snapshot_bounds 和 check_media_workspace。发布错误使用固定文案，不回显文件路径。
@@ -195,7 +182,7 @@ runner.read_events 分流读取 activity（工具活动）、issue（脚本诊�
 - 受控日志调用 log，记录公开分类与同一诊断。只提取预定义位置的代码和原因，单次至多 6 项，每项原码至多 96 字符、脱敏原因至多 480 字符，过滤、缺失、格式错误和截断分别标记。调用者传入请求中需要隐去的正文、凭据与私有标识。禁止记录请求头、原报文或任意响应对象。发送前错误、受理事实、取消、资金处置与是否允许重试由不同证据决定。
 - 公开 API、进度、SSE、历史、重连和最终答复仅用 public 生成的七字段错误及经授权的公开任务摘要，不合并私有字段。原排查编号不随重连的 trace 改变。举例，H1-N1 内部保留 HTTP 200、FAILED、InvalidParameter 和具体原因。用户看到视频时长为 1 秒，需调整到 2 至 45 秒后重新确认。
 - [分层回归](../tests/test_direct_media_errors.py)与[原件复核](../tests/check_media_probe_evidence.py)已经覆盖受控记录序列化、恢复、Agent、日志及用户投影。持久化接线、实际工具权限、跨服务传播和前端全链路属于直连启用前的验收项。
-- 现有 CLI 的执行器恢复回执仍供内部诊断。用户终态经 media_failure 重新构造，进度仅取固定中文原因。禁止直接公开 generation_error 或 CLI 的 stderr。新版本不修改历史已落库的文本。
+凡已越过投递边界的请求都按原身份核对，终态的公开错误必须重新构造。
 - 旧链路提交异常与确认失败时，按[原请求诊断规则](standards/05-external-effects.md#原生成请求的诊断回执)保留受控原因。对账、Worker 轮询、导演任务输入与日志使用原码。任务终态、媒体接续、API 历史和 SSE 经[服务端投影](../shared/generation_public.py)去除供应商记录及嵌套诊断。旧数据按读取时的安全规则返回，历史自由对话不改写。带私有记录的失败和取消接续由服务端组装摘要及授权附件链接。
 
 ### 内部成本核查

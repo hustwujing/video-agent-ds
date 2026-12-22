@@ -1,4 +1,4 @@
-"""Source image behavior through the real compiler and executor, controlled provider."""
+"""Source image behavior through the real compiler and local provider request builder."""
 from copy import deepcopy
 import json
 import os
@@ -9,7 +9,7 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'experiments/video-agent'))
-from core import design_settings as images, executor, orchestrator
+from core import design_settings as images, orchestrator
 from shared.generation_settings import needs_image_settings
 from test_generation_settings import settings
 
@@ -18,7 +18,7 @@ class DesignSettings(unittest.TestCase):
     def setUp(self):
         self.enterContext(patch.dict(os.environ, {'XIAOBAI_LIBRARY_SYNC_ENABLED': '0'}))
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(patch.object(orchestrator, 'RUNS_ROOT', self.root))
+        self.enterContext(patch.object(orchestrator, 'RUNS_ROOT', self.root/'runs'))
         self.state = orchestrator.init_run_plan(blueprint_id='free_create', max_shots=1,
                                                  generation_settings=settings())
         self.run = self.state['run_id']
@@ -115,9 +115,16 @@ class DesignSettings(unittest.TestCase):
     def test_self_edit_pins_selected_take_and_preserves_real_dependency_cycles(self):
         from shared import generation_scope
         design = self.add()
-        takes = [dict(take_id=f'portrait_v{i}',version=i,media_job_id=f'old-job-{i}',task_id=f'old-task-{i}',
-                      local_path=str(orchestrator.run_dir_of(self.run)/'generated'/f'portrait_v{i}.png'),
-                      result_url=f'https://example.invalid/v{i}.png') for i in (1,2)]
+        from shared import direct_takes, objects
+        takes = []
+        for i in (1,2):
+            folder = orchestrator.run_dir_of(self.run)/'generated'
+            folder.mkdir(exist_ok=True)
+            path = folder/f'portrait_v{i}.png'
+            path.write_bytes(f'platform-image-{i}'.encode())
+            _, take = direct_takes._record(self.run,'portrait',i,'png',str(i)*32,
+                                          'seedream-5.0-pro','ark-image',design['prompt'],objects.digest(path))
+            takes.append(dict(take,local_path=str(path)))
         design.update(takes=takes,active_take_index=0,status='completed',
                       local_path=takes[0]['local_path'],result_url=takes[0]['result_url'])
         orchestrator.save_run_state(self.state)
@@ -128,9 +135,11 @@ class DesignSettings(unittest.TestCase):
             current = state['design_image_stage'][0]
             self.assertEqual(generation_scope.dependencies(current),[])
             ref, = current['ref_images']
-            self.assertEqual(ref['source_take']['task_id'],'old-task-1')
+            self.assertEqual(ref['source_take']['task_id'],takes[0]['task_id'])
             self.assertEqual(ref['local_path'], takes[0]['local_path'])
-            self.assertEqual(executor._resolve_ref_https_url(ref),takes[0]['result_url'])
+            self.assertEqual(ref['source_take']['sha256'],takes[0]['sha256'])
+            self.assertNotIn('uploaded_url',ref)
+            self.assertNotIn('cloud_asset_id',ref)
             prepared = generation_scope.prepare(state,{})
             frozen = generation_scope.freeze(prepared,'image','repair',['portrait'])
             ref['source_take']['task_id'] = 'changed'
@@ -148,31 +157,27 @@ class DesignSettings(unittest.TestCase):
                 source_refs=['design:portrait'],issue='调整衣领'))
         self.assertEqual(path.read_bytes(),original)
 
-    def test_actual_executor_uses_compiled_body_and_per_design_parameters(self):
-        design = self.add(aspect_ratio='4:3', image_resolution='4K', image_quality='medium')
-        # This route explicitly supports all three knobs; the provider is a controlled callable.
-        design['adapter_routes'] = {'primary': {'model': 'owned-image',
-            'params': {'image_quality': 'high', 'image_resolution': '2K'},
-            'updream_field_map': {'aspect_ratio': 'ratio', 'resolution': 'image_resolution', 'quality': 'image_quality'}}}
-        orchestrator.save_run_state(self.state)
-        submissions = []
-        def runner(command):
-            self.assertIn('generate', command)
-            submissions.append((command[command.index('--prompt') + 1],
-                json.loads(Path(command[command.index('--params-json') + 1]).read_text())))
-            return {'ok': True, 'data': {'task_id': 'owned-task', 'result_url': 'https://example.invalid/owned.png'}}
-        def download(url, path):
-            self.assertEqual(url, 'https://example.invalid/owned.png')
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(b'owned controlled result')
-            return path
-        with patch.object(executor, '_download_url', side_effect=download):
-            result = executor._execute_single_design_image(self.run, orchestrator.run_dir_of(self.run),
-                design, '16:9', executor.load_adapter_policy(), None, False, runner)
-        self.assertEqual(result['status'], 'completed')
-        self.assertEqual(submissions, [(design['prompt'], {
-            'ratio': '4:3', 'image_resolution': '4K', 'image_quality': 'medium'})])
-        self.assertEqual(design['prompt'], self.state['design_image_stage'][-1]['prompt'])
+    def test_actual_adapter_uses_compiled_body_and_per_design_parameters(self):
+        from shared import direct_story
+        from test_direct_media_adapters import adapter
+        api = adapter('ark-image')
+        design = self.add(aspect_ratio='1:1', image_resolution='2K')
+        intent = direct_story._image(design, api.route, design['prompt'], None)
+        body = json.loads(api.prepare(intent).body)
+        self.assertEqual((body['prompt'],body['size']), (design['prompt'],'2048x2048'))
+        self.assertNotIn('quality',body)
+        for change in (dict(aspect_ratio='4:3'),dict(image_resolution='4K'),
+                       dict(uses_default_image_quality=False,image_quality='medium')):
+            with self.assertRaises(ValueError):
+                api.prepare(direct_story._image(dict(design,**change),api.route,design['prompt'],None))
+
+    def test_external_links_never_authorize_reference_download(self):
+        url = 'https://private-invalid.example/object'
+        with patch('urllib.request.urlopen',side_effect=AssertionError):
+            for spec in (url,dict(uploaded_url=url),dict(image_url=url)):
+                with self.assertRaisesRegex(ValueError,'原件') as caught:
+                    orchestrator._resolve_source_ref_specs(self.state,[spec])
+                self.assertNotIn(url,str(caught.exception))
 
 
 if __name__ == '__main__':

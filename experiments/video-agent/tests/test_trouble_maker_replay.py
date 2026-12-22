@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import base64
-import io
 import json
 import re
 import shutil
@@ -16,14 +15,12 @@ from unittest.mock import patch
 EXP_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(EXP_ROOT))
 
-from core.executor import run_generation
+from core.executor import _submission_prompt
 from core.loader import TEMPLATES_ROOT
-from core.orchestrator import authorize_run_generation
 from core.orchestrator import build_ui_view, init_run_plan, load_run_state, patch_run_stage, save_run_state
 from core.video_read import VIDEO_ENGINE,read_video
 
 PATCHES = Path(__file__).parent / "fixtures" / "trouble_maker_ref_patches.json"
-STAGE_URL = "https://assets.example/stage.jpg"
 BLUEPRINT = TEMPLATES_ROOT / "blueprints" / "trouble_maker"
 
 
@@ -51,13 +48,12 @@ class TroubleMakerReplayTests(unittest.TestCase):
             "ref_id": "scene_feifan_plaza", "title": "剧场舞台", "prompt": "绘本剧场空镜",
             "bind_to_shots": ids,
         })
-        # Supply the result of the already finished stage image and clip uploads.
-        state["design_image_stage"][0].update(status="completed", result_url=STAGE_URL)
+        stage = str(BLUEPRINT / "previews/cover.jpg")
+        state["design_image_stage"][0].update(status="completed", local_path=stage)
         for shot in state["video_shots"]:
-            shot["uploaded_clip_url"] = f"https://assets.example/{shot['shot_id']}.mp4"
             for ref in shot["ref_images"]:
                 if ref.get("stage_ref") == "design:scene_feifan_plaza":
-                    ref["uploaded_url"] = STAGE_URL
+                    ref["local_path"] = stage
         save_run_state(state)
         for step in json.loads(PATCHES.read_text())["patches"]:
             if step["payload"]["shot_id"] in ids:
@@ -65,35 +61,21 @@ class TroubleMakerReplayTests(unittest.TestCase):
         return {shot["shot_id"]: shot for shot in state["video_shots"]}
 
     def check_generation_bindings(self, ids: list[str], shots: dict[str, dict]) -> None:
-        requests = {}
-
-        def capture(command: list[str]) -> dict:
-            path = Path(command[command.index("--params-json") + 1])
-            params = json.loads(path.read_text())
-            sid = Path(params["ref_videos"][0]).stem
-            requests[sid] = (command[command.index("--prompt") + 1], params["ref_images"])
-            return {"ok": True, "data": {"result_urls": [Path(shots[sid]["source_clip_local"]).as_uri()]}}
-
-        with patch("core.executor.preprocess_run_media", return_value={}):
-            authorize_run_generation(self.rid, "repair", ids)
-            run_generation(self.rid, phase="repair", shot_ids=ids, runner=capture, max_concurrency=1)
-        self.assertEqual(set(requests), set(ids))
+        self.assertTrue(set(ids) <= shots.keys())
         differences = {}
-        for sid, (prompt, urls) in requests.items():
-            # Compare the director's directions in the outgoing CLI command with the array in its --params-json.
-            # The index header describes that same array and must not serve as evidence about the body.
+        for sid in ids:
+            refs = shots[sid]["ref_images"]
+            prompt = _submission_prompt(shots[sid], refs)
+            # Check the numbered directions against the selected images, excluding the generated header.
             _, marker, body = prompt.partition("严格保持")
             self.assertTrue(marker, sid)
             named = {int(i): name for i, name in re.findall(r"图(\d+)\]?\s*（([^，）]+)", body)}
             scene = re.search(r"图(\d+)\]?\s*(?:一致的|的)《非凡之爱》", body)
             self.assertIsNotNone(scene, sid)
             named[int(scene[1])] = "剧场舞台"
-            self.assertEqual(set(named), set(range(1, len(urls) + 1)), sid)
-            owners = {
-                ref.get("uploaded_url") or ref["cloud_asset_id"]: ref["owner_name"]
-                for ref in shots[sid]["ref_images"]
-            }
-            mismatches = [(i, named[i], owners[url]) for i, url in enumerate(urls, 1) if named[i] != owners[url]]
+            self.assertEqual(set(named), set(range(1, len(refs) + 1)), sid)
+            mismatches = [(i, named[i], ref["owner_name"]) for i, ref in enumerate(refs, 1)
+                          if named[i] != ref["owner_name"]]
             if mismatches:
                 differences[sid] = mismatches
         self.assertEqual({}, differences, "镜号 -> (图号, 正文所指, 提交图片)")
@@ -118,7 +100,8 @@ class TroubleMakerReplayTests(unittest.TestCase):
         # Exchange only the three mistaken numbers. All five material bindings stay in place.
         corrected_numbers = {"3": "4", "4": "5", "5": "3"}
         body = re.sub(r"\[参考图([345])\]", lambda m: f"[参考图{corrected_numbers[m[1]]}]", repair["prompt"])
-        patch_run_stage(self.rid, "qc_repair", {**repair, "prompt": body})
+        changed = patch_run_stage(self.rid, "qc_repair", {**repair, "prompt": body})
+        shots[sid] = next(row for row in changed["video_shots"] if row['shot_id'] == sid)
         self.check_generation_bindings([sid], shots)
 
     def test_title_change_preserves_director_instructions(self) -> None:
@@ -147,16 +130,10 @@ class TroubleMakerReplayTests(unittest.TestCase):
         save_run_state(state)
         parts = []
 
-        def respond(req, **kwargs):
-            url = req if isinstance(req, str) else req.full_url
-            if url == character_url:
-                return io.BytesIO(character.read_bytes())
-            raise AssertionError(url)
-
-        def shared(messages,model=None):
+        def shared(messages, **kwargs):
             parts.extend(messages[0]['content']);return '{"verdict":"pass"}'
 
-        with patch("core.video_read._shared_vision", side_effect=shared),patch("core.web_research.validate_public_http_url", side_effect=lambda u: u),patch("urllib.request.urlopen", side_effect=respond):
+        with patch("core.video_read._shared_vision", side_effect=shared),patch("urllib.request.urlopen", side_effect=AssertionError("remote reference")):
             report = read_video(
                 "shot_02",
                 self.rid,
@@ -173,14 +150,14 @@ class TroubleMakerReplayTests(unittest.TestCase):
                   for part in parts if part["type"] == "image_url"]
         if include_refs:
             self.assertIn(stage.read_bytes(), images, "缺少舞台图")
-            self.assertTrue(character.read_bytes() in images, "请求带了舞台图，缺少角色图")
+            self.assertEqual(character.read_bytes() in images, local_character)
         else:
             self.assertEqual(images, [])
 
     def test_video_read_local_character_and_stage(self) -> None:
         self.check_audit_images(local_character=True)
 
-    def test_video_read_cloud_character_and_local_stage(self) -> None:
+    def test_video_read_missing_character_uses_only_local_stage(self) -> None:
         self.check_audit_images(local_character=False)
 
     def test_video_read_references_explicitly_disabled(self) -> None:
@@ -221,40 +198,12 @@ class TroubleMakerReplayTests(unittest.TestCase):
     def test_restored_unaudited_take_has_no_audit(self) -> None:
         self.check_selected_take(1, audit_first=False)
 
-    def test_group_audit_keeps_all_five_images_including_large_cloud_png(self) -> None:
-        from core.video_read import _prepare_audit_images
-        from core.orchestrator import audit_ref_sources
-        from unittest.mock import Mock
-        import subprocess
-
-        shot = self.replay_shots(["shot_03"])["shot_03"]
-        sources = audit_ref_sources([shot])
-        self.assertEqual([label for label, _ in sources], ["钟离", "胡桃", "剧场舞台", "魈", "芙宁娜"])
-        png = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(BLUEPRINT / "previews/cover.jpg"),
-                                       "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"])
-        # Padding after IEND reproduces the historical upload size without storing a multi-MB fixture.
-        large = png + bytes(4 * 1024 * 1024)
-        jpeg = (BLUEPRINT / "previews/cover.jpg").read_bytes()
-        replies = Mock(side_effect=[io.BytesIO(jpeg) for _ in range(4)] + [io.BytesIO(large)])
-        errors = []
-        with patch("core.web_research.validate_public_http_url", side_effect=lambda u: u), \
-             patch("urllib.request.urlopen", replies):
-            files = _prepare_audit_images(sources, self.directory, errors)
-        self.assertEqual(errors, [])
-        self.assertEqual([label for label, _ in files], [label for label, _ in sources])
-        self.assertEqual(files[-1][1].suffix, ".jpg")
-        self.assertLess(files[-1][1].stat().st_size, len(large))
-
     def test_route_cannot_drop_a_referenced_stage(self) -> None:
-        from core.executor import _submission_prompt
-
         shot = self.replay_shots(["shot_03"])["shot_03"]
         with self.assertRaisesRegex(ValueError, "参考图3"):
             _submission_prompt(shot, [r for r in shot["ref_images"] if r.get("pack_id")])
 
     def test_legacy_prompt_corrected_without_patching_run(self) -> None:
-        from core.executor import _submission_prompt
-
         shots = self.replay_shots(["shot_03"])
         shot = shots["shot_03"]
         step = next(s for s in json.loads(PATCHES.read_text())["patches"]

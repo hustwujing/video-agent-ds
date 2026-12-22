@@ -1,6 +1,6 @@
 # 媒体直连协议适配器
 
-2026-12-22，基线 `d7a1ba7`。五条候选路线均未接生产。新增的[协议代码](../../shared/direct_media.py)与[单次 HTTPS 传输](../../shared/direct_media_http.py)没有入口、定时任务、数据库变更或新增配置项。导入模块不会发送请求。运行验证无需凭证、付费创建或 UpDream CLI。现网执行器不变。
+2026-12-22，协议回放基线 `d7a1ba7`。[协议代码](../../shared/direct_media.py)与[单次 HTTPS 传输](../../shared/direct_media_http.py)现由[统一媒体 Worker](direct-worker.md)调用。五条候选均未开放生产报价。导入模块不发送请求，离线验证无需生产凭据或付费创建。
 
 ## 调用约束
 
@@ -16,7 +16,7 @@
 
 - `prepare(MediaIntent(...))` 仅编译请求。按[能力表](media-capabilities.md)匹配同一成功样本，禁止混配、切模和静默降级。模式、提示词、分辨率、画幅必填。视频另需明确时长和静音，仅支持 480p、16:9、无参考文生视频。图片编辑限单张 1024×1024 PNG。1,316,572 字节的参考图限制和 1 至 4096 字符的提示词限制是本地保护，供应商最大值仍待测。文件头检查不能代替上游归属核验和完整解码。
 - 经准入、冻结、持久化提交意图和租约校验后，宿主才可执行一次 `await submit(intent, transport)`。原路线的每次查询通过 `await query(accepted, transport, prompt=original_prompt)` 单独调度。原提示词仅用于诊断脱敏，GET 不携带。取消、上传、自动重试及新建替代任务均未开放。
-- `HTTPS(route, root, secret, deadline, submission_trace=None)` 由宿主按原绑定注入白名单内的 HTTPS 版本根路径、凭证和单调时钟截止时刻。根路径无尾斜线，禁止用户提供。仅走 443，不跟随重定向、不使用环境代理。每次至多一个连接和一个截止计时器，图片与视频响应分别限 24,000,000 和 1,000,000 字节。独立校验全部解析地址，只允许公网，固定首次地址并使用原域名验证证书。DNS 等待受剩余时限和现有 socket 超时限制，每个媒体进程的解析名额按 PROVIDER_INFLIGHT_LIMIT 除以 MEDIA_WORKER_COUNT 向下取整，部署数或本地份额为零时禁止解析，无等待队列。超时后系统解析可能继续占用该名额，完成后释放，不能发送请求。上线前仍须核验服务端端点白名单和实际网关连通性。
+- `HTTPS(route, root, secret, deadline, submission_trace=None, gateway_ipv4=None)` 由宿主按原绑定注入。仅走 443，不跟随重定向、不使用环境代理。每次至多一个连接，图片与视频响应分别限 24,000,000 和 1,000,000 字节。仅在[受控网关](direct-runtime.md)绑定下允许指定内网地址，全部 DNS 结果必须精确匹配，TLS 仍校验原域名。其余端点和产物下载仅允许公网。[解析和连接](async-execution.md#直连并发预算)各自有界，系统解析超时后仍占用名额直到实际退出。
 
 ## 提交追踪号
 
@@ -59,4 +59,4 @@ python3 -I -B tests/check_direct_media_adapter_replay.py --evidence-root "$PRIVA
 
 [本地替身](../../tests/test_direct_media_adapters.py)检查 11 组请求、身份冲突、终态、超时、单次发送、原码与隐私边界。[回放脚本](../../tests/check_direct_media_adapter_replay.py)离线通过 15 份提交回执及 45 份查询回执，按已存证据补入 HTTP 状态。负例仅回放响应。PVT1 缺原始报文，仅验证本地替身。上述验证未发起真实调用。
 
-生产启用前逐路线补齐[接入清单](../../docs/checklists/provider-integration.md)。尚缺真实账户端点绑定、准入和账务事务、持久回执恢复、受限收集与交付、进程退出与迟到回执演练、真实工具路径和过程日志验收。按十万用户同时到达的目标验证分批准入、连接与内存峰值、队列和重试预算。本次未做该并发验证。仅同步这些文件无需重启现网执行器，未来接线时按部署清单保护在途任务。
+生产开放前逐路线补齐[接入清单](../../docs/checklists/provider-integration.md)。已有[运行资源](direct-runtime.md)、[单图](direct-reference.md)和[计划交付](direct-publication.md)各自的隔离证据。仍需按实际价格和部署核验账户绑定、授权、全过程日志、接管、迟到回执和成本。按十万用户同时到达的目标验证分批准入、连接与内存峰值、队列和重试预算。尚未完成该并发验证。

@@ -11,11 +11,11 @@ import tempfile
 import time
 from pathlib import Path
 
-from shared import db, media, provider, workflow, telemetry as obs
+from shared import db, media, telemetry as obs
 from shared.business import MEDIA, checked_id, options, run_cli
 from shared.lease import heartbeat
 from shared.runtime_config import validate, value as configured, allocation
-from shared.errors import Cancelled, Failure, OperationError, PROVIDER, from_exception, media_failure
+from shared.errors import Cancelled, Failure, OperationError, from_exception, media_failure
 from shared.objects import ObjectStore
 from result_payload import completion_result, publication_failure
 from shared.settings import BUSINESS, DATA
@@ -89,8 +89,7 @@ def stage_workspace(job, args, workspace, store, manifest, check=None):
                          if shot["shot_state"] != "skip")
         names = set(references([clips, state.get("post_assembly")], workspace, manifest))
     else:
-        from shared.workspace import generation_inputs
-        names = set(references(generation_inputs(state, job_id=job['id']) if job['kind']=='run_generation' else state, workspace, manifest))
+        names = set(references(state, workspace, manifest))
     hydrate_named(store, manifest, workspace, names,progress=progress)
 
 
@@ -113,6 +112,8 @@ def process(job, workspace, store, prior, check=None):
     args = db.decode(job["payload"])
     cid = job["conversation_id"]
     kind = job["kind"]
+    if kind == "run_generation":
+        raise ValueError("生成任务只允许使用异步直连执行器")
     if kind not in MEDIA | {"agent_edit"}:
         raise ValueError("该任务执行入口已移除；请交给沙箱 Agent 处理")
     if kind == "agent_edit":
@@ -138,20 +139,12 @@ def process(job, workspace, store, prior, check=None):
         store.get(ref, dest)
         inputs[row["id"]] = dest
     command = [kind.replace("_", "-")]
-    if job["run_id"] and kind in {"run_generation", "media_preprocess", "extract_qc",
+    if job["run_id"] and kind in {"media_preprocess", "extract_qc",
                                   "video_read", "extract_style_frame", "post_assemble"}:
         command += ["--run-id", job["run_id"]]
-    if kind in {"run_generation", "extract_qc", "media_preprocess"}:
+    if kind in {"extract_qc", "media_preprocess"}:
         command += ["--shots", ",".join(args.get("shot_ids", []))]
-    if kind == "run_generation":
-        from shared.generation_scope import stage_execution
-        stage_execution(job,workspace,prior)
-        command += ["--phase", args["phase"], "--confirmed", "--max-concurrency",
-                    str(configured("GENERATION_CONCURRENCY"))]
-        project = provider.recorded_project(job)
-        if project:
-            command += ["--project", project]
-    elif kind == "video_read":
+    if kind == "video_read":
         source = inputs.get(args.get("asset_id"))
         if args.get("path"):
             source = workspace / require_file(prior, args["path"])
@@ -173,7 +166,7 @@ def process(job, workspace, store, prior, check=None):
                                   "hook_title": "--hook-title"})
         if args.get("fallback_source"):
             command.append("--fallback-source")
-    media.phase(job, "recover_provider" if job.get("recovery_only") else "executing")
+    media.phase(job, "executing")
     media.progress(job, "processing_inputs")
     timeout = 3600
     if kind in {'image_search', 'reference_discover'}:
@@ -204,90 +197,13 @@ def execute_job(job):
     return execute_pinned_job(job)
 
 
-def generation_recovery_only(job, value, pending):
-    """Persist the stop decision across Worker leases, even if a pending item finished first."""
-    if (job.get('recovery_only') or job.get('cancel_requested') or pending.get('unknown')
-            or pending.get('submitting') or not isinstance(value, dict)):
-        return True
-    error = value.get('error')
-    if error and (not isinstance(error, dict) or error.get('code') not in
-                  ('PROVIDER_PENDING','COLLECTION_FAILED','PROVIDER_CAPACITY','GENERATION_NOT_SUBMITTED')):
-        return True
-    capacity = stopped = waiting = False
-    for key in ('design_results', 'video_results'):
-        rows = value.get(key, [])
-        if not isinstance(rows, list):
-            return True
-        for row in rows:
-            if not isinstance(row, dict):
-                return True
-            if row.get('status') == 'completed':
-                continue
-            if row.get('status') == 'download_failed':
-                # Recollect existing receipts only. A transfer failure cannot authorize a new route.
-                return True
-            error = row.get('error')
-            if not isinstance(error, dict):
-                return True
-            code = error.get('code')
-            if code == 'PROVIDER_CAPACITY':
-                capacity = True
-            elif code == 'GENERATION_NOT_SUBMITTED':
-                # Local capacity can also close this wave before an intent exists.
-                stopped = True
-            elif code in ('PROVIDER_PENDING', 'COLLECTION_FAILED') and (
-                    row.get('task_id') or isinstance(error.get('data'), dict) and error['data'].get('task_id')):
-                waiting = True
-            else:
-                return True
-    if capacity:
-        return False
-    return stopped or (not waiting and value.get('ok') is not True)
-
-
-def legacy_download_is_untracked(job, value):
-    """A workspace ID alone cannot be recovered by the SQL-only drain."""
-    for group, kind, key in (('design_results', 'image', 'design_id'), ('video_results', 'video', 'shot_id')):
-        items = value.get(group)
-        legacy = [(row.get(key), row.get('task_id')) for row in items
-                  if isinstance(row, dict) and row.get('legacy_task_download')] if isinstance(items, list) else []
-        if legacy:
-            known = {(row['item_id'], row['task_id']) for row in provider.attempts(job)
-                     if row['media_kind'] == kind and row['state'] == 'completed'}
-            return any(pair not in known for pair in legacy)
-    return False
-
-
-def legacy_generation_wait(job, value, round_started):
-    """Only a matching, still running pre-ledger task can request another lease."""
-    started = job.get('processing_started_at')
-    observed = job.get('observed_at')
-    if type(started) is not int or type(observed) is not int or not 0 < started <= observed:
-        return False
-    elapsed = (observed - started) / 1000 + time.monotonic() - round_started
-    if elapsed + configured('GENERATION_POLL_SECONDS') >= configured('GENERATION_LEGACY_POLL_TIMEOUT_SECONDS'):
-        return False
-    for key in ('design_results', 'video_results'):
-        for row in value.get(key, []):
-            if row.get('legacy_task_wait') is not True or row.get('status') != 'halted':
-                continue
-            error = row['error']
-            data = error.get('data')
-            task_id = row.get('task_id')
-            if (error.get('code') == 'PROVIDER_PENDING' and isinstance(data, dict)
-                    and task_id and task_id == data.get('task_id')):
-                return True
-    return False
-
-
 def execute_pinned_job(job):
-    round_started = time.monotonic()
+    if job["kind"] == "run_generation":
+        raise ValueError("生成任务不可分派到通用执行池")
     from shared.library_paths import pinned_task
     with heartbeat("media_jobs", job["id"], job["lease"]) as heartbeat_check, pinned_task('media',job['id'],job['conversation_id']), tempfile.TemporaryDirectory(dir=DATA / "tmp") as d:
         def check():
             heartbeat_check()
-            if job["kind"] == "run_generation":
-                return
             with db.tx() as cur:
                 row = media.owned(cur, job)
             if row["cancel_requested"]:
@@ -317,15 +233,6 @@ def execute_pinned_job(job):
                 return
             if job["cancel_requested"] and job["phase"] == "queued":
                 raise Cancelled()
-            if job["kind"] == "run_generation" and job["phase"] in {"executing", "await_provider", "recover_provider"}:
-                job["recovery_only"] = job["phase"] in {"executing", "recover_provider"} or bool(job["cancel_requested"])
-                if job["phase"] == "executing" and not provider.recorded_project(job):
-                    failure = PROVIDER["SUBMISSION_UNKNOWN"]
-                    obs.event("job.end", status=media.finish(job, result={"message": failure.message,
-                                                                        "error": failure.public()}, failed=True),
-                              error_code=failure.code,error_phase=failure.phase,retryable=failure.retryable,
-                              side_effect_state=failure.side_effect_state)
-                    return
             check()
             obs.capture("job", "input", db.decode(job["payload"]))
             value = process(job, workspace, store, prior, check)
@@ -343,16 +250,8 @@ def execute_pinned_job(job):
                                       "sandbox_collection", "缺少：" + "、".join(sorted(missing))[:320])
                     for item in value.get("artifacts", []):
                         Path(item["path"]).unlink(missing_ok=True)
-            generation_pending = provider.pending_attempts(job) if job["kind"] == "run_generation" else {}
-            if job["kind"] != "run_generation" or workflow.generation_publish_ready(
-                    generation_pending, failure.code if failure else None):
-                media.progress(job, "publishing")
-                progress = file_progress(job, "publishing", "正在整理保存结果文件")
-            else:
-                progress = None
-            if job['kind']=='run_generation':
-                from shared.generation_scope import clear_execution
-                clear_execution(workspace,job['run_id'])
+            media.progress(job, "publishing")
+            progress = file_progress(job, "publishing", "正在整理保存结果文件")
             snapshot_options = {}
             if job['kind'] in media.media_workspace.KINDS:
                 snapshot_options = {'max_changes':configured('MEDIA_WORKSPACE_WRITE_LIMIT'), 'check':check,
@@ -360,27 +259,6 @@ def execute_pinned_job(job):
                         (db.decode(job['payload']) or {}).get('_workspace'),job['id'],job['conversation_id'])}
             publication_step = '保存工作区'
             manifest = prior | store.snapshot(workspace, portable=True, previous=prior,progress=progress,**snapshot_options)
-            if job["kind"] == "run_generation":
-                pending = generation_pending
-                drain_only = generation_recovery_only(job, value, pending)
-                if failure and failure.code == "provider_capacity" and not drain_only:
-                    raise media.AwaitRemote("await_provider", configured("QUEUE_RETRY_SECONDS"), workspace=manifest)
-                collect_retry = bool(failure and failure.code == "artifact_collection_failed")
-                if collect_retry and legacy_download_is_untracked(job, value):
-                    failure = replace(failure, retryable=False,
-                        guidance="原任务没有匹配的生成记录，请保留排查编号核对产物，避免重复生成")
-                    collect_retry = False
-                retry_allowed = collect_retry and job["collection_retries"] < configured("MEDIA_COLLECTION_RETRIES")
-                legacy_wait = not drain_only and legacy_generation_wait(job, value, round_started)
-                if legacy_wait or pending.get("accepted") or retry_allowed:
-                    raise media.AwaitRemote("recover_provider" if drain_only else "await_provider",
-                                            configured("MEDIA_COLLECTION_RETRY_SECONDS" if retry_allowed else "GENERATION_POLL_SECONDS"),
-                                            workspace=manifest, collection_retry=retry_allowed)
-                if pending.get("unknown") or pending.get("submitting"):
-                    failure = PROVIDER["SUBMISSION_UNKNOWN"]
-                elif collect_retry:
-                    failure = replace(failure, retryable=False,
-                        guidance="自动回收次数已用完。请保留排查编号核对原任务，避免重复生成")
             publication_step = '归档交付文件'
             outputs = []
             deliveries = ObjectStore.attachments()
@@ -415,8 +293,6 @@ def execute_pinned_job(job):
             result = completion_result(value, job['kind'], workspace, failure)
             if job['kind'] == 'agent_edit' and failure and value.get('task_status'):
                 result.update(task_status=value['task_status'], missing_inputs=value.get('missing_inputs', []))
-            if job["kind"] == "run_generation":
-                result["provider_attempts"] = provider.attempts(job)
             obs.capture("job", "output", result)
             plan_metadata=None
             if job['kind'] not in media.media_workspace.KINDS and job['run_id'] and (workspace/'runs'/job['run_id']/'run_state.json').is_file():
@@ -498,21 +374,6 @@ def execute_pinned_job(job):
                           error_phase=failure.phase)
                 return
             primary = original
-            if job["kind"] == "run_generation":
-                pending = provider.pending_attempts(job)
-                if pending.get("accepted"):
-                    # A failed CLI or snapshot cannot prove which siblings were safe to start.
-                    media.pause(job, configured("GENERATION_POLL_SECONDS"), "recover_provider")
-                    obs.event("job.deferred", phase="recover_provider", error_code=failure.code,
-                              error_phase=failure.phase, error_type=type(error).__name__, **exception_details(error))
-                    return
-                if pending.get("unknown") or pending.get("submitting"):
-                    primary = PROVIDER["SUBMISSION_UNKNOWN"]
-                elif (failure.code == "provider_capacity" and failure.side_effect_state == "none"
-                      and not job.get("recovery_only") and not job.get("cancel_requested")):
-                    # An exception carries no per-item results. Only a clean capacity wait may resume.
-                    media.pause(job, configured("QUEUE_RETRY_SECONDS"), "await_provider")
-                    return
             secondary = replace(failure, retryable=False) if publication_step and primary else None
             failure = primary or failure
             if publication_step:
@@ -578,7 +439,7 @@ def main():
     slots = validate_direct_slots() if runtime is not None else direct_slots()
     from shared import direct_channel, direct_runtime
     offers = direct_channel.configure(runtime or direct_runtime.load_catalog())
-    if runtime is None and direct_channel.current() is not None:
+    if runtime is None and offers.access:
         raise ValueError('直连生成缺少执行配置')
     if runtime is not None:
         runtime = runtime.with_access(offers.access)

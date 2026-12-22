@@ -1,6 +1,6 @@
 # 直连单项事务与恢复
 
-基线 f62050a。[事务模块](../../shared/direct_execution.py)、[绑定表](../../shared/direct_execution_schema.sql)和[隔离用例](../../tests/check_direct_execution.py)只供接线验证。未在生产建表、启动任务或启用任何路线。遵守[接入规范](../../docs/standards/13-media-providers.md)、[审批和结算规范](../../docs/standards/14-credit-settlement.md)与[任务清单](../../docs/checklists/task-extension.md)。沿用 media_jobs 和现有调度投影，provider_attempts 是唯一远端状态，绑定表记录不可变身份、原始结果定位、实际交付凭证和供应商成本待核查标记。
+最初隔离验证基线 f62050a。[事务模块](../../shared/direct_execution.py)、[绑定表](../../shared/direct_execution_schema.sql)和[隔离用例](../../tests/check_direct_execution.py)现配合[六表迁移](credit-migration.md)和[统一媒体调度](direct-dispatch.md)使用。生产报价未开放。遵守[接入规范](../../docs/standards/13-media-providers.md)、[审批和结算规范](../../docs/standards/14-credit-settlement.md)与[任务清单](../../docs/checklists/task-extension.md)。沿用 media_jobs 和现有调度投影，provider_attempts 是唯一远端状态，绑定表记录不可变身份、原始结果定位、实际交付凭证和供应商成本待核查标记。
 
 ## 故障恢复矩阵
 
@@ -59,7 +59,7 @@
 | 访问形状 | 路径与最坏规模 |
 | --- | --- |
 | 业务锁及审批 | uk_conversation_id、uk_media_id、uk_approval_id 各 1 行。审批按存储上限校验。等待行锁后重新读取库时钟。 |
-| 请求、绑定和回执 | uk_provider_request 和 uk_direct_target 点查，旧协议判断按 job 前缀取首行。各插 1 行，更新走原主键。uk_direct_remote、uk_direct_attempt、uk_direct_credit_item 阻止身份复用。 |
+| 请求、绑定和回执 | uk_provider_request 和 uk_direct_target 点查，冲突检查按 job 前缀取首行。各插 1 行，更新走原主键。uk_direct_remote、uk_direct_attempt、uk_direct_credit_item 阻止身份复用。 |
 | 新发预算 | [准入互斥与四项有界索引检查](../../shared/provider_capacity.py)共 2 条 SQL。新发最多 16 条，恢复最多 11 条（含接管时按 pk_id 和原状态更新 1 行），回执最多 6 条，不含宿主回调。 |
 | 待核查与确认 | 原绑定插入增加 uk_direct_trace 唯一约束及 ix_direct_pending_cost 二级索引。按 account_scope、cost_pending 等值和 id 范围顺序取数，单页 1 条 SQL，最多返回 100 条并回表取固定字段。确认最多 7 条 SQL，含成本账本复核原请求、最新版本、凭据及插入，最后按绑定主键和原身份更新 1 行。 |
 | 交付与过期 | uk_credit_owner、uk_credit_order、uk_credit_target 点查。结算前验证绑定，账本再复核余额与决策，最多 21 条。独立过期复核 8 条加单项账本事务。 |
@@ -73,16 +73,16 @@ MySQL 8.0.46 随机临时库执行 tests/check_direct_execution.py、[订单隔�
 
 ## 直连未知占位到期
 
-原先直连请求的 reconcile_at 始终为空，旧对账入口只取非空到期记录。积分已解冻且宿主停止查询后，submitting、accepted 和 unknown 仍永久消耗全局及分媒体在途名额。修复复用[独立外部对账池](../../shared/external_reconciliation.py)的 run_once 和[既有本地释放协议](../EXTERNAL_RECONCILIATION.md)，不建表、不改索引、不依赖 Redis 唤醒或媒体租约。上线前确认每实例 CLUSTER_EXTERNAL_RECONCILE_SLOTS 除以 MEDIA_WORKER_COUNT 向下取整大于零。份额为零或进程停机期间不会执行，恢复后重新扫描。
+[独立外部对账池](../../shared/external_reconciliation.py)的 run_once 按原单扫描。直连请求的 reconcile_at 保持 NULL，积分已解冻且宿主停止查询也必须独立回收本地在途名额。不新增表或索引、不依赖 Redis 唤醒或媒体租约。上线前确认每实例 CLUSTER_EXTERNAL_RECONCILE_SLOTS 除以 MEDIA_WORKER_COUNT 向下取整大于零。份额为零或进程停机期间不会执行，恢复后重新扫描。
 
 - **期限**沿用原请求的 unconfirmed_until。首次提交按媒体类型写入。仅查询到原任务仍在排队或执行，且没有 issue 或 incident，才在原请求锁内把期限延长到至少当前库时间加原媒体类型策略间隔。一次主键更新，不缩短已写入期限。普通接管、超时、错误、候选任务号、取消申请、冻结到期或积分解冻均不触发续期或提前释放。
 - **发现**每进程同时至多一页。一次 UNION ALL 对 ix_provider_reconcile 的三组 state、reconcile_at IS NULL 和 pk_id 范围各顺序取 32 条，只返回主键和是否到期，不把无索引的期限或 JSON 标记放到页大小限制之前。最多 96 条内存合并，按主键推进前 32 条。满页时首批额外读主键末端一行固定本轮上界，防止新请求持续插入拖住下一轮。页尾、重启或丢游标从头开始。单实例每轮至多处理 32 条，默认全局在途上限 30 时一页可覆盖。实际释放滞后受调度周期、池占用、上轮扫描位置及锁竞争影响。
 - **提交**到期候选一次按主键排序锁读至多 32 行，跳过已锁行。复查在途状态、空旧查询时间和令牌、库时间、直连标记与按 job、target 计算的原请求键。包括已归档记录。仅锁原请求，一次主键批量条件更新至多 32 行，核对行数。每页独立短事务 1 至 4 条业务 SQL，无逐项回源。有效原回执先提交则本轮重验，释放先提交则迟到结果只补证据。连接中断或任一异常回滚未提交的页，提交结果未知时只重读，不推进内存游标。失败记录 provider.direct_expiry_failed，其他账本继续处理。
-- **审计**沿用 expired_unknown 和 review_at 队列，review_reason 为 direct_unconfirmed_deadline。保留原状态、期限、任务号、原请求与计费身份。只解除本地在途和对应删除阻断，分钟速率仍计原请求，远端可能继续执行。旧 CLI 领取、命令构造及写回均隔离直连标记。误排到旧入口的直连记录按原行锁清空旧查询时间和令牌，交给下一轮本地检查。禁止重提、换路由、自动取消或据此推断失败、退款和供应商账单。
+- **审计**沿用 expired_unknown 和 review_at 队列，review_reason 为 direct_unconfirmed_deadline。保留原状态、期限、任务号、原请求与计费身份。只解除本地在途和对应删除阻断，分钟速率仍计原请求，远端可能继续执行。不再使用外部命令查单。身份、状态或查询标记冲突需核对原记录。禁止重提、换路由、自动取消或据此推断失败、退款和供应商账单。
 - **迟到**按原提交或当前合法租约核对原任务，原请求状态固定为 expired_unknown。确认的远端状态写入 receipt.late_reconciliation，原任务号、原绑定、结果引用和诊断照原规则保留。终态冲突回滚，后到的 pending 不能覆盖成功。允许独立确认原账单。释放时如仍在冻结，用户单项展示结果未确认，冻结到期后由[积分到期解冻器](credit-expiry.md)或原结算入口处理，禁止迟到发布和二次扣款。
 
-[隔离验收](../../tests/check_direct_occupancy.py)使用真实 MySQL 临时库。三连接并发释放三种在途记录、跳锁再查、事务回滚、提交成功后丢回执、清理故障与旧账本隔离、归档、原名额重新准入、迟到受理和成功、账单及独立积分边界均有断言。10,000 条终态历史、65 条未来请求、1 条旧协议未决与 1 条到期直连请求的三页扫描，EXPLAIN ANALYZE 每个状态分支实际最多 32 行，命中原复合索引，无表扫描和额外排序。未调用真实供应商，未验证十万用户并发或线上故障。回退前停写并核对异常队列、已解冻明细和未到账成本，不可让不识别直连 expired_unknown 的版本接手已有回执。
+历史批次的[隔离验收](../../tests/check_direct_occupancy.py)使用真实 MySQL 临时库。三连接并发释放三种在途记录、跳锁再查、事务回滚、提交成功后丢回执、清理故障与旧账本隔离、归档、原名额重新准入、迟到受理和成功、账单及独立积分边界均有断言。10,000 条终态历史、65 条未来请求、1 条旧协议未决与 1 条到期直连请求的三页扫描，EXPLAIN ANALYZE 每个状态分支实际最多 32 行，命中原复合索引，无表扫描和额外排序。未调用真实供应商，未验证十万用户并发或线上故障。回退前停写并核对异常队列、已解冻明细和未到账成本，不可让不识别直连 expired_unknown 的版本接手已有回执。
 
 ## 上线边界
 
-候选 DDL 只新增绑定表，禁止在线直接执行。正式接入前按[数据库清单](../../docs/checklists/database-change.md)和[发布清单](../../docs/checklists/deployment.md)停写、备份、维护屏障内在副本演练、核对完整结构和未决请求并验证回退。旧对账器按 reconcile_at 到期领取，直连保持 NULL。必须另接直连账单核查、跨实例租约和重试预算。API、导演确认、统一媒体 Worker、取消和历史恢复须共同验收。尚未完成上述接线和逐路线真机门禁，不能启用收费。
+按[六表迁移](credit-migration.md)核查完整结构和索引。涉及迁移时须遵守[数据库清单](../../docs/checklists/database-change.md)和[发布清单](../../docs/checklists/deployment.md)，停写、备份、演练回退并验证未决请求。旧生成命令及其查单入口已移除。直连按原任务号查询，按[账单核查](direct-bills.md)独立核对成本。未完成定价和逐路线真机验收前禁止收费。

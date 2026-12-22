@@ -62,12 +62,20 @@ def result(kind, value):
         public['code'] = public['error']['code']
         if public.get('message') not in ('任务已取消', '已停止续拍，已提交的上游任务已核对，已获得的产物已保留'):
             public['message'] = public['error']['message']
+    if value.get('plan_update') in ('attached', 'unavailable'):
+        public['plan_update'] = value['plan_update']
     for rows, identity in (('design_results', 'design_id'), ('video_results', 'shot_id')):
         if isinstance(value.get(rows), list):
-            public[rows] = [
-                {k: item[k] for k in (identity, 'status', 'local_path') if isinstance(item.get(k), str)}
-                for item in value[rows][:100] if isinstance(item, dict)
-            ]
+            public[rows] = []
+            for item in value[rows][:100]:
+                if not isinstance(item, dict):
+                    continue
+                row = {k: item[k] for k in (identity, 'status', 'local_path') if isinstance(item.get(k), str)}
+                aid = item.get('asset_id')
+                if ('plan_update' in public and row.get('status') == 'completed'
+                        and isinstance(aid, str) and re.fullmatch('[a-f0-9]{32}', aid)):
+                    row['asset_id'] = aid
+                public[rows].append(row)
     return public
 
 

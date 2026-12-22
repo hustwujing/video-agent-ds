@@ -42,7 +42,7 @@ def run_category(category, stopping, execute, direct_loop=None):
                         if not job:
                             break
                         phase = 'dispatch'
-                        if media.is_direct(job):
+                        if job['kind'] == 'run_generation':
                             if direct_loop is None:
                                 raise RuntimeError('Direct media scheduler unavailable')
                             active.add(direct_loop.submit(job))

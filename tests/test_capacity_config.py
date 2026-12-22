@@ -56,12 +56,10 @@ class CapacityConfigTests(unittest.TestCase):
                     'from e2b.api import limits; print(limits.keepalive_expiry)'],env=env,timeout=15)
                 self.assertEqual(int(raw),limit)
 
-    def test_legacy_generation_deadline_bounds(self):
-        for limit in ('0','3601','5'):
-            with patch.dict('os.environ', XIAOBAI_GENERATION_LEGACY_POLL_TIMEOUT_SECONDS=limit,
-                            XIAOBAI_GENERATION_POLL_SECONDS='5'):
-                with self.assertRaises(ValueError):
-                    validate()
+    def test_removed_generation_cli_budgets(self):
+        from shared.runtime_config import OPTIONS
+        for name in ('GENERATION_LEGACY_POLL_TIMEOUT_SECONDS', 'PROVIDER_ASSET_RECOVERY_PAGES'):
+            self.assertNotIn(name, OPTIONS)
 
     def test_director_context_refresh_fits_model_deadline(self):
         with patch.dict('os.environ', {'XIAOBAI_DSH_WORKING_MEMORY_REFRESH_SECONDS':'15',

@@ -1,6 +1,5 @@
 import json
 import logging
-import math
 import os
 import re
 import subprocess
@@ -17,7 +16,7 @@ from .library_paths import pinned,current
 IDENTIFIER = r"^[\w.-]{1,100}$"
 MEDIA = {"run_generation", "post_assemble", "extract_qc", "media_preprocess", "video_read",
          "reference_discover","reference_analyze","extract_style_frame","image_search"}
-REMOTE_MEDIA = {"run_generation","video_read","reference_discover","reference_analyze","image_search"}
+REMOTE_MEDIA = {"video_read","reference_discover","reference_analyze","image_search"}
 
 
 def run_cli(arguments, root, **options):
@@ -126,34 +125,6 @@ def _forward_child_line(raw,operation,job=None,*,progress=None):
                   reason=error.reason, outcome='unavailable', error_code='reference_source_unavailable',
                   error_phase='reference_metadata', side_effect_state='none', retry_limit=0,
                   response_diagnostic=error.diagnostic, **error.data)
-    elif entry.get('event') in {'updream.generate.invoked', 'updream.generate.evidence_unavailable'}:
-        if not job or entry.get('job_id') != job.get('id') or operation != 'run-generation':
-            return
-        state = entry.get('invocation_state')
-        if state not in {'returned', 'timeout'}:
-            return
-        if entry['event'] == 'updream.generate.evidence_unavailable':
-            reason = entry.get('reason')
-            if reason in {'original_parameters_unavailable', 'original_request_identity_unavailable',
-                          'original_parameters_changed_during_invocation',
-                          'original_parameters_unavailable_after_invocation'}:
-                obs.event(entry['event'], level=logging.WARNING, job_id=job['id'],
-                          reason=reason, invocation_state=state)
-            return
-        hashes = ('request_key', 'params_sha256', 'ref_images_order_sha256')
-        if any(not isinstance(entry.get(key), str) or not re.fullmatch(r'[0-9a-f]{64}', entry[key]) for key in hashes):
-            return
-        refs, duration, kind = entry.get('ref_images_sha256'), entry.get('duration'), entry.get('generate_type')
-        if (not isinstance(refs, list) or len(refs) > 32
-                or any(not isinstance(ref, str) or not re.fullmatch(r'[0-9a-f]{64}', ref) for ref in refs)
-                or type(entry.get('ref_images_count')) is not int or entry['ref_images_count'] != len(refs)
-                or type(entry.get('params_bytes')) is not int or not 0 < entry['params_bytes'] <= 1024**2
-                or type(duration) not in (int, float) or not math.isfinite(duration) or not 0 < duration <= 86400
-                or not isinstance(kind, str) or not re.fullmatch(r'[a-z0-9_]{1,32}', kind)):
-            return
-        fields = {key: entry[key] for key in (*hashes, 'params_bytes', 'ref_images_sha256',
-                                             'ref_images_count', 'duration', 'generate_type')}
-        obs.event(entry['event'], job_id=job['id'], invocation_state=state, **fields)
     elif isinstance(entry.get('event'),str) and re.fullmatch(r'video_review\.[a-z_]{1,64}',entry['event']):
         # Original review receipts and failures must survive the CLI boundary.
         # Accept only diagnostic scalars; never forward model response bodies.
@@ -201,14 +172,16 @@ def _forward_child_line(raw,operation,job=None,*,progress=None):
 
 
 def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None):
+    if (arguments[0] in {'run-generation', 'auth-status', 'project-init', 'project-rename', 'plan-authorize'}
+            or job and job['kind'] == 'run_generation'):
+        raise ValueError('生成仅允许使用平台直连审批和执行器')
     env = {key: value for key, value in os.environ.items()
            if key in {"PATH", "TZ", "LANG", "LC_ALL", "SSL_CERT_FILE", "SSL_CERT_DIR"}
-           or editing and (key.startswith("VIDEO_AGENT_EDIT_SANDBOX_") or key.startswith("UPDREAM_"))}
+           or editing and key.startswith("VIDEO_AGENT_EDIT_SANDBOX_")}
     env.update({
         "VIDEO_AGENT_OWNER_ID": root.name,
         "VIDEO_AGENT_WORKSPACES_DIR": str(root.parent),
         "VIDEO_AGENT_EDIT_BACKEND": "aliyun",
-        "UPDREAM_NO_TELEMETRY": "1",
         "TMPDIR": str(root),
         "PYTHONPATH": os.pathsep.join(map(str, (BUSINESS, ROOT, ROOT / "edit-worker"))),
         "HOME": str(root),
@@ -243,23 +216,6 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
     if job and job["kind"] in REMOTE_MEDIA:
         env["XIAOBAI_SERVICE"] = "edit-cli"
         env.update({key: value for key, value in os.environ.items() if key.startswith("XIAOBAI_DB_")})
-        if job['kind']=='run_generation':
-            if job.get('collection_retries', 0) >= configured('MEDIA_COLLECTION_RETRIES'):
-                env['XIAOBAI_MEDIA_COLLECTION_EXHAUSTED'] = '1'
-            for role in ('IMAGE', 'VIDEO'):
-                for suffix in ('MODEL', 'ALLOWED_MODELS'):
-                    key = 'XIAOBAI_' + role + '_' + suffix
-                    if key in os.environ:env[key] = os.environ[key]
-            env['XIAOBAI_AGENT_ALLOWED_MODEL_LIMIT'] = str(configured('AGENT_ALLOWED_MODEL_LIMIT'))
-            if os.getenv('XIAOBAI_PROVIDER_ACCOUNT_ID'):
-                env['XIAOBAI_PROVIDER_ACCOUNT_ID']=os.environ['XIAOBAI_PROVIDER_ACCOUNT_ID']
-            for name in ('GENERATION_CONCURRENCY','EXTERNAL_RECONCILE_REQUEST_SECONDS',
-                         'PROVIDER_INFLIGHT_LIMIT','PROVIDER_REQUESTS_PER_MINUTE','PROVIDER_ASSET_RECOVERY_PAGES',
-                         'PROVIDER_IMAGE_UNKNOWN_RELEASE_SECONDS','PROVIDER_VIDEO_UNKNOWN_RELEASE_SECONDS',
-                         'PROVIDER_AUDIO_UNKNOWN_RELEASE_SECONDS','PROVIDER_MUSIC_UNKNOWN_RELEASE_SECONDS','PROVIDER_TEXT_UNKNOWN_RELEASE_SECONDS',
-                         'PROVIDER_IMAGE_INFLIGHT_LIMIT','PROVIDER_VIDEO_INFLIGHT_LIMIT',
-                         'PROVIDER_IMAGE_REQUESTS_PER_MINUTE','PROVIDER_VIDEO_REQUESTS_PER_MINUTE'):
-                env['XIAOBAI_'+name]=str(configured(name))
         env["XIAOBAI_MEDIA_JOB_ID"] = job["id"]
         env["XIAOBAI_MEDIA_JOB_LEASE"] = job["lease"]
         if job['kind'] in {'reference_discover', 'reference_analyze', 'image_search'}:
@@ -275,8 +231,6 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
                     if len(credential)>8192 or '\n' in credential:raise ValueError('Invalid private vision credential file')
                     env['BILIBILI_LLM_GATEWAY_API_KEY']=credential
         if obs.context.get().get('root_turn_id'):env['XIAOBAI_ROOT_TURN_ID']=obs.context.get()['root_turn_id']
-        if job.get("recovery_only"):
-            env["XIAOBAI_MEDIA_RECOVERY_ONLY"] = "1"
         if obs.trace_id():
             env["XIAOBAI_TRACE_ID"] = obs.trace_id()
         if obs.debug_enabled():
@@ -298,10 +252,8 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
         try:_forward_child_line(line,operation,job,progress=progress)
         except Exception:forward_errors+=1  # Diagnostics cannot interrupt work.
     try:
-        from .generation_channel import archive_channel
-        with archive_channel(job, env, check) as options:
-            completed = process.run(launch, cwd=BUSINESS, env=env, timeout=timeout, check=check,
-                                    on_stderr=forward, output_limit=configured("CLI_MAX_OUTPUT_BYTES"), **options)
+        completed = process.run(launch, cwd=BUSINESS, env=env, timeout=timeout, check=check,
+                                on_stderr=forward, output_limit=configured("CLI_MAX_OUTPUT_BYTES"))
     except process.OutputLimitExceeded as error:
         raise OperationError(Failure('cli_output_too_large',f'{label}返回内容超过读取上限','result_validation',
                                      '使用原任务编号核对结果，避免重复提交生成',False,'unknown')) from error

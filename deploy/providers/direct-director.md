@@ -2,7 +2,7 @@
 
 ## 编码前设计及恢复矩阵
 
-依据[任务扩展](../../docs/checklists/task-extension.md)、[接入](../../docs/checklists/provider-integration.md)、[计价](../../docs/checklists/credit-integration.md)和[故障断言](../../docs/checklists/credit-fault-recovery.md)。上层继续调用原工具，API、导演、媒体服务在启动时核对同一目录及定价版本，供应商连接凭证只在 Media Worker 使用。历史探测目录全为 unpriced 时仍处于切换前阶段。发布正式定价路线后启用直连目录，缺价、下架、禁用和权限不足一律拒绝，不回退到旧生成。服务必须同时切换，禁止删除仍有原单的版本。
+依据[任务扩展](../../docs/checklists/task-extension.md)、[接入](../../docs/checklists/provider-integration.md)、[计价](../../docs/checklists/credit-integration.md)和[故障断言](../../docs/checklists/credit-fault-recovery.md)。上层继续调用原工具，API、导演、媒体服务在启动时核对同一目录及定价版本，供应商连接凭证只在 Media Worker 使用。[直连是唯一入口](direct-cutover.md)。当前探测目录全部 unpriced，可售集为空。缺价、下架、禁用和权限不足一律拒绝，不回退到旧生成。服务必须同时切换，禁止删除仍有原单的版本。
 
 | 阶段 | 权威记录与失败恢复 |
 | --- | --- |
@@ -18,4 +18,4 @@
 1. 按[定价清单](direct-offers.md)核验各进程授权版本与权限。当前按模型映射唯一可售供应商，禁止多条同模型可售路线。撤售保留有价原路线并关闭准入，严禁清空目录恢复旧生成。
 2. 确认开始时，设置已切换才由宿主运行原计划更新流程。只读预览、消费和回放不得改写方案。按[可编译范围](direct-story.md)检查原件。执行前再次核验规格、费率、授权和时限。回收仍使用原始绑定。
 3. 隔离运行 tests/check_direct_director.py、tests/check_credit_views.py、tests/check_direct_dispatch.py 和 tests/check_media_scope_client.cjs。检查原单幂等、租约、状态、资产、消费及脱敏。真实供应商须另查工具过程日志与产物。单次探测和有界测试均不能作为并发容量验收。
-4. 按[交付写回](direct-publication.md)核对方案中的 Take 和设计图审看。仍缺原片及音频生成协议和实际外部账单适配。先验收这些依赖再整体下线旧路径。
+4. 按[交付写回](direct-publication.md)核对方案中的 Take 和设计图审看。原片及音频生成协议未获验证，禁止报价。供应商实际收费按[独立账单](direct-bills.md)核实。

@@ -7,7 +7,7 @@ MAX_PACKS = 64
 MAX_VARIANTS = 64
 TOKEN = re.compile(r'char:([A-Za-z0-9_.-]{1,100})(?:#([A-Za-z0-9_.-]{1,64}))?')
 NON_BINDING_STAGES = frozenset({'remove_ref_image','remove_design_image','remove_shots',
-    'reorder_shots','select_take','confirm_script','phase','updream_project','editing_preset',
+    'reorder_shots','select_take','confirm_script','phase','editing_preset',
     'subtitles','image_settings','budget'})
 FIELDS = ('pack_id,state,item_id,item_version,CASE WHEN OCTET_LENGTH(confirmed_variants)<=16384 '
           'THEN confirmed_variants END AS confirmed_variants')

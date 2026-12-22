@@ -3104,8 +3104,6 @@ def list_runs() -> list[dict[str, Any]]:
                         "phase": st.get("phase", "PLAN"),
                         "resolution": st.get("resolution", DEFAULT_VIDEO_RESOLUTION),
                         "editing_preset_id": st.get("editing_preset_id"),
-                        "updream_project_id": st.get("updream_project_id"),
-                        "updream_project_url": st.get("updream_project_url"),
                         "conversation_id": st.get("conversation_id"),
                         "summary": st.get("summary", {}),
                         "budget": st.get("budget", {}),
@@ -3476,9 +3474,6 @@ def init_run_plan(
     enable_audio: bool | None = None,
     segments: list[dict[str, Any]] | None = None,
     world_anchor_segment: int | None = None,
-    updream_project_id: str = "",
-    updream_project_url: str = "",
-    updream_project_name: str = "",
     conversation_id: str = "",
     research_ref_id: str = "",
     script_shots: list[dict[str, Any]] | None = None,
@@ -3548,9 +3543,6 @@ def init_run_plan(
     shared = load_shared_assets()
     rid = run_id or f"run_{time.strftime('%Y%m%d_%H%M%S')}_{uuid.uuid4().hex[:6]}"
     norm_ar_override = ASPECT_RATIO_MAP.get(aspect_ratio.strip(), aspect_ratio.strip()) if aspect_ratio else ""
-    eff_project_id = str(updream_project_id or "").strip() or os.environ.get("VIDEO_AGENT_UPDREAM_PROJECT_ID", "").strip()
-    eff_project_url = str(updream_project_url or "").strip() or os.environ.get("VIDEO_AGENT_UPDREAM_PROJECT_URL", "").strip()
-    eff_project_name = str(updream_project_name or "").strip()
     eff_conv_id = str(conversation_id or "").strip() or os.environ.get("VIDEO_AGENT_CONVERSATION_ID", "").strip()
 
     if segments and isinstance(segments, list) and len(segments) >= 1:
@@ -3575,12 +3567,6 @@ def init_run_plan(
             _persist=False,
         )
         _sync_script(st_blend, script_doc or {})
-        if eff_project_id:
-            st_blend["updream_project_id"] = eff_project_id
-        if eff_project_url:
-            st_blend["updream_project_url"] = eff_project_url
-        if eff_project_name:
-            st_blend["updream_project_name"] = eff_project_name
         if eff_conv_id:
             st_blend["conversation_id"] = eff_conv_id
         if _persist:
@@ -3613,12 +3599,6 @@ def init_run_plan(
             staging_bible=staging_bible,
             _persist=False,
         )
-        if eff_project_id:
-            st_free["updream_project_id"] = eff_project_id
-        if eff_project_url:
-            st_free["updream_project_url"] = eff_project_url
-        if eff_project_name:
-            st_free["updream_project_name"] = eff_project_name
         if eff_conv_id:
             st_free["conversation_id"] = eff_conv_id
         _sync_script(st_free, script_doc or {})
@@ -4685,9 +4665,6 @@ def init_run_plan(
         "run_id": rid,
         "generation_settings": deepcopy(generation_settings),
         "conversation_id": eff_conv_id or None,
-        "updream_project_id": eff_project_id or None,
-        "updream_project_url": eff_project_url or None,
-        "updream_project_name": eff_project_name or None,
         "created_at": _now_iso(),
         "updated_at": _now_iso(),
         "phase": "PLAN",
@@ -6060,7 +6037,7 @@ def _init_free_create_plan(
 
 
 def _resolve_source_ref_specs(state: dict[str, Any], specs: list[Any]) -> list[dict[str, Any]]:
-    """Resolve composable ref specs ('research_img:<id>', 'https://...', 'frame:<id>', 'char:<pack_id>[#var]', 'upload:<id>', 'design:<id>', or path/dict)."""
+    """Resolve composable ref specs ('research_img:<id>', 'frame:<id>', 'char:<pack_id>[#var]', 'upload:<id>', 'design:<id>', or path/dict)."""
     resolved: list[dict[str, Any]] = []
     frames_by_id = {f["frame_id"]: f for f in state.get("style_frames", []) if isinstance(f, dict) and f.get("frame_id")}
     designs_by_id = {d["design_id"]: d for d in state.get("design_image_stage", []) if isinstance(d, dict) and d.get("design_id")}
@@ -6070,6 +6047,8 @@ def _resolve_source_ref_specs(state: dict[str, Any], specs: list[Any]) -> list[d
     for raw in specs or []:
         raw_title = ""
         if isinstance(raw, dict):
+            if any(raw.get(k) for k in ('url', 'image_url', 'uploaded_url', 'cloud_asset_id', 'result_url')):
+                raise ValueError("请先上传参考图原件或选择已授权素材，不接受外部链接")
             if _is_concrete_ref(raw):
                 lp_raw = str(raw.get("local_path") or "").strip()
                 if lp_raw and not _is_allowed_local_ref_path(Path(lp_raw)):
@@ -6082,8 +6061,6 @@ def _resolve_source_ref_specs(state: dict[str, Any], specs: list[Any]) -> list[d
                 or raw.get("research_img")
                 or raw.get("ref")
                 or raw.get("id")
-                or raw.get("url")
-                or raw.get("image_url")
                 or raw.get("local_path")
                 or ""
             ).strip()
@@ -6117,24 +6094,7 @@ def _resolve_source_ref_specs(state: dict[str, Any], specs: list[Any]) -> list[d
             continue
 
         if raw_str.startswith(("https://", "http://")):
-            from .web_research import download_public_reference_image
-
-            rec = download_public_reference_image(raw_str, title=raw_title or "外部参考图")
-            resolved.append(
-                {
-                    "kind": "research_image",
-                    "source_kind": rec.get("source_kind"),
-                    **{key: rec[key] for key in ("task_type","style_hint","visual_domain","width","height") if key in rec},
-                    "research_image_id": rec["image_id"],
-                    "ref_token": rec["ref_token"],
-                    "role_tag": "外部参考图",
-                    "owner_name": raw_title or rec.get("character_name") or "外部参考图",
-                    "label": raw_title or rec.get("character_name"),
-                    "local_path": rec["local_path"],
-                    "desc": raw_title or rec.get("title") or f"外部参考图({rec['image_id']})",
-                }
-            )
-            continue
+            raise ValueError("请先上传参考图原件或选择已授权素材，不接受外部链接")
 
         if raw_str.startswith("scratch_frame:"):
             fid = raw_str.removeprefix("scratch_frame:").strip()
@@ -6187,6 +6147,8 @@ def _resolve_source_ref_specs(state: dict[str, Any], specs: list[Any]) -> list[d
         if raw_str.startswith("upload:"):
             uid = raw_str.removeprefix("upload:").strip()
             u = get_upload(uid)
+            if u.get("kind") != "image":
+                raise ValueError("请为参考图选择图片附件")
             resolved.append(
                 {
                     "kind": "user_upload_image",
@@ -6219,8 +6181,6 @@ def _resolve_source_ref_specs(state: dict[str, Any], specs: list[Any]) -> list[d
                 entry["layer_role"] = d["layer_role"]
             if d.get("local_path") and Path(str(d["local_path"])).exists():
                 entry["local_path"] = d["local_path"]
-            if d.get("result_url"):
-                entry["uploaded_url"] = d["result_url"]
             resolved.append(entry)
             continue
 
@@ -6272,21 +6232,7 @@ def _resolve_source_ref_specs(state: dict[str, Any], specs: list[Any]) -> list[d
                     )
                     continue
                 if bc.get("selected_view_url"):
-                    resolved.append(
-                        {
-                            "pack_id": cspec,
-                            "owner_name": bc.get("canonical_name", cspec),
-                            "view_id": bc.get("selected_view_id") or "locked",
-                            "role_tag": bc.get("selected_view_role_tag") or "三视图",
-                            "path": bc.get("selected_view_path") or "",
-                            "local_path": None,
-                            "cloud_asset_id": bc["selected_view_url"],
-                            "uploaded_url": bc["selected_view_url"],
-                            "desc": bc.get("selected_view_desc") or "",
-                            "is_primary": True,
-                        }
-                    )
-                    continue
+                    raise ValueError("缺少已选角色原图，请重新选择素材")
             target_vdom = (state.get("world_anchor") or {}).get("base_visual_style")
             chars_found = _resolve_slot_character_flexible(cspec, target_visual_domain=target_vdom)
             added_any = False
@@ -6357,8 +6303,6 @@ def _resolve_source_ref_specs(state: dict[str, Any], specs: list[Any]) -> list[d
             }
             if d.get("local_path") and Path(str(d["local_path"])).exists():
                 entry["local_path"] = d["local_path"]
-            if d.get("result_url"):
-                entry["uploaded_url"] = d["result_url"]
             resolved.append(entry)
             continue
         p_cand = Path(raw_str)
@@ -6394,17 +6338,19 @@ def _set_design_edit_refs(state, design, specs):
                 or type(selected) is not int or not 0 <= selected < len(takes)):
             raise ValueError('请先选定已完成的参考图原版本再进行返修')
         take = takes[selected]
-        identity = {key:take.get(key) for key in ('take_id','version','task_id','media_job_id')}
+        from shared.objects import digest
+        from shared.workspace import _take_name
+        root = run_dir_of(state['run_id']).parent.parent
         path = take.get('local_path')
-        url = take.get('result_url')
-        if (type(identity['version']) is not int or identity['version'] < 1
-                or any(not isinstance(identity[k], str) or not identity[k] for k in ('take_id','task_id','media_job_id'))
-                or not path or path != design.get('local_path') or Path(path).resolve().parent !=
-                (run_dir_of(state['run_id'])/'generated').resolve()
-                or not isinstance(url, str) or not url.startswith('https://') or url != design.get('result_url')):
-            raise ValueError('参考图原版本的任务、文件或生成结果不一致，请先核对原版本')
+        if (not isinstance(path, str) or path != design.get('local_path') or not Path(path).is_file()
+                or Path(path).is_symlink() or Path(path).resolve().parent !=
+                (run_dir_of(state['run_id'])/'generated').resolve()):
+            raise ValueError('参考图原版本缺少一致的平台原件，请核对所选版本')
+        name = Path(path).relative_to(root).as_posix()
+        _take_name(root, {name:digest(Path(path))}, state['run_id'], did, take, video=False)
+        identity = {key:take[key] for key in ('take_id','version','task_id','media_job_id','asset_id','sha256','size')}
         specs[index] = {'source_take':identity}
-        refs[index] = {'source_take':identity, 'local_path':path, 'cloud_asset_id':url, 'uploaded_url':url,
+        refs[index] = {'source_take':identity, 'local_path':path,
                        'owner_name':design.get('title') or did, 'role_tag':design.get('role_tag') or '参考图'}
     design['ref_images'] = refs
     design['source_ref_specs'] = specs
@@ -6425,8 +6371,6 @@ def _design_reference(design):
         entry["replaces_pack_ids"] = list(design["replaces_pack_ids"])
     if design.get("layer_role"):
         entry["layer_role"] = design["layer_role"]
-    if design.get("result_url"):
-        entry["uploaded_url"] = design["result_url"]
     if design.get("local_path"):
         entry["local_path"] = design["local_path"]
     return entry
@@ -6543,13 +6487,11 @@ def _bind_design_to_shot(shot: dict[str, Any], design: dict[str, Any], state: di
             existing.pop("replaces_pack_ids", None)
         if design.get("layer_role"):
             existing["layer_role"] = design["layer_role"]
-        if design.get("status") == "completed":
-            if design.get("result_url"):
-                existing["uploaded_url"] = design["result_url"]
-            if design.get("local_path"):
-                existing["local_path"] = design["local_path"]
+        existing.pop("uploaded_url", None)
+        existing.pop("cloud_asset_id", None)
+        if design.get("status") == "completed" and design.get("local_path"):
+            existing["local_path"] = design["local_path"]
         else:
-            existing.pop("uploaded_url", None)
             existing.pop("local_path", None)
     deps = _collect_shot_design_deps(shot)
     if did not in deps:
@@ -6924,8 +6866,6 @@ def replace_storyboard_revision(run_id: str, envelope: dict[str, Any]) -> dict[s
 # Pure lifecycle/metadata stages that do NOT alter the creative plan or invalidate generation_auth
 _META_NON_VERSIONED_STAGES = {
     "phase",
-    "updream_project",
-    "design_outputs",
 }
 
 # Stages that change paid image generation scope/cost
@@ -7372,16 +7312,6 @@ def _apply_patch_stage_in_memory(
         if new_phase not in VALID_PHASES:
             raise ValueError(f"Invalid phase: {new_phase}")
         state["phase"] = new_phase
-
-    elif stage == "updream_project":
-        if payload.get("updream_project_id") is not None:
-            state["updream_project_id"] = str(payload["updream_project_id"]).strip() or None
-        if payload.get("updream_project_url") is not None:
-            state["updream_project_url"] = str(payload["updream_project_url"]).strip() or None
-        if payload.get("updream_project_name") is not None:
-            state["updream_project_name"] = str(payload["updream_project_name"]).strip() or None
-        if payload.get("conversation_id") is not None:
-            state["conversation_id"] = str(payload["conversation_id"]).strip() or None
 
     elif stage == "budget":
         policy = load_adapter_policy(state.get('generation_settings'))
@@ -8453,38 +8383,6 @@ def _apply_patch_stage_in_memory(
             required=[shot for shot in state.get('video_shots',[]) if shot.get('shot_state')=='generate']
             state["script_stage"]["status"] = "completed" if all(_shot_has_compiled_script(shot) for shot in required) else "in_progress"
 
-    elif stage == "design_outputs":
-        # Bind generated design/ref image URLs/local_paths into video_shots[].ref_images matching stage_ref
-        outputs = payload.get("outputs") or payload
-        design_map = {d["design_id"]: d for d in state.get("design_image_stage", [])}
-        touched_shots: set[str] = set()
-        for did, info in outputs.items():
-            if did in design_map:
-                design_map[did]["status"] = "completed"
-                design_map[did]["result_url"] = info.get("result_url")
-                design_map[did]["local_path"] = info.get("local_path")
-                design_map[did].pop("repair_note", None)
-            stage_key = f"design:{did}"
-            for shot in state["video_shots"]:
-                for ref in shot.get("ref_images", []):
-                    if ref.get("stage_ref") == stage_key:
-                        if info.get("result_url"):
-                            ref["uploaded_url"] = info["result_url"]
-                        if info.get("local_path"):
-                            ref["local_path"] = info["local_path"]
-                        touched_shots.add(shot["shot_id"])
-            # Also propagate chained stage_ref inside other design_image_stage items
-            for d_other in state.get("design_image_stage", []):
-                for ref in d_other.get("ref_images", []):
-                    if ref.get("stage_ref") == stage_key:
-                        if info.get("result_url"):
-                            ref["uploaded_url"] = info["result_url"]
-                        if info.get("local_path"):
-                            ref["local_path"] = info["local_path"]
-        for shot in state["video_shots"]:
-            if shot["shot_id"] in touched_shots:
-                _sync_shot_ref_index_block(shot, state)
-
     elif stage == "post_audio":
         if set(payload) != {"expect_audio"} or type(payload["expect_audio"]) is not bool:
             raise ValueError("post_audio 仅接受布尔值 expect_audio，表示成片是否必须有声音")
@@ -9450,7 +9348,7 @@ def _apply_patch_stage_in_memory(
             if was_bound_to_removed and (d.get("shot_id") in rm_set or not d.get("shot_id")):
                 d["shot_id"] = d["bind_to_shots"][0] if (d.get("bind_to_shots") and len(d["bind_to_shots"]) == 1) else None
             if was_bound_to_removed and not d.get("bind_to_shots") and not d.get("shot_id"):
-                if not (design_bindings.shared_design(d) or d.get("status") == "completed" or d.get("local_path") or d.get("result_url")
+                if not (design_bindings.shared_design(d) or d.get("status") == "completed" or d.get("local_path")
                         or d.get("takes") or d.get("active_task_id") or d.get("active_idempotency_key")):
                     continue
                 d["bind_to_shots"] = []
@@ -9493,70 +9391,38 @@ def _apply_patch_stage_in_memory(
 
     elif stage == "select_take":
         target_id = str(payload.get("shot_id") or payload.get("design_id") or payload.get("target_id") or "").strip()
-        take_id = str(payload.get("take_id") or "").strip()
-        take_index = payload.get("take_index")
-        version = payload.get("version")
-        if not target_id:
-            raise ValueError("select_take requires 'shot_id' or 'design_id'")
-
-        def _pick_take(takes: list[dict[str, Any]]) -> tuple[int, dict[str, Any]]:
-            if not takes:
-                raise ValueError(f"No historical takes available for {target_id}")
-            if take_id:
-                for idx_t, tk in enumerate(takes):
-                    if str(tk.get("take_id") or "") == take_id:
-                        return idx_t, tk
-                raise ValueError(f"take_id '{take_id}' not found on {target_id}")
-            if version is not None:
-                v_num = int(version)
-                for idx_t, tk in enumerate(takes):
-                    if int(tk.get("version") or (idx_t + 1)) == v_num:
-                        return idx_t, tk
-                raise ValueError(f"version {v_num} not found on {target_id}")
-            if take_index is not None:
-                idx_t = int(take_index)
-                if 0 <= idx_t < len(takes):
-                    return idx_t, takes[idx_t]
-                raise ValueError(f"take_index {idx_t} out of range (0..{len(takes) - 1})")
-            return len(takes) - 1, takes[-1]
-
+        from shared.workspace import pick_take
         design = next((d for d in state.get("design_image_stage", []) if d["design_id"] == target_id), None)
         if design is not None:
-            idx_t, tk = _pick_take(list(design.get("takes") or []))
+            idx_t, tk = pick_take(design, payload)
             design["active_take_index"] = idx_t
             design["status"] = "completed"
             design["local_path"] = tk.get("local_path")
-            design["result_url"] = tk.get("result_url")
+            design["result_url"] = None
+            design["task_id"] = tk.get("task_id")
+            design["route_used"] = tk.get("route_used")
             design["model_used"] = tk.get("model")
             design.pop("repair_note", None)
             design.pop("needs_regen", None)
             stage_key = f"design:{target_id}"
-            for sh in state.get("video_shots", []):
-                for ref in sh.get("ref_images", []):
-                    if ref.get("stage_ref") == stage_key:
-                        if tk.get("result_url"):
-                            ref["uploaded_url"] = tk["result_url"]
-                        if tk.get("local_path"):
+            _invalidate_downstream_shots(state, target_id, f"上游参考图 {target_id} 已切换至版本 v{tk.get('version') or (idx_t + 1)}")
+            for group in ("video_shots", "design_image_stage"):
+                for row in state.get(group, []):
+                    for ref in row.get("ref_images", []):
+                        if ref.get("stage_ref") == stage_key:
+                            ref.pop("uploaded_url", None)
+                            ref.pop("cloud_asset_id", None)
                             ref["local_path"] = tk["local_path"]
-            for d_other in state.get("design_image_stage", []):
-                for ref in d_other.get("ref_images", []):
-                    if ref.get("stage_ref") == stage_key:
-                        if tk.get("result_url"):
-                            ref["uploaded_url"] = tk["result_url"]
-                        if tk.get("local_path"):
-                            ref["local_path"] = tk["local_path"]
-            # Invalidate downstream completed video shots that were generated from a different design take!
-            _invalidate_downstream_shots(state, target_id, f"上游参考图 {target_id} 已切换至历史版本 v{tk.get('version') or (idx_t + 1)}")
         else:
             shot = next((s for s in state.get("video_shots", []) if s["shot_id"] == target_id), None)
             if shot is None:
                 raise KeyError(f"Unknown shot_id or design_id: {target_id}")
-            idx_t, tk = _pick_take(list(shot.get("takes") or []))
+            idx_t, tk = pick_take(shot, payload)
             shot["active_take_index"] = idx_t
             shot["status"] = "completed"
             shot["shot_state"] = "reuse_clean" if tk.get("is_original_source") else "generate"
             shot["generated_local_path"] = tk.get("local_path")
-            shot["result_url"] = tk.get("result_url")
+            shot["result_url"] = None
             shot["model_used"] = tk.get("model")
             shot["route_used"] = tk.get("route_used")
             shot["task_id"] = tk.get("task_id")
@@ -10519,13 +10385,9 @@ def audit_ref_sources(shots: list[dict[str, Any]]) -> list[tuple[str, str]]:
         refs = _active_take(shot).get("ref_images", shot.get("ref_images") or [])
         for ref in refs:
             local = ref.get("local_path")
-            remote = ref.get("uploaded_url") or ref.get("cloud_asset_id") or ""
-            if local and Path(local).is_file():
-                source = str(Path(local).resolve())
-            elif remote.startswith("https://"):
-                source = remote
-            else:
+            if not local or not Path(local).is_absolute() or not Path(local).is_file():
                 continue
+            source = str(Path(local).resolve())
             sources.setdefault(source, ref.get("owner_name") or ref.get("role_tag") or "参考图")
     return [(label, source) for source, label in sources.items()]
 
@@ -10630,19 +10492,6 @@ def _build_readable_shot(sh: dict[str, Any], state: dict[str, Any] | None = None
                 seen_a.add(nm)
 
     takes = list(sh.get("takes") or [])
-    if not takes and (sh.get("generated_local_path") or sh.get("result_url")):
-        takes = [
-            {
-                "take_id": f"{sh['shot_id']}_v1",
-                "version": 1,
-                "local_path": sh.get("generated_local_path"),
-                "result_url": sh.get("result_url"),
-                "model": sh.get("model_used"),
-                "route_used": sh.get("route_used"),
-                "duration_actual_sec": sh.get("duration_actual_sec"),
-                "created_at": state.get("updated_at"),
-            }
-        ]
     active_take_index = sh.get("active_take_index")
     if active_take_index is None and takes:
         active_take_index = len(takes) - 1
@@ -10668,10 +10517,10 @@ def _build_readable_shot(sh: dict[str, Any], state: dict[str, Any] | None = None
         "speakers": list(sh.get("speakers") or []),
         "actors": actors[:4],
         "depends_on_design_ids": list(_collect_shot_design_deps(sh, state)),
-        "ref_images_count": sum(1 for r in (sh.get("ref_images") or []) if r.get("local_path") or r.get("uploaded_url") or r.get("stage_ref")),
+        "ref_images_count": sum(1 for r in (sh.get("ref_images") or []) if r.get("local_path") or r.get("asset_id") or r.get("stage_ref")),
         "has_audio": bool((sh.get("adapter_routes") or {}).get("primary", {}).get("params", {}).get("sound")),
         "generated_local_path": sh.get("generated_local_path"),
-        "result_url": sh.get("result_url"),
+        "result_url": None,
         "source_clip_local": sh.get("source_clip_local"),
         "model_used": sh.get("model_used"),
         "route_used": sh.get("route_used"),
@@ -10698,9 +10547,25 @@ def _build_readable_shot(sh: dict[str, Any], state: dict[str, Any] | None = None
 
 def build_ui_view(state: dict[str, Any], available=None) -> dict[str, Any]:
     """Build host-agnostic structured ViewModel for Studio UI (and future frontend-v1 React integration)."""
-    if available is None:available=lambda value:bool(value and Path(str(value)).is_file())
+    if available is None:
+        available = lambda value: bool(value and Path(str(value)).is_file())
+
+    def local(value):
+        if not isinstance(value, str) or not value or "://" in value or ".." in Path(value).parts:
+            return None
+        return value if available(value) else None
+
+    def visible_takes(row):
+        fields = ("take_id", "version", "model", "prompt", "submitted_prompt", "input_history_status",
+                  "duration_actual_sec", "asset_id", "created_at")
+        return [{**{k: t[k] for k in fields if k in t}, "local_path": local(t.get("local_path"))}
+                for t in row.get("takes") or []]
+
     shots = state.get("video_shots") or []
     readable_shots = [_build_readable_shot(sh, state, idx) for idx, sh in enumerate(shots, start=1)]
+    for row in readable_shots:
+        row["takes"] = visible_takes(row)
+        row["generated_local_path"] = local(row["generated_local_path"])
     active_dur = round(sum(s["duration_sec"] for s in readable_shots if s["shot_state"] != "skip"), 1)
 
     artifacts: list[dict[str, Any]] = []
@@ -10753,28 +10618,23 @@ def build_ui_view(state: dict[str, Any], available=None) -> dict[str, Any]:
     # 3. Design / supplementary reference images (+ archived takes)
     for d in state.get("design_image_stage") or []:
         did = d.get("design_id")
-        takes = list(d.get("takes") or [])
+        takes = visible_takes(d)
         active_idx = d.get("active_take_index")
         if active_idx is None and takes:
             active_idx = len(takes) - 1
         lp = d.get("local_path")
-        url = d.get("result_url")
         # A failed or halted design may have no output yet, but still needs a retry gate.
         if did:
             src_refs: list[dict[str, Any]] = []
             for r in d.get("ref_images") or []:
                 rlp = r.get("local_path") or r.get("preprocessed_local")
-                rurl = r.get("uploaded_url") or r.get("preview_url") or (
-                    r.get("cloud_asset_id") if str(r.get("cloud_asset_id") or "").startswith("https://") else None
-                )
-                has_rlp = bool(rlp and Path(str(rlp)).exists())
-                if has_rlp or rurl:
+                if local(rlp):
                     src_refs.append(
                         {
                             "label": r.get("owner_name") or r.get("role_tag") or "参考图",
                             "role_tag": r.get("role_tag") or "",
-                            "local_path": str(rlp) if has_rlp else None,
-                            "url": rurl,
+                            "local_path": rlp,
+                            "url": None,
                         }
                     )
             artifacts.append(
@@ -10786,8 +10646,8 @@ def build_ui_view(state: dict[str, Any], available=None) -> dict[str, Any]:
                     "kind": "image",
                     "label": d.get("title") or did,
                     "sub": d.get("role_tag") or "补充参考图",
-                    "local_path": lp if available(lp) else None,
-                    "url": url,
+                    "local_path": local(lp),
+                    "url": None,
                     "status": d.get("status", "pending"),
                     "active_task_id": d.get("active_task_id"),
                     "optional": bool(d.get("optional")),
@@ -10815,7 +10675,7 @@ def build_ui_view(state: dict[str, Any], available=None) -> dict[str, Any]:
                     "label": f"{d.get('title') or did} · v{tk.get('version', ti + 1)}",
                     "sub": f"历史版本 · {tk.get('model') or ''}".strip(" ·"),
                     "local_path": tk.get("local_path"),
-                    "url": tk.get("result_url"),
+                    "url": None,
                     "status": "archived",
                     "take_history": {key: tk[key] for key in ('model', 'prompt', 'submitted_prompt', 'input_history_status') if key in tk},
                 }
@@ -10823,7 +10683,7 @@ def build_ui_view(state: dict[str, Any], available=None) -> dict[str, Any]:
 
     # 4. Generated video shots (+ archived takes)
     for rs in readable_shots:
-        if rs["generated_local_path"] or rs["result_url"]:
+        if rs["generated_local_path"] or rs["takes"]:
             artifacts.append(
                 {
                     "id": f"shot:{rs['shot_id']}",
@@ -10835,7 +10695,7 @@ def build_ui_view(state: dict[str, Any], available=None) -> dict[str, Any]:
                     "sub": f"{rs['duration_actual_sec'] or rs['duration_sec']}s"
                     + (f" · {rs['model_used']}" if rs.get("model_used") else ""),
                     "local_path": rs["generated_local_path"],
-                    "url": rs["result_url"],
+                    "url": None,
                     "status": rs["status"],
                     "prompt": _active_take(rs).get("prompt", rs["prompt"]),
                     "visual": rs["visual"],
@@ -10862,7 +10722,7 @@ def build_ui_view(state: dict[str, Any], available=None) -> dict[str, Any]:
                     "label": f"第{rs['index']:02d}镜 · v{tk.get('version', ti + 1)}",
                     "sub": f"历史版本 · {tk.get('model') or ''}".strip(" ·"),
                     "local_path": tk.get("local_path"),
-                    "url": tk.get("result_url"),
+                    "url": None,
                     "status": "archived",
                     "take_history": {key: tk[key] for key in ('model', 'prompt', 'submitted_prompt', 'input_history_status') if key in tk},
                 }
@@ -10939,9 +10799,6 @@ def build_ui_view(state: dict[str, Any], available=None) -> dict[str, Any]:
         "script_doc": state.get("script_doc") or build_default_script_doc(state),
         "plan_version": int(state.get("plan_version") or 1),
         "conversation_id": state.get("conversation_id"),
-        "updream_project_id": state.get("updream_project_id"),
-        "updream_project_url": state.get("updream_project_url"),
-        "updream_project_name": state.get("updream_project_name"),
         "phase": state.get("phase", "PLAN"),
         "overview": {
             "title": state.get("blueprint_title") or "视频创作方案",
@@ -10978,6 +10835,6 @@ def build_ui_view(state: dict[str, Any], available=None) -> dict[str, Any]:
         "budget": estimate_plan_credits(state),
         "generation_auth": state.get("generation_auth"),
         "qc_reports": (state.get("qc_reports") or [])[-20:],
-        "post_outputs": state.get("post_outputs") or [],
+        "post_outputs": [{k:v for k,v in row.items() if k != "audit_refs"} for row in state.get("post_outputs") or []],
         "updated_at": state.get("updated_at"),
     }

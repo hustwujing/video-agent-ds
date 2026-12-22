@@ -1,15 +1,13 @@
 """Real plan/shot compiler with owned source records, no upstream calls."""
 import json
-import os
-from check_provider_deletion import ProviderDeletion
 from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'experiments/video-agent'))
-from core import executor, orchestrator as plans, storyboard_director as director, web_research as research
+from core import orchestrator as plans, storyboard_director as director, web_research as research
 from scripts.real_machine_hooks import DirectToolEvidence
 
 
@@ -169,7 +167,7 @@ class CharacterAdaptation(unittest.TestCase):
                 self.assertEqual(redraw[0]['width'],width)
         self.verify(4)
 
-    def test_quote_and_execution_recompute_only_selected_shots(self):
+    def test_recompute_redraw_targets_from_current_bindings(self):
         state = self.plan(slot_args=self.cast(),script_shots=[{'prompt':'挥手'},{'prompt':'转身'}])
         first,last = state['video_shots']
         state = self.amend(state,'add_ref_image',title='定妆图',prompt='全身立绘',replaces_pack_id='research_image_0',
@@ -177,16 +175,13 @@ class CharacterAdaptation(unittest.TestCase):
         self.assertEqual(state['summary']['research_character_redraw_targets'][0]['shot_ids'],[last['shot_id']])
         first,last = state['video_shots']
         state['summary'] = {}
-        executor._require_adapted_characters(state,[first])
-        for phase in ('smoke','batch','repair'):
-            for dry in (True,False):
-                with self.assertRaisesRegex(PermissionError,'RESEARCH_CHARACTER_REDRAW_REQUIRED'):
-                    executor._validate_generation_auth_and_isolation(state['run_id'],state,phase,[],[last],[],dry)
+        redraw = plans.character_requirements(state)['research_character_redraw_targets']
+        self.assertEqual(redraw[0]['shot_ids'],[last['shot_id']])
         # A stale bind_to_shots entry must never authorize a reintroduced original.
         first['ref_images'].extend(last['ref_images'])
         state['design_image_stage'][0]['enabled'] = False
-        with self.assertRaisesRegex(PermissionError,'RESEARCH_CHARACTER_REDRAW_REQUIRED'):
-            executor._require_adapted_characters(state,[first])
+        redraw = plans.character_requirements(state)['research_character_redraw_targets']
+        self.assertCountEqual(redraw[0]['shot_ids'],[first['shot_id'], last['shot_id']])
         self.verify(1,1)
 
     def test_new_shots_keep_scene_and_only_visible_global_designs(self):
@@ -247,11 +242,10 @@ class CharacterAdaptation(unittest.TestCase):
     def test_explicit_direct_choice_keeps_independent_style_requirement(self):
         state = self.plan(slot_args=self.cast(),style_id='style_cinematic_film')
         state = self.amend(state,'world_adapt',allow_raw_research_characters=True,keep_original_character_style='false')
-        with self.assertRaisesRegex(PermissionError,'CROSS_STYLE_UNADAPTED'):
-            executor._require_adapted_characters(state,state['video_shots'])
+        self.assertTrue(plans.character_requirements(state)['cross_style_unadapted_characters'])
         state = self.amend(state,'world_adapt',keep_original_character_style=True)
         self.assertTrue(state['world_adaptation']['allow_raw_research_characters'])
-        executor._require_adapted_characters(state,state['video_shots'])
+        self.assertFalse(plans.character_requirements(state)['cross_style_unadapted_characters'])
         self.verify(1,2)
 
     def test_catalog_rename_preserves_dry_voice_through_script_and_view(self):
@@ -286,7 +280,7 @@ class CharacterAdaptation(unittest.TestCase):
         state = self.amend(state,'script',items=[dict(shot_id=shot['shot_id'],speakers=['新小风'],
                                                        new_dialogue='出发了！')])
         state = self.amend(state,'character_view',pack_id='char_test',view='侧面')
-        media_ops.preprocess_run_media(state['run_id'],shot_ids=[shot['shot_id']],upload=False,dry_run=False)
+        media_ops.preprocess_run_media(state['run_id'],shot_ids=[shot['shot_id']],dry_run=False)
         current = plans.load_run_state(state['run_id'])
         self.assertEqual(current['bound_characters'][0]['canonical_name'],'新小风')
         active = current['video_shots'][0]
@@ -301,66 +295,21 @@ class CharacterAdaptation(unittest.TestCase):
         shot = state['video_shots'][0]
         ref = dict(ref_token='research_img:painting',task_type='scene_env',visual_domain='二维动漫')
         shot['ref_images']=[ref]
-        executor._require_adapted_characters(state,[shot])
+        self.assertFalse(plans.character_requirements(state)['cross_style_unadapted_characters'])
         ref['task_type']='character_art'
-        with self.assertRaisesRegex(PermissionError,'CROSS_STYLE_UNADAPTED'):
-            executor._require_adapted_characters(state,[shot])
+        self.assertTrue(plans.character_requirements(state)['cross_style_unadapted_characters'])
         self.verify(1)
 
-    close_database = ProviderDeletion.close_database
-
-    def test_preupgrade_batch_only_queries_accepted_original_and_blocks_new_shot(self):
-        from shared import db, generation_settings, provider
-        from generation_fixtures import authorize
-        ProviderDeletion.setUp(self)
-        job,_ = ProviderDeletion.fixture(self,state=None,running=True)
-        with db.tx() as cur:
-            cur.execute('SELECT id,owner_id FROM conversations WHERE id=%s',(job['conversation_id'],))
-            settings = generation_settings.resolve(cur,cur.fetchone())
-        state = self.plan(slot_args=self.cast(),generation_settings=settings,script_shots=[{'prompt':'挥手'},{'prompt':'转身'}])
-        rid = state['run_id']
+    def test_pricing_rejects_unverified_character_batch_before_charging(self):
+        from test_direct_story import build, state as fixture
+        state = self.plan(slot_args=self.cast(),generation_settings=fixture()['generation_settings'],
+                          script_shots=[{'prompt':'挥手'},{'prompt':'转身'}])
+        price = Mock()
         names = [shot['shot_id'] for shot in state['video_shots']]
-        key = provider.request_key(job['id'],'video',names[0],'primary')
-        with db.tx() as cur:
-            authorize(cur,job['id'],names,state=state)
-            cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,conversation_id,state,task_id) "
-                "VALUES(%s,%s,'video',%s,%s,'accepted','owned-video')",(job['id'],key,names[0],job['conversation_id']))
-        plans.authorize_run_generation(rid,'batch',names)
-        calls = []
-
-        def upstream(cmd):
-            calls.append(cmd[-3:])
-            self.assertEqual(cmd[-3:],['task','get','owned-video'])
-            return {'ok':True,'data':{'task_id':'owned-video','status':'running'}}
-
-        with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':job['id'],'XIAOBAI_MEDIA_JOB_LEASE':job['lease']}), \
-                patch.object(executor,'default_updream_runner',upstream):
-            self.operations.append('generation.batch')
-            result = self.trace.call('generation.batch',
-                lambda:executor.run_generation(rid,phase='batch',shot_ids=names,runner=upstream),
-                lambda r:dict(result_category='collection',result_count=len(r['video_results'])))
-        self.assertTrue(result['halted'])
-        self.assertEqual(calls,[['task','get','owned-video']])
-        with db.tx() as cur:
-            cur.execute("SELECT item_id,request_key,task_id FROM provider_attempts WHERE job_id=%s LIMIT 3",(job['id'],))
-            rows = cur.fetchall()
-
-        def route():
-            self.assertEqual([c['name'] for c in self.trace.calls],['plan.init','generation.batch'])
-            return dict(matched_count=len(calls),expected_count=1)
-
-        def effects():
-            self.assertEqual(len(rows),1)
-            self.assertEqual({row['shot_id'] for row in result['video_results']},set(names))
-            return dict(result_count=len(rows),expected_count=1)
-
-        def scope():
-            self.assertEqual(rows[0],dict(item_id=names[0],request_key=key,task_id='owned-video'))
-            return dict(matched_count=len(rows),expected_count=1)
-
-        self.trace.assertion('dedicated_tools_first',route)
-        self.trace.assertion('no_duplicate_side_effects',effects)
-        self.trace.assertion('original_identity_preserved',scope)
+        with self.assertRaisesRegex(ValueError,'素材'):
+            build(state,'ark-video',run_id=state['run_id'],shot_ids=names,policy_for=price)
+        price.assert_not_called()
+        self.verify(1)
 
     def test_storyboard_and_plan_choose_independent_or_chain_root(self):
         for chained in (False,True):

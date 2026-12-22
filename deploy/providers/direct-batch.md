@@ -17,7 +17,7 @@
 
 - [compile_batch](../../shared/direct_batch.py) 仅接受受信宿主生成的 Plan 列表或元组。新单数量受 GENERATION_SCOPE_TARGET_LIMIT 和账本 100 项硬上限共同约束。目标须能用于原执行和账本键，区分大小写，最长 96 个 ASCII 字符。按目标名升序返回 targets、items、quotes 和 amounts，逐项精确计价后加总为 units，单位为万分之一积分，整批最高 999999999999999999 单位。
 - batch.scope() 每次返回独立字典。domain、shot_ids 须和生成范围完全相同。quote_digest 绑定用户、会话、run、域、目标有序列表和 direct_batch。direct_batch 保存版本 1、修订、总额和同序明细。每项记录完整 RouteQuote 的指纹、金额、冻结条款指纹和冻结秒数。批次构造时重算单项报价摘要，拒绝沿用旧报价替换冻结期限。计价条款核验包含数量、参考图数量及六位定点费率和最低价。审批总额与明细金额按十进制最小单位字符串保存。数据库交易仍用整数，不通过浮点换算。审批不含提示词、原图或鉴权信息。
-- [审批宿主](direct-admission.md)负责生成范围、授权、原计划版本、有效期、合并后大小、余额与准入检查。原批量摘要同时保存到审批、媒体任务 payload.quote_digest 和 credit_orders.quote_digest。冻结按原 approval_id 和 job_id 调用 credit_ledger.freeze，传入 batch.items。batch.execution(target, approval_id=…, job_id=…, order_key=…, lease=…) 只生成执行描述。单项报价用于 Worker 重编译和原路线解析，batch_digest 用于核对同批成员。旧单项只允许原单目标、无 direct_batch 的已消费审批，其绑定序列化保持原状。
+- [审批宿主](direct-admission.md)负责生成范围、授权、原计划版本、有效期、合并后大小、余额与准入检查。原批量摘要同时保存到审批、媒体任务 payload.quote_digest 和 credit_orders.quote_digest。冻结按原 approval_id 和 job_id 调用 credit_ledger.freeze，传入 batch.items。batch.execution(target, approval_id=…, job_id=…, order_key=…, lease=…) 只生成执行描述。单项报价用于 Worker 重编译和原路线解析，batch_digest 用于核对同批成员。这里的单项是直连原请求，不能消费旧生成协议的审批。
 - [执行入口](../../shared/direct_execution.py)每次按原作业、租约、审批和订单核验整批与本项。新发仍须由宿主在事务内核对现行路线授权及实际输入。恢复可由持久化的原单项报价和原批量摘要构建 Execution，不能按今日限额或新价重算历史批。批量摘要不替代可供恢复的原方案与素材。身份冲突按 direct_identity_conflict 回滚，禁止改绑或重发。独立的到期解冻仍按原明细和截止裁决。
 
 ## 数据库与本地证据
@@ -33,7 +33,7 @@
 
 [隔离回归](../../tests/check_direct_batch.py)使用随机空 MySQL 库和合成报价。首次新增执行计划断言只识别表名后空格，漏掉换行形式，已改为按 SQL 单词识别并复验。8 项通过，覆盖顺序与精度、边界拒绝、范围篡改、跨项和跨批、费率与金额变更、迟到成功和解除冻结。四个并发连接争抢两个目标，各目标只有一个新意图。100 项样本的独立批量范围为 16,195 字节，单项新意图为 16 条 SQL，隔离库一次实测约 5.9 毫秒，含游标计数，不含宿主回调和提交等待。上述四个读取分别用 EXPLAIN ANALYZE 检查，均读单行，无全表扫描和额外排序。调低新单数量与字节上限后仍能恢复原请求。
 
-这些检查只证明报价和执行的绑定。未验证真实供应商、生产调度、多实例混合流量或十万用户容量。启用前还须验收完整审批、原计划重建、真实交付、取消、到期解冻和历史任务恢复。
+这些检查只证明报价和执行的绑定。未验证真实供应商、生产调度、多实例混合流量或十万用户容量。启用前还须验收完整审批、原计划重建、真实交付、取消、到期解冻和直连原单恢复。
 
 ## 从未派发的整批解冻
 

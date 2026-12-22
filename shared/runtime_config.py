@@ -315,12 +315,11 @@ GROUPS = {
         ("PROVIDER_VIDEO_INFLIGHT_LIMIT", 24, 0, 10000, "Video pending requests within global provider budget; zero disables new submissions"),
         ("PROVIDER_IMAGE_REQUESTS_PER_MINUTE", 4, 0, 10000, "Image provider submissions per minute within global rate"),
         ("PROVIDER_VIDEO_REQUESTS_PER_MINUTE", 16, 0, 10000, "Video provider submissions per minute within global rate"),
-        ("PROVIDER_ASSET_RECOVERY_PAGES", 20, 1, 200, "Maximum 500-item UpDream asset pages scanned only when reconciling an interrupted upload"),
-        ("PROVIDER_IMAGE_UNKNOWN_RELEASE_SECONDS", 3600, 60, 604800, "UpDream image unconfirmed occupancy expires after this interval; never resubmit"),
-        ("PROVIDER_VIDEO_UNKNOWN_RELEASE_SECONDS", 3600, 60, 604800, "UpDream video unconfirmed occupancy expires after this interval; never resubmit"),
-        ("PROVIDER_AUDIO_UNKNOWN_RELEASE_SECONDS", 3600, 60, 604800, "UpDream audio unconfirmed occupancy policy"),
-        ("PROVIDER_MUSIC_UNKNOWN_RELEASE_SECONDS", 3600, 60, 604800, "UpDream music unconfirmed occupancy policy"),
-        ("PROVIDER_TEXT_UNKNOWN_RELEASE_SECONDS", 1800, 60, 604800, "UpDream text unconfirmed occupancy policy"),
+        ("PROVIDER_IMAGE_UNKNOWN_RELEASE_SECONDS", 3600, 60, 604800, "Provider image unconfirmed occupancy expires after this interval; never resubmit"),
+        ("PROVIDER_VIDEO_UNKNOWN_RELEASE_SECONDS", 3600, 60, 604800, "Provider video unconfirmed occupancy expires after this interval; never resubmit"),
+        ("PROVIDER_AUDIO_UNKNOWN_RELEASE_SECONDS", 3600, 60, 604800, "Provider audio unconfirmed occupancy policy"),
+        ("PROVIDER_MUSIC_UNKNOWN_RELEASE_SECONDS", 3600, 60, 604800, "Provider music unconfirmed occupancy policy"),
+        ("PROVIDER_TEXT_UNKNOWN_RELEASE_SECONDS", 1800, 60, 604800, "Provider text unconfirmed occupancy policy"),
         ("DISCOVERY_MODEL_UNKNOWN_RELEASE_SECONDS", 1800, 60, 604800, "Discovery model unconfirmed occupancy policy; billing evidence is retained"),
         ("CLUSTER_EXTERNAL_RECONCILE_SLOTS", 2, 0, 64, "Read-only external reconciliation threads divided equally by media worker count"),
         ("EXTERNAL_RECONCILE_POLL_SECONDS", 5, 1, 120, "Background reconciliation scheduler interval"),
@@ -340,7 +339,6 @@ GROUPS = {
         ("DSH_LEASE_SECONDS", 45, 3, 600, "Conversation lease lifetime"),
         ("LEASE_HEARTBEAT_SECONDS", 10, 1, 120, "Lease renewal interval"),
         ("SANDBOX_POLL_SECONDS", 1, 1, 300, "Sandbox status poll interval"),
-        ("GENERATION_LEGACY_POLL_TIMEOUT_SECONDS", 960, 5, 3600, "Pre-ledger generation polling deadline"),
         ("GENERATION_POLL_SECONDS", 5, 1, 300, "Generation status poll interval"),
         ("MEDIA_RETRY_SECONDS", 6, 1, 300, "Reconciliation retry interval"),
         ("MEDIA_COLLECTION_RETRY_SECONDS", 5, 1, 300, "Result retrieval retry interval"),
@@ -560,8 +558,6 @@ def validate():
         raise ValueError('Export upload slots must cover media worker replicas')
     if value('LIBRARY_EXPORT_QUEUE_LIMIT') < value('CLUSTER_LIBRARY_EXPORT_SLOTS'):
         raise ValueError('Export queue must cover export execution slots')
-    if value('GENERATION_LEGACY_POLL_TIMEOUT_SECONDS') <= value('GENERATION_POLL_SECONDS'):
-        raise ValueError('legacy generation deadline must exceed poll interval')
     activity_interval = max(value(name) for name in ('LEASE_HEARTBEAT_SECONDS','GENERATION_POLL_SECONDS',
         'SANDBOX_POLL_SECONDS','MEDIA_RETRY_SECONDS','MEDIA_COLLECTION_RETRY_SECONDS',
         'QUEUE_RETRY_SECONDS','SANDBOX_CLEANUP_RETRY_SECONDS','SANDBOX_CLEANUP_POLL_SECONDS'))

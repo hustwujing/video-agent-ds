@@ -33,24 +33,3 @@ def declared(args):
             raise ValueError('请在设计图的 source_refs 中明确选择单张 PNG 附件')
         selected.add(source)
     return sorted(selected)
-
-
-def reject_legacy(state, args):
-    """A disabled catalog cannot turn a bound original into an upload or an unreferenced image."""
-    from .runtime_config import value
-    if args.get('phase') not in ('design', 'repair'):
-        return
-    rows = state.get('design_image_stage', [])
-    requested = args.get('shot_ids') or []
-    limit = value('GENERATION_SCOPE_TARGET_LIMIT')
-    if (type(rows) is not list or len(rows) > limit or type(requested) is not list or len(requested) > limit
-            or any(type(i) is not str for i in requested)):
-        raise ValueError('请核对设计图范围')
-    targets = set(requested)
-    for row in rows:
-        if type(row) is not dict or type(row.get('design_id')) is not str:
-            raise ValueError('请核对设计图编号')
-        if targets and row.get('design_id') not in targets:
-            continue
-        if attachment(row.get('ref_images') or []) or attachment(row.get('source_ref_specs') or []):
-            raise ValueError('该设计图需要可用的直连路线，请保留原件并重新核对生成设置')

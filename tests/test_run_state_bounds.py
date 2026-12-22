@@ -1,4 +1,4 @@
-"""Run state boundaries through the real shared reader, compiler and executor."""
+"""Run state boundaries through the real shared reader, compiler and direct admission."""
 import os
 from pathlib import Path
 import sys
@@ -7,8 +7,8 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'experiments/video-agent'))
-from core import executor, orchestrator
-from shared import run_state, workspace, generation_scope
+from core import orchestrator
+from shared import direct_takes, run_state, workspace, generation_scope
 from shared.errors import OperationError
 
 
@@ -62,22 +62,23 @@ class StateBounds(unittest.TestCase):
 
     def test_dense_history_reserves_space_for_receipts_before_approval(self):
         with patch.dict(os.environ, XIAOBAI_STORYBOARD_REVISION_STATE_BYTES='8388608'):
-            orchestrator.save_run_state(dict(self.state, history=[0] * (run_state.MAX_MARKERS - 5000)))
-            orchestrator.authorize_run_generation('film','batch',['a'])
-            with self.assertRaises(OperationError) as error:
-                executor.run_generation('film','batch',['a'],dry_run=True)
-            self.assertEqual(error.exception.failure.code, 'generation_state_capacity')
+            data = dict(self.state, history=[])
+            _, markers = run_state.measure(data, run_state.HARD_BYTES)
+            data['history'] = [0] * (run_state.MAX_MARKERS - markers)
+            orchestrator.save_run_state(data)
+            before = self.path.read_bytes()
+            with self.assertRaisesRegex(ValueError, '归档空间'):
+                direct_takes.reserve(orchestrator.load_run_state('film'), {}, ('a',))
+            self.assertEqual(before, self.path.read_bytes())
 
-    def test_full_history_stops_quote_and_paid_work_before_project_or_upload(self):
-        orchestrator.save_run_state(dict(self.state, history='x'*990000))
-        orchestrator.authorize_run_generation('film','batch',['a'])
+    def test_full_history_stops_direct_quote_before_paid_work(self):
+        data = dict(self.state, history='')
+        size, _ = run_state.measure(data, run_state.HARD_BYTES)
+        data['history'] = 'x' * (1048576 - size)
+        orchestrator.save_run_state(data)
         before = self.path.read_bytes()
-        with patch.object(executor,'create_updream_project') as create, patch.object(executor,'preprocess_run_media') as prep, patch.object(executor,'_submit_media') as submit:
-            for dry in (True,False):
-                with self.assertRaises(OperationError) as error:
-                    executor.run_generation('film','batch',['a'],dry_run=dry, auto_create_project=True)
-                self.assertEqual(error.exception.failure.code,'generation_state_capacity')
-            create.assert_not_called()
-            prep.assert_not_called()
-            submit.assert_not_called()
-        self.assertEqual(before,self.path.read_bytes())
+        with patch('shared.direct_media.DirectMediaAdapter.submit', side_effect=AssertionError), \
+             patch('shared.db.tx', side_effect=AssertionError):
+            with self.assertRaisesRegex(ValueError, '归档空间'):
+                direct_takes.reserve(orchestrator.load_run_state('film'), {}, ('a',))
+        self.assertEqual(before, self.path.read_bytes())

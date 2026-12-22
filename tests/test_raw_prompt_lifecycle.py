@@ -5,7 +5,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'experiments/video-agent'))
 from core import executor, orchestrator
@@ -166,26 +166,35 @@ class RawPromptLifecycle(unittest.TestCase):
         self.assertEqual(wire.count('慢走。'), 1)
         self.assertNotIn('等我。', wire)
 
-    def test_bad_speech_blocks_quote_and_new_request_but_preserves_committed_take(self):
+    def test_bad_speech_blocks_compilation_and_unsupported_dialogue_blocks_quote(self):
+        from test_direct_story import build
+
         state, sid = self.writer()
         shot = state['video_shots'][0]
         shot['prompt'] += '小林说「另加一句」。'
-        policy = orchestrator.load_adapter_policy(state['generation_settings'])
-        def no_submit(*args, **kwargs):
-            self.fail('unexpected provider request')
-        def execute(dry):
-            return executor._execute_single_video_shot(state['run_id'], self.root / state['run_id'],
-                shot, policy, None, dry, no_submit, state_snapshot=state)
-        for dry in (True, False):
-            rejected = execute(dry)
-            self.assertEqual(rejected['status'], 'failed')
-            self.assertEqual(rejected['error']['code'], 'REFERENCE_MISMATCH')
-            self.assertIn('未确认', rejected['error']['message'])
-        shot['takes'] = [{'task_id':'provider-original', 'media_job_id':'job-original'}]
-        with patch.dict(os.environ, {'XIAOBAI_MEDIA_JOB_ID':'job-original'}):
-            receipt = execute(False)
-        self.assertTrue(receipt['reused'])
-        self.assertEqual(receipt['task_id'], 'provider-original')
+        before = deepcopy(state)
+        with self.assertRaisesRegex(ValueError, '未确认'):
+            executor._submission_prompt(shot, [], [], state, has_ref_video=False)
+        policy = Mock()
+        with self.assertRaisesRegex(ValueError, '仅支持纯文字生成'):
+            build(state, 'pixverse-v7', run_id=state['run_id'], shot_ids=[sid], policy_for=policy)
+        policy.assert_not_called()
+        self.assertEqual(state, before)
+
+    def test_invalid_draft_cannot_rewrite_committed_direct_take_on_replay(self):
+        from test_direct_takes import fixture, state, update
+
+        plan = state()
+        job, items = fixture(plan, 'ark-video')
+        delivered, manifest = update(plan, job, items)
+        shot = delivered['video_shots'][0]
+        original = deepcopy(shot['takes'])
+        shot['prompt'] += '小林说「另加一句」。'
+        shot['dialogue_text'] = '小林：另加一句。'
+        replay, files = update(delivered, job, items, manifest)
+        self.assertEqual(files, manifest)
+        self.assertEqual(replay['video_shots'][0]['takes'], original)
+        self.assertEqual(replay['video_shots'][0]['task_id'], original[0]['task_id'])
 
     def test_writer_segment_scope_and_card_mismatch_are_checked_on_copy(self):
         state, sid = self.writer()

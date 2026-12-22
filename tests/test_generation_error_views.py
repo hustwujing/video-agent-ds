@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from api import history, main, studio
 from api.event_reads import EventPage
-from shared import db, generation_public as view, provider
+from shared import db, generation_public as view, media_errors
 from shared.errors import PROVIDER
 
 
@@ -55,6 +55,18 @@ class ErrorViews(unittest.TestCase):
         self.assertEqual(event['generation_counts']['video']['failed'], 1)
         self.assertIn('暂时不可用', event['generation_counts']['video']['reasons'][0])
 
+    def test_direct_attachment_survives_public_filter_without_leaking_input_ids(self):
+        value = dict(plan_update='unavailable',video_results=[
+            dict(shot_id='ok',status='completed',asset_id='f'*32,object_ref='private'),
+            dict(shot_id='other',status='failed',asset_id='d'*32),
+            dict(shot_id='bad',status='completed',asset_id='private')])
+        public = view.result('run_generation',value)
+        self.assertEqual(public['plan_update'],'unavailable')
+        self.assertEqual(public['video_results'][0]['asset_id'],'f'*32)
+        self.assertNotIn('private',str(public))
+        self.assertNotIn('asset_id',public['video_results'][1])
+        self.assertNotIn('plan_update',view.result('run_generation',dict(plan_update='private')))
+
     def test_historical_top_level_vendor_error_is_not_a_public_failure(self):
         for code in ('PRIVATE_UPSTREAM', 'invalid_value', 402):
             value = dict(error=dict(code=code, message='Private vendor detail'), message='Private vendor detail')
@@ -90,17 +102,19 @@ class ErrorViews(unittest.TestCase):
         context.suppress_assistant = True
         self.assertIsNone(render('private', context))
 
-    def test_malformed_diagnostic_cannot_prevent_receipt_encoding(self):
-        record = provider.private_failure(dict(error=dict(message='remote \ud800 failed')),
-                                          'UPSTREAM_ERROR')
-        self.assertIn(b'remote ? failed', db.encode(record).encode())
+    def diagnostic(self, reason):
+        scope = media_errors.Scope('account', 'job', 'target', 'version', 'attempt', 'request', 'route')
+        incident = media_errors.capture(scope, phase='submission', outcome='rejected', http_status=400,
+            body=dict(error=dict(code=500044, message=reason), code='QUEUE_BUSY'))
+        return media_errors.restore(db.decode(db.encode(incident.private_record())), scope)
 
-    def test_cli_private_record_can_locate_backend_without_exposing_request(self):
-        reply = dict(error=dict(details=dict(provider_error_code=500044, provider_error_type='QUEUE_BUSY'),
-                                message='capacity hit https://private.invalid/secret prompt=private input'))
-        record = provider.private_failure(reply, 'UPSTREAM_ERROR')
-        self.assertEqual(record['provider_code'], '500044')
-        self.assertEqual(record['provider_type'], 'QUEUE_BUSY')
-        self.assertEqual(record['original_code'], 'UPSTREAM_ERROR')
-        self.assertIn('capacity hit', record['reason'])
-        self.assertNotIn('private', str(record))
+    def test_malformed_diagnostic_cannot_prevent_receipt_encoding(self):
+        incident = self.diagnostic('remote \ud800 failed')
+        self.assertIn(b'remote ? failed', db.encode(incident.private_record()).encode())
+
+    def test_private_record_can_locate_backend_without_exposing_request(self):
+        incident = self.diagnostic('capacity hit https://private.invalid/secret prompt=private input')
+        self.assertEqual([cause.code for cause in incident.causes], ['500044','QUEUE_BUSY'])
+        self.assertIn('capacity hit',str(incident.private_record()))
+        self.assertNotIn('private',str(incident.private_record()))
+        self.assertNotIn('500044',str(incident.public()))

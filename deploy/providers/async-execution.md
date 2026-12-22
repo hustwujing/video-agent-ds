@@ -1,6 +1,6 @@
 # 直连生成的异步执行与恢复
 
-本次范围为单项候选执行器、路线注册、选模能力描述和受控传输。沿用[任务恢复矩阵](direct-execution.md)与[结算规则](../CREDIT_LEDGER.md)。复用原调度及对账线程，不新增服务、DDL、Redis 键或 API 写入口。事件和任务详情的索引读取见[进度说明](../WORKFLOW_OBSERVABILITY.md#生成卡点和单任务查询)。现网旧任务仍按原协议继续。
+本次范围为单项候选执行器、路线注册、选模能力描述和受控传输。沿用[任务恢复矩阵](direct-execution.md)与[结算规则](../CREDIT_LEDGER.md)。复用原调度及对账线程，不新增服务、DDL、Redis 键或 API 写入口。事件和任务详情的索引读取见[进度说明](../WORKFLOW_OBSERVABILITY.md#生成卡点和单任务查询)。图片和视频只走[直连调度](direct-loop.md)，没有旧任务处理分支。
 
 ## 设计与恢复矩阵
 

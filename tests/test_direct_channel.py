@@ -22,7 +22,9 @@ class Channel(unittest.TestCase):
     def test_probe_and_retirement(self):
         route, offer = offer_pair(active=False)
         self.configure(dict(route, price_version='unpriced'))
-        self.assertIsNone(direct_channel.current())
+        self.assertFalse(direct_channel.current().access)
+        with self.assertRaises(OperationError):
+            direct_channel.current().resolve('video','sed2')
         self.configure(route, offer)
         self.assertFalse(direct_channel.current().access)
         with self.assertRaises(OperationError):
@@ -31,6 +33,16 @@ class Channel(unittest.TestCase):
             media.submit('cid','lease','turn','run_generation','run',{})
         self.configure(route)
         self.assertIsNotNone(direct_channel.current())
+
+    def test_no_catalog_or_uninitialized_process_cannot_dispatch(self):
+        with self.assertRaisesRegex(ValueError, '直连报价'):
+            media.submit('cid','lease','turn','run_generation','run',{})
+        with patch.object(direct_runtime, '_read', return_value=None):
+            direct_channel.configure(None)
+        with self.assertRaises(OperationError):
+            direct_channel.current().resolve('image', 'any')
+        from shared import media_catalog
+        self.assertEqual(media_catalog.available('image', ['any']), {})
 
     def test_active_video_limits(self):
         for name, model, duration in [('ark-video','sed2',4), ('happywan','happywan',2), ('pixverse-v7','paiwo-v7',3)]:

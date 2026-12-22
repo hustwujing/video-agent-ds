@@ -180,7 +180,7 @@ SCHEMAS = [
             'script_edits': OBJECT, 'video_specs': WRITER_VIDEO_SPECS}, ['action']),
     schema("plan_init", "topic 立项，asset_ids 选附件。独立分镜照 present_slots 绑定。编剧稿仅绑 required_asset_slots，列表为空时省略 slots。手写 script_doc 概要、script_shots 分镜，禁止自确认。定稿传 storyboard_task_id、storyboard_revision，必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组。其他修改单独提交。混编分段引用，顶层仅补无任务自由段，全片重确认。",
            PLAN),
-    schema("plan_patch", '定妆 stage=add_ref_image，payload={design_id,title,role_tag:角色名,prompt,bind_to_shots:[镜头ID]}。直连设计图单张 PNG 参考在 payload 中传 source_refs=[{asset_id:本对话附件ID}]，禁用链接及上传编号。char: 造型须已选。视频按模型（paiwo-v7 支持 21:9）。保留画风不免多外角定妆。勿自行启用 allow_raw_research_characters。分镜修订传 storyboard_task_id、storyboard_revision，stage="script"、payload={}，必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组。其他修改单独提交。其余 stage 见导演规则。',
+    schema("plan_patch", '定妆 stage=add_ref_image，payload={design_id,title,role_tag:角色名,prompt,bind_to_shots:[镜头ID]}。bind_uploads 传 asset_ids，音频须填 audio_role，角色干声 voice 可选 shot_ids，背景音乐 bgm 全片一条。直连设计图单张 PNG 参考在 payload 中传 source_refs=[{asset_id:本对话附件ID}]，禁用链接及上传编号。char: 造型须已选。视频按模型（paiwo-v7 支持 21:9）。保留画风不免多外角定妆。勿自行启用 allow_raw_research_characters。分镜修订传 storyboard_task_id、storyboard_revision，stage="script"、payload={}，必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组。其他修改单独提交。其余 stage 见导演规则。',
            {**RUN, "stage": STRING, "payload": OBJECT, "script_version": STRING,
             "storyboard_task_id": STRING, "storyboard_revision": INTEGER}, ["run_id", "stage", "payload"]),
     schema("run_list", "列出本对话计划。", {}),
@@ -604,7 +604,9 @@ class Tools:
         if selected:
             selected = run_id(selected)
         if (name in ('request_approval', 'run_generation') and args.get('phase') != 'post'
-                and direct_channel.current() is not None and (name == 'request_approval' or args.get('dry_run'))):
+                and (name == 'request_approval' or args.get('dry_run'))):
+            if direct_channel.current() is None:
+                raise ValueError('直连生成目录未就绪，未创建订单')
             if name == 'request_approval':
                 return self.approval(selected, args)
             import direct_sales
@@ -694,7 +696,7 @@ class Tools:
                 index.write_text(json.dumps(list(self.manifest), ensure_ascii=False))
                 command += ["--workspace-index", str(index)]
         elif name == "run_generation":
-            return self.quote(selected, args)
+            raise ValueError("请选择图片或视频生成阶段")
         result = public(self.cli(command, self.root), self.root)
         if name == 'run_get':
             from shared.script_confirmation import decorate
@@ -880,43 +882,13 @@ class Tools:
         return {"files": [file_info(name, manifest[name]) for name in names[:limit]],
                 "next_after": names[limit - 1] if len(names) > limit else None}
 
-    def import_plan_assets(self, asset_ids):
-        if (not isinstance(asset_ids, list) or not 1 <= len(asset_ids) <= MAX_INPUT_FILES
-                or any(not isinstance(aid, str) or not re.fullmatch(r"[a-f0-9]{32}", aid) for aid in asset_ids)):
-            raise ValueError(f"请选择当前对话的附件 ID，每次最多 {MAX_INPUT_FILES} 个")
-        assets = []
+    def import_plan_assets(self, asset_ids, *, check, deadline, binding=None):
+        import plan_uploads
         with db.tx() as cur:
             turns.assert_running(cur, self.cid, self.turn, self.lease)
-            ids = list(dict.fromkeys(asset_ids))
-            cur.execute("SELECT id,name,media_type,object_ref FROM assets WHERE conversation_id=%s "
-                        "AND is_deleted=0 AND id IN (" + ",".join(["%s"] * len(ids)) + ")", (self.cid, *ids))
-            found = {row["id"]: row for row in cur.fetchall()}
-            for aid in ids:
-                asset = found.get(aid)
-                if not asset:
-                    raise ValueError("当前对话找不到指定附件")
-                if not asset["media_type"].startswith(("image/", "video/", "audio/")):
-                    raise OperationError(Failure("plan_attachment_type_unsupported", "只有图片、视频和音频能绑定为分镜素材",
-                                                 "input_validation", "选择同一对话里的媒体附件"))
-                assets.append({"id":aid,**asset})
-        selected = {}
-        with tempfile.TemporaryDirectory(dir=self.root) as directory:
-            for index, asset in enumerate(assets):
-                ref = db.decode(asset["object_ref"])
-                suffix = Path(asset["name"]).suffix
-                filename = re.sub(r"^[0-9a-f]{32}-", "", Path(asset["name"]).name)
-                digest = ref.get("sha256")
-                expected = f"runs/uploads/upl_{digest[:10]}{suffix.lower()[:12] or '.bin'}" if digest else None
-                if expected in self.manifest and self.manifest[expected] == ref:
-                    hydrate_named(self.store, self.manifest, self.root, [expected])
-                    source = self.root / expected
-                else:
-                    source = Path(directory) / f"attachment-{index}{suffix}"
-                    self.store.get(ref, source)
-                registered = self.cli(["upload-add", "--path", str(source), "--filename=" + filename,
-                                       "--mime", asset["media_type"]], self.root)
-                selected[asset["id"]] = registered["upload_id"]
-        return selected
+            rows = plan_uploads.assets(cur, self.cid, asset_ids)
+        plan_uploads.check_role(rows, binding)
+        return rows, plan_uploads.register(self, rows, check=check, deadline=deadline)
 
     @staticmethod
     def bind_slot_assets(slots,mapping):
@@ -944,7 +916,8 @@ class Tools:
     def plan(self, name, selected, args, *, user_script_edit=False, model_settings=False,
              approval_id=None):
         from shared.media import active_media
-        from plan_uploads import hydrate as hydrate_plan_uploads
+        import plan_uploads
+        input_assets = {}
         upload_deadline = monotonic() + configured('DSH_TOOL_TIMEOUT_SECONDS')
         def plan_check():
             if self.check:
@@ -962,6 +935,10 @@ class Tools:
         script_equivalent = False
         frozen_generation = None
         attachments = direct_design.declared(args) if name == 'plan_patch' else []
+        if name == 'plan_patch' and args.get('stage') == 'batch':
+            from shared.research_selection import _design_operations
+            if any(op.get('stage') == 'bind_uploads' for op in _design_operations(args)):
+                raise ValueError('请单独绑定附件，不能在批量修改中使用上传编号')
         if bool(args.get('storyboard_task_id')) != ('storyboard_revision' in args):
             raise ValueError('分镜任务编号与修订版本必须同时提供')
         with db.tx() as cur:
@@ -1036,7 +1013,7 @@ class Tools:
         self.restore_metadata(current["workspace"], selected)
         validate_plan_data(args)
         self.hydrate_research_assets(args)
-        hydrate_plan_uploads(args,self.root,self.manifest or {},self.store,
+        plan_uploads.hydrate(args,self.root,self.manifest or {},self.store,
                              check=plan_check,deadline=upload_deadline)
         if name == "plan_init":
             for field in ("blueprint", "variant", "style_id", "editing_preset"):
@@ -1049,7 +1026,9 @@ class Tools:
             if len(args.get('script_shots') or []) > shot_limit:
                 raise ValueError(f"分镜数量超过本次方案上限 {shot_limit}")
             plan_args={key:value for key,value in args.items() if key!='asset_ids'}
-            imported=self.import_plan_assets(args.get('asset_ids',[])) if args.get('asset_ids') else {}
+            imported = {}
+            if args.get('asset_ids'):
+                input_assets, imported = self.import_plan_assets(args['asset_ids'], check=plan_check, deadline=upload_deadline)
             if 'slots' in plan_args:plan_args['slots']=self.bind_slot_assets(plan_args['slots'],imported)
             if segment_inputs:
                 board_file = {'segments':plan_args.pop('segments'),'inputs':segment_inputs}
@@ -1109,20 +1088,27 @@ class Tools:
                     raise ValueError('视频规格修改范围与原确认不符，请刷新报价')
             from shared.research_selection import require_design
             require_design(args,state,selected_character=selected_character)
+            if args['stage'] in ('select_take', 'batch'):
+                from shared.workspace import require_take_selection
+                require_take_selection(self.root, self.manifest, state, args)
             script_items = self.script_patch_items(args['stage'], payload)
             if script_items and not user_script_edit and not storyboard_task:
                 self.require_script_batch(state, {'items':script_items}, self.script_patch_calls,
                                           configured('DSH_SCRIPT_PATCH_BATCH_SIZE'))
             if args["stage"] == "bind_uploads":
-                if set(payload) - {"asset_ids", "shot_ids"}:
-                    raise ValueError("绑定附件仅接受 asset_ids 和可选的 shot_ids")
+                if set(payload) - {"asset_ids", "shot_ids", "audio_role"}:
+                    raise ValueError("绑定附件仅接受 asset_ids、shot_ids 和音频用途 audio_role")
                 shot_ids = payload.get("shot_ids", [])
-                if not isinstance(shot_ids, list):
-                    raise ValueError("shot_ids 必须是镜头 ID 列表")
+                if type(shot_ids) is not list or len(shot_ids) > configured('GENERATION_SCOPE_TARGET_LIMIT'):
+                    raise ValueError("shot_ids 必须是有效的镜头 ID 列表")
                 shot_ids = [checked_id(shot) for shot in shot_ids]
-                if set(shot_ids) - {shot["shot_id"] for shot in state.get("video_shots", [])}:
-                    raise ValueError("当前方案找不到指定镜头")
-                payload = {"upload_ids": list(self.import_plan_assets(payload.get("asset_ids")).values()), "shot_ids": shot_ids}
+                if len(set(shot_ids)) != len(shot_ids) or set(shot_ids) - {shot["shot_id"] for shot in state.get("video_shots", [])}:
+                    raise ValueError("当前方案找不到指定镜头或镜头编号重复")
+                plan_uploads.check_targets(state, shot_ids, payload.get("audio_role"))
+                input_assets, imported = self.import_plan_assets(payload.get("asset_ids"), binding=payload,
+                                                                check=plan_check, deadline=upload_deadline)
+                payload = {"upload_ids": list(imported.values()), "shot_ids": shot_ids,
+                           **({"audio_role":payload["audio_role"]} if "audio_role" in payload else {})}
             names = references(state, self.root, self.manifest)
             hydrate_named(self.store, self.manifest, self.root, (
                 name for name in names if file_info(name, self.manifest[name])["media_type"].startswith("image/")
@@ -1146,8 +1132,10 @@ class Tools:
         if script_snapshot:
             script_equivalent = storyboard_runtime.protocol('verify', {'run_id': selected,
                 'artifact': full_artifact, 'snapshot': script_snapshot})['equivalent']
-        manifest = self.manifest | self.store.snapshot(self.root, portable=True, previous=self.manifest)
         compiled_state = read_state(self.root, selected)
+        if input_assets:
+            plan_uploads.require_bound(input_assets, imported, compiled_state, payload if name == 'plan_patch' else None)
+        manifest = self.manifest | self.store.snapshot(self.root, portable=True, previous=self.manifest)
         if name != 'plan_init':
             require_design(args,state,selected_character=selected_character,compiled=compiled_state)
         if storyboard_task and name == 'plan_patch':
@@ -1166,6 +1154,8 @@ class Tools:
                 raise MediaPlanBusy("请等当前媒体任务结束后再修改计划")
             if approval_id:
                 self.editable_approval(cur, selected, approval_id)
+            if input_assets and plan_uploads.assets(cur, self.cid, list(input_assets)) != input_assets:
+                raise ValueError('附件在编译期间已变化，请重新选择原件')
             if attachments:
                 sources(cur, current['owner_id'], self.cid, attachments)
             if model_settings:
@@ -1308,89 +1298,10 @@ class Tools:
             raise ValueError("无效的 Studio 操作")
         return self.call(action, args)
 
-    @staticmethod
-    def quote_args(selected, args):
-        shots = ",".join(checked_id(item) for item in args.get("shot_ids", []))
-        return ["--run-id", run_id(selected), "--phase", args["phase"], "--shots", shots, "--dry-run"]
-
-    def quote(self, selected, args):
-        with tempfile.TemporaryDirectory(dir=self.root.parent) as temp:
-            copied = Path(temp) / self.root.name
-            self.store.hydrate(metadata(self.manifest or {}), copied, portable=True)
-            direct_design.reject_legacy(read_state(copied, selected), args)
-            state = self.cli(["run-get", "--run-id", run_id(selected)], copied)
-            if args['phase'] == 'design':
-                known = {item['design_id'] for item in state['design_image_stage']}
-                if not known:
-                    raise ValueError('当前方案还没有定妆图。先 plan_patch 用 stage=add_ref_image，'
-                                     'payload 填 design_id、prompt 和 bind_to_shots 镜头编号列表，完成后核对剧本确认。')
-                if set(args.get('shot_ids') or []) - known:
-                    raise ValueError('定妆图报价的 shot_ids 只能填 design_image_stage 中的 design_id，不要填镜头编号或 design: 前缀。')
-            raw = self.cli(["run-generation", *self.quote_args(selected, args)], copied)
-            videos, designs = raw.get('video_results'), raw.get('design_results')
-            limit = configured('GENERATION_SCOPE_TARGET_LIMIT')
-            if (not isinstance(videos, list) or not isinstance(designs, list)
-                    or len(videos) > limit or len(designs) > limit):
-                raise ValueError('报价结果缺失或超过计划上限，不能创建确认卡')
-            results = videos + designs
-            failed = [item for item in results if not isinstance(item, dict)
-                      or item.get('status') != 'completed' or item.get('dry_run') is not True]
-            if raw.get('ok') is not True or raw.get('dry_run') is not True or raw.get('halted') or raw.get('blocked_shot_ids') or failed:
-                error = next((item.get('error') for item in failed if isinstance(item, dict) and isinstance(item.get('error'), dict)), {})
-                reason = {'UNSUPPORTED_DURATION': '路由不支持原镜头时长',
-                          'VIDEO_FAILED': '没有可用视频生成路由',
-                          'MISSING_LOCAL_ASSETS': '缺少必需参考素材',
-                          'REFERENCE_MISMATCH': '请核对剧本对白、说话人、声音和镜头引用',
-                          'generation_quote_invalid': '接续来源或生成参数不完整'}.get(error.get('code'),
-                          '存在失败、阻塞或未完整校验的生成对象')
-                blocked = raw.get('blocked_shot_ids')
-                blocked_count = min(len(blocked), limit) if isinstance(blocked, list) else 0
-                obs.event('generation.quote_rejected', error_code='generation_quote_failed',
-                          error_phase='generation_quote', reason=reason,
-                          failed_count=len(failed), blocked_count=blocked_count, result_count=len(results))
-                raise OperationError(Failure('generation_quote_failed',
-                    f'无法报价：{reason}（失败 {len(failed)} 项，阻塞 {blocked_count} 项）',
-                    'generation_quote', '核对原依赖与当前方案后重新报价；尚未提交生成', False, 'none'))
-            identities = [item.get('shot_id') for item in videos] + [item.get('design_id') for item in designs]
-            known_videos = {item['shot_id'] for item in state['video_shots']}
-            known_designs = {item['design_id'] for item in state['design_image_stage']}
-            if (any(not isinstance(item, str) for item in identities)
-                    or len(set(identities)) != len(identities)
-                    or any(item['shot_id'] not in known_videos for item in videos)
-                    or any(item['design_id'] not in known_designs for item in designs)
-                    or args.get('shot_ids') and set(args['shot_ids']) != set(identities)):
-                raise ValueError('报价结果与请求范围不一致，不能创建确认卡')
-            if videos:
-                from shared.video_continuation import graph, selected_take
-                indexed, parents = graph(state['video_shots'])
-                selected_ids = {item['shot_id'] for item in videos}
-                for identifier in selected_ids:
-                    parent = parents.get(identifier)
-                    if parent and parent not in selected_ids:
-                        take = selected_take(indexed[parent])
-                        path = Path(take['local_path']).resolve()
-                        if not path.is_relative_to(copied.resolve()):
-                            raise ValueError('接续来源 Take 不属于当前工作区，不能报价')
-                        ref = (self.manifest or {}).get(path.relative_to(copied).as_posix()) or {}
-                        if (not isinstance(ref.get('sha256'), str) or not re.fullmatch('[0-9a-f]{64}', ref['sha256'])
-                                or type(ref.get('size')) is not int or ref['size'] <= 0):
-                            raise ValueError('接续来源 Take 缺少原文件摘要或字节记录，不能报价')
-            from shared.media_quote import approval_items
-            return approval_items(state, videos, designs, args['phase'])
-
-    def refresh_generation_settings(self, selected):
-        from shared.generation_settings import resolve, needs_image_settings
-        with db.tx() as cur:
-            turns.assert_running(cur, self.cid, self.turn, self.lease)
-            parent = db.fence(cur, self.cid, self.lease)
-            frozen = resolve(cur, parent)
-        self.restore_metadata(parent['workspace'], selected)
-        state = read_state(self.root, selected)
-        if state.get('generation_settings') != frozen or needs_image_settings(state):
-            self.plan('plan_patch', selected, {'stage':'generation_models', 'payload':frozen}, model_settings=True)
-
     def approval(self, selected, args):
-        if args.get('phase') != 'post' and direct_channel.current() is not None:
+        if args.get('phase') != 'post':
+            if direct_channel.current() is None:
+                raise ValueError('直连生成目录未就绪，未创建订单')
             import direct_sales
             from shared import generation_scope, generation_settings
             selected = run_id(selected)
@@ -1404,72 +1315,35 @@ class Tools:
         if args['phase'] == 'post' and args.get('shot_ids'):
             raise ValueError('后期合片只支持整片范围；请移除 shot_ids 后创建确认卡，无需修改方案或重复提交生成任务')
         selected = run_id(selected)
-        if args['phase'] != 'post':
-            direct_design.reject_legacy(read_state(self.root, selected), args)
-            self.refresh_generation_settings(selected)
-        state=self.cli(["run-get","--run-id",selected],self.root)
-        quote=({'estimated_credits':0,'items':[{'id':'post','name':'后期合片','credits':0}],
-                'phase':'post','resolution':state.get('resolution')} if args['phase']=='post' else self.quote(selected,args))
-        if not quote["items"]:
-            raise ValueError("当前范围没有待生成任务")
+        state = self.cli(["run-get","--run-id",selected],self.root)
         from shared import generation_scope
-        prepared=generation_scope.prepare(read_state(self.root,selected),self.manifest,self.root)
-        targets=[item['id'] for item in quote['items']]
-        if args.get('shot_ids') and set(args['shot_ids'])!=set(targets):
-            raise ValueError('请求范围包含未知或未报价的对象，请使用当前明确编号')
-        if args['phase']=='post':domain='post'
-        elif all(item in prepared['targets']['image'] for item in targets):domain='image'
-        elif all(item in prepared['targets']['video'] for item in targets):domain='video'
-        else:raise ValueError('图片与视频必须分别确认，不能混合提交')
-        frozen=generation_scope.freeze(prepared,domain,args['phase'],targets)
-        if domain in {'image','video'}:
-            quote['model'] = frozen['generation_settings']['model']
-        quote.update(domain=domain,phase=args['phase'],aspect_ratio=state.get('aspect_ratio'),
-                     resolution=state.get('resolution') if domain!='image' else None,
-                     enable_audio=state.get('enable_audio') if domain=='video' else None)
-        if domain == 'image':
-            ratios = {item['image_settings']['aspect_ratio'] for item in quote['items']}
-            quote['aspect_ratio'] = next(iter(ratios)) if len(ratios) == 1 else None
-        if domain == 'video':
-            audio = {item['enable_audio'] for item in quote['items']}
-            quote['enable_audio'] = next(iter(audio)) if len(audio) == 1 else None
-            if args['phase'] in ('smoke', 'batch'):
-                from shared.generation_settings import video_options
-                selected_ids = set(targets)
-                modes = [shot.get('generation_mode') for shot in state['video_shots'] if shot['shot_id'] in selected_ids]
-                quote['video_options'] = video_options(frozen['generation_settings'], modes)
-        if domain!='image':self.require_filled_script(state,args)
-        if domain=='video':
-            missing=set((state.get('summary') or {}).get('missing_reference_video_shot_ids') or []) & set(targets)
-            if missing:
-                raise ValueError('以下镜头要求原片动作或运镜，但缺少参考视频：'+', '.join(sorted(missing))+
-                                 '。请先绑定源视频，或明确改成独立创作，再确认生成')
+        prepared = generation_scope.prepare(read_state(self.root,selected),self.manifest,self.root)
+        frozen = generation_scope.freeze(prepared,'post','post',['post'])
+        quote = dict(estimated_credits=0, items=[dict(id='post', name='后期合片', credits=0)],
+                     phase='post', domain='post', resolution=state.get('resolution'),
+                     aspect_ratio=state.get('aspect_ratio'), enable_audio=None)
+        self.require_filled_script(state,args)
         summary = args["summary"][:500].strip()
         if not summary:
             raise ValueError("需要说明这次生成的内容")
-        checked_workspace = None
-        if args['phase'] == 'post':
-            from shared.script_contract import require_current_takes
-            require_current_takes(state)
-            from shared.post_audio import input_paths
-            checked_workspace = db.fingerprint(self.manifest)
-            names = sorted(set(references(input_paths(state), self.root, self.manifest)))
-            index = self.root / '.post-audio-index.json'
-            index.write_text(json.dumps(names, ensure_ascii=False), encoding='utf-8')
-            audio = self.cli(['post-audio-preflight', '--run-id', selected, '--workspace-index', str(index)], self.root)
-            quote['audio_availability'] = audio
-            notice = ''.join(audio['warnings'])
-            if notice: summary = (notice + '\n' + summary)[:500]
+        from shared.script_contract import require_current_takes
+        require_current_takes(state)
+        from shared.post_audio import input_paths
+        checked_workspace = db.fingerprint(self.manifest)
+        names = sorted(set(references(input_paths(state), self.root, self.manifest)))
+        index = self.root / '.post-audio-index.json'
+        index.write_text(json.dumps(names, ensure_ascii=False), encoding='utf-8')
+        audio = self.cli(['post-audio-preflight', '--run-id', selected, '--workspace-index', str(index)], self.root)
+        quote['audio_availability'] = audio
+        notice = ''.join(audio['warnings'])
+        if notice: summary = (notice + '\n' + summary)[:500]
         with db.tx() as cur:
             turns.assert_running(cur, self.cid, self.turn, self.lease)
             row = db.fence(cur, self.cid, self.lease)
             from shared.script_confirmation import require_confirmed
-            if domain!='image':require_confirmed(cur,self.cid,selected)
-            if domain=='video':
-                from shared.design_reviews import require_reviewed
-                require_reviewed(cur,self.cid,selected)
+            require_confirmed(cur,self.cid,selected)
             current_workspace = db.fingerprint(db.decode(row['workspace']))
-            if checked_workspace is not None and current_workspace != checked_workspace:
+            if current_workspace != checked_workspace:
                 raise WorkspaceChanged('工作区已更新，请重新读取方案并核对后期音频后再请求确认')
             if current_workspace!=db.fingerprint(self.manifest):
                 raise WorkspaceChanged('报价期间工作区已更新，请重新读取方案')
@@ -1676,7 +1550,9 @@ class Tools:
                          or (known[0]['kind'] == 'reference_analyze' and name in KINDS - {'reference_analyze'})))
             if not duplicate and not pair:
                 raise ValueError("本轮已提交后台任务；仅可配对一个独立搜索与一个视频解析，请等待任务卡更新")
-        if name == 'run_generation' and direct_channel.current() is not None:
+        if name == 'run_generation':
+            if direct_channel.current() is None:
+                raise ValueError('直连生成目录未就绪，未创建订单')
             import direct_sales
             result = direct_sales.prepare(self, selected, args, submit=True)
         else:

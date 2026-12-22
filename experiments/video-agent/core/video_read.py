@@ -15,7 +15,6 @@ import re
 import subprocess
 import tempfile
 import time
-import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Callable
@@ -899,43 +898,15 @@ def _prepare_audit_images(sources: list[tuple[str, str]], directory: Path,
     # A group shot needs every cast member plus its stage. Bound by bytes as
     # well as count so a full-film audit cannot exhaust the inline payload.
     remaining = 12 * 1024 * 1024
-    deadline = time.monotonic() + 30
     for i, (label, source) in enumerate(sources):
         limit = min(4 * 1024 * 1024, remaining)
         if len(images) >= 16 or limit <= 0:
             errors.append(f"参考图未附带（请求容量）：{label}")
             continue
         try:
-            if source.startswith(("https://", "http://")):
-                from .web_research import validate_public_http_url
-                safe_url = validate_public_http_url(source)
-                timeout = deadline - time.monotonic()
-                if timeout <= 0:
-                    raise TimeoutError("下载超时")
-                path = directory / f"ref_{i}"
-                with urllib.request.urlopen(safe_url, timeout=min(6, timeout)) as resp, path.open("wb") as output:
-                    final_url = resp.geturl() if callable(getattr(resp, "geturl", None)) else ""
-                    if final_url and final_url != safe_url:
-                        validate_public_http_url(final_url)
-                    while chunk := resp.read(128 * 1024):
-                        if output.tell() + len(chunk) > 32 * 1024 * 1024 or time.monotonic() > deadline:
-                            raise ValueError("下载超出大小或时间限制")
-                        output.write(chunk)
-                with path.open("rb") as stream:
-                    header = stream.read(12)
-                if header.startswith(b"\x89PNG\r\n\x1a\n"):
-                    ext = ".png"
-                elif header.startswith(b"\xff\xd8\xff"):
-                    ext = ".jpg"
-                elif header.startswith(b"RIFF") and header[8:12] == b"WEBP":
-                    ext = ".webp"
-                else:
-                    raise ValueError("无法识别图片格式")
-                path = path.rename(path.with_suffix(ext))
-            else:
-                path = Path(source)
-                if not _is_allowed_local_media_path(path):
-                    raise ValueError("本地参考图路径不在允许的素材目录范围内")
+            path = Path(source)
+            if not path.is_absolute() or not _is_allowed_local_media_path(path) or not path.is_file():
+                raise ValueError("请使用平台已有的本地参考图")
             size = path.stat().st_size
             if size > min(limit, 1024 * 1024):
                 preview = directory / f"preview_{i}.jpg"
@@ -1745,7 +1716,6 @@ def _resolve_video_target(
         "speakers": [],
         "expect_audio": None,
         "target_duration_sec": None,
-        "remote_url": None,
         "ref_images": [],  # list of (label, Path)
     }
 
@@ -1756,8 +1726,8 @@ def _resolve_video_target(
             raise FileNotFoundError(f"Run '{run_id}' has no post_assemble output video yet")
         latest = outs[-1]
         lp = Path(str(latest.get("output_video") or ""))
-        if not lp.exists():
-            raise FileNotFoundError(f"Post output video missing on disk: {lp}")
+        if not lp.is_absolute() or not _is_allowed_local_media_path(lp) or not lp.is_file():
+            raise FileNotFoundError("成片原件不可用，请核对工作区文件")
         ctx["target_kind"] = "post_output"
         ctx["is_post_output"] = True
         ctx["post_preset_id"] = latest.get("preset_id")
@@ -1788,7 +1758,8 @@ def _resolve_video_target(
         if ctx["expect_speech"] and all_dlgs:
             ctx["expected_dialogue"] = "\n".join(all_dlgs)
         if "audit_refs" in latest:
-            ctx["ref_images"] = latest["audit_refs"]
+            ctx["ref_images"] = [(label, path) for label, path in latest["audit_refs"]
+                                 if isinstance(path, str) and Path(path).is_absolute()]
         else:
             ctx["ref_images"] = audit_ref_sources([s for s in state.get("video_shots", []) if s.get("shot_state") == "generate"])
         return lp, ctx
@@ -1797,28 +1768,22 @@ def _resolve_video_target(
     if state:
         shot = next((s for s in state.get("video_shots", []) if s.get("shot_id") == src_s), None)
         if shot is not None:
-            cand_keys = (
-                ("source_clip_local",)
-                if source_kind == "source"
-                else ("generated_local_path", "source_clip_local")
-            )
-            chosen: Path | None = None
-            chosen_key: str | None = None
-            for k in cand_keys:
-                lp_raw = shot.get(k)
-                if lp_raw and Path(str(lp_raw)).exists():
-                    chosen = Path(str(lp_raw))
-                    chosen_key = k
-                    break
-            if chosen is None:
-                raise FileNotFoundError(f"Shot '{src_s}' has no local video file yet (source_kind={source_kind})")
+            original = source_kind == "source" or (source_kind == "auto" and (
+                shot.get("shot_state") == "reuse_clean" or not (
+                    shot.get("takes") or shot.get("generated_local_path") or shot.get("status") == "completed")))
+            chosen_key = "source_clip_local" if original else "generated_local_path"
+            value = shot.get(chosen_key)
+            if not original and shot.get("takes") and value != _active_take(shot).get("local_path"):
+                raise ValueError("镜头与所选版本不一致，请核对原件")
+            chosen = Path(str(value or ""))
+            if not chosen.is_absolute() or not _is_allowed_local_media_path(chosen) or not chosen.is_file():
+                raise FileNotFoundError("镜头原件不可用，请核对工作区文件")
 
             ctx["target_kind"] = "shot_source" if chosen_key == "source_clip_local" else "shot_generated"
             ctx["shot_id"] = shot["shot_id"]
             ctx["title"] = shot.get("title") or shot["shot_id"]
             ctx["target_duration_sec"] = shot.get("duration_sec")
             ctx["source_clip_local"] = shot.get("source_clip_local")
-            ctx["remote_url"] = shot.get("result_url") if chosen_key == "generated_local_path" else shot.get("uploaded_clip_url")
             ctx["speakers"] = list(shot.get("speakers") or [])
             ctx["dialogue_mode"] = str(shot.get("dialogue_mode") or (shot.get("shot_spec") or {}).get("dialogue_mode") or "spoken")
 
@@ -1869,9 +1834,8 @@ def _resolve_video_target(
 
             ctx["ref_images"] = audit_ref_sources([shot])
             if "ref_images" not in _active_take(shot) and not shot.get("ref_images"):
-                # Old runs without per-shot bindings stored only the cast lock.
-                refs = [{"owner_name": c.get("canonical_name"), "local_path": c.get("selected_view_local"),
-                         "uploaded_url": c.get("selected_view_url")} for c in state.get("bound_characters", [])]
+                refs = [{"owner_name": c.get("canonical_name"), "local_path": c.get("selected_view_local")}
+                        for c in state.get("bound_characters", [])]
                 ctx["ref_images"] = audit_ref_sources([{"ref_images": refs}])
             return chosen, ctx
 
@@ -1880,8 +1844,8 @@ def _resolve_video_target(
         uid = src_s.removeprefix("upload:").strip()
         u = get_upload(uid)
         lp = Path(str(u.get("local_path") or ""))
-        if not lp.exists():
-            raise FileNotFoundError(f"Uploaded video not found on disk: {uid}")
+        if not lp.is_absolute() or not _is_allowed_local_media_path(lp) or not lp.is_file():
+            raise FileNotFoundError("附件原件不可用，请重新上传")
         ctx["target_kind"] = "upload"
         ctx["title"] = u.get("filename") or uid
         return lp, ctx

@@ -2,6 +2,7 @@ fastapi==0.115.12
 uvicorn==0.34.3
 h11==0.16.0
 PyMySQL[rsa]==1.1.2
+cryptography==51.0.1
 boto3==1.38.46
 deepseek-harness-sdk==0.2.3a3
 deepseek-harness-runtime-bin==0.2.3a3

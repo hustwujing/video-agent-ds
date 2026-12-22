@@ -165,7 +165,7 @@ DEEPSEEK_BASE_URL=http://127.0.0.1:9900 DEEPSEEK_API_KEY=local-demo ./dsh-worker
 | 对象存储 | 在 `.data/storage.env` 配置 `XIAOBAI_S3_*`。使用 BOSS 直传时另外配置 `XIAOBAI_BOS_*` 和公共 HTTPS 入口 |
 | 剪辑沙箱 | 配置 `VIDEO_AGENT_EDIT_SANDBOX_*`、`XIAOBAI_MEDIA_TEMPLATE_*` 和 `XIAOBAI_SANDBOX_HARNESSES`，启动 `edit-worker/start` |
 | 沙箱模型网关 | 配置 `XIAOBAI_GATEWAY_BIND`、`XIAOBAI_GATEWAY_*_UPSTREAM`、对应的 `*_KEY` 和沙箱可访问的 `XIAOBAI_GATEWAY_LOCAL`，启动 `model-gateway/start` |
-| 外部生成与素材发现 | 安装 UpDream CLI、设置服务凭证，统一由 `edit-worker/start` 启动 Media Worker；图片、视频、编辑、检索分别限制队列和执行池 |
+| 图片、视频与素材发现 | 由 `edit-worker/start` 启动 Media Worker。生成只用[直连目录与授权报价](deploy/providers/direct-cutover.md)，探测路线不可售。素材发现独立限流 |
 | 图片识别 | 配置 `BILIBILI_LLM_GATEWAY_API_KEY`；可用 `XIAOBAI_VISION_HOST`、`XIAOBAI_VISION_MODEL` 指定网关和模型，超时由 `XIAOBAI_VISION_TIMEOUT_SECONDS` 控制 |
 
 并发、轮询、租约、超时、预算和上传限制见 [deploy/runtime.env.example](deploy/runtime.env.example)。生产部署示例位于 [deploy/](deploy/)。沙箱和生成链路需要各自的服务凭证与资源模板。

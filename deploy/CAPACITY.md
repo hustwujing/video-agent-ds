@@ -124,7 +124,7 @@ API 通过 CLUSTER_SSE_CONNECT_RPS（默认集群 10 次/秒）保护 SSE 鉴权
 
 `check_distributed_faults.py` 的 8／30 基线用同样 32 次提交、两个独立进程、真实隔离 MySQL 与本机 HTTP 供应商替身验证总额度、超额等待、unknown 占位、释放后下一批准入和原请求只查询。每分钟额度在该测试中设为 100 以隔离在途约束。该证据不代表真实供应商的 30 并发吞吐认证；线上实际付费 case 继续独立执行。十万用户入口、线程及连接预算不提高，在途查询仍有界。
 
-生成 CLI 的受限子进程环境须显式继承已校验的 PROVIDER_INFLIGHT_LIMIT、PROVIDER_REQUESTS_PER_MINUTE 和 PROVIDER_ASSET_RECOVERY_PAGES；只检查父 Worker 环境不能证明覆盖值生效。未知提交在生图和生视频适配器中均先于素材策略中止回退；不清除原 SQL 占位。回归使用 check_generation_batch 的三档路由、真实 SQL 账本与受控上游；连续执行两次只允许一次未知提交，满额时上游调用为零。发布该修复需重启全部生成 Worker 并核对原未决标识、续办、额度与日志；API／导演调用相同共享 CLI 模块的实例同步更新，数据库无迁移。
+生成由异步执行器统一领取，校验集群总量与各实例向下取整配额。见[执行](providers/direct-worker.md)和[接管](providers/direct-dispatch.md)。占位超期不授权重发，部署后核对实际进程环境、在途及日志。
 
 2026-12-15：每会话限额从 1 调至 2，账号总限额仍为 2，集群仍为 32；两个 API 各 16。正常 focus 不再关闭健康连接，真实关闭增加短暂退避。改动证据与恢复见 [SSE 重连修复](SSE_RECONNECT_20261215.md)。
 

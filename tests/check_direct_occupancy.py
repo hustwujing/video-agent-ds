@@ -42,7 +42,7 @@ class Occupancy(unittest.TestCase):
                 self.assertTrue(host.settle(cur, e, evidence='deadline').posted)
             self.assertEqual(provider_capacity.blocked(cur, 'video')[0], 'inflight')
             self.assertEqual(host.expire_occupancy(cur), (None, []))
-            self.assertIsNone(recovery.lookup_command(attempt(cur, video)))
+            self.assertFalse(hasattr(recovery, 'lookup_command'))
             cur.execute('UPDATE provider_attempts SET is_deleted=1 WHERE job_id=%s', (unknown.job_id,))
             cur.execute("UPDATE media_jobs SET lease=NULL,lease_until=NULL,status='failed' WHERE id=%s",
                         (unknown.job_id,))
@@ -103,7 +103,7 @@ class Occupancy(unittest.TestCase):
             due(cur, e)
         # Existing reconciliation lane runs the sweep independently of CLI lookup.
         with patch('shared.model_requests.expire_one'), patch('shared.director_model_requests.expire_one'), \
-                patch.object(recovery, 'expire_discovery'), patch.object(recovery, 'query') as cli:
+                patch.object(recovery, 'expire_discovery'), patch('shared.process.run') as cli:
             recovery.run_once()
             cli.assert_not_called()
         with tx() as cur:
@@ -112,7 +112,7 @@ class Occupancy(unittest.TestCase):
             self.assertEqual((late.state, late.accepted), ('expired_unknown', original))
             self.assertEqual(prepare(cur, takeover(cur, e)).state, 'expired_unknown')
             row = attempt(cur, e)
-            self.assertIsNone(recovery.lookup_command(row))
+            self.assertFalse(hasattr(recovery, 'query'))
             self.assertEqual(row['task_id'], e.job_id)
             self.assertEqual(db.decode(row['receipt'])['late_reconciliation']['status'], 'accepted')
             self.assertIsNone(provider_capacity.blocked(cur, 'video'))
@@ -139,9 +139,9 @@ class Occupancy(unittest.TestCase):
         with patch.object(recovery, 'expire_direct', worker), patch.object(db, 'tx', disconnected), \
                 patch('shared.model_requests.expire_one'), patch('shared.director_model_requests.expire_one'), \
                 patch.object(recovery, 'expire_discovery'), patch.object(recovery, 'report') as logged, \
-                patch.object(recovery, 'reconcile_provider') as legacy:
+                patch('shared.process.run') as legacy:
             recovery.run_once()
-            legacy.assert_called_once()
+            legacy.assert_not_called()
             self.assertEqual(logged.call_args.args[0], 'provider.direct_expiry_failed')
         self.assertEqual(worker.after, (0, 1000))
         with tx() as cur:
@@ -164,8 +164,8 @@ class Occupancy(unittest.TestCase):
             original = attempt(cur, e)
             host.observe(cur, e, Result('pending', accepted=remote, issue='timeout'))
             self.assertEqual(attempt(cur, e)['unconfirmed_until'], original['unconfirmed_until'])
-            cur.execute('UPDATE provider_attempts SET reconcile_at=NOW(6) WHERE job_id=%s', (e.job_id,))
-        self.assertFalse(recovery.reconcile_provider(lambda _: self.fail('direct queried via CLI')))
+            self.assertIsNone(attempt(cur,e)['reconcile_at'])
+        self.assertFalse(hasattr(recovery, 'reconcile_provider'))
         with tx() as blocker:
             blocker.execute('SELECT pk_id FROM provider_attempts WHERE job_id=%s FOR UPDATE', (e.job_id,))
             self.assertEqual(blocker.fetchone()['pk_id'], original['pk_id'])

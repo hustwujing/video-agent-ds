@@ -1,168 +1,203 @@
-"""Real local subprocess and parameter-byte evidence; no supplier/network/SQL."""
-import hashlib
+"""Direct worker, actual loopback TLS bytes and host logs. Only SQL is simulated."""
+import asyncio
+from contextlib import nullcontext, suppress
+from copy import deepcopy
+from dataclasses import replace
 import json
-import os
 from pathlib import Path
+import ssl
 import subprocess
 import sys
-import tempfile
+from tempfile import TemporaryDirectory
+from time import monotonic
 import unittest
+from unittest.mock import Mock, patch
+from uuid import uuid4
 
-from shared.business import _forward_child_line
-from shared import telemetry as obs
+from shared import direct_execution as host, direct_media_http as http, direct_snapshot
+from shared.direct_batch import compile_batch
+from shared.errors import OperationError
+from shared.media_reconciliation import direct_reader
+from shared.media_routes import RouteAccess, RouteChoice, RouteRegistry
+from test_direct_media_adapters import PROMPT
+from test_direct_snapshot import loaded, plan, rehash
 
 ROOT = Path(__file__).resolve().parents[1]
-JOB, KEY = 'a' * 32, 'b' * 64
+with patch.object(sys, 'path', [str(ROOT/'edit-worker'), *sys.path]):
+    import direct_generation as worker
 
 
-class GenerationWireObservation(unittest.TestCase):
-    def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(dir=ROOT / '.data/source-migration/tmp')
-        self.addCleanup(self.temp.cleanup)
-        self.root = Path(self.temp.name)
-        self.params = self.root / 'params.json'
-        self.values = {'duration': 45, 'generate_type': 'ref2v',
-                       'ref_images': ['https://private.invalid/tail?token=PRIVATE_ONE',
-                                      'https://private.invalid/design?signature=PRIVATE_TWO'],
-                       'prompt': 'PRIVATE_PROMPT'}
-        self.params.write_text(json.dumps(self.values, ensure_ascii=False, indent=2))
-        self.cli = self.root / 'fixture.py'
-        self.cli.write_text('''import hashlib,json,pathlib,sys,time
-path=pathlib.Path(sys.argv[sys.argv.index('--params-json')+1])
-raw=path.read_bytes()
-marker=path.parent/'calls'
-with marker.open('a') as stream:stream.write('invoked\\n')
-mode=sys.argv[-1]
-if mode=='mutate':path.write_text('{"PRIVATE_CHANGED":true}')
-if mode=='empty':
-    print('invalid argument PRIVATE',file=sys.stderr)
-    sys.exit(2)
-if mode=='timeout':time.sleep(5)
-print(json.dumps({'ok':True,'data':{'task_id':'local-fixture-task','read_sha256':hashlib.sha256(raw).hexdigest()}}))
-''')
+class GenerationWireObservation(unittest.IsolatedAsyncioTestCase):
+    @classmethod
+    def setUpClass(cls):
+        parent = ROOT / '.data' / 'tmp'
+        parent.mkdir(parents=True, exist_ok=True)
+        cls.root = Path(cls.enterClassContext(TemporaryDirectory(dir=parent)))
+        key, cert = cls.root/'key.pem', cls.root/'cert.pem'
+        subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
+                        '-subj', '/CN=probe.invalid', '-addext', 'subjectAltName=DNS:probe.invalid',
+                        '-keyout', str(key), '-out', str(cert)], timeout=10, check=True, stderr=subprocess.PIPE)
+        cls.server_tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        cls.server_tls.load_cert_chain(cert, key)
+        cls.client_tls = ssl.create_default_context(cafile=str(cert))
 
-    def invoke(self, mode='normal', *, executable=True):
-        # Two actual process boundaries: edit CLI -> supplier CLI fixture.
-        source = '''import json,sys
-from pathlib import Path
-from shared import telemetry as obs
-sys.path.insert(0,str(Path.cwd()/'experiments/video-agent'))
-from core import executor
-if sys.argv[3]=='timeout':
-    original=executor.subprocess.run
-    def bounded(*args,**kwargs):
-        kwargs['timeout']=0.2
-        return original(*args,**kwargs)
-    executor.subprocess.run=bounded
-cmd=[sys.executable,sys.argv[1],'generate','video','--params-json',sys.argv[2],
-     '--idempotency-key','b'*64,'--prompt','PRIVATE_COMMAND',sys.argv[3]]
-if sys.argv[4]=='missing':cmd[0]='/no-such-owned-executable'
-with obs.bind(job_id='a'*32,request_key='b'*64):
-    result=executor.default_updream_runner(cmd)
-print(json.dumps(result))
-'''
-        child = subprocess.run([sys.executable, '-c', source, str(self.cli), str(self.params), mode,
-                                'present' if executable else 'missing'], cwd=ROOT,
-                               env={**os.environ, 'XIAOBAI_SERVICE': 'edit-cli', 'XIAOBAI_LOG_LEVEL': 'INFO'},
-                               capture_output=True, text=True, timeout=10, check=True)
-        records = [{**json.loads(line), '_line_sha256': hashlib.sha256((line + '\n').encode()).hexdigest()}
-                   for line in child.stderr.splitlines() if line.startswith('{')]
-        self.assertNotIn('PRIVATE', child.stderr)
-        self.assertNotIn('https://', child.stderr)
-        return json.loads(child.stdout), records
+    async def asyncSetUp(self):
+        self.received = []
+        self.tasks = set()
+        self.response = b'{"ErrCode":0,"Resp":{"video_id":123,"credits":24}}'
+        self.server = await asyncio.start_server(self.serve, '127.0.0.1', 0, ssl=self.server_tls)
+        self.enterContext(patch.object(http, '_HTTPS_PORT', self.server.sockets[0].getsockname()[1]))
+        self.enterContext(patch.object(http, '_TLS', self.client_tls))
+        self.enterContext(patch.object(http, '_address', return_value='127.0.0.1'))
+        self.plan = plan('pixverse-v7')
+        self.snapshot = direct_snapshot.encode([self.plan])
+        batch = compile_batch([self.plan])
+        self.e = batch.execution(self.plan.target, job_id='a'*32, approval_id='b'*32,
+                                 order_key='order', lease='c'*32)
+        route = self.e.route
+        self.registry = RouteRegistry(routes=(route,), adapters=(route.adapter,), limit=1,
+            access=(RouteAccess(route, 'test', True, True, True),), reconcilers=(direct_reader(route),))
+        self.choice = RouteChoice(role='video', explicit=route.ref, selection_revision=batch.selection_revision)
+        self.trace = str(uuid4())
+        self.row = dict(pk_id=5, state='submitting', task_id=None)
+        self.link = dict(submission_trace=self.trace, diagnostics=None, result_ref=None)
+        self.authority = Mock(return_value=(self.choice, self.e.approved.quote))
+        self.enterContext(patch('shared.direct_channel.current', return_value=None))
+        self.enterContext(patch.object(host, 'intent', side_effect=self.intent))
+        self.enterContext(patch.object(host, 'observe', side_effect=self.observe))
+        self.progress = self.enterContext(patch.object(worker, '_progress'))
 
-    def forward(self, row, *, job=JOB):
-        with obs.bind(job_id='host-context-must-not-override-owned-job'):
-            _forward_child_line(json.dumps(row), 'run-generation', {'id': job})
+    async def asyncTearDown(self):
+        self.server.close()
+        await self.server.wait_closed()
+        if self.tasks:
+            await asyncio.wait_for(asyncio.gather(*self.tasks), 4)
 
-    def test_actual_cli_reads_exact_parameters_and_info_event_survives_host(self):
-        raw = self.params.read_bytes()
-        reply, records = self.invoke()
-        self.assertTrue(reply['ok'])
-        self.assertEqual((self.root / 'calls').read_text(), 'invoked\n')
-        self.assertEqual(len(records), 1)
-        row = records[0]
-        self.assertEqual(row['event'], 'updream.generate.invoked')
-        self.assertEqual(row['params_sha256'], reply['data']['read_sha256'])
-        self.assertEqual(row['params_sha256'], hashlib.sha256(raw).hexdigest())
-        self.assertEqual(row['params_bytes'], len(raw))
-        refs = self.values['ref_images']
-        self.assertEqual(row['ref_images_sha256'], [hashlib.sha256(ref.encode()).hexdigest() for ref in refs])
-        self.assertEqual(row['ref_images_order_sha256'], hashlib.sha256(json.dumps(
-            refs, ensure_ascii=False, separators=(',', ':')).encode()).hexdigest())
+    async def serve(self, reader, writer):
+        self.tasks.add(asyncio.current_task())
+        try:
+            async with asyncio.timeout(3):
+                head = await reader.readuntil(b'\r\n\r\n')
+                request, *lines = head.splitlines()
+                headers = {k.lower(): v.strip() for k, v in (line.split(b':', 1) for line in lines if line)}
+                size = int(headers.get(b'content-length', b'0'))
+                self.assertLessEqual(size, 16384)
+                self.received.append((request, headers, await reader.readexactly(size)))
+                if self.response is None:
+                    await reader.read(1)
+                else:
+                    writer.write(b'HTTP/1.1 200 OK\r\nContent-Length: ' + str(len(self.response)).encode()
+                                 + b'\r\n\r\n' + self.response)
+                    await writer.drain()
+        finally:
+            writer.close()
+            with suppress(OSError):
+                await writer.wait_closed()
+
+    def intent(self, cur, execution, *, authorize, **kwargs):
+        self.assertEqual(execution.binding(), self.e.binding())
+        attempt = host._resume(execution, dict(cancel_requested=None), (self.row, self.link))
+        if self.row['state'] == 'submitting':
+            self.assertEqual(authorize(cur, execution), self.plan.route)
+            return replace(attempt, fresh=True)
+        return attempt
+
+    def observe(self, cur, execution, result, *, result_ref):
+        self.assertIsNone(result_ref)
+        self.link['diagnostics'] = host._diagnostics(execution, self.row, self.link, result)
+        self.row['state'], self.row['task_id'] = host._merge(self.row, execution, result)
+        return host._resume(execution, dict(cancel_requested=None), (self.row, self.link))
+
+    async def step(self, *, seconds=2, snapshot=None):
+        transport = http.HTTPS(self.plan.route, 'https://probe.invalid/v2', 'PRIVATE_FIXTURE', monotonic()+seconds)
+        return await worker.advance_original(self.e, snapshot or self.snapshot, authority=self.authority,
+            registry=self.registry, transaction=nullcontext, transport=transport, store=None, root=self.root,
+            deadline=monotonic()+3, allowed_hosts=(), finalize=Mock(side_effect=AssertionError('unexpected delivery')))
+
+    async def test_exact_wire_bytes_and_trace_then_only_original_get_after_takeover(self):
         with self.assertLogs('xiaobai.events', level='INFO') as logged:
-            self.forward({**row, 'prompt': 'PRIVATE_EXTRA', 'url': 'https://PRIVATE_URL'})
-        host = json.loads(logged.records[0].getMessage())
-        self.assertEqual((host['job_id'], host['request_key']), (JOB, KEY))
-        self.assertEqual(host['ref_images_sha256'], row['ref_images_sha256'])
-        self.assertNotIn('PRIVATE', json.dumps(host))
+            sent = await self.step()
+            self.assertEqual(sent.attempt.accepted.provider_task_id, '123')
+            self.e = replace(self.e, lease='d'*32)
+            self.response = b'{"ErrCode":0,"Resp":{"id":123,"status":5}}'
+            poll = await self.step()
+        self.assertEqual((poll.attempt.state, poll.attempt.accepted), ('accepted', sent.attempt.accepted))
+        self.authority.assert_called_once()
+        post, query = self.received
+        self.assertEqual(post[0], b'POST /v2/video/text/generate HTTP/1.1')
+        self.assertEqual(post[1][b'ai-trace-id'], self.trace.encode())
+        self.assertEqual(post[2], json.dumps(dict(model='v7', prompt=PROMPT, duration=3, quality='480p',
+            aspect_ratio='16:9', generate_audio_switch=False), ensure_ascii=False).encode())
+        self.assertEqual((query[0], query[2]), (b'GET /v2/video/result/123 HTTP/1.1', b''))
+        self.assertNotEqual(query[1][b'ai-trace-id'], post[1][b'ai-trace-id'])
+        records = [json.loads(record.getMessage()) for record in logged.records]
+        observed = [r for r in records if r['event'] == 'media.direct.observed']
+        self.assertEqual([(r['operation'], r['state']) for r in observed], [('submit','accepted'), ('query','accepted')])
+        self.assertEqual(observed[0]['usage'], {'credits':24})
+        for row in observed:
+            self.assertEqual((row['job_id'], row['request_key'], row['attempt'], row['route']),
+                             (self.e.job_id, self.e.request, '5', 'pixverse-v7'))
+        for private in (PROMPT, 'PRIVATE_FIXTURE', self.trace, 'probe.invalid'):
+            self.assertNotIn(private, str(logged.output))
 
-    def test_actual_timeout_is_not_an_acceptance_or_a_retry(self):
-        reply, records = self.invoke('timeout')
-        self.assertEqual(reply['error']['code'], 'TASK_TIMEOUT')
-        self.assertEqual((self.root / 'calls').read_text(), 'invoked\n')
-        self.assertEqual(len(records), 1)
-        self.assertEqual(records[0]['invocation_state'], 'timeout')
-        self.assertFalse(any(row['event'] == 'provider.submit.end' for row in records))
+    async def test_actual_timeout_is_not_an_acceptance_or_a_retry(self):
+        self.response = None
+        with self.assertLogs('xiaobai.events', level='INFO') as logs:
+            first = await self.step(seconds=.5)
+            replay = await self.step()
+        self.assertEqual(first.attempt.state, 'unknown')
+        self.assertEqual(first.attempt.incident.transport_issue, 'timeout')
+        self.assertEqual(replay.reconciliation, 'unsupported')
+        self.assertEqual(replay.attempt.incident, first.attempt.incident)
+        self.assertEqual(len(self.received), 1)
+        self.authority.assert_called_once()
+        self.assertNotIn('PRIVATE_FIXTURE', str(logs.output))
 
-    def test_stderr_cannot_authorize_new_route(self):
-        from shared.provider import submission_error
-        reply, records = self.invoke('empty')
-        self.assertEqual(reply['error']['code'], 'CLI_RECEIPT_MISSING')
-        self.assertNotIn('PRIVATE', str(reply))
-        self.assertIsNone(submission_error(reply)[0])
-        self.assertEqual(len(records), 1)
+    async def test_untrusted_response_cannot_authorize_another_route(self):
+        self.response = b'{"ErrCode":500063,"ErrMsg":"private still life prompt PRIVATE_FIXTURE"}'
+        with self.assertLogs('xiaobai.events', level='INFO') as logs:
+            first = await self.step()
+            await self.step()
+        self.assertEqual((first.attempt.state, first.attempt.accepted), ('unknown', None))
+        self.assertEqual(first.attempt.incident.causes[0].code, '500063')
+        self.assertFalse(first.attempt.incident.private_record()['allow_resubmit'])
+        self.assertEqual(len(self.received), 1)
+        for marker in (PROMPT, 'PRIVATE_FIXTURE'):
+            self.assertNotIn(marker, str(logs.output))
 
-    def test_failed_spawn_cannot_claim_actual_invocation(self):
-        reply, records = self.invoke(executable=False)
-        self.assertEqual(reply['error']['code'], 'CLI_START_FAILED')
-        self.assertEqual(records, [])
-        self.assertFalse((self.root / 'calls').exists())
+    async def test_oversized_or_tampered_parameters_never_open_a_connection(self):
+        for change in (dict(prompt='altered'), dict(prompt='x'*4097), dict(duration_sec=4)):
+            altered = deepcopy(self.snapshot)
+            altered['profiles'][0]['intent'].update(change)
+            rehash(altered)
+            with self.subTest(field=list(change)), self.assertRaises(ValueError):
+                await self.step(snapshot=altered)
+        foreign = direct_snapshot.encode([replace(self.plan, owner_id=uuid4().hex)])
+        with self.assertRaises(ValueError):
+            await self.step(snapshot=foreign)
+        self.authority.assert_not_called()
+        self.assertEqual(self.received, [])
 
-    def test_changed_parameters_are_missing_evidence_not_retried_or_validated(self):
-        reply, records = self.invoke('mutate')
-        self.assertTrue(reply['ok'])
-        self.assertEqual((self.root / 'calls').read_text(), 'invoked\n')
-        self.assertEqual(len(records), 1)
-        self.assertEqual(records[0]['event'], 'updream.generate.evidence_unavailable')
-        self.assertEqual(records[0]['reason'], 'original_parameters_changed_during_invocation')
+    async def test_changed_quote_cannot_claim_an_invocation(self):
+        self.authority.return_value = (self.choice, replace(self.e.approved.quote, quote_digest='f'*64))
+        with self.assertRaises(OperationError) as caught:
+            await self.step()
+        self.assertEqual(caught.exception.failure.code, 'generation_reconfirmation_required')
+        self.assertEqual(self.received, [])
 
-    def test_observation_bound_does_not_invent_or_resubmit_oversized_parameters(self):
-        self.params.write_bytes(b' ' * (1024**2 + 1))
-        reply, records = self.invoke()
-        self.assertTrue(reply['ok'])
-        self.assertEqual(len(records), 1)
-        self.assertEqual(records[0]['event'], 'updream.generate.evidence_unavailable')
-        self.assertEqual((self.root / 'calls').read_text(), 'invoked\n')
-
-    def test_foreign_identity_invalid_hashes_counts_and_event_names_do_not_forward(self):
-        _, records = self.invoke()
-        row = records[0]
-        for fields in ({'job_id': 'c' * 32}, {'request_key': 'PRIVATE'}, {'params_bytes': 1024**2 + 1},
-                       {'duration': float('nan')}, {'ref_images_count': True}, {'ref_images_count': 0},
-                       {'ref_images_sha256': ['x']}, {'event': 'updream.generate.invoked_extra'},
-                       {'invocation_state': 'prepared'}, {'generate_type': 'https://PRIVATE'}):
-            with self.subTest(fields=fields), self.assertNoLogs('xiaobai.events', level='INFO'):
-                self.forward({**row, **fields})
-        with self.assertNoLogs('xiaobai.events', level='INFO'):
-            _forward_child_line(json.dumps(row), 'run-generation')
-
-    def test_wire_rejects_reordered_actual_references_and_duplicate_invocations(self):
-        from v6_video_acceptance import wire_evidence
-        _, records = self.invoke()
-        expected = {'job_id': JOB, 'request_key': KEY, 'task_id': 'local-fixture-task',
-                    'duration': 45, 'generate_type': 'ref2v', 'ref_images': self.values['ref_images'],
-                    'params_sha256': hashlib.sha256(self.params.read_bytes()).hexdigest(),
-                    'params_bytes': self.params.stat().st_size}
-        # Deliberately synthetic receipt for contract testing, not a supplier claim.
-        accepted = {'event': 'provider.submit.end', 'status': 'accepted', 'job_id': JOB,
-                    'request_key': KEY, 'provider_job_id': 'local-fixture-task', '_line_sha256': 'c' * 64}
-        self.assertTrue(wire_evidence([*records, accepted], [expected])['complete'])
-        with self.assertRaisesRegex(ValueError, 'references'):
-            wire_evidence([{**records[0], 'ref_images_sha256': records[0]['ref_images_sha256'][::-1]},
-                           accepted], [expected])
-        with self.assertRaisesRegex(ValueError, 'Duplicate'):
-            wire_evidence([*records, *records, accepted], [expected])
+    def test_reference_identity_bytes_and_single_target_are_bound_to_the_quote(self):
+        base = plan('ark-image', edit=True)
+        original = loaded(base)
+        item = replace(base, reference=original)
+        snapshot = direct_snapshot.encode([item])
+        args = dict(expected_quote_digest=snapshot['quote_digest'], target=item.target)
+        recovered = direct_snapshot.decode_one(snapshot, reference=original, **args)
+        self.assertEqual(recovered.compile().quote, item.compile().quote)
+        for substituted in (loaded(base), replace(original, data=b'x' * original.size)):
+            with self.assertRaises(ValueError):
+                direct_snapshot.decode_one(snapshot, reference=substituted, **args)
+        with self.assertRaises(ValueError):
+            direct_snapshot.encode([item, item])
 
 
 if __name__ == '__main__':

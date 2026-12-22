@@ -24,11 +24,10 @@ if __package__ in (None, ""):
 
 from core.catalog import LocalCatalogProvider
 from core.edit_context import build_edit_context
-from core.executor import check_updream_auth, create_updream_project, rename_updream_project, run_generation
+
 from core.media_ops import extract_qc_sheet, extract_run_style_frame, preprocess_run_media
 from core.orchestrator import (
     DEFAULT_VIDEO_RESOLUTION,
-    authorize_run_generation,
     build_ui_view,
     build_working_memory,
     collect_available_voices,
@@ -181,15 +180,7 @@ def main() -> None:
     p_upgrade.add_argument("--no-llm", action="store_true")
     p_upgrade.add_argument("--force", action="store_true")
 
-    p_auth = sub.add_parser("auth-status")
-    _ = p_auth
 
-    p_proj_init = sub.add_parser("project-init")
-    p_proj_init.add_argument("--name", default="")
-
-    p_proj_ren = sub.add_parser("project-rename")
-    p_proj_ren.add_argument("--project", required=True)
-    p_proj_ren.add_argument("--name", required=True)
 
     p_runs = sub.add_parser("run-list")
     _ = p_runs
@@ -204,11 +195,7 @@ def main() -> None:
     p_wm = sub.add_parser("working-memory")
     p_wm.add_argument("--run-id", required=True)
 
-    p_auth_gen = sub.add_parser("plan-authorize")
-    p_auth_gen.add_argument("--run-id", required=True)
-    p_auth_gen.add_argument("--scope", default="smoke", choices=["smoke", "batch", "design", "repair"])
-    p_auth_gen.add_argument("--shots", default="")
-    p_auth_gen.add_argument("--plan-version", type=int, default=None)
+
 
     p_init = sub.add_parser("plan-init")
     p_init.add_argument('--generation-settings-json', default='', help=argparse.SUPPRESS)
@@ -229,9 +216,6 @@ def main() -> None:
     p_init.add_argument("--world-anchor-segment", type=int, default=0)
     p_init.add_argument("--aspect-ratio", default="")
     p_init.add_argument("--enable-audio", choices=["true", "false", ""], default="")
-    p_init.add_argument("--project", default="")
-    p_init.add_argument("--project-url", default="")
-    p_init.add_argument("--project-name", default="")
     p_init.add_argument("--conversation-id", default="")
     p_init.add_argument("--research-ref-id", default="")
     p_init.add_argument("--script-shots-json", default="")
@@ -274,18 +258,9 @@ def main() -> None:
     p_prep = sub.add_parser("media-preprocess")
     p_prep.add_argument("--run-id", required=True)
     p_prep.add_argument("--shots", default="")
-    p_prep.add_argument("--upload", action="store_true")
-    p_prep.add_argument("--project", default="")
     p_prep.add_argument("--dry-run", action="store_true")
 
-    p_gen = sub.add_parser("run-generation")
-    p_gen.add_argument("--run-id", required=True)
-    p_gen.add_argument("--phase", default="smoke", choices=["design", "smoke", "batch", "repair"])
-    p_gen.add_argument("--shots", default="")
-    p_gen.add_argument("--confirmed", action="store_true")
-    p_gen.add_argument("--dry-run", action="store_true")
-    p_gen.add_argument("--project", default="")
-    p_gen.add_argument("--max-concurrency", type=int, default=3)
+
 
     p_qc = sub.add_parser("extract-qc")
     p_qc.add_argument("--run-id", required=True)
@@ -412,12 +387,6 @@ def main() -> None:
                     force=args.force,
                 )
             )
-        elif args.cmd == "auth-status":
-            _emit(check_updream_auth())
-        elif args.cmd == "project-init":
-            _emit(create_updream_project(name=args.name or None))
-        elif args.cmd == "project-rename":
-            _emit(rename_updream_project(project_id=args.project, name=args.name))
         elif args.cmd == "run-list":
             _emit(list_runs())
         elif args.cmd == "run-get":
@@ -439,9 +408,6 @@ def main() -> None:
             _emit(build_ui_view(load_run_state(args.run_id),available))
         elif args.cmd == "working-memory":
             _emit(build_working_memory(args.run_id))
-        elif args.cmd == "plan-authorize":
-            sids = [s.strip() for s in args.shots.split(",") if s.strip()] or None
-            _emit(authorize_run_generation(args.run_id, scope=args.scope, shot_ids=sids, plan_version=args.plan_version))
         elif args.cmd == "storyboard-protocol":
             from core.storyboard_director import protocol_file
             _emit(protocol_file(args.action, Path(args.input)))
@@ -474,9 +440,6 @@ def main() -> None:
                 enable_audio=en_aud,
                 segments=board.get('segments',segs),
                 world_anchor_segment=args.world_anchor_segment or None,
-                updream_project_id=args.project,
-                updream_project_url=args.project_url,
-                updream_project_name=args.project_name,
                 conversation_id=args.conversation_id,
                 research_ref_id=args.research_ref_id,
                 script_shots=sc_shots,
@@ -536,22 +499,7 @@ def main() -> None:
                 preprocess_run_media(
                     run_id=args.run_id,
                     shot_ids=shots,
-                    upload=args.upload,
-                    project_id=args.project or None,
                     dry_run=args.dry_run,
-                )
-            )
-        elif args.cmd == "run-generation":
-            shots = [s.strip() for s in args.shots.split(",") if s.strip()] or None
-            _emit(
-                run_generation(
-                    run_id=args.run_id,
-                    phase=args.phase,
-                    shot_ids=shots,
-                    confirmed=args.confirmed,
-                    dry_run=args.dry_run,
-                    project_id=args.project or None,
-                    max_concurrency=args.max_concurrency,
                 )
             )
         elif args.cmd == "extract-qc":

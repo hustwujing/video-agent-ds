@@ -161,9 +161,7 @@ def submit(cid, lease, turn, kind, selected, args, *, analysis_operation=None, d
         raise ValueError('媒体参数不能覆盖宿主协议字段')
     args = dict(args)
     if kind == 'run_generation' and direct is None:
-        from . import direct_channel
-        if direct_channel.current() is not None:
-            raise ValueError('生成须使用当前供应商的直连报价，请重新确认')
+        raise ValueError('生成须使用当前供应商的直连报价，请重新确认')
     if direct is not None:
         from .direct_admission import Sale
         if type(direct) is not Sale or kind != 'run_generation':

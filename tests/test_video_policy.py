@@ -1,52 +1,35 @@
-"""Video input refusal never grants permission for a submission."""
-import copy
-import os
-from pathlib import Path
-import sys
-import tempfile
+"""Video moderation history and direct receipts grant no resubmission authority."""
+from dataclasses import replace
 import unittest
-from unittest.mock import patch
 
-sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'experiments/video-agent'))
-from core import executor
 from shared import video_policy as policy
-from shared.errors import media_failure
+from shared.direct_batch import compile_batch
+from shared.errors import OperationError, media_failure
+from shared.media_reconciliation import direct_reader
+from shared.media_routes import ApprovedQuote, RouteAccess, RouteChoice, RouteRegistry
+from test_direct_media_adapters import PROMPT, adapter, fake, intents
+from test_direct_snapshot import plan
 
 
 class Moderation(unittest.TestCase):
     def setUp(self):
         self.params = {'duration':5, 'aspect_ratio':'16:9', 'generate_type':'t2v'}
-        self.item = {'shot_id':'one','shot_state':'generate','duration_sec':5,
-                     'prompt':'A quiet harbour','ref_images':[], 'adapter_routes':{
-                         tier:{'params':self.params,'model':'paiwo-v7'}
-                         for tier in ('primary','fallback_1','fallback_2')}}
-        self.directory = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.sent = []
-        self.enterContext(patch.dict(os.environ,XIAOBAI_MEDIA_JOB_ID=''))
 
-    def shoot(self, item):
-        def upstream(command):
-            self.sent.append(command)
-            return {'ok':False,'error':{'code':'CONTENT_POLICY'}}
-        return executor._execute_single_video_shot('film',self.directory,item,{},'owned',False,upstream,is_repair=True)
-
-    def test_repair_with_identical_input_is_blocked_until_wire_changes(self):
-        first = self.shoot(self.item)
-        self.assertEqual(len(self.sent),1)
-        self.item['attempts'] = first['attempts']
-        for change in (None, 'model_label', 'resolution'):
-            if change:
-                self.params[change] = 'unrelated'
-            blocked = self.shoot(self.item)
-            self.assertTrue(blocked['content_policy_unchanged_input'])
-            self.assertEqual(blocked['error']['code'],policy.UNCHANGED)
-            failure = media_failure({'ok':False,'video_results':[blocked]},'run_generation')
-            self.assertEqual(failure.code, 'video_input_previously_rejected')
-            self.assertFalse(failure.retryable)
-            self.assertEqual(len(self.sent),1)
-        self.item['prompt'] = 'A hilltop at dawn'
-        self.shoot(self.item)
-        self.assertEqual(len(self.sent),2)
+    def test_rejected_input_identity_requires_a_material_change(self):
+        prompt = 'A quiet harbour'
+        key = policy.fingerprint(prompt, self.params)
+        attempt = dict(model='paiwo-v7', route='primary', status='failed',
+                       input_fingerprint=key, error=dict(code=policy.TERMINAL))
+        rejected = policy.rejected_inputs([attempt])
+        for changes in ({}, dict(model_label='unrelated'), dict(resolution='720p')):
+            self.assertIn(('paiwo-v7', policy.fingerprint(prompt, self.params | changes)), rejected)
+        self.assertNotIn(('paiwo-v7', policy.fingerprint('A hilltop at dawn', self.params)), rejected)
+        blocked = policy.aggregate('one', [dict(attempt, error=dict(code=policy.UNCHANGED),
+                                                error_category='content_policy')])
+        self.assertTrue(blocked['content_policy_unchanged_input'])
+        failure = media_failure(dict(ok=False, video_results=[blocked]), 'run_generation')
+        self.assertEqual(failure.code, 'video_input_previously_rejected')
+        self.assertFalse(failure.retryable)
 
     def test_ordered_image_video_audio_and_actual_prompt_affect_identity(self):
         params = dict(self.params, ref_images=['a','b'], ref_videos=['c'], audio_urls=['d'])
@@ -59,21 +42,15 @@ class Moderation(unittest.TestCase):
         self.assertNotEqual(policy.fingerprint('edited',params),original)
 
     def test_uncertain_history_is_never_used_to_invent_a_rejection(self):
-        self.item['attempts'] = [{'model':'paiwo-v7','status':'failed',
-                                  'input_fingerprint':policy.fingerprint(self.item['prompt'],self.params),
-                                  'error':{'code':'SUBMISSION_UNKNOWN'}},
-                                 {'model':'paiwo-v7','status':'failed','error':{'code':'CONTENT_POLICY'}}]
-        self.assertFalse(policy.rejected_inputs(self.item['attempts']))
-        first = self.shoot(self.item)
-        self.assertEqual(len(self.sent),1)
-        prior = copy.deepcopy(first['attempts'][0])
-        prior['input_fingerprint'] = prior['input_fingerprint'][:16]
-        self.item['attempts'] = [prior]
-        self.assertTrue(self.shoot(self.item)['content_policy_unchanged_input'])
-        self.assertEqual(len(self.sent),1)
-        prior['model'] = 'another-model'
-        self.shoot(self.item)
-        self.assertEqual(len(self.sent),2)
+        key = policy.fingerprint('A quiet harbour', self.params)
+        prior = dict(model='paiwo-v7', status='failed', input_fingerprint=key)
+        self.assertFalse(policy.rejected_inputs([dict(prior, error=dict(code='SUBMISSION_UNKNOWN')),
+            dict(prior, error=dict(code='CONTENT_POLICY'), input_fingerprint=None)]))
+        for length in (16, 64):
+            with self.subTest(length=length):
+                rejected = policy.rejected_inputs([dict(prior, error=dict(code='CONTENT_POLICY'),
+                                                        input_fingerprint=key[:length])])
+                self.assertEqual(rejected, {('paiwo-v7', key[:length])})
 
     def test_mixed_terminal_reasons_are_not_a_unanimous_policy_failure(self):
         attempts = [{'route':'primary','model':'a','error':{'code':'TASK_FAILED'}},
@@ -90,3 +67,41 @@ class Moderation(unittest.TestCase):
             self.assertTrue(policy.terminal_policy(detail,{}))
         self.assertFalse(policy.terminal_policy({'error':'CONTENT_POLICY','details':[]},{}))
         self.assertFalse(policy.terminal_policy({'other':{'message':'CONTENT_POLICY'}},{}))
+
+
+class DirectModeration(unittest.IsolatedAsyncioTestCase):
+    async def test_rejected_video_is_not_reissued_and_repair_needs_new_approval(self):
+        initial = plan('ark-video')
+        route = initial.route
+        registry = RouteRegistry(routes=(route,), adapters=(route.adapter,), limit=1,
+            access=(RouteAccess(route, 'test', True, True, True),), reconcilers=(direct_reader(route),))
+        choice = RouteChoice(role='video', explicit=route.ref, selection_revision=initial.selection_revision)
+        quote, = compile_batch([initial]).quotes
+        approved = ApprovedQuote(quote, 'a'*32)
+        self.assertEqual(registry.authorize_submission(choice, approved=approved, scope_digest=quote.scope_digest,
+                                                       quote_digest=quote.quote_digest), route)
+        api = adapter('ark-video')
+        post = fake(dict(id='accepted-1'))
+        sent = await api.submit(initial.intent, post)
+        poll = fake(dict(id='accepted-1', status='failed', error=dict(code='content_policy_violation')))
+        failed = await api.query(sent.accepted, poll, prompt=initial.intent.prompt)
+        self.assertEqual(failed.state, 'failed')
+        self.assertEqual(failed.incident.failure().code, 'provider_content_rejected')
+        self.assertFalse(failed.incident.private_record()['allow_resubmit'])
+        changed = replace(initial, intent=replace(initial.intent, prompt='A hilltop at dawn'))
+        revised = changed.compile().quote
+        self.assertNotEqual(quote.scope_digest, revised.scope_digest)
+        with self.assertRaises(OperationError) as caught:
+            registry.authorize_submission(choice, approved=approved, scope_digest=revised.scope_digest,
+                                          quote_digest=revised.quote_digest)
+        self.assertEqual(caught.exception.failure.code, 'generation_reconfirmation_required')
+        post.send.assert_awaited_once()
+        poll.send.assert_awaited_once()
+
+    async def test_unconfirmed_moderation_message_cannot_prove_rejection(self):
+        transport = fake(dict(error=dict(code='content_policy_violation', message=PROMPT)), 503)
+        result = await adapter('ark-video').submit(next(intents('ark-video')), transport)
+        transport.send.assert_awaited_once()
+        self.assertEqual(result.state, 'unknown')
+        self.assertEqual(result.incident.failure().code, 'provider_submission_unknown')
+        self.assertFalse(result.incident.private_record()['allow_resubmit'])

@@ -251,7 +251,7 @@ V6 部署工作流的 design、design_video、delivery、recovery 需同时显�
 
 生成域及多阶段真机夹具必须在创建账号或提交任务前保存准确原身份，提交结果未知时不能重新创建夹具。阶段顺序、原意图和业务结果有界持久化，取消／失租不被夹具的完成操作覆盖；成功输出须等待清理和最终证据落盘。十阶段入口的期限、原身份与 SQL 边界见[阶段夹具日志](../../deploy/V6_STAGE_MATRIX_JOURNAL.md)。
 
-实际安装 CLI 的退出码异常须在断言前保存有界原始 stdout/stderr、原请求身份和完整性摘要，不能仅凭退出码归因供应商，也不能把截断输出作为完整证据，见[供应商 CLI 取证](../../deploy/V6_PROVIDER_CLI_FIXTURE_EVIDENCE.md)。源依赖缺失测试沿用实际结构化报价错误，仍必须证明没有创建批准卡或媒体任务，见[报价错误测试契约](../../deploy/V6_SOURCE_QUOTE_TEST_CONTRACT.md)。
+直连生成的真机验收须核对原请求、真实工具调用路径、日志、交付物和逐项结算。保留脱敏摘要及证据缺口，禁止为补证重发。
 
 旧素材拍摄、付费 matrix、V3 模板与上传重拍入口同样必须显式提供整次调用的累计 `--max-credits`。多夹具共享预算，真实 quote 和准确原身份先落私有持久日志，再批准及提交；重复确认不得重复预留，未知／取消不自动退款或重放。原两个沙箱 Case 保留，费用边界单列既有请求／时间／槽位预算，不假造生成报价；两个重启 Case 仅在显式独占窗口运行。成功 receipt 在原业务断言、原请求对账与清理均完成后输出，详见[旧付费入口预算](../../deploy/V6_LEGACY_PAID_BUDGET.md)。
 
@@ -269,7 +269,7 @@ V4 真实工作流复用同一提交保护，预览保留 HEAD／Range／完整�
 
 BOSS 两阶段导出使用 tests/check_material_export_delivery.py 验证真实 SQL／子进程和受控 HTTP multipart：本地先可用、全量校验、损坏不切换、未知 complete 对账、原 multipart 回收、父进程退出、租约/截止/回滚、多实例限额、独立命名空间、下载清理竞态、302、签名与撤销。浏览器集合验证直接链接及过期刷新。原 selected/all 无 mock Case 同时验证真实 BOSS 全量下载 SHA、旧入口 302、新链接直达与宿主副本删除。
 
-外部拒绝分类使用 tests/check_provider_outcomes.py：真实 MySQL、已安装 UpDream CLI 与 loopback HTTP 验证结构化拒绝、跨图片／视频的已知拒绝、未知新码、冲突回执、迟到拒绝、对账 token 失效及强制释放后证据补充；断言原请求只提交一次、拒绝释放在途、提交速率仍保留。导演 tests/check_director_model_relay.py 新增错误体／原生 SDK 验证，覆盖原错误含义保留、脱敏、慢流／超大／畸形／深层 JSON、日志失败及未知禁止自动付费重放。故障均仅注入隔离夹具，不重放生产失败请求。
+生成故障注入使用 tests/check_direct_network.py、check_direct_dispatch.py 和 check_direct_publication.py。分别核对网关断开、进程退出、是否送达、原单接管、交付及解冻。退役外部命令的历史脚本不能作为当前发布证据。
 
 沙箱明确拒绝覆盖实际安装 SDK、真实 POST/DELETE 与隔离 SQL：400/401/429、不重建/不误清理、500 未知、创建成功后的清理认证失败、实例身份冲突、失租/取消、过期释放、旧 cleanup token、具体用户错误和资源投影，以及拒绝入库后进程退出的恢复等价场景。测试不得把模拟供应商故障冒充真实云可用性。
 

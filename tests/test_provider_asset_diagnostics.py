@@ -1,8 +1,10 @@
-"""Actual owned CLI processes; original upload and reconciliation failures remain distinct."""
+"""Exercise local media tools with no provider credentials, process or HTTP fallback."""
+from hashlib import sha256
 import json
-import logging
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -10,42 +12,10 @@ from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'experiments/video-agent'))
-from core import media_ops
-from shared import telemetry
-from shared.business import _forward_child_line
-from shared.errors import OperationError
+from core import loader, media_ops, orchestrator
 from scripts.real_machine_hooks import DirectToolEvidence
 
-EXPECTED_ERRORS = [
-    {'code':'provider_asset_upload_failed','phase':'provider_input_transfer',
-     'injection_point':'owned_asset_cli_failures','min_count':3,'max_count':3,'expected_data':{'exit_code':1}},
-    {'code':'provider_asset_query_failed','phase':'provider_input_transfer',
-     'injection_point':'owned_asset_cli_failures','min_count':2,'max_count':2,'expected_data':{'exit_code':1}},
-    {'code':'provider_asset_receipt_failed','phase':'provider_input_transfer',
-     'injection_point':'owned_asset_cli_failures','min_count':1,'max_count':1,'expected_data':{'exit_code':0}},
-]
-
-
-CLI = '''import json, os, sys
-from pathlib import Path
-root=Path(os.environ['OWNED_ASSET_FIXTURE'])
-mode=os.environ['OWNED_ASSET_MODE']
-action='upload' if 'upload' in sys.argv else 'query'
-with (root/'calls.jsonl').open('a') as out:out.write(json.dumps({'action':action})+'\\n')
-if action=='upload':
-    (root/'name').write_text(sys.argv[sys.argv.index('--name')+1])
-if mode=='malformed' and action=='upload':
-    print('{"ok":');sys.exit(1)
-if mode=='receipt' and action=='upload':
-    print(json.dumps({'ok':True,'data':{'asset':{'id':'owned'}}}));sys.exit(0)
-if mode=='recovered' and action=='query':
-    print(json.dumps({'ok':True,'data':{'items':[{'id':'owned','name':(root/'name').read_text(),
-            'url':'https://fixture.example/asset.png'}]}}));sys.exit(0)
-code='CONTENT_POLICY' if action=='upload' else 'PERMISSION_DENIED'
-print(json.dumps({'ok':False,'error':{'code':code,'http_status':403,
-    'message':'owned refusal token=PRIVATE_KEY prompt=PRIVATE_PROMPT',
-    'details':{'backend_code':'ASSET_DENIED'}}}));sys.exit(1)
-'''
+EXPECTED_ERRORS = []
 
 
 class ProviderAssetDiagnostics(unittest.TestCase):
@@ -53,86 +23,91 @@ class ProviderAssetDiagnostics(unittest.TestCase):
         folder = ROOT / '.data/tmp'
         folder.mkdir(parents=True, exist_ok=True)
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory(dir=folder)))
-        executable = self.root / 'updream'
-        executable.write_text('#!' + sys.executable + '\n' + CLI)
-        executable.chmod(0o700)
-        self.input = self.root / 'input.png'
-        self.input.write_bytes(b'owned fixture')
-        self.enterContext(patch.dict(os.environ, {'PATH':str(self.root) + os.pathsep + os.environ['PATH'],
-                                                'OWNED_ASSET_FIXTURE':str(self.root)}))
-        self.enterContext(patch.object(media_ops, '_seed_existing_upload_cache', return_value={}))
+        self.runs = self.root / 'runs'
+        self.runs.mkdir()
+        for module in (loader, orchestrator):
+            self.enterContext(patch.object(module, 'RUNS_ROOT', self.runs))
+        self.bin = self.root / 'bin'
+        self.bin.mkdir()
+        for exe in ('ffmpeg','ffprobe'):
+            (self.bin / exe).symlink_to(shutil.which(exe))
+        self.enterContext(patch.dict(os.environ, {'PATH':str(self.bin),'HOME':str(self.root)}, clear=True))
+        self.enterContext(patch('urllib.request.urlopen', side_effect=AssertionError('unexpected network')))
+        self.calls = []
+        run = subprocess.run
 
-    def test_real_upload_query_parse_and_receipt_causes_survive_host_boundary(self):
-        with DirectToolEvidence(self._testMethodName, {'job_id':'owned-asset-upload-host'}) as evidence:
-            for mode in ('rejected', 'malformed', 'receipt', 'recovered'):
-                def invoke():
-                    with patch.dict(os.environ, {'OWNED_ASSET_MODE':mode}), \
-                            self.assertLogs('xiaobai.events', level='INFO') as logs:
-                        try:
-                            value = media_ops.upload_asset_cached(self.input, self.root / (mode + '.json'), 'owned-project')
-                        except OperationError as error:
-                            self.assertNotEqual(mode, 'recovered')
-                            value = {'failed':True, 'code':error.failure.code}
-                    rows = [json.loads(row.getMessage()) for row in logs.records]
-                    self.assertEqual(len(rows), 1 if mode in ('receipt', 'recovered') else 2)
-                    upload = rows[0]
-                    if mode in ('rejected', 'recovered'):
-                        self.assertEqual(upload['upstream_error_code'], 'CONTENT_POLICY')
-                        self.assertEqual(upload['backend_code'], 'ASSET_DENIED')
-                        self.assertEqual(upload['diagnostic']['http_status'], 403)
-                    if mode == 'malformed':
-                        self.assertEqual(upload['reason'], 'invalid_json')
-                        self.assertEqual(upload['diagnostic']['exception_chain'][0]['type'], 'JSONDecodeError')
-                    if mode == 'receipt':
-                        self.assertEqual(upload['reason'], 'missing_asset_url')
-                        self.assertEqual(value['code'], 'provider_asset_receipt_invalid')
-                    if len(rows) == 2:
-                        self.assertEqual(rows[1]['event'], 'provider.asset_query.failed')
-                        self.assertEqual(rows[1]['upstream_error_code'], 'PERMISSION_DENIED')
-                    if mode == 'recovered':
-                        self.assertEqual(value['asset_id'], 'owned')
-                    self.assertNotIn('PRIVATE_KEY', json.dumps(rows))
-                    self.assertNotIn('PRIVATE_PROMPT', json.dumps(rows))
-                    # Exercise the actual child projection; assert host identity wins.
-                    host = []
-                    class Capture(logging.Handler):
-                        def emit(self, record):
-                            host.append(json.loads(record.getMessage()))
-                    handler = Capture()
-                    telemetry.log.addHandler(handler)
-                    try:
-                        for row in rows:
-                            _forward_child_line(json.dumps({**row, 'service':'edit-cli', 'job_id':'spoofed'}), 'run-generation')
-                    finally:
-                        telemetry.log.removeHandler(handler)
-                    self.assertEqual(len(host), len(rows))
-                    for child, row in zip(rows, host):
-                        self.assertEqual(row['job_id'], 'owned-asset-upload-host')
-                        self.assertEqual(row['diagnostic'], child['diagnostic'])
-                        self.assertEqual(row.get('upstream_error_code'), child.get('upstream_error_code'))
-                    return {'count':len(host)}
-                evidence.call('asset.cli', invoke,
-                    lambda result: {'result_category':'diagnosed', 'result_count':result['count']},
-                    injection_point='owned_asset_cli_failures')
+        def local(command, **kwargs):
+            self.assertIn(command[0], ('ffmpeg','ffprobe'))
+            self.assertNotIn('private-invalid', str(command))
+            self.calls.append(command[0])
+            return run(command, **kwargs)
+
+        self.enterContext(patch.object(subprocess, 'run', side_effect=local))
+        self.state = dict(schema_version=orchestrator.RUN_STATE_SCHEMA, shooting_ruleset=orchestrator.SHOOTING_RULESET,
+                          run_id='local', design_image_stage=[], video_shots=[])
+        self.secret = 'https://private-invalid.example/hidden'
+        self.cache = self.runs / 'upload_cache.json'
+        self.cache.write_text('not a valid cache')
+
+    def generate(self, name, source):
+        path = self.runs / name
+        subprocess.run(['ffmpeg','-v','error','-threads','1','-filter_threads','1','-f','lavfi',
+                        '-i',source,'-t','0.2','-threads','1',str(path)], timeout=10, check=True)
+        return str(path)
+
+    def test_no_remote_upload_or_reconciliation_entry(self):
+        self.assertFalse(hasattr(media_ops, 'upload_asset_cached'))
+        self.assertFalse(hasattr(media_ops, '_recover_uploaded_asset'))
+        with self.assertRaises((TypeError, ValueError)):
+            media_ops.preprocess_run_media('missing', upload=True)
+        self.assertEqual(self.calls, [])
+
+    def test_real_local_references_and_missing_originals(self):
+        image = self.generate('original.png','color=blue:s=320x320:r=1')
+        video = self.generate('clip.mp4','color=blue:s=320x320:r=5')
+        audio = self.generate('voice.wav','sine=frequency=1000')
+        originals = {path:sha256(Path(path).read_bytes()).digest() for path in (image,video,audio)}
+        self.state['video_shots'] = [
+            dict(shot_id='available', shot_state='generate', source_clip_local=video,
+                 preprocess_actions=dict(min_ref_video_pixels=0),
+                 ref_images=[dict(local_path=image,uploaded_url=self.secret)], ref_audios=[dict(local_path=audio)]),
+            dict(shot_id='missing',shot_state='generate',uploaded_clip_url=self.secret,
+                 ref_images=[dict(uploaded_url=self.secret)],ref_audios=[dict(cloud_asset_id=self.secret)])]
+        orchestrator.save_run_state(self.state)
+        self.calls.clear()
+        with DirectToolEvidence(self._testMethodName, {'job_id':'owned-local-materials'}) as evidence:
+            report = evidence.call('media.preprocess',lambda:media_ops.preprocess_run_media('local'),
+                lambda result:dict(result_category='partial',result_count=len(result['missing_local_assets'])))
+            self.assertNotIn('private-invalid',json.dumps(report))
+            self.assertEqual([len(report[key]) for key in ('images','videos','audios')], [1,1,1])
+            self.assertEqual(report['audios'][0]['duration_sec'], 0.2)
+            self.assertEqual([item['asset'] for item in report['missing_local_assets']],['video','image','audio'])
+            self.assertEqual(orchestrator.load_run_state('local')['video_shots'][1],self.state['video_shots'][1])
 
             def verify_calls():
-                calls = [json.loads(line)['action'] for line in (self.root / 'calls.jsonl').read_text().splitlines()]
-                self.assertEqual(calls, ['upload','query','upload','query','upload','upload','query'])
-                return {'submit_count':len(calls), 'expected_count':7}
-            def verify_identity():
-                self.assertEqual([call['job_id'] for call in evidence.calls], ['owned-asset-upload-host']*4)
-                return {'matched_count':4, 'expected_count':4}
-            evidence.assertion('dedicated_tools_first', verify_calls)
-            evidence.assertion('no_duplicate_side_effects', verify_calls)
-            evidence.assertion('original_identity_preserved', verify_identity)
+                self.assertIn('ffprobe', self.calls)
+                self.assertEqual(self.cache.read_text(),'not a valid cache')
+                self.assertEqual([c['name'] for c in evidence.calls], ['media.preprocess'])
+                return dict(resource_count=len(self.calls),submit_count=0)
 
-    def test_diagnostic_sink_failure_does_not_block_original_reconciliation(self):
-        with patch.dict(os.environ, {'OWNED_ASSET_MODE':'recovered'}), \
-                patch.object(telemetry, 'event', side_effect=OSError('owned unavailable sink')):
-            result = media_ops.upload_asset_cached(self.input, self.root / 'cache.json', 'owned-project')
-        self.assertEqual(result['asset_id'], 'owned')
-        with patch.object(media_ops.subprocess, 'run', side_effect=AssertionError('cache hit must not resubmit')):
-            self.assertTrue(media_ops.upload_asset_cached(self.input, self.root / 'cache.json', 'owned-project')['cache_hit'])
+            def verify_identity():
+                for name,digest in originals.items():
+                    self.assertEqual(sha256(Path(name).read_bytes()).digest(), digest)
+                return dict(matched_count=len(originals), expected_count=3)
+
+            evidence.assertion('dedicated_tools_first',verify_calls)
+            evidence.assertion('no_duplicate_side_effects',verify_calls)
+            evidence.assertion('original_identity_preserved',verify_identity)
+
+    def test_qc_never_substitutes_a_missing_image(self):
+        image = self.generate('design.png','color=blue:s=320x320:r=1')
+        self.state.update(bound_characters=[dict(selected_view_local=image)],
+            design_image_stage=[dict(design_id='design',local_path=image,ref_images=[dict(uploaded_url=self.secret)])])
+        orchestrator.save_run_state(self.state)
+        sheet = media_ops.extract_qc_sheet('local')
+        self.assertIn('refs=0+gen',sheet['rows'][0])
+        self.assertEqual(sheet['missing_local_assets'],[{'design_id':'design','asset':'image'}])
+        self.assertNotIn('private-invalid',json.dumps(sheet))
 
 
 if __name__ == '__main__':

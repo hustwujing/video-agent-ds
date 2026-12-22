@@ -239,7 +239,7 @@ def source_todos_cases(cases):
         ('TRAINING-PROCESS', 'test_catalog_training_process', 'TrainingProcess', ['catalog','indexer','capacity','recovery']),
         ('STREAM-SOCKET', 'test_child_stream_socket', 'Socket', ['observability','model_transport','capacity']),
         ('CHARACTER-DISCOVERY', 'test_character_discovery', 'CharacterDiscovery', ['discovery','approval','storage','tool_routing']),
-        ('CHARACTER-ADAPTATION', 'check_character_adaptation', 'CharacterAdaptation', ['plan','storyboard','provider','recovery','mysql']),
+        ('CHARACTER-ADAPTATION', 'check_character_adaptation', 'CharacterAdaptation', ['plan','storyboard','provider']),
         ('PLAN-UPLOADS', 'test_plan_uploads', 'UploadRestoration', ['uploads','storage','recovery']),
         ('CLEAN-CHECKOUT', 'test_template_clean_checkout', 'TemplateCleanCheckout', ['materials','validation']),
         ('ANALYSIS-PREPARATION', 'test_video_analysis_preparation', 'VideoAnalysisPreparation', ['analysis','storage','media_scheduler']),
@@ -263,6 +263,9 @@ def source_todos_cases(cases):
         for case in cases[-len(names):]:
             case.update(suite_args=[klass, '-v'], fidelity='real_dependency_with_fault_injection',
                 evidence_scope='owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance')
+            if module == 'check_character_adaptation':
+                case.update(fidelity='real_dependency', asserts=['user_visible','original_identity_preserved','diagnostic_trace'],
+                    evidence_scope='owned offline plans, character bindings and synthetic media with no paid requests')
             if module == 'check_v7_plan_audio':
                 case.update(evidence_scope='owned offline exact template compilation and second segment real FFmpeg mix; no paid media',requires_env=['VIDEO_AGENT_TEMPLATES_ROOT'])
             if module == 'check_post_subtitle_timing':
@@ -644,7 +647,7 @@ def build():
         'real FFmpeg/FFprobe with owned synthetic clips', ['technical_audio','user_visible'],'new')
     cases[-1].update(suite_args=['VideoReadTakesAndViewModelTests.'+audio_case,'-v'],
         asserts=['missing_stream_rejected','silent_stream_rejected','non_speech_audio_accepted','accurate_audio_message'],
-        evidence_scope='real technical media checks; inherited upload stub is unused; no model/cloud or speech recognition claim')
+        evidence_scope='real technical media checks; no model/cloud or speech recognition claim')
     add(cases,'RM-POST-AUDIO',methods('tests/check_post_audio_expectation.py','PostAudioExpectation'),
         'tests/check_post_audio_expectation.py','real child processes, owned plan files and FFmpeg/FFprobe media',
         ['technical_audio','plan','user_visible'],'new')
@@ -1125,16 +1128,16 @@ def build():
             asserts=['partial_result_preserved','private_cause_preserved','specific_user_guidance',
                      'process_log_review','tool_path_review','no_unexplained_errors','no_duplicate_side_effects'],
             evidence_scope='real invalid URL and malformed HTTP response beside valid PNG; controlled transport routing, no public upstream or paid requests')
-    selector='test_real_upload_query_parse_and_receipt_causes_survive_host_boundary'
+    selector='test_real_local_references_and_missing_originals'
     add(cases,'RM-PROVIDER-ASSET-DIAGNOSTICS',[selector],
         'tests/test_provider_asset_diagnostics.py',
-        'actual owned CLI processes and host projection; original upload and reconciliation',
+        'isolated FFmpeg and FFprobe on platform originals with blocked provider access',
         ['media','observability','external_effects'],'new')
     cases[-1].update(fidelity='real_dependency_with_fault_injection',
         suite_args=['ProviderAssetDiagnostics.'+selector],
-        asserts=['distinct_failure_stages','original_identity_preserved',
+        asserts=['missing_sources_reported','original_identity_preserved',
                  'process_log_review','tool_path_review','no_unexplained_errors','no_duplicate_side_effects'],
-        evidence_scope='seven owned CLI subprocess calls with injected rejection, invalid JSON, missing receipt and original-name recovery; no public or paid requests')
+        evidence_scope='generated PNG, MP4 and WAV beside missing sources and a poisoned cache, with no provider binaries, network calls or paid requests')
     selector='test_real_response_failures_survive_cli_and_host'
     add(cases,'RM-REFERENCE-RESPONSE-DIAGNOSTICS',[selector],
         'tests/test_v6_reference_response_diagnostics.py',

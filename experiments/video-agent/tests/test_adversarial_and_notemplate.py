@@ -321,18 +321,18 @@ class TestFlexibleOrchestrationAndGates(unittest.TestCase):
         self.assertEqual(auth2["approved_plan_version"], st2["plan_version"])
         self.assertEqual(auth2["approved_scope_version"], st2["billing_scope_version"])
 
-        # Pure meta stages (phase, updream_project) must NOT bump plan_version or invalidate auth
+        # Pure phase changes must NOT bump plan_version or invalidate auth
         st_phase = orchestrator.patch_run_stage(rid, "phase", {"phase": "SMOKE"})
         self.assertEqual(st_phase["plan_version"], st2["plan_version"])
         self.assertTrue(orchestrator.is_generation_auth_valid(st_phase))
 
-        st_proj = orchestrator.patch_run_stage(rid, "updream_project", {"updream_project_id": "123456"})
-        self.assertEqual(st_proj["plan_version"], st2["plan_version"])
-        self.assertTrue(orchestrator.is_generation_auth_valid(st_proj))
+        with self.assertRaisesRegex(ValueError, 'Unsupported patch stage'):
+            orchestrator.patch_run_stage(rid, "updream_project", {"updream_project_id": "123456"})
+        self.assertEqual(orchestrator.load_run_state(rid), st_phase)
 
         # Repair / non-cost-mutating stages (qc_repair, editing_preset) bump plan_version for history,
         # but MUST preserve billing_scope_version & valid authorization so post-smoke repair works seamlessly!
-        base_prompt = st_proj["video_shots"][0]["prompt"]
+        base_prompt = st_phase["video_shots"][0]["prompt"]
         st_rep = orchestrator.patch_run_stage(
             rid,
             "qc_repair",

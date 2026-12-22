@@ -32,6 +32,15 @@ _MESSAGES = {
     'unavailable': ('provider_service_unavailable', '生成服务暂时不可用', '请稍后查看任务，保留排查编号'),
     'other': ('provider_unclassified_error', '生成服务未能完成本次请求', '请保留排查编号并联系支持人员'),
 }
+_PUBLIC_PROGRESS = {code: message for code, message, _ in _MESSAGES.values()}
+_PUBLIC_PROGRESS['provider_task_input_invalid'] = _MESSAGES['input'][1]
+
+
+def progress_message(code):
+    """Only pre-defined summaries are safe to publish out of an attempt row."""
+    return _PUBLIC_PROGRESS.get(code)
+
+
 _STATES = {'rejected': 'none', 'unknown': 'unknown', 'pending': 'accepted',
            'failed': 'accepted', 'completed': 'completed'}
 _SAFE_ID = re.compile(r'[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}')

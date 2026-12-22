@@ -1,110 +1,126 @@
-"""Verify generation errors through polling, replay and public progress."""
+"""Verify direct generation errors through polling, replay and public progress."""
+from dataclasses import replace
 import unittest
 from unittest.mock import Mock, patch
+from uuid import uuid4
 
-from shared import provider, generation_progress
-from shared.errors import generation_error, media_failure
+from shared import direct_execution, generation_progress, generation_public
+from shared.direct_batch import compile_batch
+from shared.errors import media_failure
+from shared.media_routes import AcceptedRequest
+from test_direct_media_adapters import PROMPT, URL, adapter, fake, intents
+from test_direct_story import build, state
+
+
+class DirectProviderErrors(unittest.IsolatedAsyncioTestCase):
+    async def test_accepted_task_is_not_a_submission_refusal(self):
+        for name, status, raw in (('ark-video', 400, 'InvalidParameter'), ('ark-image', 400, 'InvalidParameter'),
+                                  ('openai-image', 400, 'invalid_value'), ('openai-image', 429, 'RateLimitReached')):
+            with self.subTest(name=name, raw=raw):
+                api = adapter(name)
+                transport = fake(dict(error=dict(code=raw)), status)
+                refused = await api.submit(next(intents(name)), transport)
+                transport.send.assert_awaited_once()
+                self.assertEqual(refused.state, 'rejected')
+                self.assertEqual(refused.incident.failure().side_effect_state, 'none')
+                self.assertFalse(refused.incident.private_record()['allow_resubmit'])
+                reader = adapter('ark-video')
+                accepted = AcceptedRequest(reader.route, reader.scope.request, 'original')
+                failed = await reader.query(accepted, fake(dict(id='original', status='failed',
+                                                                error=dict(code=raw))), prompt=PROMPT)
+                failure = failed.incident.failure()
+                self.assertEqual((failed.state, failure.side_effect_state, failure.retryable, failure.phase),
+                                 ('failed', 'accepted', False, 'execution'))
+                self.assertNotIn('original', failure.message)
+
+    async def test_only_matching_original_terminal_status_survives_replay(self):
+        batch = compile_batch(build(state(), 'ark-video').plans)
+        execution = batch.execution('s', approval_id='1'*32, job_id='2'*32, order_key='order', lease='3'*32)
+        api = replace(adapter('ark-video'), scope=direct_execution._scope(execution, 7))
+        original = AcceptedRequest(api.route, execution.request, 'original')
+        for status in ('failed', 'cancelled'):
+            with self.subTest(status=status):
+                transport = fake(dict(id='original', status=status, error=dict(code='RateLimitReached')))
+                result = await api.query(original, transport, prompt=PROMPT)
+                row = dict(pk_id=7, task_id='original', state='accepted')
+                link = dict(diagnostics=None, result_ref=None, submission_trace=str(uuid4()))
+                link['diagnostics'] = direct_execution._diagnostics(execution, row, link, result)
+                row['state'], row['task_id'] = direct_execution._merge(row, execution, result)
+                replay = direct_execution._resume(execution, dict(cancel_requested=None), (row, link))
+                self.assertEqual((replay.state, replay.accepted, replay.fresh), (status, original, False))
+                self.assertEqual(replay.incident, result.incident)
+                self.assertEqual(replay.incident.failure().side_effect_state, 'accepted')
+                self.assertFalse(replay.incident.failure().retryable)
+                transport.send.assert_awaited_once()
+                request = transport.send.await_args.args[1]
+                self.assertEqual((request.method, request.path), ('GET', '/contents/generations/tasks/original'))
+
+    async def test_missing_receipts_and_conflicting_refusals_never_authorize_resubmit(self):
+        api = adapter('ark-video')
+        intent = next(intents('ark-video'))
+        for failure in (TimeoutError(), ConnectionResetError(), None, dict(id='possible', error=dict(code='InvalidParameter'))):
+            transport = fake(failure if isinstance(failure, dict) else {}, 400)
+            with self.subTest(failure=type(failure)), patch('shared.direct_media.report') as diagnostic:
+                if isinstance(failure, OSError):
+                    transport.send.side_effect = failure
+                result = await api.submit(intent, transport)
+                transport.send.assert_awaited_once()
+                self.assertEqual(result.state, 'unknown')
+                self.assertFalse(result.incident.private_record()['allow_resubmit'])
+                self.assertEqual(result.incident.failure().side_effect_state, 'unknown')
+                if isinstance(failure, OSError):
+                    diagnostic.assert_called_once()
+                    self.assertEqual(result.incident.transport_issue,
+                                     'timeout' if isinstance(failure, TimeoutError) else 'transport_failed')
+
+    async def test_unrecognized_status_is_not_progress_or_completion(self):
+        api = adapter('ark-video')
+        original = AcceptedRequest(api.route, api.scope.request, 'original')
+        transport = fake(dict(id='original', status='novel', content=dict(video_url=URL)))
+        result = await api.query(original, transport, prompt=PROMPT)
+        transport.send.assert_awaited_once()
+        self.assertEqual((result.state, result.issue, result.artifact), ('pending', 'unknown_status', None))
+        self.assertEqual(result.accepted, original)
+        self.assertEqual(result.incident.private_record()['action'], 'query_original')
+        self.assertEqual(result.incident.failure().code, 'provider_task_pending')
+
+    async def test_original_codes_stay_in_agent_receipts_and_logs_only(self):
+        api = adapter('happywan')
+        original = AcceptedRequest(api.route, api.scope.request, 'original')
+        for raw, code in (('RateLimitReached', 'provider_rate_limited'),
+                          ('InvalidParameter', 'provider_task_input_invalid'),
+                          ('UNRECOGNIZED_VENDOR_ERROR', 'provider_unclassified_error')):
+            body = dict(output=dict(task_id='original', task_status='FAILED', code=raw,
+                                    message=f'Private English vendor text {PROMPT} {URL}'))
+            with self.subTest(raw=raw), patch('shared.telemetry.event') as event:
+                result = await api.query(original, fake(body), prompt=PROMPT)
+                incident = result.incident
+                incident.log()
+                agent = incident.for_agent(api.scope)
+                private = agent['untrusted_diagnostic']
+                self.assertEqual(event.call_args.kwargs['diagnostic'], private)
+                self.assertEqual(private['causes'][0]['code'], raw)
+                self.assertIn('Private English', private['causes'][0]['reason'])
+                self.assertNotIn(PROMPT, str(private))
+                self.assertNotIn('output.invalid', str(private))
+                with self.assertRaises(PermissionError):
+                    incident.for_agent(replace(api.scope, owner='other'))
+                public = generation_public.result('run_generation', agent)
+                self.assertEqual(public['error'], incident.public())
+                failure = public['error']
+                self.assertEqual((failure['code'], failure['side_effect_state'], failure['retryable']),
+                                 (code, 'accepted', False))
+                self.assertTrue(failure['guidance'])
+                cur = Mock()
+                cur.fetchall.return_value = [dict(media_kind='video', item_id='one', state='failed', error_code=code)]
+                counts = generation_progress.counts(cur, 'job')['video']
+                self.assertEqual(counts['failed'], 1)
+                self.assertEqual(counts['reasons'],[failure['message']])
+                for marker in (raw, 'Private English', 'original', 'untrusted_diagnostic'):
+                    self.assertNotIn(marker, str((public, counts)))
 
 
 class ProviderErrorContracts(unittest.TestCase):
-    def test_accepted_task_is_not_a_submission_refusal(self):
-        for code in sorted(provider.REJECTIONS):
-            with self.subTest(code=code):
-                refused = media_failure(provider.response(code), 'run_generation')
-                self.assertEqual(refused.side_effect_state, 'none')
-                reply = provider.response(code, 'original')
-                failure = media_failure(reply, 'run_generation')
-                self.assertEqual((failure.side_effect_state, failure.retryable, failure.phase),
-                                 ('accepted', False, 'execution'))
-                self.assertNotIn('original', failure.message)
-                cur = Mock()
-                cur.fetchall.return_value = [dict(media_kind='image', item_id='one', state='failed', error_code=code)]
-                self.assertEqual(generation_progress.counts(cur, 'job')['image']['reasons'], [failure.message])
-
-    def test_original_poll_and_replay(self):
-        for kind in ('image', 'video', 'audio', 'music', 'text'):
-            for status, code in [('cancelled', 'TASK_CANCELLED'), ('failed', 'RATE_LIMITED')]:
-                with self.subTest(kind=kind, status=status), patch.object(provider, 'persist_receipt') as save:
-                    row = dict(state='accepted', task_id='original', project_id=None, receipt='{}')
-                    runner = Mock(return_value=dict(ok=True, data=dict(task_id='original', status=status,
-                                                                      error_code='RATE_LIMITED')))
-                    def poll():
-                        return provider._submit_or_collect({}, 'key', kind, 'item', [], None, runner, row, None, {})
-                    result = poll()
-                    self.assertEqual(save.call_args.kwargs['error'], code)
-                    row.update(state='failed', error_code=code)
-                    self.assertEqual(poll(), result)
-                    runner.assert_called_once_with(['updream', 'task', 'get', 'original'])
-                    failure = media_failure(result, 'run_generation')
-                    self.assertEqual((failure.side_effect_state, failure.retryable), ('accepted', False))
-
-    def test_only_local_start_evidence_can_settle_missing_process(self):
-        import sys
-        from pathlib import Path
-        with patch.object(sys, 'path', [str(Path(__file__).resolve().parents[1]/'experiments/video-agent'), *sys.path]):
-            from core import executor
-        policy = {'error_handling_policy': {'switch_fallback_new_key': ['INVALID_ARGUMENT', 'RATE_LIMITED']}}
-        for code in provider.REJECTIONS:
-            self.assertEqual(executor._classify_error(provider.response(code, 'original')['error'], policy), 'halt')
-        for reply, state in [(provider.LocalStartFailure(), 'rejected'),
-                             (dict(provider.LocalStartFailure()), 'unknown'),
-                             (provider.response('CLI_RECEIPT_MISSING'), 'unknown')]:
-            runner = Mock(return_value=reply)
-            with patch.object(provider, 'persist_receipt') as save, patch.object(provider.media, 'progress'):
-                result = provider._submit_or_collect({}, 'key', 'image', 'item',
-                    ['updream', 'generate', 'image', '--idempotency-key', 'placeholder', '--wait'],
-                    None, runner, None, None, {})
-            self.assertEqual(save.call_args.kwargs['state'], state)
-            self.assertEqual(executor._classify_error(result['error'], policy), 'halt')
-            runner.assert_called_once()
-
-    def test_unrecognized_status_is_not_progress_or_completion(self):
-        row = dict(task_id='original', receipt='{}', project_id=None, state='accepted')
-        with patch.object(provider.media, 'progress') as progress, patch.object(provider, 'persist_receipt') as save:
-            reply = dict(ok=True, data=dict(task_id='original', status='novel'))
-            result = provider._submit_or_collect({}, 'key', 'image', 'item', [], None, lambda _: reply, row, None, {})
-            self.assertEqual(result['error']['code'], 'PROVIDER_PENDING')
-            progress.assert_called_once_with({}, 'provider_status_unavailable', item_id='item', percent=None)
-            save.assert_not_called()
-
-    def test_original_codes_stay_in_agent_receipts_and_logs_only(self):
-        for raw, recorded, state in (
-            ('SERVICE_UNAVAILABLE', 'TASK_SERVICE_UNAVAILABLE', 'accepted'),
-            ('INTERNAL_ERROR', 'INTERNAL_ERROR', 'accepted'),
-            ('UNRECOGNIZED_VENDOR_ERROR', 'UNRECOGNIZED_VENDOR_ERROR', 'unknown'),
-        ):
-            row = dict(state='accepted', task_id='original', receipt='{}', project_id=None)
-            reply = dict(ok=True, data=dict(task_id='original', status='failed', error_code=raw,
-                                            message='Private English vendor text'))
-            with self.subTest(raw=raw), patch.object(provider.obs, 'event') as event, \
-                    patch.object(provider, 'persist_receipt') as save:
-                result = provider._submit_or_collect({}, 'key', 'image', 'item', [], None,
-                                                     lambda _: reply, row, None, {})
-                self.assertEqual(save.call_args.kwargs['error'], recorded)
-                diagnostic = next(c.kwargs for c in event.call_args_list if c.args[0] == 'provider.wait.end')
-                self.assertEqual(diagnostic['upstream_error_code'], raw)
-                self.assertEqual(result['error']['code'], recorded)
-                if state == 'accepted':
-                    agent = generation_error(result['error'])
-                    self.assertIn(raw, agent.message)
-                    # Recovery copies the diagnostic into the internal attempt.
-                    result['error']['message'] = agent.message
-                failure = media_failure(result, 'run_generation')
-                self.assertEqual((failure.retryable, failure.side_effect_state), (False, state))
-                self.assertNotIn(raw, str(failure.public()))
-                self.assertNotIn('Private English', str(failure.public()))
-                self.assertEqual(result['error']['code'], recorded)
-                cur = Mock()
-                cur.fetchall.return_value = [
-                    dict(media_kind='image', item_id='one', state='failed', error_code=recorded),
-                ]
-                reasons = generation_progress.counts(cur, 'job')['image']['reasons']
-                self.assertNotIn(raw, str(reasons))
-                if state == 'accepted':
-                    self.assertEqual(reasons, [failure.message])
-                else:
-                    self.assertEqual(failure.code, 'provider_unclassified_error')
-
     def test_unknown_code_is_never_interpolated_from_reason_or_nested_attempt(self):
         code = 'PRIVATE_BACKEND_FAILURE'
         error = dict(code=code, message='Private English vendor text')

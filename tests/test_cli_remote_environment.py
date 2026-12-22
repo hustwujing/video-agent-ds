@@ -75,10 +75,10 @@ obs.event('reference.detail_unavailable_extra', status=412)
         # A real INFO-only child must preserve reconciliation evidence through
         # the parent whitelist, without exposing arbitrary response fields.
         source='''from shared import telemetry as obs
-from shared.provider import response_reason
+from shared.errors import safe_reason
 with obs.bind(request_key='a'*64, provider_project_id='original-project', tier='primary'):
     obs.event('provider.submit.end',provider_node_id=77,status='unknown',error_code='UPSTREAM_ERROR',
-        reason=response_reason({'error':{'data':{'detail':'upstream unavailable token=PRIVATE_TOKEN credential: "PRIVATE VALUE"'}}}),
+        reason=safe_reason('upstream unavailable token=PRIVATE_TOKEN credential: "PRIVATE VALUE"'),
         prompt='PRIVATE_PROMPT',arbitrary='PRIVATE_BODY')
 '''
         child=subprocess.run([sys.executable,'-c',source],cwd=Path(__file__).resolve().parents[1],
@@ -96,8 +96,6 @@ with obs.bind(request_key='a'*64, provider_project_id='original-project', tier='
                      'credential="first\nPRIVATE"','secret="first\\"PRIVATE"','token="first PRIVATE'):
             self.assertNotIn('PRIVATE',safe_reason(text))
         self.assertLessEqual(len(safe_reason('x'*100000)),280)
-        from shared.provider import response_reason
-        self.assertEqual(response_reason({'error':{'detail':'service rejected prompt="PRIVATE_PROMPT"'}}),'service rejected')
         source='''from shared import telemetry as obs
 obs.event('video_review.receipt_unconfirmed',job_id='untrusted-child-identity',request_key='b'*32,
     error_code='video_review_receipt_unconfirmed',error_phase='result_storage',
@@ -130,19 +128,23 @@ obs.event('vision.end',vision_request_id='b'*32,error_code='vision_output_trunca
                          ('b'*32,'image_analysis','completed'))
         self.assertEqual(vision_failure['finish_reason'],'length')
 
-    def test_generation_child_inherits_actual_provider_budgets(self):
-        with tempfile.TemporaryDirectory() as folder:
-            captured={}
-            def execute(*args,**kwargs):
-                captured.update(kwargs['env'])
-                return SimpleNamespace(returncode=0,stdout=b'{"ok":true,"data":{}}',stderr=b'')
-            values={'XIAOBAI_PROVIDER_INFLIGHT_LIMIT':'17','XIAOBAI_PROVIDER_REQUESTS_PER_MINUTE':'7',
-                    'XIAOBAI_EXTERNAL_RECONCILE_REQUEST_SECONDS':'13',
-                    'XIAOBAI_PROVIDER_ASSET_RECOVERY_PAGES':'3','XIAOBAI_GENERATION_CONCURRENCY':'5'}
-            with patch.dict(os.environ,values),patch('shared.business.process.run',side_effect=execute):
-                _run_cli(['run-generation'],Path(folder),editing=True,
-                         job={'id':'a'*32,'lease':'b'*32,'kind':'run_generation'})
-            self.assertEqual({k:captured[k] for k in values},values)
+    def test_generation_cannot_launch_business_child(self):
+        with tempfile.TemporaryDirectory() as folder, patch('shared.business.process.run') as launch:
+            for op in ('run-generation', 'auth-status', 'project-init', 'project-rename', 'plan-authorize'):
+                with self.assertRaisesRegex(ValueError, '直连'):
+                    _run_cli([op], Path(folder), editing=True)
+            with self.assertRaisesRegex(ValueError, '直连'):
+                _run_cli(['run-get'], Path(folder), editing=True, job=self.job('run_generation'))
+            launch.assert_not_called()
+
+    def test_media_child_does_not_receive_old_generation_credentials(self):
+        with tempfile.TemporaryDirectory() as folder, patch.dict(os.environ, UPDREAM_API_KEY='private',
+            XIAOBAI_PROVIDER_ACCOUNT_ID='private'), patch('shared.business.process.run') as launch:
+            launch.return_value = SimpleNamespace(returncode=0,stdout=b'{"ok":true,"data":{}}',stderr=b'')
+            _run_cli(['extract-qc'],Path(folder),editing=True,job=self.job('extract_qc'))
+            env = launch.call_args.kwargs['env']
+            self.assertNotIn('XIAOBAI_PROVIDER_ACCOUNT_ID',env)
+            self.assertFalse(any(k.startswith('UPDREAM_') for k in env))
 
     def test_every_queued_media_operation_has_a_result_contract(self):
         self.assertEqual(MEDIA-set(OPERATIONS),set())

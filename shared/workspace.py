@@ -90,16 +90,85 @@ def require_file(manifest, name):
     return key
 
 
+def pick_take(row, payload):
+    """Use one selector for preflight and the local plan compiler."""
+    takes = row.get('takes') or []
+    take_id = str(payload.get('take_id') or '').strip()
+    index = payload.get('take_index')
+    version = payload.get('version')
+    if (sum((bool(take_id), index is not None, version is not None)) != 1
+            or (version is not None and type(version) is not int)):
+        raise ValueError('请指定唯一版本编号或序号')
+    if take_id:
+        index = next((i for i, t in enumerate(takes) if t.get('take_id') == take_id), -1)
+    elif version is not None:
+        index = next((i for i, t in enumerate(takes) if t.get('version') == version), -1)
+    if type(index) is not int or not 0 <= index < len(takes):
+        raise ValueError('找不到指定版本，请刷新方案后核对版本')
+    take = takes[index]
+    path = take.get('local_path')
+    if not isinstance(path, str) or not path.startswith(('/', WORKSPACE + '/')) or '..' in Path(path).parts:
+        raise ValueError('所选版本缺少平台原件，请核对文件')
+    return index, take
+
+
+def _take_name(root, manifest, run, target, take, *, video):
+    from .direct_execution import request_key
+    from .direct_takes import asset_id
+    version = take.get('version')
+    job = take.get('media_job_id')
+    name = next(references(take.get('local_path'), root, manifest), None)
+    allowed = ('mp4',) if video else ('png', 'jpg')
+    ref = manifest.get(name) if name else None
+    if (type(version) is not int or version < 1 or take.get('take_id') != f'{target}_v{version}'
+            or name not in {f'runs/{run}/generated/{target}_v{version}.{ext}' for ext in allowed}
+            or not isinstance(job, str) or not re.fullmatch('[0-9a-f]{32}', job)
+            or take.get('asset_id') != asset_id(job, target) or take.get('task_id') != request_key(job, target)
+            or not isinstance(ref, dict) or not isinstance(ref.get('sha256'), str)
+            or not re.fullmatch('[0-9a-f]{64}', ref['sha256']) or ref['sha256'] != take.get('sha256')
+            or type(ref.get('size')) is not int or ref['size'] <= 0
+            or type(take.get('size')) is not int or ref['size'] != take['size']):
+        raise ValueError('所选版本的平台原件缺失或不一致，请核对文件')
+    return workspace_key(name)
+
+
+def require_take_selection(root, manifest, state, args):
+    """Check each explicit choice against the original manifest before patching the plan."""
+    from .research_selection import _design_operations
+    selected = [op.get('payload', {}) for op in _design_operations(args) if op.get('stage') == 'select_take']
+    if not selected:
+        return
+    from .direct_story import _index
+    index = _index(state, retained=True)
+    for payload in selected:
+        target = str(payload.get('shot_id') or payload.get('design_id') or payload.get('target_id') or '').strip()
+        if target not in index:
+            raise ValueError('当前方案找不到指定的版本目标')
+        role, row = index[target]
+        _, take = pick_take(row, payload)
+        _take_name(root, manifest, state['run_id'], target, take, video=role == 'video')
+
+
 def video_names(root, manifest, state, source):
-    """Resolve the same active shot or assembled output as video-read."""
+    """Stage the selected direct Take only. Never replace a missing result with source footage."""
     if source in {"post", "post_output", "final", "latest_post"}:
         outputs = state.get("post_outputs") or []
         return set(references(outputs[-1].get("output_video"), root, manifest)) if outputs else set()
-    for shot in state.get("video_shots", []):
-        if shot["shot_id"] == source:
-            for field in ("generated_local_path", "source_clip_local"):
-                value = shot.get(field)
-                names = set(references(value, root, manifest))
-                if names or (value and Path(value).is_absolute() and Path(value).is_file()):
-                    return names
+    # Frame extraction accepts explicit source selectors. Video review uses the bare ID.
+    kind, _, target = source.partition(':')
+    if kind not in ('original', 'generated') or not target:
+        kind, target = 'auto', source
+    for shot in state.get('video_shots', []):
+        if shot['shot_id'] != target:
+            continue
+        generated = shot.get('takes') or shot.get('generated_local_path') or shot.get('status') == 'completed'
+        if kind == 'original' or kind == 'auto' and (shot.get('shot_state') == 'reuse_clean' or not generated):
+            return set(references(shot.get('source_clip_local'), root, manifest))
+        active = shot.get('active_take_index')
+        if type(active) is not int:
+            raise ValueError('请先选择当前镜头的已生成版本')
+        _, take = pick_take(shot, {'take_index': active})
+        if shot.get('generated_local_path') != take['local_path'] or shot.get('task_id') != take.get('task_id'):
+            raise ValueError('镜头与所选版本不一致，请核对原件')
+        return {_take_name(root, manifest, state['run_id'], target, take, video=True)}
     return set()
