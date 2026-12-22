@@ -1,6 +1,7 @@
 """No worker thread remains occupied while an admitted job waits for the network."""
 import asyncio
-from threading import BoundedSemaphore, Event, get_ident
+from threading import BoundedSemaphore, Event, get_ident, current_thread
+from time import monotonic
 import unittest
 from unittest.mock import patch
 
@@ -56,3 +57,43 @@ class LocalAdmission(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(asyncio.CancelledError):
                 await task
             self.assertTrue(await local.run_local(lambda: True))
+
+
+    async def test_pool_isolation_under_slow_disk_and_network(self):
+        from concurrent.futures import ThreadPoolExecutor
+        loop, ready, release = asyncio.get_running_loop(), asyncio.Event(), Event()
+        def disk():
+            loop.call_soon_threadsafe(ready.set)
+            return release.wait(4)
+        def name():
+            return current_thread().name
+        with ThreadPoolExecutor(max_workers=1) as file_pool, patch.dict(local._POOLS,file=file_pool):
+            task = asyncio.create_task(local.run_local(disk))
+            try:
+                await asyncio.wait_for(ready.wait(),2)
+                self.assertTrue((await asyncio.wait_for(local.run_sql(name),1)).startswith('media-sql'))
+                self.assertTrue((await asyncio.wait_for(local.run_storage(name),1)).startswith('media-storage'))
+            finally:
+                release.set()
+                self.assertTrue(await task)
+
+    async def test_io_budget_independent_and_returns_capacity_on_cancel(self):
+        ready = asyncio.Event()
+        async def wait():
+            async with local.limit_io('storage',monotonic()+2):
+                ready.set()
+                await asyncio.Event().wait()
+        with patch.dict(local._IO,storage=BoundedSemaphore(1)):
+            task = asyncio.create_task(wait())
+            try:
+                await asyncio.wait_for(ready.wait(),1)
+                async with local.limit_io('verify',monotonic()+1):
+                    with self.assertRaises(TimeoutError):
+                        async with local.limit_io('storage',monotonic()+.05):
+                            self.fail('oversubscribed')
+            finally:
+                task.cancel()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+            async with local.limit_io('storage',monotonic()+1):
+                pass

@@ -25,8 +25,10 @@ _KEY = re.compile('[A-Za-z0-9_.:-]{1,96}')
 _UUID = re.compile('[0-9a-f]{32}')
 _DIGEST = re.compile('[0-9a-f]{64}')
 _TERMINAL = {'completed', 'failed', 'rejected', 'cancelled'}
+_OCCUPANCY_PAGE = 32
 _PROVIDER = {
     'submitting': ProviderState.UNKNOWN, 'unknown': ProviderState.UNKNOWN,
+    'expired_unknown': ProviderState.UNKNOWN,
     'accepted': ProviderState.ACCEPTED, 'completed': ProviderState.COMPLETED,
     'failed': ProviderState.FAILED, 'rejected': ProviderState.FAILED,
     'cancelled': ProviderState.CANCELLED,
@@ -35,6 +37,56 @@ _PROVIDER = {
 
 def request_key(job_id, target):
     return db.fingerprint(['direct-v1', job_id, target])
+
+
+def expire_occupancy(cur, *, after=None):
+    """One independent, local-only sweep page. Reuse the cursor only after commit."""
+    if cur.connection.get_autocommit():
+        raise ValueError('occupancy expiry requires caller transaction')
+    start, through = after or (0, 2**63-1)
+    # The deadline is NOT an index key. Limit each exact prefix before
+    # testing deadlines, so even a full page of future requests is bounded.
+    probe = """(SELECT pk_id,unconfirmed_until<=NOW(6) AS due
+                FROM provider_attempts FORCE INDEX(ix_provider_reconcile)
+                WHERE state=%s AND reconcile_at IS NULL AND pk_id>%s AND pk_id<=%s
+                ORDER BY pk_id LIMIT %s)"""
+    states = ('submitting', 'accepted', 'unknown')
+    params = tuple(arg for state in states for arg in (state, start, through, _OCCUPANCY_PAGE))
+    cur.execute(' UNION ALL '.join([probe] * len(states)), params)
+    page = sorted(cur.fetchall(), key=lambda r: r['pk_id'])[:_OCCUPANCY_PAGE]
+    cursor = None
+    if len(page) == _OCCUPANCY_PAGE:
+        if after is None:
+            # New traffic cannot indefinitely postpone revisiting skipped locks.
+            cur.execute('SELECT pk_id FROM provider_attempts ORDER BY pk_id DESC LIMIT 1')
+            through = cur.fetchone()['pk_id']
+        cursor = page[-1]['pk_id'], through
+    ids = [row['pk_id'] for row in page if row['due']]
+    if not ids:
+        return cursor, []
+
+    # Lock no parent, binding or credit row. A confirmed query may have
+    # extended the deadline or closed the attempt since the discovery read.
+    marks = ','.join(['%s'] * len(ids))
+    cur.execute(f"""SELECT pk_id,job_id,item_id,request_key,media_kind FROM provider_attempts FORCE INDEX(PRIMARY)
+                    WHERE pk_id IN ({marks}) AND state IN ('submitting','accepted','unknown')
+                    AND reconcile_at IS NULL AND reconcile_token IS NULL AND unconfirmed_until<=NOW(6)
+                    AND receipt->'$.direct'=CAST('1' AS JSON) ORDER BY pk_id FOR UPDATE SKIP LOCKED""", ids)
+    rows = [r for r in cur.fetchall() if r['request_key'] == request_key(r['job_id'], r['item_id'])]
+    if rows:
+        marks = ','.join(['%s'] * len(rows))
+        cur.execute(f"""UPDATE provider_attempts FORCE INDEX(PRIMARY)
+                        SET review_at=COALESCE(review_at,NOW(6)),review_reason='direct_unconfirmed_deadline',
+                            receipt=JSON_SET(receipt,'$.reconciliation',JSON_OBJECT(
+                                'local_occupancy_released',TRUE,'remote_outcome','unknown','prior_state',state,
+                                'release_policy','unconfirmed_deadline','deadline',unconfirmed_until)),
+                            state='expired_unknown'
+                        WHERE pk_id IN ({marks}) AND state IN ('submitting','accepted','unknown')
+                        AND reconcile_at IS NULL AND reconcile_token IS NULL AND unconfirmed_until<=NOW(6)""",
+                    [r['pk_id'] for r in rows])
+        if cur.rowcount != len(rows):
+            raise _conflict()
+    return cursor, rows
 
 
 def _check(pattern, *values):
@@ -214,7 +266,8 @@ def _remote_identity(e, task_id=None):
 
 def _original(cur, e, *, retained=False):
     cur.execute("""SELECT pk_id,job_id,conversation_id,request_key,item_id,media_kind,state,task_id,
-                          is_deleted,reconcile_at FROM provider_attempts
+                          is_deleted,reconcile_at,receipt->>'$.late_reconciliation.status' AS late_state
+                   FROM provider_attempts
                    WHERE job_id=%s AND request_key=%s FOR UPDATE""", (e.job_id, e.request))
     row = cur.fetchone()
     cur.execute("""SELECT id,attempt_id,credit_item_id,remote_identity,submission_lease_hash,binding,diagnostics,result_ref,
@@ -322,7 +375,7 @@ def _merge(row, e, result):
     """Only original identity evidence advances state, never diagnostic prose."""
     previous, task = row['state'], row['task_id']
     observed = {'pending': 'accepted', 'succeeded': 'completed'}.get(result.state, result.state)
-    if observed not in _PROVIDER or observed == 'submitting':
+    if observed not in _PROVIDER or observed in ('submitting', 'expired_unknown'):
         raise _conflict()
     accepted = result.accepted
     if observed in {'unknown', 'rejected'}:
@@ -395,14 +448,21 @@ def observe(cur, execution, result: Result, *, result_ref=None):
     row, link = original
     if e.lease != job['lease'] and db.fingerprint(e.lease) != link['submission_lease_hash']:
         raise db.LeaseLost()
-    state, task = _merge(row, e, result)
+    # After occupancy release the admission state is permanent. Merge late
+    # remote facts against their own previous status, never reopen the row.
+    expired = row['state'] == 'expired_unknown'
+    prior = row
+    if expired:
+        previous = row['late_state'] or ('accepted' if row['task_id'] else 'unknown')
+        prior = dict(row, state=previous)
+    state, task = _merge(prior, e, result)
     if result_ref is not None:
         _check(_ID, result_ref)
         if result.state != 'succeeded' or link['result_ref'] not in (None, result_ref):
             raise _conflict()
     # Keep a completed fact even when archiving the raw result failed. Only a
     # later verified reference for that same request may make it deliverable.
-    diagnostics = _diagnostics(e, row, link, result)
+    diagnostics = _diagnostics(e, prior, link, result)
     if row['task_id'] != task:
         try:
             cur.execute('''UPDATE direct_execution_bindings SET remote_identity=%s
@@ -414,7 +474,16 @@ def observe(cur, execution, result: Result, *, result_ref=None):
             raise
         if cur.rowcount != 1:
             raise _conflict()
-    if row['state'] != state or row['task_id'] != task:
+    if expired:
+        if row['late_state'] != state or row['task_id'] != task:
+            cur.execute("""UPDATE provider_attempts SET task_id=%s,
+                           receipt=JSON_SET(receipt,'$.late_reconciliation',JSON_OBJECT('status',%s))
+                           WHERE pk_id=%s AND state='expired_unknown' AND request_key=%s""",
+                        (task, state, row['pk_id'], e.request))
+            if cur.rowcount != 1:
+                raise _conflict()
+            row.update(task_id=task)
+    elif row['state'] != state or row['task_id'] != task:
         cur.execute("""UPDATE provider_attempts SET state=%s,task_id=%s,error_code=%s
                        WHERE pk_id=%s AND state=%s AND request_key=%s""",
                     (state, task, result.incident.failure().code if result.incident else None,
@@ -422,6 +491,15 @@ def observe(cur, execution, result: Result, *, result_ref=None):
         if cur.rowcount != 1:
             raise _conflict()
         row.update(state=state, task_id=task)
+    elif (state == 'accepted' and result.state == 'pending'
+          and result.issue is None and result.incident is None):
+        # Only an authenticated report of a still active original task,
+        # never a transport error represented by pending, renews the window.
+        seconds = value('PROVIDER_' + row['media_kind'].upper() + '_UNKNOWN_RELEASE_SECONDS')
+        cur.execute("""UPDATE provider_attempts SET unconfirmed_until=GREATEST(
+                           unconfirmed_until,NOW(6)+INTERVAL %s SECOND)
+                       WHERE pk_id=%s AND state='accepted' AND request_key=%s AND task_id=%s""",
+                    (seconds, row['pk_id'], e.request, task))
     if ((result_ref is not None and result_ref != link['result_ref'])
             or db.decode(diagnostics) != (db.decode(link['diagnostics']) or {})):
         cur.execute("""UPDATE direct_execution_bindings SET diagnostics=%s,result_ref=COALESCE(result_ref,%s)

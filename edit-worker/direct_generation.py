@@ -8,7 +8,7 @@ from tempfile import TemporaryDirectory
 
 from shared import db, media, direct_archive, direct_execution as execution, telemetry
 from shared.credit_ledger import Receipt
-from shared.direct_local import admitted_step, run_local
+from shared.direct_local import admitted_step, finish_receipt, run_local, run_sql
 from shared.direct_media import DirectMediaAdapter
 from shared.direct_media_http import HTTPS
 from shared.direct_outputs import collect_output
@@ -35,19 +35,29 @@ def _progress(transaction, e, stage):
     media.progress(job, stage, item_id=e.target, transaction=transaction)
 
 
-def _save(transaction, store, root, deadline, e, prior, result):
+def _directory(stack, root, prefix):
+    return Path(stack.enter_context(TemporaryDirectory(dir=root, prefix=prefix)))
+
+
+async def _save(transaction, store, root, deadline, e, prior, result):
     ref = None
     if result.incident:
         result.incident.log()
     if result.state == 'succeeded':
+        stack = ExitStack()
         try:
-            with TemporaryDirectory(dir=root, prefix='direct-receipt-') as folder:
-                ref = direct_archive.archive_result(store, Path(folder), prior.scope, result, deadline=deadline)
+            folder = await run_local(_directory, stack, root, 'direct-receipt-')
+            ref = await direct_archive.async_archive_result(store, folder, prior.scope, result, deadline=deadline)
         except Exception:
-            # An archive outage must not erase upstream success or permit a new POST.
-            with transaction() as cur:
-                execution.observe(cur, e, result)
+            # Preserve upstream success even when there is no retrievable reference.
+            await run_sql(_observe, transaction, e, prior, result, None)
             raise
+        finally:
+            await run_local(stack.close)
+    return await run_sql(_observe, transaction, e, prior, result, ref)
+
+
+def _observe(transaction, e, prior, result, ref):
     with transaction() as cur:
         observed = execution.observe(cur, e, result, result_ref=ref)
     telemetry.event('media.direct.observed', job_id=e.job_id, request_key=e.request,
@@ -70,19 +80,12 @@ def _save(transaction, store, root, deadline, e, prior, result):
     return Step(observed, notice)
 
 
-def _restore(stack, store, root, prior, deadline):
-    directory = Path(stack.enter_context(TemporaryDirectory(dir=root, prefix='direct-collect-')))
-    return directory, direct_archive.restore_result(store, directory, prior, deadline=deadline)
-
-
-def _publish(transaction, store, deadline, e, compiled, prior, finalize, output):
-    _progress(transaction, e, 'publishing')
-    ref = direct_archive.archive_output(store, output, deadline=deadline)
+def _publish(transaction, e, compiled, prior, finalize, output, ref):
     delivery = execution.Delivery(prior.result_ref, output.sha256, compiled.item.quantity)
     with transaction() as cur:
         receipt = execution.settle(cur, e, evidence='publish.' + output.sha256, deliver=delivery)
         if receipt.posted:
-            finalize(cur, e, receipt, ref if receipt.can_publish else None)
+            finalize(cur, e, receipt, ref if receipt.can_publish else None, output.content_type)
     return Step(prior, receipt)
 
 
@@ -141,7 +144,7 @@ async def advance(e, plan: Plan, *, authority, registry, transport, store, root,
     """Advance one step under host admission and a bounded transport.
 
     authority(cur,e) reloads selection and validated scope under parent locks.
-    finalize(cur,e,receipt,ref) writes the authorized reference and event in
+    finalize(cur,e,receipt,ref,content_type) writes the authorized reference and event in
     this transaction or raises. A release always supplies None. No remote IO
     in callbacks. A fresh invocation must reconstruct original trusted facts.
     """
@@ -150,7 +153,7 @@ async def advance(e, plan: Plan, *, authority, registry, transport, store, root,
     if isinstance(transport, HTTPS) and (transport.route != e.route or transport.deadline > deadline):
         raise _invalid()
     remaining(deadline)
-    compiled, step = await run_local(_prepare, e, plan, authority, registry, deadline,
+    compiled, step = await run_sql(_prepare, e, plan, authority, registry, deadline,
                                      finalize, transaction, recovery_only)
     prior = step.attempt
     if step.receipt is not None:
@@ -166,14 +169,17 @@ async def advance(e, plan: Plan, *, authority, registry, transport, store, root,
         # worker before propagating cancellation, including during creation.
         stack = ExitStack()
         try:
-            directory, result = await run_local(_restore, stack, store, root, prior, deadline)
+            directory = await run_local(_directory, stack, root, 'direct-collect-')
+            result = await direct_archive.async_restore_result(store, directory, prior, deadline=deadline)
             if isinstance(result.artifact, str):
-                await run_local(_progress, transaction, e, 'artifact_downloading')
+                await run_sql(_progress, transaction, e, 'artifact_downloading')
             output = await collect_output(
                 adapter, compiled.intent, result, directory, allowed_hosts=allowed_hosts, deadline=deadline,
                 before_verify=lambda: _progress(transaction, e, 'artifact_verifying'),
             )
-            return await run_local(_publish, transaction, store, deadline, e, compiled, prior, finalize, output)
+            await run_sql(_progress, transaction, e, 'publishing')
+            ref = await direct_archive.async_archive_output(store, output, deadline=deadline)
+            return await run_sql(_publish, transaction, e, compiled, prior, finalize, output, ref)
         finally:
             await run_local(stack.close)
     elif prior.state == 'unknown' or prior.accepted and prior.state in ('accepted', 'completed'):
@@ -185,4 +191,4 @@ async def advance(e, plan: Plan, *, authority, registry, transport, store, root,
         result = finding.result
     else:
         return Step(prior, None)
-    return await run_local(_save, transaction, store, root, deadline, e, prior, result)
+    return await finish_receipt(_save, transaction, store, root, deadline, e, prior, result)

@@ -1,22 +1,54 @@
 """Bounded blocking *local* steps. Provider requests never run in this pool."""
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
+from time import monotonic
 from contextvars import ContextVar, copy_context
 from functools import wraps
 from threading import BoundedSemaphore
 
-from .runtime_config import allocation, value
+from .runtime_config import allocation, direct_slots, media_slots, value
 
 
 # One local operation per admitted step. Reserve no unbounded executor queue,
 # including when a task is cancelled while a transaction or a write is active.
-_LIMIT = (allocation("PROVIDER_INFLIGHT_LIMIT", "MEDIA_WORKER_COUNT")
+_BUDGET = direct_slots()
+_LIMIT = (min(_BUDGET["network"], allocation("PROVIDER_INFLIGHT_LIMIT", "MEDIA_WORKER_COUNT"))
           if value("MEDIA_WORKER_COUNT") else 0)
 _SLOTS = BoundedSemaphore(_LIMIT)
-_POOL = ThreadPoolExecutor(max_workers=_LIMIT, thread_name_prefix="media-local") if _LIMIT else None
+# Keep admission and the return to the scheduler possible when every
+# provider operation is busy. At most one such call per leased category slot.
+_CONTROL = BoundedSemaphore(sum(sum(media_slots(role)) for role in ('generation','image_generation'))
+                            if value("MEDIA_WORKER_COUNT") else 0)
+_POOLS = {
+    name: ThreadPoolExecutor(max_workers=_BUDGET[name], thread_name_prefix="media-" + name)
+    for name in ("file", "sql", "storage") if _BUDGET[name]
+}
+_IO = {name: BoundedSemaphore(_BUDGET[name]) for name in ("verify", "storage")}
+
+
+@asynccontextmanager
+async def limit_io(kind, deadline):
+    """Cross-loop permits. Wait only within a leased step and its original deadline."""
+    slots = _IO[kind]
+    while True:
+        left = deadline - monotonic()
+        if left <= 0:
+            raise TimeoutError()
+        if slots.acquire(blocking=False):
+            break
+        await asyncio.sleep(min(.05, left))
+    try:
+        yield
+    finally:
+        slots.release()
 
 
 _OWNER = ContextVar("direct_step", default=None)
+
+
+class CapacityBusy(OSError):
+    """No original intent has been created for this step."""
 
 
 def admitted_step(func):
@@ -24,7 +56,7 @@ def admitted_step(func):
     @wraps(func)
     async def invoke(*args, **kwargs):
         if not _SLOTS.acquire(blocking=False):
-            raise OSError("media local capacity exhausted")
+            raise CapacityBusy("media local capacity exhausted")
         token = _OWNER.set(asyncio.current_task())
         try:
             return await func(*args, **kwargs)
@@ -34,13 +66,53 @@ def admitted_step(func):
     return invoke
 
 
+async def finish_receipt(func, /, *args):
+    """Drain a received upstream fact within the calling step's reserved slot."""
+    async def record():
+        token = _OWNER.set(asyncio.current_task())
+        try:
+            return await func(*args)
+        finally:
+            _OWNER.reset(token)
+    if _OWNER.get() is not asyncio.current_task():
+        raise RuntimeError("Receipt without admission")
+    task = asyncio.create_task(record())
+    try:
+        return await asyncio.shield(task)
+    except asyncio.CancelledError:
+        while not task.done():
+            try:
+                await asyncio.shield(task)
+            except asyncio.CancelledError:
+                continue
+            except Exception:
+                break
+        if not task.cancelled():
+            task.exception()
+        raise
+
+
 async def run_local(func, /, *args, **kwargs):
+    return await _run("file", func, *args, **kwargs)
+
+
+async def run_sql(func, /, *args, **kwargs):
+    return await _run("sql", func, *args, **kwargs)
+
+
+async def run_storage(func, /, *args, **kwargs):
+    return await _run("storage", func, *args, **kwargs)
+
+
+async def _run(kind, func, /, *args, **kwargs):
     """Keep a transaction or a file operation wholly within one thread."""
     standalone = _OWNER.get() is not asyncio.current_task()
-    if not _POOL or (standalone and not _SLOTS.acquire(blocking=False)):
+    pool = _POOLS.get(kind)
+    slots = _CONTROL if kind == "sql" else _SLOTS
+    if not pool or (standalone and not slots.acquire(blocking=False)):
         raise OSError("media local capacity exhausted")
     try:
-        future = asyncio.wrap_future(_POOL.submit(copy_context().run, func, *args, **kwargs))
+        future = asyncio.wrap_future(pool.submit(copy_context().run, func, *args, **kwargs))
         try:
             return await asyncio.shield(future)
         except asyncio.CancelledError:
@@ -58,4 +130,4 @@ async def run_local(func, /, *args, **kwargs):
             raise
     finally:
         if standalone:
-            _SLOTS.release()
+            slots.release()

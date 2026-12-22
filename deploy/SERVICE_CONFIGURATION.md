@@ -272,3 +272,11 @@ reference.pre_search 的阶段与命中数。发现错误保留现场，禁止�
 ## 直连候选的并发预算
 
 [异步执行器](providers/async-execution.md)沿用 PROVIDER_INFLIGHT_LIMIT 除以 MEDIA_WORKER_COUNT 向下取整，余量保留。每进程执行步骤、网络连接、DNS 解析、本地执行池各自按该上限约束。停用媒体 Worker 时不分配容量。步骤预留本地处理能力，等候网络时释放线程。沿用原全局在途与速率准入，禁止按排队人数创建协程。本次不增加环境变量或启用候选调度。
+
+## 图片和视频直连配置
+
+每个 Media Worker 在启动时加载本机 DATA/config 下成对的 direct-catalog.json 和 direct-runtime.json。目录归运行身份且权限 0700，文件 0600，单独备份和安装，禁止入库或传入沙箱。前者只有路线及版本，后者含端点、结果域名、凭证、可选 gateway_ipv4 和完整性绑定。无 Worker 文件时不提供直连资源，内容不合法则拒绝启动。内网供应商网关仅允许精确绑定 RFC1918 IPv4、所有 DNS 结果一致且原域名 TLS 验证通过。结果下载仍只准核实的公网地址。当前四条路线均为保留配置，尚无生产价格，启动要求 active 全部关闭。详见[部署和轮换](providers/direct-runtime.md)。
+
+直连私有归档仅使用默认共享 S3 桶，启动预检静态凭证、本地签名、数字 IPv4 端点和路径寻址。配置不得转发给外部模型。当前私有存储使用内网 HTTP，传输未加密，保护依赖内网隔离。变更端点前验证原桶、回读能力及 TLS 证书与地址匹配。禁止用公开上传桶替代。
+
+按[直连并发预算](providers/async-execution.md#直连并发预算)统一更新 runtime.env 并重启。核对两份配置、启动日志 media.direct.ready 中的路线数、已启用数和 direct_slots，以及各 PID 实际配置。缺原单绑定或需回退时先停新发，检查在途、原租约、冻结及账单，保留私有配置、归档与对账能力。禁止回退后将直连订单送往 CLI。

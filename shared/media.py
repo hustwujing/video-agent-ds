@@ -19,6 +19,13 @@ class AwaitRemote(Exception):
         self.event_stage = event_stage
 
 
+def is_direct(job):
+    if not job or job.get('kind') != 'run_generation':
+        return False
+    args = db.decode(job.get('payload')) or {}
+    return any(k in args for k in ('_direct_order', '_direct_snapshot', 'quote_digest'))
+
+
 def _close_queue(cur, job, reason):
     media_queue.cancel_queued(cur, job)
     if job['kind'] != 'run_generation':
@@ -149,7 +156,8 @@ def artifact_names(names):
 
 
 def submit(cid, lease, turn, kind, selected, args, *, analysis_operation=None, direct=None):
-    if not isinstance(args, dict) or any(not isinstance(key,str) or key.startswith('_') for key in args):
+    if (not isinstance(args, dict) or 'quote_digest' in args
+            or any(not isinstance(key,str) or key.startswith('_') for key in args)):
         raise ValueError('媒体参数不能覆盖宿主协议字段')
     args = dict(args)
     if direct is not None:
@@ -280,6 +288,7 @@ def submit(cid, lease, turn, kind, selected, args, *, analysis_operation=None, d
             if ('direct_batch' in scope) != (direct is not None):
                 raise ValueError('生成执行方式与已确认报价不一致，请重新确认')
             if direct:
+                args['_direct_snapshot'] = db.decode(direct.snapshot)
                 args['quote_digest'] = direct.batch.quote_digest
                 args['_direct_order'] = 'direct.' + approval['id']
             from .generation_scope import require_current
@@ -307,6 +316,10 @@ def submit(cid, lease, turn, kind, selected, args, *, analysis_operation=None, d
             from .task_sources import capture
             args['user_request'] = capture(cur, cid, context['root_turn_id'])
         wait_seconds=configured('QUEUE_' + media_queue.category(kind,generation_domain).upper() + '_MAX_WAIT_SECONDS')
+        if direct:
+            wait_seconds = min(wait_seconds, direct.batch.items[0].ttl_seconds)
+            if len(db.encode(args).encode()) > configured('GENERATION_INPUT_MAX_BYTES'):
+                raise ValueError('生成输入过大，请减少本批目标数')
         cur.execute("INSERT INTO media_jobs(admission_bucket,id,conversation_id,owner_id,turn_id,run_id,kind,generation_domain,dedupe_key,payload,draft_workspace,trace_id,root_turn_id,root_queued_at,queue_deadline,created_at) "
                     "VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,NOW(6)+INTERVAL %s SECOND,NOW(6))",
                     (bucket, jid, cid, row["owner_id"], turn, selected or "", kind, generation_domain, key, db.encode(args), row["workspace"],
@@ -338,6 +351,23 @@ def submit(cid, lease, turn, kind, selected, args, *, analysis_operation=None, d
                 'revision':analysis_prepared['revision']} if analysis_prepared else {})}
 
 
+def expire_queued(cur, job, *, hold_expired=False):
+    """Conversation and original queued job locked. Release and terminal state commit together."""
+    if job['status'] != 'queued':
+        raise db.LeaseLost()
+    _close_queue(cur, job, 'expired')
+    failure=Failure('queue_wait_timeout','任务排队超时，尚未开始处理','admission','需要时重新提交',True)
+    if hold_expired:
+        failure = Failure('credit_hold_expired','任务排队期间积分冻结已到期，已解冻','admission','请重新报价并确认')
+    result = {"message": failure.message,"error":failure.public(job['id'])}
+    cur.execute("UPDATE media_jobs SET status='failed',phase='done',finished_at=NOW(6),result=%s WHERE id=%s AND is_deleted=0",
+                (db.encode(result), job["id"]))
+    publish(cur, job, "failed", result, [])
+    from .materials import release
+    release(cur,'media',job['id'])
+    db.wake_media_after_commit(cur,job['id'])
+
+
 def claim(role=None, *, admission=None):
     if role is not None and role not in media_queue.CATEGORIES:
         raise ValueError("Invalid media worker role")
@@ -350,13 +380,13 @@ def claim(role=None, *, admission=None):
     # A rejected candidate must release its locks before trying another owner.
     for job_id in dict.fromkeys(candidates):
         with db.tx() as cur:
-            cur.execute("SELECT * FROM media_jobs WHERE id=%s AND is_deleted=0 AND status IN ('queued','running') "
+            cur.execute("SELECT *,queue_deadline<=NOW(6) AS queue_expired FROM media_jobs WHERE id=%s AND is_deleted=0 AND status IN ('queued','running') "
                         "AND (lease_until IS NULL OR lease_until<=NOW(6)) FOR UPDATE SKIP LOCKED",(job_id,))
             job = cur.fetchone()
             if not job:continue
             # The candidate list is advisory. A different worker can start and
             # pause a job between discovery and the current locked read.
-            expired = job['id'] in expired_ids
+            expired = job['id'] in expired_ids or (job['status']=='queued' and job.get('queue_expired'))
             if expired and job['status'] != 'queued':
                 continue
             if not expired and admission is not None and admission != (job['status'] == 'queued'):
@@ -370,14 +400,7 @@ def claim(role=None, *, admission=None):
                 cur.execute("SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE SKIP LOCKED",
                             (job['conversation_id'],))
                 if not cur.fetchone():return None
-                _close_queue(cur, job, "expired")
-                failure=Failure('queue_wait_timeout','任务排队超时，尚未开始处理','admission','需要时重新提交',True)
-                result = {"message": failure.message,"error":failure.public(job['id'])}
-                cur.execute("UPDATE media_jobs SET status='failed',phase='done',finished_at=NOW(6),result=%s WHERE id=%s AND is_deleted=0",
-                            (db.encode(result), job["id"]))
-                publish(cur, job, "failed", result, [])
-                from .materials import release
-                release(cur,'media',job['id'])
+                expire_queued(cur, job)
                 return None
             first_start=job["status"]=="queued"
             job["recovering"] = job["status"] == "running" and job["lease"] is not None
@@ -412,14 +435,14 @@ def phase(job, value):
             cur.execute("UPDATE media_jobs SET phase=%s WHERE id=%s AND is_deleted=0", (value, job["id"]))
 
 
-def progress(job, stage, *, item_id=None, percent=None, message=None, transaction=None):
+def progress(job, stage, *, item_id=None, percent=None, message=None, transaction=None, cancel_notice=False):
     cid = job.get("conversation_id")
     if not cid:
         cid = lookup_conversation(job)
     with (transaction or db.tx)() as cur:
         cur.execute("SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE", (cid,))
         row = owned(cur, job, lock=True)
-        if row["status"] == "running" and not row["cancel_requested"]:
+        if row["status"] == "running" and (not row["cancel_requested"] or cancel_notice):
             counts={}
             if row['kind']=='run_generation' and (stage.startswith('provider_') or stage=='artifact_downloading'):
                 from .generation_progress import counts as generation_counts
@@ -518,7 +541,7 @@ def _publication_diagnostic(failure, original):
     return diagnostic
 
 
-def publish(cur, job, outcome, result, assets, *, script_diagnostic=None, diagnostic=None):
+def publish(cur, job, outcome, result, assets, *, script_diagnostic=None, diagnostic=None, provider_diagnostic=None):
     cid, jid = job["conversation_id"], job["id"]
     metrics=workflow.timing(cur,'media_jobs',jid);context=workflow.stored(cur,cid,job['turn_id'],job)
     finished=metrics['observed_at']
@@ -553,6 +576,8 @@ def publish(cur, job, outcome, result, assets, *, script_diagnostic=None, diagno
         if args.get("harness"):
             payload["sandbox_harness"] = args["harness"]
     continuation = {**payload, "origin_turn_id": job["turn_id"]}
+    if provider_diagnostic is not None:
+        continuation['untrusted_diagnostic'] = db.decode(db.encode(provider_diagnostic))
     if job['kind'] == 'edit_script' and outcome == 'failed' and script_diagnostic:
         continuation['script_diagnostic'] = script_diagnostic
     from .interactions import refresh_result, transfer_refresh

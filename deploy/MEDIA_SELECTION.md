@@ -87,3 +87,7 @@ PYTHONPATH=.:tests:experiments/video-agent .venv/bin/python -B -m unittest check
 2. 切断 [执行器](../experiments/video-agent/core/executor.py) 与 [命令入口](../experiments/video-agent/core/cli.py) 的认证、项目管理、提交和任务查询依赖。同步更新授权、部署、配置、运行证据和测试。不得保留隐式 CLI 回退。
 3. 切换前停止接收旧单。核查在途请求、历史 Take 与仅有旧链接的原件，按原身份回收和校验，不能回收时明确记录缺失及处置，不得静默替换或重新付费。历史作品和已完成任务的恢复只依赖平台归档、版本、摘要与权限。旧外部编号只可作为受限审计证据。
 4. 新供应商在途请求按冻结的供应商、账户范围、协议版本及原生任务身份恢复，禁止借新路线查询或重放旧任务。最终移除[旧对账命令](../shared/external_reconciliation.py)、旧账户、旧项目和凭证要求。验收时禁用旧网络出口、移除 CLI 和凭证，重启后验证三类素材、历史读取、生成、取消与对账，并检查进程、出站请求和实际产物。
+
+## 直连执行边界
+
+只读选模工具保持原权限。新增[服务端原计划快照](providers/direct-snapshot.md)和[媒体调度](providers/direct-dispatch.md)。私有绑定不授予新发权限，未定价的路线不能通过调用参数启用。引用素材尚未接通的模式拒绝进入直连队列，禁止丢弃引用继续。

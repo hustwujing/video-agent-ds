@@ -220,3 +220,7 @@ provider_cost_conflict 表示原请求、账户、凭证、金额或可冲正余
 ## 直连报价及冻结
 
 确认过期返回 409，引导重新报价。消费时 generation_quote_expired、generation_reconfirmation_required 要求获取最新方案与报价并重新确认。credit_account_missing 提示核实发放，credit_insufficient 提示核实余额或缩小范围。credit_conflict 严禁自行重扣或补退，内部按审批、任务和账务版本核对。用户只显示安全消息与处理建议。
+
+## 直连交付终态
+
+供应商事件先按原请求记录私有回执及受控日志。任务终态只取未交付项的公开分类、建议及解冻事实。内部接续在公开事件写入后追加 untrusted_diagnostic，禁止进入用户视图。无可用拒绝证据时使用 direct_delivery_unavailable，不推断上游是否执行或扣费。存储日志只记录受控阶段、状态码和错误类型，不留签名。

@@ -32,7 +32,7 @@ from test_direct_media_adapters import adapter, intents, fake, URL, Response
 from test_direct_outputs import generated, digest, HOSTS, response
 
 
-def finalize(cur, e, receipt, ref):
+def finalize(cur, e, receipt, ref, content_type=None):
     cur.execute("""UPDATE media_jobs SET result=%s WHERE id=%s AND lease=%s
                    AND lease_until>NOW(6) AND result IS NULL""",
                 (db.encode(dict(reason=receipt.reason, ref=ref)), e.job_id, e.lease))

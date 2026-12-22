@@ -100,3 +100,7 @@ S06 至 S10 的读取与回放检查见[场景清单](SCENARIO_ERROR_CONTRACTS.m
 ## 图片和视频生成
 
 run_generation 的 job.completed、job.failed、job.cancelled、媒体 turn.queued 及单项任务查询使用同一公开结果。进度按原条目统计，仅展示固定原因。错误只保留 code、message、phase、guidance、retryable、side_effect_state、reference。API 读取历史记录时也过滤私有明细。design_results、video_results 各至多 100 项，保留原标识、状态和站内产物路径以匹配已交付附件。其他任务协议不变。验证见[接口测试](../tests/test_generation_error_views.py)及[进程退出重放](../tests/test_history_crash_replay.py)。
+
+## 直连媒体接续
+
+复用任务查询、资产读取、进度和终态事件，无新路由。按 design_results 或 video_results 返回有界的目标及状态。部分失败保留成功资产，未交付项的解冻提示来自已提交凭证。私有诊断只附到受权内部接续，公开历史及 SSE 须过滤。见[直连任务](../deploy/providers/direct-dispatch.md)。

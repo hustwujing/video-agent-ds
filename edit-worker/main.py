@@ -534,6 +534,30 @@ def execute_pinned_job(job):
                       error_phase=failure.phase, error_type=type(error).__name__, **exception_details(error))
 
 
+class Reconciliation:
+    """Each worker shares existing reconciliation capacity, never a second scheduler."""
+    def __init__(self):
+        from threading import Lock
+        self.lock = Lock()
+        self.after = None
+
+    def __call__(self):
+        from shared import credit_expiry, external_reconciliation
+        if self.lock.acquire(blocking=False):
+            try:
+                page = credit_expiry.run_once(after=self.after)
+                self.after = page['next_cursor']
+                if page['failures'] or page['released']:
+                    obs.event('credit.expiry',level=logging.ERROR if page['failures'] else logging.INFO,
+                              released=page['released'],skipped=page['skipped'],failures=page['failures'])
+            except Exception as error:
+                obs.event('credit.expiry_failed',level=logging.ERROR,error_type=type(error).__name__,
+                          **exception_details(error))
+            finally:
+                self.lock.release()
+        external_reconciliation.run_once()
+
+
 def main():
     from shared.bili_search import environment
     if environment():
@@ -547,6 +571,15 @@ def main():
     from shared.material_sync import Synchronizer
     from shared.media_queue import CATEGORIES
     from scheduler import reap, run_category
+    from direct_loop import DirectLoop
+    from shared.direct_runtime import load_runtime
+    from shared.runtime_config import direct_slots, validate_direct_slots
+    runtime = load_runtime()
+    slots = validate_direct_slots() if runtime is not None else direct_slots()
+    # This release has no production price or independent sale evidence.
+    # Retain the original bindings for recovery, never self-grant route access.
+    if runtime is not None and runtime.active_refs:
+        raise ValueError('Direct sales require verified production pricing and access')
     library_sync=Synchronizer().start()
     logging.basicConfig(level=logging.INFO)
     logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -557,12 +590,15 @@ def main():
     for sig in (signal.SIGINT, signal.SIGTERM):
         signal.signal(sig, lambda *_: stopping.set())
     obs.event("media.worker.ready", categories=list(CATEGORIES))
-    from shared.external_reconciliation import run_once as reconcile_external
+    reconcile_external = Reconciliation()
+    obs.event('media.direct.ready',routes=len(runtime.routes) if runtime else 0,
+              active=len(runtime.active_refs) if runtime else 0, direct_slots=slots)
     reconcile_slots=allocation('CLUSTER_EXTERNAL_RECONCILE_SLOTS','MEDIA_WORKER_COUNT')
-    with (ThreadPoolExecutor(max_workers=len(CATEGORIES), thread_name_prefix='media-scheduler') as schedulers,
+    with (DirectLoop(runtime) as direct_loop,
+          ThreadPoolExecutor(max_workers=len(CATEGORIES), thread_name_prefix='media-scheduler') as schedulers,
           ThreadPoolExecutor(max_workers=1) as cleaner,
           ThreadPoolExecutor(max_workers=max(1,reconcile_slots),thread_name_prefix='external-reconcile') as reconciler):
-        categories = {role: schedulers.submit(run_category, role, stopping, execute) for role in CATEGORIES}
+        categories = {role: schedulers.submit(run_category, role, stopping, execute, direct_loop=direct_loop) for role in CATEGORIES}
         cleaning = set()
         next_cleanup = 0.0
         reconciling=set()

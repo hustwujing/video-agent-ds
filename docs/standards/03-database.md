@@ -235,3 +235,7 @@ media_queue_usage 和 media_resource_usage 必须使用业务范围加 bucket �
 ## 积分、执行和成本六表
 
 基础及素材协议就绪后，按[离线清单](../../deploy/providers/credit-migration.md)验证原表、权限和容量。维护期间先停所有写入，完整快照并在独立空库恢复，比对原库数据指纹后仅补缺表。已有部分表带数据或定义漂移必须中止。严禁通过应用账号执行 DDL 或启动时自动建表。已入账后回滚程序也须保留全部交易。
+
+## 媒体执行和到期清理
+
+直连任务、原审批、绑定、解冻与发布使用现有唯一键和事务。写入前后均须保证恢复读取有界，包括 MySQL 二进制 JSON 存储大小。执行期不得在数据库锁中等待供应商、文件、子进程或对象传输。按[调度 SQL](../../deploy/providers/direct-dispatch.md)、[占用扫描](../../deploy/providers/direct-execution.md)和[到期扫描](../../deploy/providers/credit-expiry.md)复核逐项锁序、LIMIT 和分页。没有新增表、索引、触发器或 Redis 键。

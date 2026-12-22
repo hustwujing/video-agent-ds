@@ -4,6 +4,7 @@ No task creation, provider credentials, archive writes or settlement. The caller
 owns admission, durable identity, retention and the fenced handoff to storage.
 """
 
+import asyncio
 from contextlib import contextmanager, ExitStack
 from dataclasses import asdict, dataclass
 from fractions import Fraction
@@ -13,6 +14,7 @@ import math
 import os
 from pathlib import Path
 import re
+import signal
 import stat
 import subprocess
 from threading import BoundedSemaphore
@@ -22,7 +24,7 @@ from urllib.parse import urlsplit
 from . import process
 from .direct_media import DirectMediaAdapter, MediaIntent, Result
 from .direct_media_http import download
-from .direct_local import run_local
+from .direct_local import limit_io, run_local, run_sql
 from .error_diagnostics import exception_details, report
 from .errors import Failure, OperationError
 from .media_routes import AcceptedRequest
@@ -213,7 +215,89 @@ async def _download(url, hosts, out, spec, deadline):
         raise CollectionError("network")
 
 
-def _decode(fd, spec, deadline):
+async def _capture(proc, deadline):
+    """Read raw, non-blocking pipes with a single combined limit and no read-ahead."""
+    loop = asyncio.get_running_loop()
+    ready = asyncio.Event()
+    pipes = {proc.stdout, proc.stderr}
+    stdout = bytearray()
+    left = 65536
+    try:
+        for pipe in pipes:
+            os.set_blocking(pipe.fileno(), False)
+            loop.add_reader(pipe.fileno(), ready.set)
+        while pipes:
+            await ready.wait()
+            ready.clear()
+            remaining(deadline)
+            for pipe in tuple(pipes):
+                try:
+                    data = os.read(pipe.fileno(), left + 1)
+                except BlockingIOError:
+                    continue
+                if not data:
+                    loop.remove_reader(pipe.fileno())
+                    pipes.remove(pipe)
+                    continue
+                left -= len(data)
+                if left < 0 or pipe is proc.stderr:
+                    # Any diagnostic from ffprobe -v error invalidates the file.
+                    raise CollectionError("format")
+                stdout.extend(data)
+    finally:
+        for pipe in pipes:
+            loop.remove_reader(pipe.fileno())
+    # Closed pipes alone do not prove termination.
+    while proc.poll() is None:
+        await asyncio.sleep(.005)
+    if proc.returncode:
+        raise CollectionError("format")
+    return stdout
+
+
+async def _kill_probe(proc):
+    # This process only reads the private fd. No writes require a soft stop.
+    process.kill_group(proc, signal.SIGKILL)
+    cancelled = False
+    while proc.poll() is None:
+        try:
+            await asyncio.sleep(.005)
+        except asyncio.CancelledError:
+            cancelled = True
+    if cancelled:
+        raise asyncio.CancelledError
+
+
+async def _probe(argv, fd, deadline):
+    proc = None
+
+    def spawn():
+        nonlocal proc
+        remaining(deadline)
+        # Store the handle before returning. run_local waits through repeated
+        # cancellation, so even a cancellation during Popen reaches cleanup.
+        proc = subprocess.Popen(argv, stdin=subprocess.DEVNULL, pass_fds=(fd,),
+                                env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"},
+                                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                start_new_session=True, bufsize=0)
+
+    async with limit_io("verify", deadline):
+        remaining(deadline)
+        try:
+            async with asyncio.timeout(deadline - monotonic()):
+                await run_local(spawn)
+                return await _capture(proc, deadline)
+        finally:
+            if proc is not None:
+                try:
+                    if proc.returncode is None:
+                        await _kill_probe(proc)
+                finally:
+                    proc.stdout.close()
+                    proc.stderr.close()
+
+
+async def _decode(fd, spec, deadline):
     # ffprobe decodes every frame for frame entries. Bound output even on malformed files.
     argv = [
         "prlimit", "--as=1073741824", "--", "ffprobe", "-v", "error", "-max_alloc", "67108864",
@@ -225,13 +309,7 @@ def _decode(fd, spec, deadline):
         "-of", "json", f"/proc/self/fd/{fd}",
     ]
     try:
-        remaining(deadline)
-        proc = process.run(argv, stdin=subprocess.DEVNULL, pass_fds=(fd,),
-                           env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"}, timeout=deadline - monotonic(),
-                           output_limit=65536, on_stderr=lambda _: None)
-        if proc.returncode or proc.stderr:
-            raise CollectionError("format")
-        data = json.loads(proc.stdout)
+        data = json.loads(await _probe(argv, fd, deadline))
         if len(data["streams"]) != 1:
             raise CollectionError("spec")
         stream = data["streams"][0]
@@ -261,7 +339,7 @@ def _decode(fd, spec, deadline):
                        for i, item in enumerate(frames))):
             raise CollectionError("spec")
         return count, round(duration * 10**6)
-    except (KeyError, TypeError, ValueError, ZeroDivisionError, process.OutputLimitExceeded):
+    except (KeyError, TypeError, ValueError, ZeroDivisionError):
         raise CollectionError("format") from None
 
 
@@ -283,9 +361,15 @@ def _check_boxes(fd, size):
     raise CollectionError("format")
 
 
-def _inspect(file, path, spec, expected, deadline):
+def _hash_file(file, spec, expected, deadline, existing):
+    if not existing:
+        file.flush()
+        os.fsync(file.fileno())
     fd = file.fileno()
     before = os.fstat(fd)
+    if (not stat.S_ISREG(before.st_mode) or before.st_uid != os.geteuid()
+            or before.st_nlink != int(existing) or before.st_mode & 0o077):
+        raise CollectionError("storage")
     if not 0 < before.st_size <= spec.limit:
         raise CollectionError("too_large" if before.st_size else "format")
     file.seek(0)
@@ -309,66 +393,86 @@ def _inspect(file, path, spec, expected, deadline):
         raise CollectionError("format")
     if spec.codec == "h264":
         _check_boxes(fd, before.st_size)
-    frames, duration = _decode(fd, spec, deadline)
-    remaining(deadline)
-    if os.fstat(fd).st_ctime_ns != before.st_ctime_ns:
-        raise CollectionError("storage")
-    return CollectedOutput(path, sha256, before.st_size, spec.mime, spec.width, spec.height, frames, duration, False)
+    return before, sha256
 
 
-def _verify(parent, path, spec, expected, deadline):
+def _open_existing(stack, parent, path):
     entry = os.stat(path.name, dir_fd=parent, follow_symlinks=False)
     if not stat.S_ISREG(entry.st_mode):
         raise CollectionError("storage")
     fd = os.open(path.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=parent)
-    with os.fdopen(fd, "rb") as file:
-        info = os.fstat(fd)
-        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_nlink != 1
-                or info.st_mode & 0o077 or not os.path.samestat(info, entry)):
+    file = stack.enter_context(os.fdopen(fd, "rb"))
+    info = os.fstat(fd)
+    if not os.path.samestat(info, entry):
+        raise CollectionError("storage")
+    return file
+
+
+def _confirm(parent, path, file, before, existing, deadline):
+    remaining(deadline)
+    fd = file.fileno()
+    if os.fstat(fd).st_ctime_ns != before.st_ctime_ns:
+        raise CollectionError("storage")
+    if existing:
+        if not os.path.samestat(before, os.stat(path.name, dir_fd=parent, follow_symlinks=False)):
             raise CollectionError("storage")
-        output = _inspect(file, path, spec, expected, deadline)
-        if not os.path.samestat(info, os.stat(path.name, dir_fd=parent, follow_symlinks=False)):
-            raise CollectionError("storage")
-        return output
+    else:
+        try:
+            os.link(f"/proc/self/fd/{fd}", path.name, dst_dir_fd=parent, follow_symlinks=True)
+        except FileExistsError:
+            return False
+        os.fsync(parent)
+    return True
+
+
+async def _inspect(stack, parent, path, file, spec, expected, deadline, *, existing):
+    before, sha256 = await run_local(_hash_file, file, spec, expected, deadline, existing)
+    frames, duration = await _decode(file.fileno(), spec, deadline)
+    if not await run_local(_confirm, parent, path, file, before, existing, deadline):
+        # A concurrent writer won the one link. Recheck its bytes, never replace.
+        winner = await run_local(_open_existing, stack, parent, path)
+        return await _inspect(stack, parent, path, winner, spec, sha256, deadline, existing=True)
+    return CollectedOutput(path, sha256, before.st_size, spec.mime, spec.width, spec.height, frames, duration, False)
+
+
+async def _offline(adapter, intent, path, deadline, expected):
+    with _budget(adapter, deadline, expected) as end:
+        stack = ExitStack()
+        try:
+            parent = await run_local(stack.enter_context, _directory(path.parent))
+            file = await run_local(_open_existing, stack, parent, path)
+            spec = await run_local(_spec, adapter, intent)
+            return await _inspect(stack, parent, path, file, spec, expected, end, existing=True)
+        finally:
+            await run_local(stack.close)
 
 
 def verify_output(adapter: DirectMediaAdapter, intent: MediaIntent, path: Path, *,
                   deadline: float, expected_sha256: str) -> CollectedOutput:
-    """Revalidate a private, digest-bound file offline. No call to a provider."""
+    """Synchronous offline entry point for a private, digest-bound file."""
     if expected_sha256 is None or not isinstance(path, Path):
         raise CollectionError("identity")
-    with _budget(adapter, deadline, expected_sha256) as end, _directory(path.parent) as parent:
-        return _verify(parent, path, _spec(adapter, intent), expected_sha256, end)
+    return asyncio.run(_offline(adapter, intent, path, deadline, expected_sha256))
 
 
-def _stage(stack, directory, adapter, spec, expected_sha256, end):
+def _stage(stack, directory, adapter, spec, expected_sha256):
     parent = stack.enter_context(_directory(directory))
     key = json.dumps(asdict(adapter.scope), sort_keys=True).encode()
     path = directory / (hashlib.sha256(key).hexdigest() + "." + spec.extension)
     if expected_sha256 is not None:
         try:
-            return _verify(parent, path, spec, expected_sha256, end)
+            file = _open_existing(stack, parent, path)
         except FileNotFoundError:
             pass
+        else:
+            return parent, path, file, True
     try:
         require_data_path(directory)
         require_space(directory, spec.limit)
     except (OperationError, RuntimeError):
         raise CollectionError("storage") from None
     fd = os.open(".", os.O_TMPFILE | os.O_RDWR, 0o600, dir_fd=parent)
-    return parent, path, stack.enter_context(os.fdopen(fd, "w+b"))
-
-
-def _finish(parent, path, file, spec, expected, end):
-    file.flush()
-    os.fsync(file.fileno())
-    output = _inspect(file, path, spec, expected, end)
-    try:
-        os.link(f"/proc/self/fd/{file.fileno()}", path.name, dst_dir_fd=parent, follow_symlinks=True)
-    except FileExistsError:
-        return _verify(parent, path, spec, output.sha256, end)
-    os.fsync(parent)
-    return output
+    return parent, path, stack.enter_context(os.fdopen(fd, "w+b")), False
 
 
 async def collect_output(adapter: DirectMediaAdapter, intent: MediaIntent, result: Result, directory: Path, *,
@@ -390,10 +494,9 @@ async def collect_output(adapter: DirectMediaAdapter, intent: MediaIntent, resul
         # Nothing visible until fsync and full validation, even on cancellation.
         stack = ExitStack()
         try:
-            staged = await run_local(_stage, stack, directory, adapter, spec, expected_sha256, end)
-            if isinstance(staged, CollectedOutput):
-                return staged
-            parent, path, file = staged
+            parent, path, file, existing = await run_local(_stage, stack, directory, adapter, spec, expected_sha256)
+            if existing:
+                return await _inspect(stack, parent, path, file, spec, expected_sha256, end, existing=True)
             if spec.codec == "png":
                 if len(result.artifact) > spec.limit:
                     raise CollectionError("too_large")
@@ -401,7 +504,7 @@ async def collect_output(adapter: DirectMediaAdapter, intent: MediaIntent, resul
             else:
                 await _download(result.artifact, allowed_hosts, file, spec, end)
             if before_verify is not None:
-                await run_local(before_verify)
-            return await run_local(_finish, parent, path, file, spec, expected_sha256, end)
+                await run_sql(before_verify)
+            return await _inspect(stack, parent, path, file, spec, expected_sha256, end, existing=False)
         finally:
             await run_local(stack.close)

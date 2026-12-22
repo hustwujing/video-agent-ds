@@ -302,6 +302,13 @@ GROUPS = {
         ("BILI_SEARCH_DETAIL_ENABLED", 1, 0, 1, "Allow optional Bilibili video detail enrichment for search candidates"),
         ("DISCOVERY_TIMEOUT_SECONDS", 120, 30, 600, "Total wall-clock seconds per discovery job including capacity waits"),
         ("QUEUE_DISCOVERY_MAX_WAIT_SECONDS", 180, 30, 86400, "Maximum material discovery queue wait"),
+        ("CLUSTER_DIRECT_NETWORK_SLOTS", 30, 1, 1024, "Asynchronous provider HTTP operations including downloads divided equally by media worker count"),
+        ("CLUSTER_DIRECT_DNS_SLOTS", 30, 1, 1024, "Concurrent libc lookups for provider HTTP divided equally by media worker count"),
+        ("CLUSTER_DIRECT_SQL_SLOTS", 8, 1, 256, "Short direct media transaction threads divided equally by media worker count"),
+        ("CLUSTER_DIRECT_FILE_SLOTS", 8, 1, 256, "Direct local file and codec threads divided equally by media worker count"),
+        ("CLUSTER_DIRECT_STORAGE_SLOTS", 8, 1, 256, "Direct object storage operations including verified readback divided equally by media worker count"),
+        ("CLUSTER_DIRECT_VERIFY_SLOTS", 4, 1, 128, "Concurrent direct media ffprobe processes divided equally by media worker count"),
+        ("CLUSTER_DIRECT_RENEW_SLOTS", 8, 1, 128, "Independent direct media lease renewal threads divided equally by media worker count"),
         ("PROVIDER_INFLIGHT_LIMIT", 30, 1, 10000, "Global pending upstream attempts including unknown submissions"),
         ("PROVIDER_REQUESTS_PER_MINUTE", 20, 1, 10000, "Global upstream submission rate"),
         ("PROVIDER_IMAGE_INFLIGHT_LIMIT", 6, 0, 10000, "Image pending requests within global provider budget; zero disables new submissions"),
@@ -476,6 +483,26 @@ def share(total, count):
 
 def allocation(total_name, count_name):
     return share(value(total_name), value(count_name))
+
+
+def direct_slots():
+    """Process shares. Do not assign the remainder to individual workers."""
+    count = value('MEDIA_WORKER_COUNT')
+    return {kind: value('CLUSTER_DIRECT_' + kind.upper() + '_SLOTS') // count if count else 0
+            for kind in ('network', 'dns', 'sql', 'file', 'storage', 'verify', 'renew')}
+
+
+def validate_direct_slots():
+    slots = direct_slots()
+    for kind, amount in slots.items():
+        if not amount:
+            raise ValueError('XIAOBAI_CLUSTER_DIRECT_' + kind.upper() + '_SLOTS must cover media workers')
+    if slots['dns'] < slots['network']:
+        raise ValueError('Direct DNS slots must cover direct network concurrency')
+    for key in ('CLUSTER_EXTERNAL_RECONCILE_SLOTS', 'PROVIDER_INFLIGHT_LIMIT'):
+        if value(key) < value('MEDIA_WORKER_COUNT'):
+            raise ValueError('XIAOBAI_' + key + ' must cover all direct media workers')
+    return slots
 
 
 def media_slots(role):

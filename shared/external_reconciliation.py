@@ -4,12 +4,15 @@ Remote outcome and local occupancy are distinct. Expiry never proves cancellatio
 or billing settlement and never authorizes another submission of the same work.
 """
 import json
+import logging
 import os
 import re
 import tempfile
+from threading import Lock
 import uuid
 
 from . import db, process, telemetry as obs
+from .error_diagnostics import exception_details, report
 from .errors import record, exception_site
 from .runtime_config import value
 from .settings import DATA
@@ -46,6 +49,8 @@ def lookup_identity(kind, key, command):
 
 def lookup_command(row):
     receipt = record(db.decode(row['receipt']))
+    if 'direct' in receipt:
+        return None
     identity = record(receipt.get('lookup'))
     task = row['task_id'] or identity.get('task_id')
     if not isinstance(task, str) or not re.fullmatch(r'[A-Za-z0-9_.:-]{1,128}', task):
@@ -83,6 +88,11 @@ def claim_provider():
         cur.execute(' UNION ALL '.join([probe]*len(PENDING)), PENDING)
         row = min(cur.fetchall(), key=lambda row:(row['reconcile_at'],row['pk_id']), default=None)
         if not row:
+            return None
+        if 'direct' in record(db.decode(row['receipt'])):
+            # A mis-scheduled direct attempt must never reach the legacy CLI.
+            cur.execute("""UPDATE provider_attempts SET reconcile_token=NULL,reconcile_at=NULL
+                           WHERE pk_id=%s""", (row['pk_id'],))
             return None
         cur.execute('UPDATE provider_attempts SET reconcile_token=%s,reconcile_at=NOW(6)+INTERVAL %s SECOND '
                     'WHERE pk_id=%s', (token, value('EXTERNAL_RECONCILE_REQUEST_SECONDS') + 10, row['pk_id']))
@@ -137,7 +147,7 @@ def finish_provider(row, reply=None, *, lookup_error=None):
         cur.execute('SELECT *,unconfirmed_until<=NOW(6) AS expired FROM provider_attempts '
                     'WHERE pk_id=%s FOR UPDATE', (row['pk_id'],))
         current = cur.fetchone()
-        if not current:
+        if not current or 'direct' in record(db.decode(current['receipt'])):
             return False
         if current['reconcile_token']!=row['reconcile_token'] or current['state'] not in PENDING:
             if confirmed and current['state'] in RELEASED_UNKNOWN and current['task_id'] in (None,expected_id):
@@ -232,7 +242,40 @@ def expire_discovery():
     return True
 
 
+class _DirectExpiry:
+    """Only a scheduling hint is local. The original SQL row fences every write."""
+
+    def __init__(self):
+        self.lock = Lock()
+        self.after = None
+
+    def __call__(self):
+        from .direct_execution import expire_occupancy
+        if not self.lock.acquire(blocking=False):
+            return
+        try:
+            with db.tx() as cur:
+                after, rows = expire_occupancy(cur, after=self.after)
+            self.after = after
+        finally:
+            self.lock.release()
+        for row in rows:
+            report('provider.reconciliation', job_id=row['job_id'], request_key=row['request_key'],
+                   media_kind=row['media_kind'], status='expired_unknown', outcome='unconfirmed',
+                   reason='direct_unconfirmed_deadline', local_occupancy_released=True)
+
+
+expire_direct = _DirectExpiry()
+
+
 def run_once():
+    try:
+        expire_direct()
+    except Exception as error:
+        # A failed page retains its cursor. Do not starve other ledgers.
+        report('provider.direct_expiry_failed', level=logging.ERROR, error_type=type(error).__name__,
+               error_code='direct_expiry_failed', error_phase='reconciliation', retryable=True,
+               side_effect_state='unknown', **exception_details(error))
     from .model_requests import expire_one
     expire_one()
     from .director_model_requests import expire_one as expire_director

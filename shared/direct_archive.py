@@ -4,7 +4,8 @@ No provider I/O, SQL or billing. The caller must commit the returned references
 against the original scope before publication or settlement.
 """
 
-from contextlib import contextmanager
+import asyncio
+from contextlib import contextmanager, ExitStack
 from dataclasses import asdict
 import hashlib
 import json
@@ -19,8 +20,10 @@ from time import monotonic
 
 from . import storyboard_storage
 from .direct_execution import Attempt
+from .direct_local import limit_io, run_local, run_storage
 from .direct_media import Result, _url
 from .direct_outputs import CollectedOutput
+from .direct_storage import transfer
 from .error_diagnostics import exception_details, report
 from .errors import Failure, OperationError
 from .media_errors import Scope
@@ -70,15 +73,19 @@ def _workspace(store, directory, deadline, size):
         with tempfile.TemporaryDirectory(dir=directory, prefix="archive-") as tmp:
             yield Path(tmp), deadline
     except (OSError, OperationError, ValueError, RuntimeError, TypeError, OverflowError, RecursionError) as error:
-        report("media.archive_failed", cause=error.failure.code if isinstance(error, OperationError)
-               else type(error).__name__, **exception_details(error))
-        raise OperationError(Failure(
-            "artifact_collection_failed", "上游已生成，原产物保存或读取校验失败", "collection",
-            "请保留排查编号核对原任务，避免重复生成", False, "completed",
-        )) from None
+        _failure(error)
     finally:
         if acquired:
             _SLOTS.release()
+
+
+def _failure(error):
+    report("media.archive_failed", cause=error.failure.code if isinstance(error, OperationError)
+           else type(error).__name__, **exception_details(error))
+    raise OperationError(Failure(
+        "artifact_collection_failed", "上游已生成，原产物保存或读取校验失败", "collection",
+        "请保留排查编号核对原任务，避免重复生成", False, "completed",
+    )) from None
 
 
 def _fingerprint(record):
@@ -144,46 +151,80 @@ def _publish(store, path, size, deadline, expected=None):
     return ref
 
 
+def _write_receipt(tmp, scope, result):
+    header = _header(scope, result)
+    data = result.artifact
+    if type(data) is str:
+        data = data.encode("ascii")
+    _check(len(header) + len(data) <= value("MAX_UPLOAD_BYTES"))
+    path = tmp / "receipt"
+    with path.open("xb") as out:
+        os.fchmod(out.fileno(), 0o600)
+        out.write(header)
+        out.write(data)
+    return path, len(header) + len(data)
+
+
+def _receipt_ref(attempt):
+    _check(type(attempt) is Attempt and attempt.state == "completed" and type(attempt.result_ref) is str)
+    match = _REF.fullmatch(attempt.result_ref)
+    _check(match and int(match[2]) <= min(_MAX_RESULT, value("MAX_UPLOAD_BYTES")))
+    return {"sha256": match[1], "size": int(match[2])}
+
+
+def _read_receipt(path, attempt, end):
+    with path.open("rb") as source:
+        header = source.readline(_HEADER)
+        _check(header.endswith(b"\n"))
+        meta = json.loads(header)
+        _check(type(meta) is dict and type(meta.get("usage")) is list and len(meta["usage"]) <= 32)
+        _check(all(type(row) is list and len(row) == 2 for row in meta["usage"]))
+        data = source.read(_MAX_RESULT + 1)
+    if meta.get("kind") == "url":
+        _check(len(data) <= 8192)
+        data = data.decode("ascii")
+    result = Result("succeeded", accepted=attempt.accepted, artifact=data,
+                    elapsed_ms=meta.get("elapsed_ms"), usage=tuple(map(tuple, meta["usage"])))
+    _check(header == _header(attempt.scope, result))
+    _time(end)
+    return result
+
+
+def _stage_output(tmp, output, end):
+    _check(type(output.sha256) is str and re.fullmatch("[0-9a-f]{64}", output.sha256))
+    _check(stat.S_ISREG(output.path.lstat().st_mode))
+    path = tmp / "media"
+    fd = os.open(output.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as source, path.open("xb") as target:
+        before = os.fstat(fd)
+        _check(stat.S_ISREG(before.st_mode) and before.st_nlink == 1 and before.st_uid == os.geteuid()
+               and not before.st_mode & 0o077 and before.st_size == output.size_bytes)
+        os.fchmod(target.fileno(), 0o600)
+        left = before.st_size
+        while left:
+            _time(end)
+            chunk = source.read(min(left, 131072))
+            _check(chunk)
+            target.write(chunk)
+            left -= len(chunk)
+        _check(before.st_ctime_ns == os.fstat(fd).st_ctime_ns)
+    return path
+
+
 def archive_result(store, directory: Path, scope: Scope, result: Result, *, deadline: float) -> str:
     """Store a successful private receipt, including a signed URL or binary image."""
     with _workspace(store, directory, deadline, min(_MAX_RESULT, value("MAX_UPLOAD_BYTES"))) as (tmp, end):
-        header = _header(scope, result)
-        data = result.artifact
-        if type(data) is str:
-            data = data.encode("ascii")
-        path = tmp / "receipt"
-        with path.open("xb") as out:
-            os.fchmod(out.fileno(), 0o600)
-            out.write(header)
-            out.write(data)
-        ref = _publish(store, path, len(header) + len(data), end)
+        path, size = _write_receipt(tmp, scope, result)
+        ref = _publish(store, path, size, end)
         return f"v1.{ref['sha256']}.{ref['size']}"
 
 
 def restore_result(store, directory: Path, attempt: Attempt, *, deadline: float) -> Result:
     """Read only an original completed attempt from the authenticated ledger."""
     with _workspace(store, directory, deadline, min(_MAX_RESULT, value("MAX_UPLOAD_BYTES"))) as (tmp, end):
-        _check(type(attempt) is Attempt and attempt.state == "completed" and type(attempt.result_ref) is str)
-        match = _REF.fullmatch(attempt.result_ref)
-        _check(match and int(match[2]) <= _MAX_RESULT)
-        ref = {"sha256": match[1], "size": int(match[2])}
         path = tmp / "receipt"
-        _fetch(store, path, ref, end)
-        with path.open("rb") as source:
-            header = source.readline(_HEADER)
-            _check(header.endswith(b"\n"))
-            meta = json.loads(header)
-            _check(type(meta) is dict and type(meta.get("usage")) is list and len(meta["usage"]) <= 32)
-            _check(all(type(row) is list and len(row) == 2 for row in meta["usage"]))
-            data = source.read(_MAX_RESULT + 1)
-        if meta.get("kind") == "url":
-            _check(len(data) <= 8192)
-            data = data.decode("ascii")
-        result = Result("succeeded", accepted=attempt.accepted, artifact=data,
-                        elapsed_ms=meta.get("elapsed_ms"), usage=tuple(map(tuple, meta["usage"])))
-        _check(header == _header(attempt.scope, result))
-        _time(end)
-        return result
+        _fetch(store, path, _receipt_ref(attempt), end)
+        return _read_receipt(path, attempt, end)
 
 
 def archive_output(store, output: CollectedOutput, *, deadline: float) -> dict:
@@ -191,21 +232,81 @@ def archive_output(store, output: CollectedOutput, *, deadline: float) -> dict:
     if type(output) is not CollectedOutput or not isinstance(output.path, Path):
         raise ValueError("expected collected output")
     with _workspace(store, output.path.parent, deadline, output.size_bytes) as (tmp, end):
-        _check(type(output.sha256) is str and re.fullmatch("[0-9a-f]{64}", output.sha256))
-        _check(stat.S_ISREG(output.path.lstat().st_mode))
-        path = tmp / "media"
-        fd = os.open(output.path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        with os.fdopen(fd, "rb") as source, path.open("xb") as target:
-            before = os.fstat(fd)
-            _check(stat.S_ISREG(before.st_mode) and before.st_nlink == 1 and before.st_uid == os.geteuid()
-                   and not before.st_mode & 0o077 and before.st_size == output.size_bytes)
-            os.fchmod(target.fileno(), 0o600)
-            left = before.st_size
-            while left:
-                _time(end)
-                chunk = source.read(min(left, 131072))
-                _check(chunk)
-                target.write(chunk)
-                left -= len(chunk)
-            _check(before.st_ctime_ns == os.fstat(fd).st_ctime_ns)
+        path = _stage_output(tmp, output, end)
         return _publish(store, path, output.size_bytes, end, output.sha256)
+
+
+async def _remote(store, directory, deadline, size, operation, *args):
+    try:
+        _check(type(deadline) in (float, int) and math.isfinite(deadline))
+        end = min(deadline, monotonic() + value("TRANSFER_SECONDS"))
+        async with asyncio.timeout(end - monotonic()), limit_io("storage", end):
+            stack = ExitStack()
+            try:
+                tmp, end = await run_local(stack.enter_context, _workspace(store, directory, end, size))
+                result = await operation(store, tmp, end, *args)
+            finally:
+                await run_local(stack.close)
+            _time(end)
+            return result
+    except OperationError:
+        raise
+    except Exception as error:
+        _failure(error)
+
+
+async def _download(store, path, ref, end):
+    _time(end)
+    await transfer(store, "GET", ref, path, end)
+    _check(await run_local(_hash, path, ref["size"], end) == ref["sha256"])
+
+
+async def _upload(store, path, size, end, expected=None):
+    _check(size <= value("MAX_UPLOAD_BYTES"))
+    ref = {"size": size, "sha256": await run_local(_hash, path, size, end)}
+    _check(expected is None or ref["sha256"] == expected)
+    _time(end)
+    await transfer(store, "PUT", ref, path, end)
+    await run_local(path.unlink)
+    await _download(store, path.parent / "verified", ref, end)
+    return ref
+
+
+async def _save_receipt(store, tmp, end, scope, result):
+    path, size = await run_local(_write_receipt, tmp, scope, result)
+    ref = await _upload(store, path, size, end)
+    return f"v1.{ref['sha256']}.{ref['size']}"
+
+
+async def _restore(store, tmp, end, attempt):
+    path = tmp / "receipt"
+    ref = _receipt_ref(attempt)
+    await _download(store, path, ref, end)
+    return await run_local(_read_receipt, path, attempt, end)
+
+
+async def _save_output(store, tmp, end, output):
+    path = await run_local(_stage_output, tmp, output, end)
+    return await _upload(store, path, output.size_bytes, end, output.sha256)
+
+
+async def async_archive_result(store, directory: Path, scope: Scope, result: Result, *, deadline: float) -> str:
+    if not store.bucket:
+        return await run_storage(archive_result, store, directory, scope, result, deadline=deadline)
+    size = min(_MAX_RESULT, value("MAX_UPLOAD_BYTES"))
+    return await _remote(store, directory, deadline, size, _save_receipt, scope, result)
+
+
+async def async_restore_result(store, directory: Path, attempt: Attempt, *, deadline: float) -> Result:
+    if not store.bucket:
+        return await run_storage(restore_result, store, directory, attempt, deadline=deadline)
+    size = min(_MAX_RESULT, value("MAX_UPLOAD_BYTES"))
+    return await _remote(store, directory, deadline, size, _restore, attempt)
+
+
+async def async_archive_output(store, output: CollectedOutput, *, deadline: float) -> dict:
+    if not store.bucket:
+        return await run_storage(archive_output, store, output, deadline=deadline)
+    if type(output) is not CollectedOutput or not isinstance(output.path, Path):
+        raise ValueError("expected collected output")
+    return await _remote(store, output.path.parent, deadline, output.size_bytes, _save_output, output)

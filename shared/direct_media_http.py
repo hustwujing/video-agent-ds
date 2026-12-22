@@ -12,24 +12,37 @@ from time import monotonic
 from urllib.parse import urlsplit
 from uuid import uuid4
 
+from ipaddress import IPv4Address, IPv4Network
+
 import h11
 
 from .media_routes import MediaRoute
-from .runtime_config import allocation, value
+from .runtime_config import allocation, direct_slots, value
 from .transfers import public_peer, remaining
 
 
 # No queuing here. A stalled libc lookup retains only its bounded DNS slot.
 _LIMIT = allocation("PROVIDER_INFLIGHT_LIMIT", "MEDIA_WORKER_COUNT") if value("MEDIA_WORKER_COUNT") else 0
-_RESOLVERS = BoundedSemaphore(_LIMIT)
-_CONNECTIONS = BoundedSemaphore(_LIMIT)
+_RESOLVERS = BoundedSemaphore(direct_slots()["dns"])
+_CONNECTIONS = BoundedSemaphore(min(direct_slots()["network"], _LIMIT))
 _HTTPS_PORT = 443
 _HEADER_LIMIT = 65536
 _BLOCK = 16384
 _TLS = ssl.create_default_context()
 
 
-async def _address(host, deadline):
+_GATEWAY_RANGES = tuple(map(IPv4Network, ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16')))
+
+
+def validate_gateway_ipv4(address):
+    if type(address) is str and len(address) <= 15:
+        ip = IPv4Address(address)
+        if str(ip) == address and any(ip in network for network in _GATEWAY_RANGES):
+            return address
+    raise ValueError('invalid private gateway binding')
+
+
+async def _address(host, deadline, *, gateway_ipv4=None):
     remaining(deadline)
     slots = _RESOLVERS
     if not slots.acquire(blocking=False):
@@ -54,7 +67,12 @@ async def _address(host, deadline):
         raise OSError("media resolver unavailable") from error
     async with asyncio.timeout(remaining(deadline)):
         records = await asyncio.wrap_future(result)
-    if (not records or len(records) > 128 or any(not public_peer(item[4][0]) for item in records)):
+    if gateway_ipv4 is not None:
+        expected = validate_gateway_ipv4(gateway_ipv4)
+        if not records or len(records) > 128 or any(item[4][0] != expected for item in records):
+            raise OSError("media gateway address mismatch")
+        return expected
+    if not records or len(records) > 128 or any(not public_peer(item[4][0]) for item in records):
         raise OSError("media endpoint address denied")
     return records[0][4][0]
 
@@ -97,7 +115,7 @@ async def _receive(protocol, reader, deadline, on_headers, on_chunk, *, submitte
             raise OSError("incomplete media response")
 
 
-async def _transfer(url, method, headers, body, deadline, on_headers, on_chunk):
+async def _transfer(url, method, headers, body, deadline, on_headers, on_chunk, *, gateway_ipv4=None):
     if (type(url) is not str or not re.fullmatch(r"[!-~]{1,8192}", url)
             or "\\" in url or "#" in url or type(deadline) not in (float, int) or not math.isfinite(deadline)):
         raise OSError("invalid media endpoint")
@@ -114,7 +132,7 @@ async def _transfer(url, method, headers, body, deadline, on_headers, on_chunk):
     try:
         remaining(deadline)
         async with asyncio.timeout(deadline - monotonic()):
-            ip = await _address(target.hostname, deadline)
+            ip = await _address(target.hostname, deadline, gateway_ipv4=gateway_ipv4)
             # A single numeric destination prevents a second lookup or address failover.
             family = socket.AF_INET6 if ":" in ip else socket.AF_INET
             socket.inet_pton(family, ip)
@@ -183,10 +201,13 @@ class HTTPS:
     secret: str = field(repr=False)
     deadline: float
     submission_trace: str | None = None
+    gateway_ipv4: str | None = None
 
     def __post_init__(self):
         if type(self.route) is not MediaRoute or type(self.root) is not str or len(self.root) > 2048:
             raise ValueError("生成服务绑定无效")
+        if self.gateway_ipv4 is not None:
+            validate_gateway_ipv4(self.gateway_ipv4)
         url = urlsplit(self.root)
         if (url.scheme != "https" or not url.hostname or url.username is not None or url.port not in (None, 443)
                 or url.query or url.fragment or not re.fullmatch(r"https://[A-Za-z0-9.-]+(?::443)?(?:/[A-Za-z0-9_.-]+)*", self.root)
@@ -228,10 +249,10 @@ class HTTPS:
             elif route.adapter.protocol == "openai_image" and trace:
                 headers["X-Client-Request-Id"] = trace
 
-        return await _exchange(self.root + request.path, request, headers, self.deadline)
+        return await _exchange(self.root + request.path, request, headers, self.deadline, gateway_ipv4=self.gateway_ipv4)
 
 
-async def _exchange(url, request, headers, deadline):
+async def _exchange(url, request, headers, deadline, *, gateway_ipv4=None):
     status = retry = None
     data = bytearray()
     limit = request.response_limit
@@ -253,5 +274,5 @@ async def _exchange(url, request, headers, deadline):
             raise OSError("media response exceeds limit")
         data.extend(chunk)
 
-    await _transfer(url, request.method, headers, request.body or b"", deadline, receive_headers, receive_chunk)
+    await _transfer(url, request.method, headers, request.body or b"", deadline, receive_headers, receive_chunk, gateway_ipv4=gateway_ipv4)
     return Response(status, bytes(data), retry)

@@ -135,6 +135,27 @@ class CapacityConfigTests(unittest.TestCase):
         with patch.dict('os.environ',{'XIAOBAI_API_INSTANCE_COUNT':'1','XIAOBAI_API_DEPLOYMENT_COUNT':'2'}):
             with self.assertRaises(ValueError):validate()
 
+    def test_direct_pool_config_uses_cluster_floor_and_rejects_starvation(self):
+        from shared.runtime_config import direct_slots, validate_direct_slots
+        keys = ('sql','file','renew','verify','network','storage','dns')
+        env = {'XIAOBAI_CLUSTER_DIRECT_' + k.upper() + '_SLOTS':str(i*3+5) for i,k in enumerate(keys)}
+        env.update(XIAOBAI_MEDIA_WORKER_COUNT='3',XIAOBAI_CLUSTER_EXTERNAL_RECONCILE_SLOTS='5')
+        with patch.dict('os.environ',env,clear=True):
+            self.assertEqual(validate_direct_slots(),{key:i+1 for i,key in enumerate(keys)})
+            for name in (*[k for k in env if k.endswith('_SLOTS')], 'XIAOBAI_PROVIDER_INFLIGHT_LIMIT'):
+                with self.subTest(name=name), patch.dict('os.environ',{name:'2'}):
+                    with self.assertRaises(ValueError):
+                        validate_direct_slots()
+            with patch.dict('os.environ',XIAOBAI_CLUSTER_DIRECT_DNS_SLOTS='3'):
+                with self.assertRaisesRegex(ValueError,'DNS'):
+                    validate_direct_slots()
+            with patch.dict('os.environ',XIAOBAI_MEDIA_WORKER_COUNT='0'):
+                self.assertFalse(any(direct_slots().values()))
+            for raw in ('0','x','999999'):
+                with patch.dict('os.environ',XIAOBAI_CLUSTER_DIRECT_STORAGE_SLOTS=raw):
+                    with self.assertRaises(ValueError):
+                        validate_direct_slots()
+
     def test_worker_uses_derived_capacity_including_zero(self):
         with patch.dict("os.environ", {"XIAOBAI_MEDIA_WORKER_COUNT": "3",
                                       "XIAOBAI_CLUSTER_GENERATION_ADMISSION_SLOTS": "2",

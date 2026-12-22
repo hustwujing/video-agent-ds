@@ -38,7 +38,7 @@ def _progress(row, explanation, has_result):
         return 'provider_submitting', '已准备提交，尚未确认受理'
     if provider == 'accepted':
         return 'provider_accepted', '已受理，等待生成结果'
-    if provider == 'unknown':
+    if provider in ('unknown', 'expired_unknown'):
         return 'provider_unconfirmed', '生成结果尚未确认，请勿重复提交'
     if provider == 'completed':
         if has_result:

@@ -154,3 +154,7 @@ reference_discover 的 probe 仅供核对，禁止同时 direct_analyze。探测
 ### 已有作品改稿
 
 仅改运镜走分镜。旧作首次改剧情走 script_writer_a2a create，brief 只含 run_id、plan_version、intent。已有血缘走该任务 revise，提供 expected_revision、feedback 和仅含 run_id、plan_version 的 brief。服务端从已提交对象恢复角色槽位、变体、对白、画幅、音频与参考来源，不接受路径。新版确认后分镜只允许在原作品 plan_patch 回填，禁止用旧稿创建或混编其他作品。发布前核对租约、作品版本、素材、确认及分镜修订，实际内容不等价须复核，原付费授权作废。旧产物留档。
+
+## 直连媒体异步续租
+
+媒体任务与队列共用原业务租约。异步循环按原心跳计时，每个已领取任务最多保留一次待完成续租，使用独立 SQL 线程。与导演同步续租共用同一事务及异常判断。协程取消或失租不证明供应商停止。允许记录原请求事实，禁止失租后发布或发新请求。见[接管矩阵](../../deploy/providers/direct-loop.md)。

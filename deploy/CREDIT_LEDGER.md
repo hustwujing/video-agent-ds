@@ -111,3 +111,7 @@ MySQL 8.0.46、Python 3.12 隔离验证覆盖五连接同批发放、余额竞�
 报价 300 积分，超时解冻 300，供应商事后确认扣 2 元。明细显示实扣 0、报价差额 300、平台承担、原因为超时。内部显示未交付、供应商已完成、原收费 2 CNY、平台净成本 2 CNY。供应商后来退回 0.5 CNY 后成本调整为 1.5 CNY，用户积分与原原因不变。测试金额为合成凭据。部分退款的 shared 为业务承担关系，平台实际分摊金额保持空值。
 
 [直连账单登记](../shared/direct_execution.py)的 record_cost 核对原供应商、全局唯一计费账户范围、平台请求、受理号与完整绑定。调用方需先核对计费凭证、原始单位、审批权限和对账租约。按原请求和绑定唯一键各加一条点查，再走上述成本流水。用户侧不获取账单，成本侧不写用户账户。见[执行及订单 SQL](providers/direct-execution.md)及[验证步骤](providers/direct-worker.md)。
+
+## 运行清理及交付
+
+[到期清理](providers/credit-expiry.md)接入现有 Media Worker 对账线程，与生成协程分开。每个实例每轮最多启动一页，默认 20 项，2 秒后停止开新事务。监测 credit.expiry、credit.expiry_failed 和 provider.direct_expiry_failed。已解冻目标不再交付及补扣。已结算目标保留资产。只有原账单凭证才能确认平台成本。[本地占用到期](providers/direct-execution.md)独立维护，无权改变余额。

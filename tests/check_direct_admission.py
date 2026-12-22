@@ -65,7 +65,7 @@ class Admission(unittest.TestCase):
                            route=route,selection_revision=selection,intent=next(intents(name)),
                            policy=CreditPolicy(unit_weight=1,reference_weight=0,minimum=0),ttl_seconds=120)
                       for t in targets]
-        self.sale = direct_admission.Sale(compile_batch(self.plans),registry,RouteChoice(role=role,selection_revision=selection,explicit=route.ref))
+        self.sale = direct_admission.Sale.from_plans(self.plans,registry,RouteChoice(role=role,selection_revision=selection,explicit=route.ref))
 
     def offer(self):
         return direct_admission.request(self.cid,self.conv['lease'],self.turn['id'],self.phase,
@@ -146,6 +146,8 @@ class Admission(unittest.TestCase):
         args = dict(approval_id=self.aid,phase=self.phase,shot_ids=list(self.sale.batch.targets))
         with self.assertRaises((OperationError,ValueError)):
             media.submit(self.cid,self.conv['lease'],self.turn['id'],'run_generation','run',args)
+        with self.assertRaisesRegex(ValueError,'宿主协议字段'):
+            media.submit(self.cid,self.conv['lease'],self.turn['id'],'run_generation','run',dict(args,quote_digest='x'))
         forged = tuple(replace(item,ttl_seconds=999) for item in self.sale.batch.items)
         with self.assertRaises((OperationError,ValueError)):
             self.submit(replace(self.sale,batch=replace(self.sale.batch,items=forged)))

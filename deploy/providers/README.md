@@ -54,3 +54,7 @@ PYTHONPATH=. python3 tests/check_media_routes.py
 发布前核对任务、未决原单和租约，备份配置、代码与部署版本，检查 Nginx。无 DDL 或历史回填。排空后先更新 API 并确认就绪，再更新全部导演及媒体 Worker。核对同类实例配置、健康、错误日志和原任务状态。在隔离库运行 check_external_reconciliation、check_provider_outcomes、check_provider_deletion 的失租用例与 test_history_crash_replay，配合 test_generation_error_views 验证授权输入与所有公开读路径。安装版 CLI 对接本地替身，不调用付费上游。
 
 回滚时先排空写者，回退媒体 Worker 逻辑，保留公开过滤与导演摘要。已经写入私有诊断后，禁止直接恢复会透出私有字段的旧读取逻辑。用兼容补丁发布并按实际版本更新部署标记，不清理账本、不补发任务。
+
+## Media Worker 调度接入
+
+按[配置说明](../SERVICE_CONFIGURATION.md#图片和视频直连配置)、[执行预算](async-execution.md)、[领取和接管](direct-dispatch.md)及[独立解冻](credit-expiry.md)验收。当前只部署保留绑定，四条路线未定价且不新发。真实 Ark 图、视频协议探测和真实私有对象读写分别验证。导演端尚未切换直连，不能以此认定产品已移除 CLI 或端到端收费通过。

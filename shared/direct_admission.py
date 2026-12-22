@@ -3,10 +3,10 @@ from dataclasses import dataclass
 
 from . import agent_settings, credit_ledger, db, generation_scope, materials, turns
 from .credit_pricing import format_credits
-from .direct_batch import Batch
+from .direct_batch import Batch, compile_batch
 from .errors import Failure, OperationError
 from .media_routes import RouteChoice, RouteRegistry
-from .runtime_config import value
+from .runtime_config import OPTIONS, value
 
 
 def _changed():
@@ -27,10 +27,22 @@ class Sale:
     batch: Batch
     registry: RouteRegistry
     choice: RouteChoice
+    snapshot: str
+
+    @classmethod
+    def from_plans(cls, plans, registry, choice):
+        from .direct_snapshot import encode
+        if type(plans) not in (tuple,list) or any(p.reference is not None for p in plans):
+            raise ValueError('此直连执行路径暂不接受参考素材，不能省略素材继续生成')
+        return cls(compile_batch(plans), registry, choice, db.encode(encode(plans)))
 
     def __post_init__(self):
         if type(self.batch) is not Batch or type(self.registry) is not RouteRegistry or type(self.choice) is not RouteChoice:
             raise ValueError('需要服务端生成报价和路线授权')
+        from .direct_snapshot import decode
+        plans = decode(db.decode(self.snapshot), expected_quote_digest=self.batch.quote_digest)
+        if compile_batch(plans) != self.batch or len({item.ttl_seconds for item in self.batch.items}) != 1:
+            raise _changed()
 
     def key(self, cid, run_id, args):
         batch = self.batch
@@ -65,6 +77,17 @@ class Sale:
         if (scope.get('direct_plan_version') != batch.revision
                 or any(scope.get(k) != v for k,v in batch.scope().items())):
             raise _changed()
+        # The encoded JSON size and MySQL binary JSON size can differ. Every
+        # admitted order must fit the recovery reads even at the largest setting.
+        cur.execute("""SELECT JSON_STORAGE_SIZE(j.payload) AS job_bytes,
+                              JSON_STORAGE_SIZE(a.scope) AS approval_bytes
+                       FROM media_jobs j JOIN approvals a ON a.consumed_job_id=j.id
+                       WHERE j.id=%s AND a.id=%s AND j.is_deleted=0 AND a.is_deleted=0""",
+                    (job_id, approval))
+        sizes = cur.fetchone()
+        if (not sizes or sizes['job_bytes'] > OPTIONS['GENERATION_INPUT_MAX_BYTES'][2]
+                or sizes['approval_bytes'] > OPTIONS['GENERATION_SCOPE_MAX_BYTES'][2]):
+            raise ValueError('生成输入过大，请减少本批目标数')
         key = 'direct.' + approval
         receipt = credit_ledger.freeze(cur, parent['owner_id'], key, approval_id=approval, job_id=job_id,
                                        quote_digest=batch.quote_digest, items=batch.items)

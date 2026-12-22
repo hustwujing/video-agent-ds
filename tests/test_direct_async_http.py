@@ -246,6 +246,30 @@ class AsyncDNS(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(connect.await_args.args[:2], ("1.1.1.1", 443))
             self.assertEqual(connect.await_args.kwargs["server_hostname"], "probe.invalid")
 
+    async def test_private_gateway_is_exact_and_does_not_extend_to_downloads(self):
+        addr = '10.0.0.5'
+        exact = (2,1,6,'',(addr,443))
+        other = (2,1,6,'',('10.0.0.6',443))
+        public = (2,1,6,'',('1.1.1.1',443))
+        for invalid in (None,1,'10.0.0.0/8','10.0.0.05','127.0.0.1','169.254.169.254',
+                        '100.64.0.1','172.32.1.1','::1','8.8.8.8','hostname.invalid'):
+            with self.assertRaises(ValueError):
+                http.validate_gateway_ipv4(invalid)
+        for rows in ([other],[public],[exact,other],[exact,public]):
+            with patch('socket.getaddrinfo',return_value=rows), self.assertRaises(OSError):
+                await http._address('probe.invalid',monotonic()+2,gateway_ipv4=addr)
+        with patch('socket.getaddrinfo',return_value=[exact]), patch('asyncio.open_connection',side_effect=OSError) as connect:
+            with self.assertRaises(OSError):
+                await http.download('https://probe.invalid/file',monotonic()+2,on_headers=None,on_chunk=None)
+            connect.assert_not_awaited()
+            with self.assertRaises(OSError):
+                await http._exchange('https://probe.invalid/v1/api',http.Request('POST','/api',b'{}'),
+                                     {},monotonic()+2,gateway_ipv4=addr)
+            connect.assert_awaited_once()
+            self.assertEqual(connect.await_args.args,(addr,443))
+            self.assertEqual(connect.await_args.kwargs['server_hostname'],'probe.invalid')
+            self.assertTrue(connect.await_args.kwargs['ssl'].check_hostname)
+
     async def test_cancel_while_resolving_never_connects(self):
         entered, release = Event(), Event()
 

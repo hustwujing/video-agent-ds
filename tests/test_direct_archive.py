@@ -12,6 +12,7 @@ from time import monotonic
 import unittest
 from unittest.mock import patch
 
+from shared import direct_archive as archive
 from shared.direct_archive import archive_output, archive_result, restore_result
 from shared.direct_execution import Attempt
 from shared.direct_media import Result
@@ -102,6 +103,23 @@ for slots in (direct_archive._SLOTS, direct_inputs._SLOTS, direct_media_http._RE
         with self.assertRaises(OperationError):
             self.load(replace(resumed(ref), state="accepted"))
         self.assertEqual(list(self.directory.iterdir()), [self.store.local])
+
+    def test_no_bucket_async_worker_uses_only_isolated_helper(self):
+        async def exercise():
+            ref = await archive.async_archive_result(self.store, self.directory, SCOPE, self.image, deadline=end())
+            result = await archive.async_restore_result(self.store, self.directory, resumed(ref), deadline=end())
+            self.assertEqual(result, self.image)
+            output = await collect_output(adapter("openai-image"), next(intents("openai-image")), result,
+                                          self.directory, allowed_hosts=frozenset(), deadline=end())
+            media = await archive.async_archive_output(self.store, output, deadline=end())
+            self.assertEqual(media["sha256"], output.sha256)
+
+        with patch.object(archive, "run_storage", wraps=archive.run_storage) as local, \
+                patch.object(archive, "transfer", side_effect=AssertionError("network")) as network:
+            asyncio.run(exercise())
+            self.assertEqual([call.args[0] for call in local.await_args_list],
+                             [archive_result, restore_result, archive_output])
+            network.assert_not_called()
 
     def test_sensitive_locator_stays_private_and_bound_to_original(self):
         prior = AcceptedRequest(adapter("happywan").route, SCOPE.request, "original")

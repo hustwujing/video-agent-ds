@@ -285,6 +285,13 @@ QUEUE_RETRY_SECONDS|过载响应 Retry-After 秒数；浏览器等待此值的 1
 QUEUE_MAX_WAIT_SECONDS|导演队列最大等待秒数；取任务时超时标失败；最老排队项达到该值时暂停该类新准入。
 QUEUE_GENERATION_MAX_WAIT_SECONDS|生成队列最大等待秒数；不限制已经运行的远端生成时长。
 QUEUE_EDITING_MAX_WAIT_SECONDS|剪辑队列最大等待秒数；不限制已运行任务的执行时长。
+CLUSTER_DIRECT_NETWORK_SLOTS|供应商异步提交、查询和产物下载的并发预算。每个发送步骤在建立意图前预留名额，另受原供应商在途上限约束。 按媒体实例数向下均分。
+CLUSTER_DIRECT_DNS_SLOTS|供应商及下载域名解析线程上限。不得低于分配的网络并发，阻塞的系统解析结束才回收。 按媒体实例数向下均分。
+CLUSTER_DIRECT_SQL_SLOTS|直连任务的短事务线程数。网络请求和验收期间不占用事务。 按媒体实例数向下均分。
+CLUSTER_DIRECT_FILE_SLOTS|直连文件分块读写、哈希和编解码线程数。 按媒体实例数向下均分。
+CLUSTER_DIRECT_STORAGE_SLOTS|直连私有回执及结果对象上传、回读和恢复的并发预算。 按媒体实例数向下均分。
+CLUSTER_DIRECT_VERIFY_SLOTS|直连媒体校验子进程并发数，进程回收后释放。 按媒体实例数向下均分。
+CLUSTER_DIRECT_RENEW_SLOTS|直连任务独立续租线程数，不与交付和普通事务共用。 按媒体实例数向下均分。
 PROVIDER_INFLIGHT_LIMIT|集群上游在途请求上限；已受理、正在提交和受理未知均占位；完成或明确拒绝后释放。
 PROVIDER_REQUESTS_PER_MINUTE|集群滚动一分钟内允许的新生成提交数，由 MySQL 提交意图记录统一计数；查询原任务不算新提交。
 PROVIDER_IMAGE_INFLIGHT_LIMIT|图片供应商未决请求上限；归档、unknown/submitting/accepted 仍占用；与视频之和不得超过全局上限，0 暂停图片新提交。

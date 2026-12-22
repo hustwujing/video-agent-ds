@@ -18,10 +18,10 @@
 
 [计划](../../shared/direct_plan.py)只处理一项已定价的生成，不接受外部原始图片字节。传入宿主核实的素材。按 compile 的 quote 和 item 冻结，并把同一 quote_digest 写入消费的审批范围。多目标用[批次清单](direct-batch.md)绑定每个单项，禁止共享单项摘要。API 已识别直连审批，导演尚未开放直连下单。
 
-[Worker 步骤](../../edit-worker/direct_generation.py)由宿主传原租约、受控目录、原路线存储及有界传输。authority 在持有原父行锁时复核选择和当前报价。finalize 只能在当前事务内写引用、工作区、任务投影和事件，失租须抛出异常。按[绑定表和锁顺序](direct-execution.md)复用已有查询列核对运行和计价条款。正常路径每步一次意图事务，最多一次提交或查询及一次回执事务。已关闭或待结的原单重取结算锁。交付时在数据库事务外执行[私有归档](direct-archive.md)，验收通过后以新核销结果发布。没有新队列、服务入口、配置、Redis 键或外部重试循环。
+[Worker 步骤](../../edit-worker/direct_generation.py)由宿主传原租约、受控目录、原路线存储及有界传输。authority 在持有原父行锁时复核选择和当前报价。finalize 只能在当前事务内写引用、工作区、任务投影和事件，失租须抛出异常。按[绑定表和锁顺序](direct-execution.md)复用已有查询列核对运行和计价条款。正常路径每步一次意图事务，最多一次提交或查询及一次回执事务。已关闭或待结的原单重取结算锁。交付时在数据库事务外执行[私有归档](direct-archive.md)，验收通过后以新核销结果发布。新增[直连配置](direct-runtime.md)和[分池预算](async-execution.md)，无新队列、服务入口、Redis 键或外部重试循环。
 
 - media.direct.observed 记录原请求关联、操作、路线、耗时和白名单用量。错误调用 media.provider.error 留受控诊断，保留同一排查关联。原业务凭证和供应商账单分开授权。审核依据见[积分承担规范](../../docs/standards/14-credit-settlement.md)。
 - 在隔离环境使用项目虚拟环境，执行 tests/check_direct_execution.py、tests/check_direct_order.py、tests/check_direct_generation.py。仅使用本机临时数据库。可给最后一个脚本增加 `--evidence-root "$PRIVATE_PROBE_DIR"`。测试使用合成订单，finalize 替身写回同一媒体任务行，以回滚证明原子性。10 份原始提交回执及相应查询通过本地传输替身回放并核对最终内容摘要。PixVerse 缺原始提交回执，只验证其产物归档。测试中的供应商收费明细为模拟值。
-- 候选文件随代码分发，不启用生产 DDL、新发、收费和自动对账。生产前仍需接入真实审批、批量授权与队列、通知、历史恢复、独立对账、账单来源及对象保留。需验证签名地址过期后的原任务恢复，不能恢复时按截止解冻。须通过真实存储、跨实例接管、上线中断和十万用户到达的限流与容量测试。现网原执行协议尚未下线。
+- [调度及交付](direct-dispatch.md)、独立到期扫描和本地占用回收已接到 Media Worker。未开放直连销售，仍须补齐生产报价、导演下单、参考素材、工作区及 Take 接续、历史恢复、真实账单来源及对象保留。需验证签名地址过期后的原任务恢复，不能恢复时按截止解冻。须通过真实存储、跨实例接管、上线中断和十万用户到达的限流与容量测试。现网原执行协议尚未下线。
 
 宿主按[异步执行与恢复矩阵](async-execution.md)逐步调用 `await advance(...)`，查询按原身份单独调度。用户订单的 stage 和 stage_message 描述该明细的已知事实，积分、交付、供应商和成本仍分开读取。

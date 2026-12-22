@@ -10,12 +10,12 @@ from shared.media_ready import Waiter
 from shared.runtime_config import media_slots
 
 
-def run_category(category, stopping, execute):
+def run_category(category, stopping, execute, direct_loop=None):
     """One scheduler thread per category; a slow claim cannot block other domains.
 
-    Each execution pool has its own bound. A future is submitted only after a
-    slot is free, so ThreadPoolExecutor's internal queue cannot grow unbounded.
-    Continuations never compete for a new-admission execution thread.
+    A claimed job occupies one category slot until its Future completes.
+    Direct jobs use the shared event loop, legacy jobs use the execution pool.
+    Continuations never compete for a new-admission slot.
     """
     admission_slots, poll_slots = media_slots(category)
     with ExitStack() as stack:
@@ -42,7 +42,12 @@ def run_category(category, stopping, execute):
                         if not job:
                             break
                         phase = 'dispatch'
-                        active.add(pool.submit(execute, job))
+                        if media.is_direct(job):
+                            if direct_loop is None:
+                                raise RuntimeError('Direct media scheduler unavailable')
+                            active.add(direct_loop.submit(job))
+                        else:
+                            active.add(pool.submit(execute, job))
                         claimed = True
                 failures = 0
             except Exception as error:
