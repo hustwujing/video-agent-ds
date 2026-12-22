@@ -4,6 +4,8 @@
 
 涉及图片或视频生成时，按[多 Provider 规范](../standards/13-media-providers.md)补充[逐路线接入证据](provider-integration.md)和[模型探测记录](model-probing.md)。
 
+涉及用户收费时，按[积分结算规范](../standards/14-credit-settlement.md)完成[积分接入清单](credit-integration.md)和[故障恢复验收](credit-fault-recovery.md)。新增依赖和重排队不能丢失原冻结、取消条件或交付责任。
+
 ## 错误路径设计前置
 
 - [ ] 画出正常、失败、恢复三条路径。逐边界列出成功证据、请求身份、错误归属、受理状态、重试依据、持久化位置与最终用户提示。

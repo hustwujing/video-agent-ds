@@ -153,3 +153,15 @@ runner.read_events 分流读取 activity（工具活动）、issue（脚本诊�
 ### 参考检索模型的未完成回执
 
 `shared.vision.responses` 解析 HTTP 200 的顶层及子步骤 `incomplete`，保留 `vision_response_incomplete`、`result_validation` 及原外部执行状态。只有明确给出的 `max_output_tokens` 和 `content_filter` 对应具体用户提示，其他值仅显示固定分类。原检索账本、媒体任务失败和交付均不使用半成品，不自动重发。参见[诊断与恢复](../deploy/ERROR_BOUNDARY_DIAGNOSTICS.md#检索模型未完成回执)。
+
+## 直连路线与收费生成
+
+[路线解析](../shared/media_routes.py)的离线契约由[路线测试](../tests/check_media_routes.py)验证。尚未接入 API 或队列。授权错误发生在新意图前，保留方案。恢复错误保留原受理和冻结核查责任。均禁止自动切换或重发。
+
+| 业务码 | 阶段及受理 | 用户提示与恢复 |
+| --- | --- | --- |
+| generation_route_unavailable | authorization / none | 指定路线不能新接单，保留原选择，提示重新选择、报价和确认 |
+| generation_reconfirmation_required | authorization / none | 参数、路线绑定、选择修订或报价发生变化，重新确认 |
+| generation_route_recovery_blocked | reconciliation / accepted | 受理记录的绑定缺失或变化，保留原任务，提示联系管理员恢复原路线，禁止重复提交 |
+
+内部登记、金额、交付与账本事实校验异常须在接线时按来源归类。计价失败阻断新受理。结算冲突保留证据并告警，按[积分故障矩阵](checklists/credit-fault-recovery.md)核查，不能对用户宣称退款成功。

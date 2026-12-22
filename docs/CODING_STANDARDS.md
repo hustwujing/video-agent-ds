@@ -41,7 +41,7 @@
 
 执行细则见[分布式协议](standards/02-distributed-protocol.md)、[数据库与 Redis](standards/03-database.md)、[入口与队列](standards/04-task-queue.md)、[容量验证](standards/06-configuration-capacity.md)及[测试发布](standards/12-testing-release.md)。这些规则约束开发与运维，不是要求模型在运行提示词中自行保证系统并发。
 
-## 十三部分
+## 十四部分
 
 1. [架构与职责边界](standards/01-architecture.md)
 2. [分布式协议与租约](standards/02-distributed-protocol.md)
@@ -56,8 +56,11 @@
 11. [安全与权限](standards/11-security.md)
 12. [测试、发布与仓库纪律](standards/12-testing-release.md)
 13. [多 Provider 媒体生成接入](standards/13-media-providers.md)
+14. [用户积分与交付结算](standards/14-credit-settlement.md)
 
 图片和视频生成路线变更须先完成[模型参数探测](checklists/model-probing.md)及[供应商接入检查](checklists/provider-integration.md)的设计，按实测范围开放，纯配置增模同样适用。
+
+涉及用户积分、报价和交付时先完成[积分接入清单](checklists/credit-integration.md)与[故障恢复矩阵](checklists/credit-fault-recovery.md)。[路线证据索引](../deploy/providers/README.md)记录候选与验收状态。
 
 ## 服务与组件补充约束
 

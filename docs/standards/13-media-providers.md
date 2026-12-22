@@ -2,6 +2,8 @@
 
 本章约束图片和视频供应商、模型、路线及能力配置的新增、变更、下架和迁移。仅改配置也必须说明影响范围并验证。接入前完成[任务扩展设计与恢复矩阵](../checklists/task-extension.md)、[模型探测](../checklists/model-probing.md)和[供应商接入检查](../checklists/provider-integration.md)。每条路线独立验收。
 
+以[候选路线证据](../../deploy/providers/README.md)区分公开接口、私有部署和代理。按[积分结算规范](14-credit-settlement.md)独立审核用户价格与供应商用量。取消能力按原路线及实际阶段判断。删除结果、请求断开和终态查询均不能代替确认取消。无法取消时继续原请求直至交付或收敛，用户账款受原冻结截止约束。
+
 ## 当前实现与迁移目标
 
 现网仍使用 [UpDream 生成协议](05-external-effects.md#生成供应商)。核查入口包括[模型设置](../../shared/generation_settings.py)、[审批范围](../../shared/generation_scope.py)、[生成执行](../../experiments/video-agent/core/executor.py)、[素材准备](../../experiments/video-agent/core/media_ops.py)、[请求账本](../../shared/provider.py)和[外部对账](../../shared/external_reconciliation.py)。本章规定直连改造的合并与启用条件，发布本章不代表已接通或验证任何模型。
