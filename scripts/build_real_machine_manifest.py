@@ -547,6 +547,18 @@ def build():
             'suite_args':['--case',selector,'--output','.data/real-machine-results/'+selector+'.json'],
             'execution_class':'exclusive',
             'impacts':impacts,'asserts':['user_visible','mysql_authority','projection_or_external_state','diagnostic_trace']})
+    for key, selector, title in (
+            ('BATCH', 'paid_control_batch', '中性风景与静物三镜同批审批，逐镜交付并核销'),
+            ('SEQUENTIAL', 'paid_control_sequential', '中性风景与静物三镜逐次审批，前单结清后再投下一镜')):
+        cases.append(dict(id='RM-PAID-CONTROL-'+key+'-001', title=title, origin='new',
+            source='Owned text-only sed2 control orders', selector=selector, fidelity='end_to_end_no_mock',
+            suite_command='tests/run_real_paid_matrix.py', execution_class='exclusive',
+            requires_env=['XIAOBAI_RUN_PAID_MATERIAL_SHOOT'], requires_env_values={'XIAOBAI_RUN_PAID_MATERIAL_SHOOT':'1'},
+            suite_args=['--case',selector,'--output','.data/real-machine-results/'+selector+'.json'],
+            impacts=['provider','mysql','storage','credit_ledger','generation','idempotency','media_preview','user_visible'],
+            asserts=['original_approvals','unique_provider_tasks','frozen_and_settled','three_original_videos',
+                     'user_visible','mysql_authority','projection_or_external_state','diagnostic_trace'],
+            evidence_scope='One approved group or three serial owned orders. Require service logs and explicit 600..1000 credit ceiling.'))
     stage_matrix=(
       ('RM-ADAPTER-CATALOG-001','real Milvus recall and exact catalog detail','adapter_catalog_real',['materials','milvus','mysql']),
       ('RM-ADAPTER-PLAN-001','real exact-view plan init and patch','adapter_plan_real',['materials','storage','normal_flow']),

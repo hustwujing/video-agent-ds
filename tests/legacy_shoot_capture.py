@@ -3,6 +3,7 @@ from collections import Counter
 import json
 from pathlib import Path
 
+import neutral_paid
 from generation_domain_capture import verified_jobs
 from material_shoot_direct import settled
 from shared import direct_takes
@@ -65,7 +66,13 @@ class ShootCapture(VideoAudit):
         duplicate = self.selector == 'paid_duplicate_confirmation'
         change = self.selector == 'paid_generation_change_mind'
         cancel = self.selector == 'paid_cancel_after_acceptance'
-        count = 3 if self.selector == 'paid_v3_trouble_sequential' else 2 if change else 1
+        count = 3 if self.selector in ('paid_v3_trouble_sequential', neutral_paid.SEQUENTIAL) else 2 if change else 1
+        if self.selector in neutral_paid.SCOPES:
+            try:
+                if not neutral_paid.matches(self.selector, self.budget.report, result):
+                    return False
+            except (KeyError, ValueError, TypeError):
+                return False
         if (not result.get('passed') or self.budget.report['credit_budget']['blocked']
                 or len(attempts) != count or len({a['cid'] for a in attempts}) != count
                 or len({a['approval_id'] for a in attempts}) != count
@@ -75,6 +82,8 @@ class ShootCapture(VideoAudit):
         expected_calls = []
         for index, attempt in enumerate(attempts):
             identity = (attempt['cid'], attempt['turn_id'])
+            if self.selector in neutral_paid.SCOPES:
+                expected_calls.append(('generation_approval', *identity))
             expected_calls.append(('submit_when_admitted', *identity))
             if duplicate:
                 expected_calls.append(('submit_direct', *identity))

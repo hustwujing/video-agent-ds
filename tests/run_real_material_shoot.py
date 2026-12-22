@@ -179,7 +179,15 @@ def submit(case,plan,manifest,shot_id='shot_03',*,replay=False,budget):
     phase='smoke' if len(shot_ids)==1 else 'batch'
     attempt=budget.begin(case,plan['run_id'],manifest,phase,shot_ids)
     confirm_fixture_script(case,plan,manifest)
-    approval=generation_approval(case,plan,manifest,phase,shot_ids)
+    from neutral_paid import SCOPES, check_approval
+    neutral = budget.report.get('active_case') in SCOPES
+    if neutral:
+        ids = dict(conversation_id=case['cid'], turn_id=case['tid'], request_id=budget.audit.run_id)
+        approval = budget.audit.call(ids, 'generation_approval',
+            lambda: generation_approval(case,plan,manifest,phase,shot_ids),
+            lambda row: dict(result_category='direct_quote', result_count=len(row['quote']['items'])))
+    else:
+        approval=generation_approval(case,plan,manifest,phase,shot_ids)
     args={'phase':phase,'shot_ids':shot_ids,'approval_id':approval['approval_id']}
     validate_quote(approval['quote'], plan, shot_ids)
     budget.reserve(attempt,approval,args)
@@ -192,6 +200,8 @@ def submit(case,plan,manifest,shot_id='shot_03',*,replay=False,budget):
     if not row or not row.get('quote_digest'):
         raise ValueError('Original direct quote digest is missing')
     digest = row['quote_digest']
+    if neutral:
+        check_approval(attempt, budget.fixture(case)['neutral'], digest)
     attempt['dedupe_key'] = db.fingerprint(['direct-admission-v1',case['uid'],case['cid'],plan['run_id'],args,digest])
     budget.save()
     from direct_fixture_credits import grant_for_case

@@ -5,6 +5,8 @@ const fs = require('node:fs');
 const https = require('node:https');
 const path = require('node:path');
 const {chromium} = require('playwright');
+const {begin} = require('./browser_contract_trace.cjs');
+const {downloadChecks, failed} = require('./browser_fixture_checks.cjs');
 
 const project = path.resolve(__dirname, '..');
 const cid = 'a'.repeat(32), aid = 'b'.repeat(32), item = 'c'.repeat(32), job = 'd'.repeat(32);
@@ -16,7 +18,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
 const preview = Buffer.from('平台预览 <test>');
 const detail = {id:job,scope:'all',status:'completed',phase:'completed',total:1,
   processed:1,byte_count:zip.length,download_url:'.'+exportPath+'/download'};
-const reads = [], remote = [], errors = [];
+const reads = [], remote = [], downloads = [], errors = [];
 let behavior = 'ok', site, files, policy;
 const header = {'Cache-Control':'private, no-store','Referrer-Policy':'no-referrer'};
 
@@ -40,6 +42,10 @@ function reply(req,res) {
     res.writeHead(200,{'Content-Type':{'.js':'text/javascript','.css':'text/css','.html':'text/html'}[path.extname(rel)],
       'Content-Security-Policy':policy});
     return res.end(fs.readFileSync(path.join(project,'frontend',rel)));
+  }
+  if (reads.length >= 500 || errors.length >= 32) {
+    if (errors.length < 32) errors.push('API observation limit');
+    return res.writeHead(503).end();
   }
   if (!['GET','HEAD'].includes(method) || req.headers.cookie!=='session=app') {
     errors.push('unexpected API request');
@@ -68,11 +74,16 @@ function reply(req,res) {
   if (behavior==='login') return res.writeHead(401,{'X-Auth-Reason':'session_expired'}).end();
   if (behavior==='denied') return res.writeHead(403).end();
   if (behavior==='empty') return res.writeHead(416,{'Content-Range':'bytes */0'}).end();
+  reads.at(-1).redirect=kind;
   return res.writeHead(307,{...header,Location:files+'/'+kind+'?fixtureTicket='+reads.length}).end();
 }
 
 function follow(req,res) {
   const url=new URL(req.url,files), kind=url.pathname.slice(1);
+  if (remote.length >= 500 || errors.length >= 32) {
+    if (errors.length < 32) errors.push('redirect observation limit');
+    return res.writeHead(503).end();
+  }
   const headers=req.headers;
   if (kind==='favicon.ico' && req.method==='GET' && !headers.referer && !headers.authorization &&
       !headers.cookie?.includes('session=')) return res.writeHead(404).end();
@@ -107,7 +118,7 @@ function follow(req,res) {
 async function verify(browser) {
   const page = await browser.newPage({serviceWorkers:'block',ignoreHTTPSErrors:true});
   page.setDefaultTimeout(7000);
-  page.on('pageerror',()=>errors.push('page error'));
+  page.on('pageerror',()=>{if (errors.length < 32) errors.push('page error');});
   await page.context().addCookies([{name:'session',value:'app',url:site,httpOnly:true,sameSite:'Strict'},
     {name:'remote',value:'own',url:files,httpOnly:true}]);
   await page.goto(site+'/');
@@ -121,6 +132,7 @@ async function verify(browser) {
     assert.deepEqual(fs.readFileSync(await file.path()),zip);
     assert.deepEqual(remote.slice(count).map(row=>row.kind),[kind]);
     assert.equal(new URL(page.url()).origin,site);
+    downloads.push(remote[count].kind);
   }
   const link=page.locator('.attachment-card .file-download');
   behavior='denied';
@@ -186,10 +198,10 @@ async function verify(browser) {
   assert(!await page.evaluate(()=>[document.body.innerHTML,JSON.stringify(sessionStorage),JSON.stringify(localStorage)]
     .some(value=>value.includes('fixtureTicket'))));
   assert.deepEqual(errors,[]);
-  console.log('PASS Chromium HTTPS redirects, original authenticated URLs, no CORS HEAD, bounded text, auth isolation, manual recovery, original and exported packages');
 }
 
 (async()=>{
+  const finish=begin(path.basename(__filename),'chromium.boss_downloads');
   const tls=certificate();
   const servers=[reply,follow].map(handler=>https.createServer(tls,handler));
   let browser;
@@ -204,7 +216,14 @@ async function verify(browser) {
       '--host-resolver-rules=MAP *.fixture.test 127.0.0.1,MAP * ~NOTFOUND']});
     await verify(browser);
   }finally{
-    await browser?.close();
-    for(const server of servers){server.closeAllConnections();server.close();}
+    try {await browser?.close();}
+    finally {
+      for(const server of servers)if(server.listening)await new Promise(resolve=>{
+        server.close(resolve);
+        server.closeAllConnections();
+      });
+    }
   }
-})().catch(error=>{console.error(error);process.exitCode=1;});
+  finish(downloadChecks(reads,remote,downloads,errors));
+  console.log('PASS Chromium HTTPS redirects, original authenticated URLs, no CORS HEAD, bounded text, auth isolation, manual recovery, original and exported packages');
+})().catch(error=>failed(__filename,error));

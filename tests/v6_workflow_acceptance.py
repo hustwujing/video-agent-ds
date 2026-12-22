@@ -5,6 +5,7 @@ import re
 
 from live_generation_workflow import STAGES, paid_rows, inspect_paid, bind_stage
 from live_analysis_workflow import FOLLOWUP, analysis_rows, inspect_analysis
+from live_reference_workflow import JOB_FIELDS, inspect_reference, reference_rows
 from live_writer_workflow import WRITER_ACTIONS, inspect_writer, bind_writer
 from real_edit_acceptance import EditCapture, _save, runner_claim, log_argument
 from scripts.real_machine_acceptance import evaluate_collected
@@ -56,7 +57,8 @@ def snapshot(cid, uid, kind):
                 return values
             rows('turns', 'SELECT id,conversation_id,status FROM turns FORCE INDEX(uk_turn_dedupe) WHERE conversation_id=%s '
                  'AND is_deleted=0 ORDER BY dedupe_key LIMIT 17', (cid,), 16)
-            rows('jobs', 'SELECT id,conversation_id,turn_id,kind,status,phase,'
+            extra = JOB_FIELDS if kind == 'reference' else ''
+            jobs = rows('jobs', 'SELECT id,conversation_id,turn_id,kind,status,phase,' + extra +
                  "JSON_UNQUOTE(JSON_EXTRACT(payload,'$.ref_id')) AS ref_id FROM media_jobs FORCE INDEX(uk_media_dedupe) "
                  'WHERE conversation_id=%s AND is_deleted=0 ORDER BY dedupe_key LIMIT 5', (cid,), 4)
             if kind in STAGES:
@@ -101,21 +103,20 @@ def snapshot(cid, uid, kind):
                      'WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT 3', (cid,), 2)
                 rows('selected', 'SELECT conversation_id,group_id,ref_token,selected,usable FROM research_selection_candidates FORCE INDEX(idx_research_candidate_page) '
                      'WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT 5', (cid,), 4)
-                rows('models', 'SELECT conversation_id,job_id,request_key,kind,state FROM discovery_model_attempts FORCE INDEX(idx_discovery_delete) '
-                     'WHERE conversation_id=%s AND is_deleted=0 ORDER BY id LIMIT 17', (cid,), 16)
+                reference_rows(rows, jobs, cid, uid)
             return result
         finally:
             connection.rollback()
 
 
-def inspect_receipts(receipts, business):
+def inspect_receipts(receipts, business, *, before_read=False):
     """Pure validation; final prose is never a substitute for task identity."""
     issues, missing = set(), set()
     cid, kind = receipts.get('conversation_id'), receipts.get('kind')
     turns = {row['id']: row for row in receipts.get('turns', [])}
     jobs = {row['id']: row for row in receipts.get('jobs', [])}
     for key in ('turns', 'jobs', 'tasks', 'operations', 'models', 'candidates', 'groups', 'selected',
-                'writers', 'writer_operations', 'writer_models', 'plans', 'analyses', 'analysis_steps'):
+                'writers', 'writer_operations', 'writer_models', 'plans', 'analyses', 'analysis_steps', 'dispatches'):
         if any(row.get('conversation_id') != cid for row in receipts.get(key, [])):
             issues.add('foreign_receipt_' + key)
     if not turns:
@@ -128,7 +129,7 @@ def inspect_receipts(receipts, business):
         issues.add('unexpected_paid_generation')
     if any(row.get('state') != 'completed' for row in receipts.get('models', [])):
         issues.add('original_model_not_completed')
-    if not business.get('business_passed'):
+    if not before_read and not business.get('business_passed'):
         missing.add('business_verification_incomplete')
     if kind in WRITER_ACTIONS:
         inspect_writer(receipts, business, turns, issues, missing)
@@ -163,13 +164,26 @@ def inspect_receipts(receipts, business):
             candidate, group, pick = chosen[0], groups[0], picks[0]
             discover = jobs.get(candidate['discovery_job_id'], {})
             analyze = jobs.get(candidate['analysis_job_id'], {})
-            if (group['confirmation_revision'] != selected.get('revision') or group['state'] != 'selected'
+            if (len(receipts['candidates']) > 2
+                    or group['confirmation_revision'] != selected.get('revision') or group['state'] != 'selected'
                     or group['modality'] != 'video' or pick['group_id'] != group['group_id']
                     or pick['ref_token'] != token or not pick['usable'] or candidate['direct_confirmed']
                     or candidate['state'] != 'analyzed' or group['discovery_job_id'] != candidate['discovery_job_id']
                     or discover.get('kind') != 'reference_discover' or analyze.get('kind') != 'reference_analyze'
+                    or discover.get('turn_id') != candidate['discovery_turn_id']
                     or analyze.get('ref_id') != candidate['ref_id']):
                 issues.add('selected_reference_identity_mismatch')
+            dispatches = receipts.get('dispatches', [])
+            if len(dispatches) != 1:
+                missing.add('missing_reference_dispatch')
+            else:
+                dispatch = dispatches[0]
+                if (dispatch['state'] != 'attempted' or dispatch['ref_id'] != candidate['ref_id']
+                        or dispatch['first_job_id'] != candidate['analysis_job_id']
+                        or any(dispatch[k] != group[k] for k in
+                               ('group_id','confirmation_gate_id','confirmation_revision'))):
+                    issues.add('reference_first_dispatch_mismatch')
+            inspect_reference(receipts, candidate, analyze, business, issues, missing, before_read)
         if len(jobs) != 2 or sorted(row['kind'] for row in jobs.values()) != ['reference_analyze', 'reference_discover']:
             issues.add('unexpected_or_duplicate_reference_jobs')
         if any(row['phase'] != 'done' for row in jobs.values()):
@@ -262,6 +276,9 @@ class WorkflowCapture(EditCapture):
             required.update({'reference_discover', 'ask_user', 'reference_analyze'})
         if not required <= {r['name'] for r in calls}:
             missing.add('missing_actual_dedicated_tool_calls')
+        if kind == 'reference' and any(sum(c['name'] == name for c in calls) != 1
+                                       for name in ('reference_discover','reference_analyze')):
+            issues.add('unexpected_reference_dispatch_count')
         bindings = []
         if kind in WRITER_ACTIONS:
             bindings = bind_writer(receipts, calls, observations, missing)
@@ -278,21 +295,23 @@ class WorkflowCapture(EditCapture):
         for job in receipts.get('jobs', []):
             found = [r for r in observations if r['event'] == 'job.enqueued' and r['identities'].get('job_id') == job['id']]
             allowed = {job['kind']}
+            step = next((r for r in receipts.get('analysis_steps', []) if r['job_id'] == job['id']), {})
             if kind in FOLLOWUP:
-                step = next((r for r in receipts.get('analysis_steps', []) if r['job_id'] == job['id']), {})
                 allowed = {'video_analysis_a2a'}
                 if step.get('action') == 'create':
                     allowed.add('reference_analyze')
             matching = [c for c in calls if c['name'] in allowed and c.get('turn_id') == job['turn_id']
                         and any(r['identities'].get('call_id') == c['id'] for r in found)]
-            if len(matching) != 1:
+            if len(matching) != 1 or kind == 'reference' and len(found) != 1:
                 missing.add('missing_original_job_dispatch_call')
             elif kind in STAGES:
                 bind_stage(job, business, found, matching[0], calls, observations, self.roles, bindings, missing)
-            elif kind in FOLLOWUP:
+            elif kind in FOLLOWUP or kind == 'reference':
                 commands = [r for r in observations if r['event'] in ('cli.start','cli.end')
                             and r['identities'].get('job_id') == job['id']]
                 expected = (['video-analysis-query'] if step.get('action') == 'query' else ['reference-analyze'] * 2)
+                if kind == 'reference' and job['kind'] == 'reference_discover':
+                    expected = ['reference-discover']
                 path = [(event, command) for command in expected for event in ('cli.start', 'cli.end')]
                 if ([(r['event'], r.get('operation')) for r in commands] != path
                         or any(self.roles.get(r['source_id']) != 'media'

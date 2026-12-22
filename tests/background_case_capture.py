@@ -31,7 +31,6 @@ REVIEWED = {
     "check_admission_audit": "AdmissionAudit",
     "check_gateway_lifecycle": "GatewayLifecycle",
     "check_director_model_lifecycle": "DirectorModelLifecycle",
-    "check_external_reconciliation": "ExternalReconciliation",
     "check_external_http_deadlines": "ExternalHTTPDeadlines",
     "check_sql_bounds_migration": "BoundsDDL",
     "check_provider_domains": "ProviderDomains",
@@ -425,9 +424,6 @@ def install(cls):
         if result is None or sys.getprofile() or threading.getprofile() or threading.active_count() != 1:
             return original(self, result)
         selector = self._testMethodName
-        if (source.stem == 'check_external_reconciliation'
-                and selector == 'test_wrong_nested_terminal_cannot_close_original'):
-            return original(self,result)  # Its dedicated DirectToolEvidence owns both attempts.
         if (source.stem == 'check_sandbox_reconciliation'
                 and selector == 'test_duplicate_create_never_calls_provider_twice'):
             return original(self,result)
@@ -437,7 +433,7 @@ def install(cls):
         identity = dict(run_id=uuid.uuid4().hex)
         scope = dict(case=selector, **identity)
         profile = BackgroundProfile
-        if source.stem in ('check_external_reconciliation','check_external_http_deadlines',
+        if source.stem in ('check_external_http_deadlines',
                            'check_provider_domains','check_sql_bounds_migration'):
             from external_case_capture import ExternalProfile
             profile = ExternalProfile

@@ -22,18 +22,59 @@ def storyboard_receipts():
         'models': [{'request_id': MID, 'conversation_id': CID, 'input_id': TID, 'state': 'completed'}]}
 
 
-def reference_receipts():
+def reference_input(task, *, sprite=False):
+    source = {'ref_id':'ref_bv_BV1000000001', 'record_path':'runs/_research/ref_bv_BV1000000001.json',
+              'record_ref':{'sha256':'1'*64,'size':123}}
+    visual = {'sha256':'2'*64,'size':456}
+    window = None if sprite else [0,8]
+    path = 'runs/_research/cache/BV1000000001/BV1000000001_' + (
+        'c27_videoshot.jpg' if sprite else 'p1_c27_preview.mp4')
+    observed = None if sprite else {'object_ref':visual,'window':window}
+    prepared = {'files':{path:visual}, 'metadata':{
+        'research_ref_id':'analysis_'+task+'_r1','platform':'bilibili','media_ownership':'external_reference_only',
+        'status':'prepared','sprite_path' if sprite else 'video_path':path,'analyzed_window':window,
+        'source_url':'https://www.bilibili.com/video/BV1000000001/'}}
+    return {'task_id':task,'revision':1,'action':'create','slots':{'0':'f'*64},'model_call_limit':4,
+            'source':source,'observed_source':observed,'prepared':prepared,
+            'operation':{'ref_id':source['ref_id'],'action':'create','user_confirmed':True,'max_shots':4}}
+
+
+def reference_business(receipts):
+    from shared import db
+    return {'business_passed': True, 'selection': {'gate_id': GID, 'revision': 1, 'ref_token': 'research_ref:ref_bv_BV1000000001'},
+            'verified_reference':{'snapshot':db.fingerprint(receipts),'shots':1,
+                                  'visual':'video' if receipts['jobs'][1]['video'] else 'keyframes'}}
+
+
+def reference_receipts(*, sprite=False):
     result = {'conversation_id': CID, 'kind': 'reference',
         'turns': [{'id': TID, 'conversation_id': CID, 'status': 'completed'}], 'providers': [],
         'jobs': [{'id': jid, 'conversation_id': CID, 'turn_id': TID, 'kind': kind, 'phase': 'done',
-                  'status': 'completed', 'ref_id': 'actual_ref' if kind == 'reference_analyze' else None}
+                  'status': 'completed', 'ref_id': 'ref_bv_BV1000000001' if kind == 'reference_analyze' else None}
                  for jid, kind in ((JID, 'reference_discover'), (AID, 'reference_analyze'))],
-        'candidates': [{'conversation_id': CID, 'ref_id': 'actual_ref', 'discovery_job_id': JID,
+        'candidates': [{'conversation_id': CID, 'ref_id': 'ref_bv_BV1000000001', 'discovery_job_id': JID,
                        'discovery_turn_id': TID, 'analysis_job_id': AID, 'state': 'analyzed', 'direct_confirmed': 0}],
         'groups': [{'conversation_id': CID, 'group_id': GROUP, 'discovery_job_id': JID, 'modality': 'video',
                     'state': 'selected', 'confirmation_gate_id': GID, 'confirmation_revision': 1}],
-        'selected': [{'conversation_id': CID, 'group_id': GROUP, 'ref_token': 'research_ref:actual_ref', 'selected': 1, 'usable': 1}],
-        'models': [{'conversation_id': CID, 'job_id': AID, 'request_key': MID, 'kind': 'reference_analysis', 'state': 'completed'}]}
+        'selected': [{'conversation_id': CID, 'group_id': GROUP, 'ref_token': 'research_ref:ref_bv_BV1000000001', 'selected': 1, 'usable': 1}],
+        'models': [{'conversation_id': CID, 'job_id': AID, 'request_key': MID, 'kind': 'reference_analysis', 'state': 'completed',
+                    'call_key':'f'*64,'received':1,'shots':1},
+                   dict(conversation_id=CID,job_id=JID,request_key='9'*32,call_key='7'*64,
+                        kind='responses',state='completed',received=1,shots=0)],
+        'dispatches':[dict(conversation_id=CID, ref_id='ref_bv_BV1000000001', group_id=GROUP,
+                           confirmation_gate_id=GID,confirmation_revision=1,state='attempted',first_job_id=AID)]}
+    from live_reference_workflow import _job, _source
+    source = reference_input(TASK, sprite=sprite)
+    job = result['jobs'][1]
+    job.update(task_id=TASK, revision='1', action='create', operation=source['operation'], model_limit='4',
+               slots=source['slots'], original=source['source'], observed=source['observed_source'],
+               prepared=source['prepared'], outcome='completed')
+    _job(job)
+    task = dict(task_id=TASK, conversation_id=CID, revision=1, current_job_id=AID, artifact_revision=1,
+                original=source['source'], observed=source['observed_source'], artifact={'sha256':'3'*64,'size':456})
+    _source(task)
+    result.update(analyses=[task], analysis_steps=[dict(task_id=TASK, conversation_id=CID, revision=1,
+        action='create', job_id=AID, artifact=task['artifact'], result={'sha256':'4'*64,'size':123})])
     return result
 
 
@@ -339,14 +380,14 @@ class WorkflowContracts(unittest.TestCase):
 
     def test_reference_exact_selection_and_wrong_version(self):
         receipts = reference_receipts()
-        business = {'business_passed': True, 'selection': {'gate_id': GID, 'revision': 1, 'ref_token': 'research_ref:actual_ref'}}
+        business = reference_business(receipts)
         self.assertEqual(inspect_receipts(receipts, business), (set(), set()))
         business['selection']['revision'] = 2
         self.assertIn('selected_reference_identity_mismatch', inspect_receipts(receipts, business)[0])
 
     def test_reference_foreign_receipt_and_unselected_analysis_fail(self):
         receipts = reference_receipts()
-        business = {'business_passed': True, 'selection': {'gate_id': GID, 'revision': 1, 'ref_token': 'research_ref:actual_ref'}}
+        business = reference_business(receipts)
         receipts['jobs'][1]['ref_id'] = 'not_selected'
         receipts['selected'][0]['conversation_id'] = 'f' * 32
         issues, _ = inspect_receipts(receipts, business)
@@ -355,7 +396,7 @@ class WorkflowContracts(unittest.TestCase):
 
     def test_reference_actual_dispatch_calls_and_original_jobs(self):
         self.receipts = reference_receipts()
-        self.business = {'business_passed': True, 'selection': {'gate_id': GID, 'revision': 1, 'ref_token': 'research_ref:actual_ref'}}
+        self.business = reference_business(self.receipts)
         self.events['dsh'] = [{'event': 'turn.start', 'conversation_id': CID, 'turn_id': TID}]
         for name, jid in (('reference_discover', JID), ('ask_user', None), ('reference_analyze', AID)):
             base = {'conversation_id': CID, 'turn_id': TID, 'call_id': name + '-original', 'operation': name}
@@ -366,6 +407,11 @@ class WorkflowContracts(unittest.TestCase):
         self.events['dsh'].append({'event':'turn.end','conversation_id':CID,'turn_id':TID})
         self.events['media'] = [{'event':'job.' + suffix,'conversation_id':CID,'turn_id':TID,'job_id':jid}
                                for jid in (JID,AID) for suffix in ('start','end')]
+        for jid, operation, count in [(AID,'reference-analyze',2), (JID,'reference-discover',1)]:
+            index = 3 if jid == AID else 1
+            self.events['media'][index:index] = [
+                {'event':event,'conversation_id':CID,'turn_id':TID,'job_id':jid,'operation':operation,'exit_code':0}
+                for event in ('cli.start','cli.end') * count]
         report, _ = self.finish()
         self.assertEqual(report['status'], 'passed', report)
 
@@ -459,19 +505,35 @@ class WorkflowReceiptSQL(RealMySQL):
                             "state,unconfirmed_until) VALUES(%s,%s,%s,%s,%s,'completed',NOW(6))",
                             (mid, cid, tid, db.ident(), '0'*64))
             else:
+                frozen = reference_input(task)
+                artifact = db.encode({'sha256':'3'*64,'size':456})
+                cur.execute("INSERT INTO video_analysis_tasks(task_id,conversation_id,owner_id,revision,current_job_id,"
+                            "source,observed_source,effective_settings,artifact_revision,artifact_ref,model_budget,revision_limit)"
+                            " VALUES(%s,%s,%s,1,%s,%s,%s,'{}',1,%s,4,3)",
+                            (task,cid,uid,aid,db.encode(frozen['source']),db.encode(frozen['observed_source']),artifact))
+                cur.execute("INSERT INTO video_analysis_operations(task_id,revision,conversation_id,job_id,action,"
+                            "artifact_ref,result_ref) VALUES(%s,1,%s,%s,'create',%s,%s)",
+                            (task,cid,aid,artifact,db.encode({'sha256':'4'*64,'size':123})))
                 for job, job_kind in ((jid, 'reference_discover'), (aid, 'reference_analyze')):
-                    cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,status,phase) "
-                                "VALUES(%s,%s,%s,%s,'',%s,%s,%s,'completed','done')",
-                                (job, cid, uid, tid, job_kind, job, db.encode({'ref_id':'actual_ref'})))
+                    payload = {'ref_id':frozen['source']['ref_id'],'_analysis':frozen} if job == aid else {}
+                    cur.execute("INSERT INTO media_jobs(id,conversation_id,owner_id,turn_id,run_id,kind,dedupe_key,payload,status,phase,result) "
+                                "VALUES(%s,%s,%s,%s,'',%s,%s,%s,'completed','done',%s)",
+                                (job,cid,uid,tid,job_kind,job,db.encode(payload),db.encode({'a2a_state':'completed'})))
                 cur.execute("INSERT INTO reference_candidates(conversation_id,ref_id,discovery_job_id,discovery_turn_id,state,analysis_job_id) "
-                            "VALUES(%s,'actual_ref',%s,%s,'analyzed',%s)", (cid, jid, tid, aid))
+                            "VALUES(%s,'ref_bv_BV1000000001',%s,%s,'analyzed',%s)", (cid, jid, tid, aid))
                 cur.execute("INSERT INTO research_selection_groups(group_id,conversation_id,discovery_job_id,discovery_turn_id,"
                             "modality,state,confirmation_gate_id,confirmation_revision) VALUES(%s,%s,%s,%s,'video','selected',%s,1)",
                             (group, cid, jid, tid, gate))
                 cur.execute("INSERT INTO research_selection_candidates(conversation_id,group_id,ref_token,selected) "
-                            "VALUES(%s,%s,'research_ref:actual_ref',1)", (cid, group))
-                cur.execute("INSERT INTO discovery_model_attempts(conversation_id,job_id,call_key,request_key,kind,state,output_budget) "
-                            "VALUES(%s,%s,%s,%s,'reference_analysis','completed',1)", (cid, aid, '0'*64, mid))
+                            "VALUES(%s,%s,'research_ref:ref_bv_BV1000000001',1)", (cid, group))
+                cur.execute("INSERT INTO reference_analysis_dispatches(conversation_id,ref_id,group_id,confirmation_gate_id,"
+                            "confirmation_revision,state,first_job_id) VALUES(%s,%s,%s,%s,1,'attempted',%s)",
+                            (cid,frozen['source']['ref_id'],group,gate,aid))
+                cur.execute("INSERT INTO discovery_model_attempts(conversation_id,job_id,call_key,request_key,kind,state,output_budget,response) "
+                            "VALUES(%s,%s,%s,%s,'responses','completed',1,'{}')", (cid,jid,'7'*64,db.ident()))
+                cur.execute("INSERT INTO discovery_model_attempts(conversation_id,job_id,call_key,request_key,kind,state,output_budget,response) "
+                            "VALUES(%s,%s,%s,%s,'reference_analysis','completed',1,%s)",
+                            (cid,aid,'f'*64,mid,db.encode({'shots':[{'title':'fixture'}]})))
         return uid, cid, tid, gate
 
     def test_actual_bounded_queries_and_explain_for_all_workflows(self):
@@ -510,7 +572,7 @@ class WorkflowReceiptSQL(RealMySQL):
         from shared.direct_takes import asset_id
         with tempfile.TemporaryDirectory() as folder, patch.object(objects,'DATA',Path(folder)), \
                 patch.dict(os.environ, {'XIAOBAI_BOS_BUCKET':''}):
-            flow = SimpleNamespace(cid=cid, directory=Path(folder), report={'run_id':'fixture'})
+            flow = SimpleNamespace(cid=cid, kind='design', directory=Path(folder), report={'run_id':'fixture'})
             path = Path(folder)/'robot.png'
             subprocess.run(['ffmpeg','-v','error','-nostdin','-f','lavfi','-i','color=cyan:s=64x64',
                             '-frames:v','1','-threads','1',str(path)],timeout=10,check=True)
@@ -536,14 +598,14 @@ class WorkflowReceiptSQL(RealMySQL):
                 result = snapshot(cid, uid, kind)
                 self.assertEqual(owner_id('expand-' + uid), uid)
             self.assertNotIn(foreign_cid, json.dumps(result))
-            business = {'business_passed': True, 'selection': {'gate_id':gate,'revision':1,'ref_token':'research_ref:actual_ref'}}
+            business = {'business_passed': True, 'selection': {'gate_id':gate,'revision':1,'ref_token':'research_ref:ref_bv_BV1000000001'}}
             if kind == 'analysis':
                 business = analysis_business()
                 business['requests'][0]['turn_id'] = tid
             if kind == 'writer':
                 business.update(requests=[{'turn_id': tid}], drafts=[{'script_hash':'a'*64, 'script_version':1,
                     'script_revision':1, 'script_task_id':result['writers'][0]['task_id'], 'id':gate}])
-            self.assertEqual(inspect_receipts(result, business), (set(), set()))
+            self.assertEqual(inspect_receipts(result, business, before_read=kind=='reference'), (set(), set()))
             with self.assertRaisesRegex(ValueError, 'Owned conversation'):
                 snapshot(cid, foreign, kind)
         plans = []
@@ -561,7 +623,7 @@ class WorkflowReceiptSQL(RealMySQL):
         root = Path(os.environ.get('XIAOBAI_DATA', '.data/source-migration')) / 'v6-live-workflows-local'
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         atomic_save(root / 'sql-plans.json', {'scope':'isolated_actual_mysql_no_cloud', 'plans':plans})
-        self.assertEqual(len(plans), 48)
+        self.assertEqual(len(plans), 51)
 
     def test_overflow_sentinel_rejects_without_mutating_business_rows(self):
         from shared import db

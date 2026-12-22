@@ -265,6 +265,13 @@ class Workflow:
         recorded = next((r for r in after['items'] if r['id'] == card['id']), {})
         if recorded.get('response', {}).get('selected_ids') != [selected['id']]:
             raise AssertionError('Original card selection was not persisted')
+        from live_reference_workflow import verify_files
+        receipts = snapshot(self.cid, self.uid, self.kind)
+        atomic_save(self.directory / 'reference-before-read.json', receipts)
+        issues, missing = inspect_receipts(receipts, self.report, before_read=True)
+        if issues or missing:
+            raise AssertionError('Original public reference analysis missing or inconsistent')
+        self.report['verified_reference'] = verify_files(self, receipts)
         self.report['business_passed'] = True
         self.save()
 

@@ -203,9 +203,26 @@ class SqlBudget(unittest.TestCase):
         groups['generation.deletion_guard']=statements
         self.assertEqual(len(statements),1)
         with measured() as statements:token,_=models.reserve(job,'reference_analysis',job['analysis_input'])
-        groups['discovery.reserve']=statements;self.assertEqual(len(statements),12)
+        cold = groups['discovery.reserve_first'] = statements
+        self.assertEqual(len(cold),13)
+        self.assertEqual([i for i,(sql,_,_) in enumerate(cold) if 'GET_LOCK(' in sql],[7])
+        self.assertTrue(cold[6][0].startswith('SELECT is_deleted FROM media_admission'))
+        self.assertTrue(cold[8][0].startswith('INSERT INTO media_admission'))
         with measured() as statements:models.receipt(job['id'],token,result={'ok':True})
         groups['discovery.receipt']=statements;self.assertEqual(len(statements),2)
+        with measured() as statements:
+            self.assertEqual(models.reserve(job,'reference_analysis',job['analysis_input']),(None,{'ok':True}))
+        groups['discovery.replay']=statements;self.assertEqual(len(statements),4)
+        # A second job shares the same resource row. Neither a named lock nor
+        # another insert may be charged to the ordinary reservation path.
+        warm_job = self.job()
+        with measured() as statements:
+            warm_token,_ = models.reserve(warm_job,'reference_analysis',warm_job['analysis_input'])
+        groups['discovery.reserve']=statements
+        self.assertEqual(len(statements),11)
+        self.assertEqual([sql for sql,_,_ in statements],[sql for sql,_,_ in cold[:7]+cold[9:]])
+        self.assertTrue(warm_token)
+        models.receipt(warm_job['id'],warm_token,result={'ok':True})
         fixture, running, args = self.bind_direct('openai-image', 100)
         for cancelling in (False, True):
             if cancelling:

@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import time
 
+import neutral_paid
 from shared import db,media,sandbox_agents
 from media_restart_proof import restart_once, snapshot as worker_snapshot
 from shared.settings import DATA
@@ -50,7 +51,10 @@ def start_case(scenario,budget):
         plan,manifest=compile_plan(case,scenario)
         if control:
             profile = dict(CONTROL, model=offer.route.model, provider=offer.route.provider)
-            budget.fixture(case).update(profile=profile, prompt_sha256=db.fingerprint(plan['video_shots'][0]['prompt']))
+            fixture = budget.fixture(case)
+            fixture.update(profile=profile, prompt_sha256=db.fingerprint(plan['video_shots'][0]['prompt']))
+            if 'neutral_targets' in scenario:
+                fixture['neutral'] = neutral_paid.preflight(case, plan, manifest, offer, scenario['neutral_targets'])
             budget.save()
     except BaseException:
         budget.cleanup(case);raise
@@ -101,12 +105,32 @@ def normal(selector,scenario,shots=None,replay=False,*,budget):
     try:
         case,plan,manifest,_=start_case(scenario,budget);selected=shots or [scenario['shot_id']]
         jid=submit(case,plan,manifest,selected,replay=replay,budget=budget);result=wait_job(jid,PROVIDER_TIMEOUT)
-        if result['status']!='completed':raise RuntimeError('Paid workflow failed: '+json.dumps(result['result'],ensure_ascii=False)[:1000])
+        if result['status']!='completed':
+            if selector in neutral_paid.SCOPES:
+                raise RuntimeError('Original neutral order was not fully delivered; reconcile the original job')
+            raise RuntimeError('Paid workflow failed: '+json.dumps(result['result'],ensure_ascii=False)[:1000])
         videos=probe_assets(case,jid,len(selected),budget=budget,result=result);rows=attempts(jid,budget)
         if replay and len(rows)!=1:raise RuntimeError('Duplicate confirmation created multiple provider attempts')
         budget.settle(jid,result['status'],rows=rows)
         return {'case':selector,'passed':True,'job_id':jid,'provider_tasks':[r['task_id'] for r in rows],'videos':videos}
     finally:budget.cleanup(case)
+
+
+def neutral_control(selector, budget):
+    orders = []
+    for targets in neutral_paid.SCOPES[selector]:
+        scenario = dict(CONTROL_SCENE, shot_id=targets[0], neutral_targets=targets)
+        try:
+            order = normal(selector, scenario, list(targets), budget=budget)
+        except Unsupported as error:
+            if orders:
+                # A later preflight failure must not erase earlier charges and requests.
+                raise RuntimeError('Neutral control stopped after a settled order') from error
+            raise
+        orders.append(order)
+    return dict(case=selector, passed=True, jobs=[row['job_id'] for row in orders],
+                provider_tasks=[task for row in orders for task in row['provider_tasks']],
+                videos=[video for row in orders for video in row['videos']])
 
 
 def trouble_batch(budget):
@@ -290,9 +314,9 @@ def sandbox_case(selector,*,restart=False,update=False,budget):
 
 
 def invocation_seconds(selector,timeout):
-    if selector=='paid_v3_trouble_sequential':return 3*(timeout+1200)
+    if selector in ('paid_v3_trouble_sequential', neutral_paid.SEQUENTIAL):return 3*(timeout+1200)
     if selector=='paid_generation_change_mind':return 2*(timeout+1200)
-    if selector in {'paid_v3_trouble_batch','paid_restart_after_acceptance','paid_edit_restart_mid_execution'}:
+    if selector in {neutral_paid.BATCH,'paid_v3_trouble_batch','paid_restart_after_acceptance','paid_edit_restart_mid_execution'}:
         return timeout+2400
     return timeout+1800
 
@@ -317,6 +341,9 @@ def main():
         ('paid_edit_restart_mid_execution',lambda:sandbox_case('paid_edit_restart_mid_execution',restart=True,budget=budget)),
         ('paid_edit_change_mind',lambda:sandbox_case('paid_edit_change_mind',update=True,budget=budget)),
     )
+    if any(selector in neutral_paid.SCOPES for selector in args.case):
+        neutral_paid.require_selection(args.case, args.max_credits, args.process_log)
+        cases = ((args.case[0], lambda:neutral_control(args.case[0], budget)),)
     if args.case:
         unknown=set(args.case)-{selector for selector,_ in cases}
         if unknown:raise ValueError('Unknown paid case selector: '+repr(sorted(unknown)))

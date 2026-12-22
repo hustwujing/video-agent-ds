@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1709,
-  "total_cases": 1770,
+  "new_cases": 1711,
+  "total_cases": 1772,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -86777,6 +86777,132 @@
             }
           }
         ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-PAID-CONTROL-BATCH-001",
+      "title": "中性风景与静物三镜同批审批，逐镜交付并核销",
+      "origin": "new",
+      "source": "Owned text-only sed2 control orders",
+      "selector": "paid_control_batch",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_paid_matrix.py",
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT": "1"
+      },
+      "suite_args": [
+        "--case",
+        "paid_control_batch",
+        "--output",
+        ".data/real-machine-results/paid_control_batch.json"
+      ],
+      "impacts": [
+        "provider",
+        "mysql",
+        "storage",
+        "credit_ledger",
+        "generation",
+        "idempotency",
+        "media_preview",
+        "user_visible"
+      ],
+      "asserts": [
+        "original_approvals",
+        "unique_provider_tasks",
+        "frozen_and_settled",
+        "three_original_videos",
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "One approved group or three serial owned orders. Require service logs and explicit 600..1000 credit ceiling.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "submission",
+          "execution",
+          "delivery",
+          "cleanup"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-PAID-CONTROL-SEQUENTIAL-001",
+      "title": "中性风景与静物三镜逐次审批，前单结清后再投下一镜",
+      "origin": "new",
+      "source": "Owned text-only sed2 control orders",
+      "selector": "paid_control_sequential",
+      "fidelity": "end_to_end_no_mock",
+      "suite_command": "tests/run_real_paid_matrix.py",
+      "execution_class": "exclusive",
+      "requires_env": [
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_PAID_MATERIAL_SHOOT": "1"
+      },
+      "suite_args": [
+        "--case",
+        "paid_control_sequential",
+        "--output",
+        ".data/real-machine-results/paid_control_sequential.json"
+      ],
+      "impacts": [
+        "provider",
+        "mysql",
+        "storage",
+        "credit_ledger",
+        "generation",
+        "idempotency",
+        "media_preview",
+        "user_visible"
+      ],
+      "asserts": [
+        "original_approvals",
+        "unique_provider_tasks",
+        "frozen_and_settled",
+        "three_original_videos",
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "One approved group or three serial owned orders. Require service logs and explicit 600..1000 credit ceiling.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "submission",
+          "execution",
+          "delivery",
+          "cleanup"
+        ],
+        "expected_errors": [],
         "agent_required": false,
         "required_reviews": [
           "process_logs",

@@ -1,11 +1,18 @@
 // Real FastAPI handlers and direct adapters, isolated SQL and HTTP transports.
 const assert=require('node:assert/strict');
-const {execFileSync}=require('node:child_process');
+const {spawnSync}=require('node:child_process');
 const {chromium}=require('playwright');
+const {failed}=require('./browser_fixture_checks.cjs');
+const contract=require('./browser_contract_trace.cjs').frontend(__filename,['history','items','uploads'],['POST uploads']);
 (async()=>{
  const base=new URL(process.env.TEST_BASE);
  assert.equal(base.hostname,'127.0.0.1');
- const fixtures=JSON.parse(execFileSync('python',[__dirname+'/browser_failure_fixtures.py'],{timeout:15000}));
+ const child=spawnSync('python',[__dirname+'/browser_failure_fixtures.py'],
+  {timeout:15000,maxBuffer:262144,stdio:['ignore','pipe','pipe']});
+ if(child.error)throw child.error;
+ assert.equal(child.status,0);
+ assert.equal(child.stderr.length,0,'unexpected fixture diagnostics');
+ const fixtures=JSON.parse(child.stdout);
  assert.deepEqual(fixtures.events.map(({payload:{result:{phase,error}}})=>[phase,error.code,error.side_effect_state]),[
   ['image','provider_rate_limited','none'],
   ['video','provider_submission_unknown','unknown'],
@@ -14,13 +21,15 @@ const {chromium}=require('playwright');
   ['music','provider_task_content_rejected','accepted'],
  ]);
  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox']});
+ const errors=[];
  try {
-  const page=await browser.newPage({serviceWorkers:'block'});
+  const page=contract.page(await browser.newPage({serviceWorkers:'block'}));
   page.setDefaultTimeout(6000);
-  const errors=[],writes=[],events=fixtures.events.map((row,i)=>({...row,seq:i+1}));
-  page.on('pageerror',e=>errors.push(e.message));
+  const writes=[],events=fixtures.events.map((row,i)=>({...row,seq:i+1}));
+  page.on('pageerror',()=>{if(errors.length<32)errors.push('page error');});
   await page.route('**/*',route=>{
    const req=route.request(),url=new URL(req.url()),path=url.pathname;
+   if(errors.length>=32 || writes.length>=32)return route.abort();
    if(url.origin!==base.origin){errors.push('external');return route.abort();}
    if(!path.includes('/api/'))return route.continue();
    if(req.method()!=='GET'){
@@ -168,6 +177,8 @@ const {chromium}=require('playwright');
   assert.deepEqual({late:race.late,invalid:race.invalid.includes('missing-counts'),record:text.includes('a'.repeat(32)),
    trace:text.includes('b'.repeat(32)),safe:!text.includes('PRIVATE')},
    {late:'',invalid:true,record:true,trace:true,safe:true});
-  console.log('PASS: dual errors, cancellation, approval failure, three direct image/video adapter errors and two UI-only audio/music events across reload, search failure, stale response, invalid page, one upload, no replay');
  } finally {await browser.close();}
-})().catch(e=>{console.error(e);process.exitCode=1});
+ assert.deepEqual(errors,[]);
+ contract.verify();
+ console.log('PASS: dual errors, cancellation, approval failure, three direct image/video adapter errors and two UI-only audio/music events across reload, search failure, stale response, invalid page, one upload, no replay');
+})().catch(error=>failed(__filename,error));

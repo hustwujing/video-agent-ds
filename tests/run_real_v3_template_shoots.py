@@ -45,10 +45,14 @@ def compile_plan(case,scenario, *, consent_original_audio=False):
         workspace=Path(folder)/case['cid'];workspace.mkdir()
         command = ['plan-init','--blueprint',scenario['blueprint'],'--generation-settings-json',db.encode(frozen)]
         if scenario['blueprint']=='free_create':
-            shot = dict(duration_sec=CONTROL['duration_sec'], prompt=scenario['topic'], enable_audio=False,
-                        dialogue='', dialogue_mode='none')
-            command += ['--max-shots','1','--aspect-ratio',CONTROL['aspect_ratio'],'--resolution',CONTROL['resolution'],
-                        '--script-shots-json',db.encode([shot]),'--enable-audio','false']
+            if 'neutral_targets' in scenario:
+                from neutral_paid import script
+                shots = script(scenario['neutral_targets'])
+            else:
+                shots = [dict(duration_sec=CONTROL['duration_sec'], prompt=scenario['topic'], enable_audio=False,
+                              dialogue='', dialogue_mode='none')]
+            command += ['--max-shots',str(len(shots)),'--aspect-ratio',CONTROL['aspect_ratio'],'--resolution',CONTROL['resolution'],
+                        '--script-shots-json',db.encode(shots),'--enable-audio','false']
         else:
             command += ['--variant',scenario['variant'],'--slots-json',db.encode(scenario['slots']),
                         '--topic',scenario['topic'],'--enable-audio','true' if scenario['enable_audio'] else 'false',
@@ -76,7 +80,7 @@ def compile_plan(case,scenario, *, consent_original_audio=False):
             if plan.get('cast_mode')!=scenario.get('expected_cast','multi') or not any(ref.get('asset_code')=='PR_FILTER_BLUE_CLEAN_DESIGN' for ref in shot.get('ref_images',[])):
                 raise RuntimeError('Seawater V3 multi-cast/prop rewrite was not compiled')
         plan=read_state(workspace,plan['run_id'])
-        if scenario['blueprint']=='free_create':
+        if scenario['blueprint']=='free_create' and 'neutral_targets' not in scenario:
             from generation_domain_direct import preflight
             preflight('video', plan, {}, workspace, case)
         manifest=store.snapshot(workspace,portable=True)
