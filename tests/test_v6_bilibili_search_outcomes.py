@@ -213,9 +213,10 @@ telemetry.event('reference.search_outcome',stage='PRIVATE',reason='http_non200',
 
     def test_director_contract_requires_notice_and_no_automatic_repeat(self):
         prompt = (ROOT / 'dsh-worker/director.md').read_text()
-        self.assertIn('先用 `user_message` 向用户说明', prompt)
-        self.assertIn('不能自动重复搜索', prompt)
-        self.assertIn('只有无来源错误的真正空结果', prompt)
+        rule, = (line for line in prompt.splitlines() if 'partial_result=true' in line)
+        self.assertIn('或 search_incomplete 时，先用 `user_message` 说明受影响来源，再展示可用候选', rule)
+        self.assertIn('无候选可澄清、换源或上传，禁自动重搜', rule)
+        self.assertIn('仅无来源错误且为空才说未找到', rule)
 
     def test_local_preview_failure_does_not_claim_remote_refusal(self):
         @diagnostics.observe
