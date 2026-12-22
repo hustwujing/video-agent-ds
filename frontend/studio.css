@@ -5661,3 +5661,23 @@ body {background: #171717}
 .upload-item [role=alert] {flex-basis:100%;color:#ffbaac;overflow-wrap:anywhere;}
 .upload-ready {font-size:12px;color:#9ee4c4;padding:2px 6px 6px;}
 #message .send:disabled {opacity:.45;cursor:not-allowed;}
+
+#studio .interaction-strip {
+  display: flex;
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  gap: 12px;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+}
+#studio .interaction-strip > .entry {
+  min-width: 0;
+  flex: 0 0 96%;
+  scroll-snap-align: start;
+}
+.interaction-strip:focus-visible,.ref-action:focus-visible {outline: 2px solid currentColor;outline-offset:-2px}
+.ref-action {display:inline-flex;align-items:center;gap:4px;color:inherit;background:none;border:0;cursor:pointer;min-height:28px}
+.interaction-script {max-height: 52dvh;overflow:auto}
+.fullpreview .preview-media {min-height:0;overflow:auto}
+.fullpreview .preview-media :is(img,video) {max-height: 62dvh;object-fit:contain}

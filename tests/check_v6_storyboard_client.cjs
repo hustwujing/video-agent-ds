@@ -43,7 +43,7 @@ const checkpoint=(operation,data)=>console.log(JSON.stringify({event:'browser.co
       } else if(path.endsWith('/activity'))json={running:[...statuses.values()].includes('running'),queued:[...statuses.values()].includes('queued'),cursor:events.length};
       else if(path.endsWith('/events')){
         streams++;
-        return route.fulfill({contentType:'text/event-stream',body:'event: reconnect\ndata: {"retry_after_ms":60000}\n\n'});
+        return route.fulfill({contentType:'text/event-stream',body:'event: reconnect\ndata: {"retry_after_ms":10000}\n\n'});
       } else if(path.endsWith('/responses')){
         assert.equal(path,new URL(base).pathname+'api/conversations/'+cid+'/interactions/'+gate+'/responses');
         const body=request.postDataJSON();assert.equal(body.revision,1);assert.equal(body.action,'select');

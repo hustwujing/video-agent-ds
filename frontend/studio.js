@@ -1829,6 +1829,8 @@ function renderChatStream(preserveScroll = false) {
     ${tab.historyView ? B("historyNewer","稍后消息","chip")+B("historyLatest","回到最新消息","chip") : ""}</div>` : ""];
   const liveStatuses = historyStatus ? [historyStatus] : [];
   let hasRunningMessage = false;
+  const pageCards = new Set(visibleHistory.filter(it => it.kind === 'interaction').map(it => it.gateId));
+  const renderedCards = new Set();
   const displayedGates = new Set();
   const renderGate = (req) => {
     displayedGates.add(req.id);
@@ -1846,8 +1848,22 @@ function renderChatStream(preserveScroll = false) {
       const req = tab.pendingGates.find((gate) => gate.id === it.approvalId);
       if (req) renderGate(req);
     } else if (it.kind === 'interaction') {
-      const card = (tab.historyView?.interactions || tab.interactions).get(it.gateId);
-      if (card) parts.push(`<div class="entry" id="entry-interaction-${esc(card.id)}">${renderInteractionCard(tab, card, !!tab.historyView)}</div>`);
+      const cards = tab.historyView?.interactions || tab.interactions;
+      const card = cards.get(it.gateId);
+      if (!card || renderedCards.has(card.id)) return;
+      const ids = card.member_ids;
+      const members = card.question_group && Array.isArray(ids) && ids.length <= 4 && ids.includes(card.id)
+        ? [...new Set(ids)].filter(id => pageCards.has(id) && !renderedCards.has(id))
+          .map(id => cards.get(id)).filter(c => c?.question_group === card.question_group &&
+            JSON.stringify(c.member_ids) === JSON.stringify(ids))
+        : [card];
+      const html = members.map(c => {
+        renderedCards.add(c.id);
+        return `<div class="entry" id="entry-interaction-${esc(c.id)}">${renderInteractionCard(tab,c,!!tab.historyView)}</div>`;
+      }).join("");
+      parts.push(members.length > 1
+        ? `<div class="entry interaction-strip" id="questions-${esc(card.question_group)}" tabindex="0" role="group" aria-label="同组问题，左右方向键切换">${html}</div>`
+        : html);
     } else if (it.kind === "assistant") {
       const continued = visibleHistory[idx - 1]?.kind === "assistant";
       const thinkHtml = it.thinking
@@ -1943,6 +1959,16 @@ function patchMarkup(host, markup) {
   patchRenderChildren(host,desired.content);
 }
 
+function releasePlayback(node) {
+  const players = node.matches?.("audio,video") ? [node] : node.querySelectorAll?.("audio,video") || [];
+  for (const player of players) {
+    player.pause();
+    player.removeAttribute("src");
+    player.querySelectorAll("source").forEach(source => source.remove());
+    player.load();
+  }
+}
+
 function patchRenderChildren(host, desired) {
   const original=Array.from(host.childNodes),used=new Set();
   let cursor=host.firstChild;
@@ -1972,7 +1998,7 @@ function patchRenderChildren(host, desired) {
     }
     used.add(current);cursor=current.nextSibling;
   }
-  for (const node of original) if (!used.has(node)) node.remove();
+  for (const node of original) if (!used.has(node)) { releasePlayback(node); node.remove(); }
 }
 
 /* ─── Render: Bottom Composer (#compose) ─────────────────────────────────── */
@@ -1991,7 +2017,8 @@ function renderComposer() {
     }),
     ...S.citedRefs.map((r, idx) => {
       const src = r.thumbPath ? resolveImgSrc({ local_path: r.thumbPath }, 64) : "";
-      return B("removeCite", (src ? `<img src="${esc(src)}" alt="">` : I("link")) + `@${esc(r.label.slice(0, 16))}` + I("close"), "ref", idx);
+      const label = (src ? `<img src="${esc(src)}" alt="">` : I("link")) + `@${esc(r.label.slice(0, 16))}`;
+      return `<span class="ref">${B("previewCite",label,"ref-action",idx,"预览 "+r.label)}${B("removeCite",I("close"),"ref-action",idx,"移除 "+r.label)}</span>`;
     }),
   ].join("");
 
@@ -2109,6 +2136,7 @@ function renderLayer() {
   if(S.textPreviewAbort && S.modal?.abort!==S.textPreviewAbort){S.textPreviewAbort.abort();S.textPreviewAbort=null;}
   const host = $("#layer");
   if (!host) return;
+  if (S.modal?.type !== "preview") releasePlayback(host);
   if (!S.modal) {
     host.innerHTML = "";
     return;
@@ -2120,6 +2148,13 @@ function renderLayer() {
 
   if (m.type === 'agentSettings') {
     AgentSettingsUI.mount(host, m.cid);
+    return;
+  }
+
+  if (m.type === "diagnostics") {
+    host.innerHTML = wrapSheet("请手动复制排查信息",
+      `<textarea readonly rows="4" aria-label="排查信息">${esc(m.text)}</textarea>`);
+    host.querySelector("textarea").select();
     return;
   }
 
@@ -2249,7 +2284,7 @@ function renderLayer() {
         <p class="attachment-error" role="status" ${m.mediaError ? '' : 'hidden'}>${esc(m.mediaError || '')}</p>
         ${takesHtml}
         <div class="cast" style="margin-top:8px">
-          ${B("citeCurrentPreview", I("link") + "引用到对话", "chip")}
+          ${m.readOnly ? "" : B("citeCurrentPreview", I("link") + "引用到对话", "chip")}
           ${(isShot || isDesign) && a.target_id ? B("retakeCurrentPreview", I("redo") + (isShot ? "重拍这镜" : "重画此图"), "chip") : ""}
           ${isShot && a.target_id && src ? B("runVideoReadPreview", I("film") + "定向审片", "chip") : ""}
           ${isArchived && a.target_id != null && a.take_index != null ? B("restoreArchivedPreview", "恢复此旧版", "chip") : ""}
@@ -2292,7 +2327,7 @@ function renderLayer() {
               <b>${esc(it.title)}</b>
               <small>${esc([it.has_audio || it.has_local_audio ? "含干声" : "", it.visual_domain, it.summary].filter(Boolean).join(" · "))}</small>
             </div>
-            ${B("useCatalogItem", "+ 用到对话", "mini-pill-btn", `${it.entity_type}|${shortN}`)}
+            ${B("useCatalogItem", "+ 用到对话", "mini-pill-btn", `${it.entity_type}|${encodeURIComponent(it.id || it.entity_id || it.title)}`)}
           </div>`;
         })
         .join("");
@@ -2326,7 +2361,7 @@ function renderLayer() {
         if (deleteId === t.id) {
           return `<div class="delete-line"><span>确认清空 / 移除「${esc(t.title)}」？</span>${B("cancelDeleteTab", "取消")}${B("confirmDeleteTab", "确认", "remove-chat", t.id)}</div>`;
         }
-        return `<div class="manage-chat">${B("switchTabAndClose", `${t.id === tab?.id ? I("check") : I("film")}<span style="flex:1">${esc(t.title)}</span><small>${esc(t.phase)}</small>${I("right")}`, "listbtn", t.id)}${B("askDeleteTab", I("trash"), "icon", t.id, "删除")}</div>`;
+        return `<div class="manage-chat">${B("switchTabAndClose", `${t.id === tab?.id ? I("check") : I("film")}<span style="flex:1">${esc(t.title)}</span><small>${esc(t.phase)}</small>${I("right")}`, "listbtn", t.id)}${B("copyDiagnostics", I("link"), "icon", t.id, "复制排查信息")}${B("askDeleteTab", I("trash"), "icon", t.id, "删除")}</div>`;
       })
       .join("");
 
@@ -2375,6 +2410,7 @@ function renderLayer() {
        <div style="margin-top:12px;display:grid;gap:8px">
          ${S.mode === 'live' && tab ? B('openAgentSettings', '模型与创作偏好', 'outline wide') : ''}
          ${B("newChat", I("redo") + " 新建对话", "outline wide")}
+         ${tab ? B("copyDiagnostics", "复制排查信息", "outline wide", tab.id) : ""}
          ${tab?.runId ? B("copyChat", "复制当前方案", "outline wide") : ""}
          ${B("logout", "退出登录", "outline wide")}
        </div>`,
@@ -3009,6 +3045,11 @@ function openLiveSse() {
 
 function applyStudioEvent(tab, event, batch = null) {
   const row = event.payload;
+  const reference = row.error?.reference || row.result?.error?.reference || row.reference;
+  if (typeof reference === "string" && /^[a-f0-9]{32}$/i.test(reference) && event.seq > (tab.referenceSeq || 0)) {
+    tab.lastReference = reference;
+    tab.referenceSeq = event.seq;
+  }
   const historyLength=tab.history.length;
   tab.recentEventSeqs ||= [];
   if(event.seq>(tab.recentEventSeqs.at(-1) || 0))tab.recentEventSeqs.push(event.seq);
@@ -3782,7 +3823,7 @@ async function sendMessage(rawText, tab = activeTab()) {
   const cites = tab.citedRefs.map(ref => ref.promptText).join("；");
   const message = (cites ? "[引用素材：" + cites + "]\n" : "") +
     (text || "我附上了参考素材，请帮我设计创作方案。");
-  const attachments = [...tab.stagedUploads, ...tab.citedRefs];
+  const attachments = [...tab.stagedUploads, ...tab.citedRefs.map(({asset_id,label}) => ({asset_id,label}))];
   const uploads = [...new Set(attachments.map(asset => asset.upload_id || asset.asset_id).filter(Boolean))];
   if (uploads.length > S.maxInputFiles) {
     showToast(`每条消息最多附带 ${S.maxInputFiles} 个文件`);
@@ -4072,11 +4113,13 @@ async function openCatalogSheet() {
 
 function citeArtifact(artifact) {
   if (!artifact) return;
-  const key = artifact.id || artifact.local_path || artifact.label;
+  const key = artifact.asset_id || artifact.local_path || artifact.id || artifact.label;
+  const preview = {kind:artifact.kind || artifact.type || "image",label:artifact.label,
+    local_path:artifact.local_path,url:artifact.url,asset_id:artifact.asset_id};
   if (!S.citedRefs.some((r) => r.key === key)) {
     S.citedRefs.push({
       asset_id: artifact.asset_id,
-      key,
+      key, preview,
       label: artifact.label || "参考素材",
       thumbPath: artifact.local_path || null,
       promptText: artifact.target_id ? `${artifact.label}（${artifact.target_id}）` : artifact.label || "参考素材",
@@ -4103,6 +4146,21 @@ async function performAction(a, v = "") {
   const tab = activeTab();
   if (a.startsWith('interaction')) return interactionAction(a, v, tab);
   switch (a) {
+    case "copyDiagnostics": {
+      const target = S.tabs.find(item => item.id === v);
+      if (!target || S.mode !== "live") return;
+      const text = [["会话",target.id],["作品",target.runId],["排查编号",target.lastReference]]
+        .filter(([,id]) => typeof id === "string" && /^[A-Za-z0-9_-]{1,128}$/.test(id))
+        .map(([label,id]) => label+" "+id).join("\n");
+      const panel = S.modal;
+      try { await navigator.clipboard.writeText(text); showToast("已复制排查信息"); }
+      catch {
+        if (activeTab() === tab && S.modal === panel && S.tabs.includes(target)) {
+          S.modal = {type:"diagnostics",text}; renderLayer();
+        }
+      }
+      return;
+    }
     case 'openAgentSettings':
       if (tab && S.mode === 'live') { S.modal = {type:'agentSettings', cid:tab.id}; renderLayer(); }
       return;
@@ -4650,7 +4708,7 @@ case "newChat": {
       const [mid, idxStr] = v.split("|");
       const entry = (tab?.historyView?.history || tab?.history || []).find((x) => x.id === mid);
       const item = entry?.items?.[Number(idxStr)];
-      if (item) citeArtifact({ id: `${mid}:${idxStr}`, label: item.label, local_path: item.local_path, asset_id: item.asset_id });
+      if (item) citeArtifact({...item, id: `${mid}:${idxStr}`});
       return;
     }
 
@@ -4660,9 +4718,19 @@ case "newChat": {
       return;
     }
 
-    case "citeCurrentPreview":
-      citeArtifact(S.modal?.artifact);
+    case "previewCite": {
+      const artifact = S.citedRefs[Number(v)]?.preview;
+      if (artifact) { S.modal = {type:"preview", artifact, readOnly:true}; renderLayer(); }
       return;
+    }
+    case "citeCurrentPreview": {
+      const art = S.modal?.artifact;
+      const index = S.modal?.takeIdx ?? art?.active_take_index ?? (art?.takes?.length || 0)-1;
+      const take = art?.takes?.[index];
+      citeArtifact(take ? {...art, id:art.id+"@"+index, asset_id:take.asset_id,
+        label:art.label+" v"+(take.version || index+1), local_path:take.local_path, url:take.result_url} : art);
+      return;
+    }
 
     case "retakeCurrentPreview": {
       const a = S.modal?.artifact;
@@ -4791,19 +4859,12 @@ case "newChat": {
       return;
 
     case "useCatalogItem": {
-      const [etype, name] = v.split("|");
-      const cur = S.inputText.trim();
-      S.inputText =
-        etype === "character"
-          ? cur
-            ? `${cur}，加入角色「${name}」`
-            : `用「${name}」当主角，`
-          : cur
-            ? `${cur}，参考「${name}」`
-            : `按「${name}」拍一条视频：`;
-      S.modal = null;
-      renderStudio();
-      $("#text")?.focus();
+      const [etype, encoded] = v.split("|");
+      const item = (etype === "character" ? S.catalogCharacters : S.catalogBlueprints)
+        .find(it => it.entity_type === etype && String(it.id || it.entity_id || it.title) === decodeURIComponent(encoded));
+      if (!item) { showToast("素材列表已更新，请重新选择"); return; }
+      citeArtifact({id:etype+"|"+encoded, kind:"image",label:item.title,
+        target_id:(etype === "character" ? "角色 " : "模板 ")+decodeURIComponent(encoded), local_path:item.preview_local, url:item.preview_url});
       return;
     }
 
@@ -5115,6 +5176,15 @@ function bindEvents() {
   });
 
   studioDialog?.addEventListener("keydown", (e) => {
+    if (e.target.matches(".interaction-strip") && ["Home","End","ArrowLeft","ArrowRight"].includes(e.key)) {
+      e.preventDefault();
+      const strip = e.target, entries = [...strip.children];
+      const nearest = entries.reduce((a,b) => Math.abs(a.offsetLeft-strip.scrollLeft) <= Math.abs(b.offsetLeft-strip.scrollLeft) ? a : b);
+      const index = e.key === "Home" ? 0 : e.key === "End" ? entries.length-1 :
+        entries.indexOf(nearest) + (e.key === "ArrowRight" ? 1 : -1);
+      if (entries[index]) strip.scrollLeft = entries[index].offsetLeft;
+      return;
+    }
     if (e.target.id === "text" && e.key === "Enter" && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
       e.preventDefault();
       $("#message")?.requestSubmit();
@@ -5260,9 +5330,11 @@ async function init() {
     if(limits.director_model){S.currentModel=limits.director_model;S.availableModels=[{id:limits.director_model,label:limits.director_model,group:'小白导演'}];}
     S.sandboxHarness = S.sandboxHarnesses[0]?.id || null;
     S.directUpload = limits.direct_upload === true;
-    const requested = new URLSearchParams(location.search).get("conversation");
+    const ids = [...new Set(new URLSearchParams(location.search).getAll("conversation"))];
+    const requested = ids.length === 1 && /^[A-Za-z0-9_-]{1,128}$/.test(ids[0]) ? ids[0] : null;
+    if (ids.length && !requested) showToast("会话链接冲突或无效，已忽略指定会话");
     if (requested && !rows.some(row=>row.id===requested)) {
-      try {const row=await BackendAdapter.json('conversations/'+encodeURIComponent(requested));if(row?.id)rows.push(row);}
+      try {const row=await BackendAdapter.json('conversations/'+encodeURIComponent(requested));if(row?.id===requested)rows.push(row);}
       catch(error){showToast(error.message);}
     }
     S.tabs = rows.map(conversationTab);

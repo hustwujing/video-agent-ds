@@ -4,10 +4,10 @@ const assert=require('node:assert/strict');
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox']});
  try{
-  const page=contract.page(await browser.newPage());const calls=[];
+  const page=contract.page(await (await browser.newContext()).newPage());const calls=[];
   const result=(items,p=1,more=true)=>({items,page_size:1,has_more:more,next_cursor:more?'page-2':null});
   const event=(seq,kind,turn,text)=>({seq,kind,turn_id:turn,payload:kind==='turn.queued'?{source:'user',text,_turn_status:'completed'}:{text,_turn_status:'completed'}});
-  await page.route('**/api/**',route=>{
+  const serve = route=>{
    const url=new URL(route.request().url()),path=url.pathname,p=url.searchParams.get('cursor')||url.searchParams.get('asset_cursor')?2:1;calls.push(path+url.search);
    let json=[];
    if(path.endsWith('/limits'))json={browser:{history_max_items:50,history_catchup_pages:3,idle_poll_ms:60000},sandbox_harnesses:[]};
@@ -27,7 +27,8 @@ const assert=require('node:assert/strict');
    else if(path.endsWith('/studio/catalog'))json={...result([],p,p<2),results:[{entity_type:'character',title:'角色'+p,entity_id:'char'+p,has_audio:true}]};
    else if(path.endsWith('/studio/presets'))json=result([{preset_id:'preset'+p,name:'预设'+p}],p,p<2);
    return route.fulfill({json});
-  });
+  };
+  await page.route("**/api/**",serve);
   await page.goto((process.env.TEST_BASE||'http://127.0.0.1:3460/')+'?conversation=old-link');
   await page.waitForFunction(()=>activeTab()?.lastSyncedAt);
   assert.equal(await page.evaluate(()=>activeTab().id),'old-link');
@@ -73,6 +74,23 @@ const assert=require('node:assert/strict');
   assert.deepEqual(await page.evaluate(()=>S.catalogCharacters.map(item=>item.title)),['角色2']);
   await page.evaluate(async()=>{S.catalogQuery='全库关键词';await performAction('setCatFilter','character')});
   assert(calls.some(url=>url.includes('kind=character')&&!url.includes('cursor=')&&url.includes('q=')));
+  await page.locator('[data-a="useCatalogItem"]').first().click();
+  await page.locator('[data-a="previewCite"]').click();
+  assert.equal(await page.evaluate(()=>S.modal.artifact.label),'角色1');
+  await page.evaluate(()=>performAction('closeLayer'));
+  await page.locator('[data-a="removeCite"]').click();
+  assert.deepEqual(await page.evaluate(()=>[S.modal,S.citedRefs.length]),[null,0]);
+  const snapshot=await page.evaluate(async()=>{
+    const versions=[{local_path:'workspace:old.mp4',asset_id:'old'},{local_path:'workspace:new.mp4',asset_id:'new'}];
+    S.modal={type:'preview',takeIdx:0,artifact:{id:'shot:t',label:'片段',kind:'video',takes:versions}};
+    await performAction('citeCurrentPreview');
+    versions[0].local_path='workspace:changed.mp4';
+    const result=S.citedRefs[0].preview;
+    await performAction('removeCite','0');
+    return result;
+  });
+  assert.equal(snapshot.asset_id,'old');
+  assert.equal(snapshot.local_path,'workspace:old.mp4');
   await page.evaluate(()=>loadPresetPage(2));
   assert.deepEqual(await page.evaluate(()=>S.presets.map(item=>item.preset_id)),['preset2']);
   const size=await page.evaluate(()=>{
@@ -80,6 +98,26 @@ const assert=require('node:assert/strict');
    pruneConversationMemory(tab);return tab.history.length;
   });
   assert(size<=50,'event stream retained unlimited history');
+  const copied = await page.evaluate(async()=>{
+    Object.defineProperty(navigator,'clipboard',{value:null,configurable:true});
+    const tab=activeTab();
+    tab.runId='run-test';
+    tab.lastReference='a'.repeat(32);
+    await performAction('copyDiagnostics',tab.id);
+    return document.querySelector('#layer textarea').value;
+  });
+  assert.equal(copied,'会话 old-link\n作品 run-test\n排查编号 '+'a'.repeat(32));
+  const other=contract.page(await page.context().newPage());
+  await other.route('**/api/**',serve);
+  await other.goto((process.env.TEST_BASE||'http://127.0.0.1:3460/')+'?conversation=wrong&conversation=old-link');
+  await other.waitForFunction(()=>activeTab()?.lastSyncedAt);
+  assert.equal(await other.evaluate(()=>activeTab().id),'page-1');
+  assert(!calls.some(url=>url.includes('/conversations/wrong')));
+  await other.reload();
+  await other.waitForFunction(()=>activeTab()?.lastSyncedAt);
+  assert.equal(await other.evaluate(()=>activeTab().id),'page-1');
+  assert.equal(await page.evaluate(()=>activeTab().id),'old-link');
+  await other.close();
   console.log('PASS: direct old conversation, one initial page, history windows preserve live cursor, conversation/run/file/catalog/preset pages replace prior rows, search resets page, bounded history cache');
 
   const library=contract.page(await browser.newPage());

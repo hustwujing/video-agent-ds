@@ -154,7 +154,7 @@ const BackendAdapter = {
       // activeTab() falls back to another tab after a deletion.
       const previous = S.tabs.find(item => item.id === S.activeTabId);
       if (previous && previous !== tab) previous.inputText = S.inputText;
-      if (S.activeTabId !== id) this.resetRunList();
+      if (S.activeTabId !== id) { S.modal = null; this.resetRunList(); }
       S.stagedUploads = tab.stagedUploads;
       S.citedRefs = tab.citedRefs;
       S.inputText = tab.inputText;

@@ -267,6 +267,11 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
     const showQuestions = cards => cards.forEach((item,i) =>
       applyStudioEvent(activeTab(),{seq:3000+i,kind:'interaction.required',payload:item}));
     await page.evaluate(showQuestions,questions);
+    const strip = page.locator(".interaction-strip");
+    await strip.press("ArrowRight");
+    assert(await strip.evaluate(node => node.scrollLeft > 0));
+    await strip.press("Home");
+    assert.equal(await strip.evaluate(node => node.scrollLeft),0);
     for (const [i,item] of questions.entries()) {
       await page.locator('[data-interaction-text="'+item.id+'"]').fill('草稿'+i);
     }
