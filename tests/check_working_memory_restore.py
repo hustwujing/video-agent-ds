@@ -342,7 +342,7 @@ class WorkingMemoryRestore(lab.RealMySQL):
         plans = []
         expected = [('uk_director_context_conversation',1),('uk_scriptwriter_task',1),
                     ('idx_video_analysis_conversation',65),('ix_media_conversation_active',3),
-                    ('uk_media_id',64),('idx_research_group_pending',129),('idx_interaction_active',2),
+                    ('idx_research_group_pending',129),('uk_media_id',70),('idx_interaction_active',2),
                     ('ix_approval_run_status',12),('idx_design_review_pending',3),('idx_catalog_selection_pending',3)]
         with db.connect() as connection, connection.cursor() as cur:
             for (sql,args),(index,bound) in zip(queries,expected):

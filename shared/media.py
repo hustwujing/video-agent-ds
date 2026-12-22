@@ -212,7 +212,7 @@ def submit(cid, lease, turn, kind, selected, args, *, analysis_operation=None):
                     raise ValueError('只有用户消息或参考选择卡片可以授权分析上传的视频')
             else:
                 cur.execute('SELECT pk_id,ctime,state,direct_confirmed,discovery_turn_id,discovery_job_id FROM reference_candidates WHERE conversation_id=%s AND ref_id=%s AND is_deleted=0 FOR UPDATE',(cid,ref_id));candidate=cur.fetchone()
-                if not candidate:raise ValueError('当前对话没有这个参考候选，请先重新查找')
+                if not candidate:raise ValueError('当前对话没有可分析的参考候选，探测结果须先通过原组卡片确认')
                 later_user=bool(source_turn and source_turn['source']=='user' and source_turn['created_at']>candidate['ctime'])
                 direct_followup=bool(source_turn and source_turn['source']=='media' and candidate['direct_confirmed'] and source_turn['origin_turn_id']==candidate['discovery_turn_id'])
                 from .reference_dispatch import allows
@@ -288,7 +288,8 @@ def submit(cid, lease, turn, kind, selected, args, *, analysis_operation=None):
         if candidate:
             from .research_selection import authorize_video_analysis
             from .reference_dispatch import accepted
-            authorize_video_analysis(cur,cid,ref_id,candidate['discovery_job_id'])
+            if not persistent_selection:
+                authorize_video_analysis(cur,cid,ref_id,candidate['discovery_job_id'])
             cur.execute("UPDATE reference_candidates SET state='analyzing',analysis_job_id=%s,mtime=NOW(6) WHERE pk_id=%s",(jid,candidate['pk_id']))
             accepted(cur,cid,ref_id,jid)
         if kind == "agent_edit":
@@ -594,7 +595,7 @@ def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False,
         if parent_exists and current['kind'] in {'image_search','reference_discover'} and outcome=='completed':
             from .research_selection import record_completion
             result=record_completion(cur,current,result)
-        if parent_exists and current['kind']=='reference_discover' and outcome=='completed':
+        if parent_exists and current['kind']=='reference_discover' and outcome=='completed' and not result.get('probe'):
             candidates=list(result.get('video_candidates') or [])[:5]
             if result.get('ref_id'):candidates.append({'ref_id':result['ref_id']})
             candidate_rows = []
@@ -605,11 +606,11 @@ def finish(job, *, result, manifest=None, outputs=(), failed=False, clean=False,
                     candidate_rows.append((cid,ref_id,jid,current['turn_id'],direct))
             if candidate_rows:
                 cur.executemany("INSERT INTO reference_candidates(conversation_id,ref_id,discovery_job_id,discovery_turn_id,direct_confirmed,state) VALUES(%s,%s,%s,%s,%s,'available') "
-                                "ON DUPLICATE KEY UPDATE discovery_job_id=IF(state='analyzing',discovery_job_id,VALUES(discovery_job_id)),"
-                                "discovery_turn_id=IF(state='analyzing',discovery_turn_id,VALUES(discovery_turn_id)),"
-                                "direct_confirmed=IF(state='analyzing',direct_confirmed,VALUES(direct_confirmed)),"
-                                "analysis_job_id=IF(state='analyzing',analysis_job_id,NULL),"
-                                "state=IF(state='analyzing',state,'available'),is_deleted=0,mtime=NOW(6)",
+                                "ON DUPLICATE KEY UPDATE discovery_job_id=IF(state IN ('analyzing','analyzed') OR direct_confirmed=1,discovery_job_id,VALUES(discovery_job_id)),"
+                                "discovery_turn_id=IF(state IN ('analyzing','analyzed') OR direct_confirmed=1,discovery_turn_id,VALUES(discovery_turn_id)),"
+                                "direct_confirmed=IF(state IN ('analyzing','analyzed') OR direct_confirmed=1,direct_confirmed,VALUES(direct_confirmed)),"
+                                "analysis_job_id=IF(state IN ('analyzing','analyzed') OR direct_confirmed=1,analysis_job_id,NULL),"
+                                "state=IF(state IN ('analyzing','analyzed') OR direct_confirmed=1,state,'available'),is_deleted=0,mtime=NOW(6)",
                                 candidate_rows)
         if current['kind']=='reference_analyze':
             if parent_exists and analysis_result is not None:

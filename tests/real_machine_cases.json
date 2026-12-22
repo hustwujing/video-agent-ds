@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1382,
-  "total_cases": 1443,
+  "new_cases": 1384,
+  "total_cases": 1445,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -70500,6 +70500,105 @@
         "-v"
       ],
       "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-RESEARCH-SELECTION-016",
+      "title": "probe excludes implicit use and adopts only clicked video",
+      "origin": "new",
+      "source": "owned SQL and Redis exact reference selection, cancellation, rollback and indexed history",
+      "selector": "test_probe_excludes_implicit_use_and_adopts_only_clicked_video",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_research_selection.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned SQL and Redis exact reference selection, cancellation, rollback and indexed history; no cloud availability claim",
+      "suite_args": [
+        "ResearchSelection"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "invalid_input",
+            "phase": "input_validation",
+            "injection_point": "test_probe_excludes_implicit_use_and_adopts_only_clicked_video",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V6-RESEARCH-SELECTION-017",
+      "title": "subject research preserves qualified roles and empty receipt",
+      "origin": "new",
+      "source": "owned SQL and Redis exact reference selection, cancellation, rollback and indexed history",
+      "selector": "test_subject_research_preserves_qualified_roles_and_empty_receipt",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v6_research_selection.py",
+      "impacts": [
+        "v6",
+        "storyboard",
+        "continuation",
+        "observability",
+        "tool_routing",
+        "distributed_contract"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned SQL and Redis exact reference selection, cancellation, rollback and indexed history; no cloud availability claim",
+      "suite_args": [
+        "ResearchSelection"
+      ],
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [

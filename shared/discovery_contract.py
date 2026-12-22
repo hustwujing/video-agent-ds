@@ -45,6 +45,13 @@ def validate_options(args: dict, *, images: bool) -> dict:
     if not isinstance(args, dict):
         raise ValueError('检索参数必须是对象')
     result = dict(args)
+    if 'subject' in args:
+        result['subject'] = text(args['subject'], 'subject', 80, required=True)
+    if 'probe' in args:
+        if images or type(args['probe']) is not bool:
+            raise ValueError('probe 只支持参考检索的布尔值')
+        if args['probe'] and args.get('direct_analyze'):
+            raise ValueError('probe 查证不能同时要求 direct_analyze 自动分析')
     result['query'] = text(args.get('query', ''), 'query', 1000, required=images)
     result['page'] = integer(args.get('page', 1), 'page', 1, MAX_PAGE)
     task = args.get('task_type', 'character_art' if images else '')

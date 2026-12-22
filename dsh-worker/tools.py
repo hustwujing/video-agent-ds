@@ -29,6 +29,7 @@ BOOLEAN = {"type": "boolean"}
 OBJECT = {"type": "object"}
 IDS = {"type": "array", "items": STRING}
 SEARCH_FIELDS = {
+    "subject": {"type":"string","maxLength":80,"description":"重查沿用，保留作品限定。"},
     "query": {"type": "string", "maxLength": 1000},
     "preferred_sites": {"type": "array", "maxItems": MAX_SITES,
                         "items": {"type": "string", "minLength": 1, "maxLength": 256},
@@ -132,12 +133,12 @@ SCHEMAS = [
                                "items": {"type": "string", "pattern": "^(?:research_img:[0-9a-f]{12}|[0-9a-f]{40})$"}},
             "limit": {"type": "integer", "minimum": 1, "maximum": MAX_RESULTS, "default": 4},
             "enable_site_guided": BOOLEAN, "enable_vlm_filter": BOOLEAN}, ["query"]),
-    schema("reference_discover", "原片和角色分别查库，缺项或用户指定来源时联网。热梗找原片用 bilibili，跨站资料用 web，陌生角色先用 character 确认设定与视觉锚点。query 和 url 至少提供一个；max_candidates 为 1～5，省略默认 3。返回后台任务号；视频候选必须展示给用户确认后才能分析。",
+    schema("reference_discover", "原片、角色分查，缺项或指定时联网。热梗找原片用 bilibili，跨站资料用 web，陌生角色先用 character 确认设定与视觉锚点。query 和 url 至少提供一个；max_candidates 为 1～5，省略默认 3。返回后台任务号；视频候选必须展示给用户确认后才能分析。",
            {**SEARCH_FIELDS, "url": {"type": "string", "maxLength": 2048},
             "scope": {"enum": ["auto", "bilibili", "moegirl", "character", "web"]},
             "context_hint": {"type": "string", "maxLength": 1000},
             "max_candidates": {"type": "integer", "minimum": 1, "maximum": MAX_REFERENCE_RESULTS, "default": 3},
-            "direct_analyze": BOOLEAN, "task_type": {"enum": ["", *TASK_TYPES]}}),
+            "probe": {"type":"boolean","description":"仅查证，不阻塞立项。采用须按组展示并确认。"}, "direct_analyze": BOOLEAN, "task_type": {"enum": ["", *TASK_TYPES]}}),
     schema("reference_analyze", "分析用户已经明确确认的参考候选并生成结构化分镜。必须来自后续用户消息或视频参考选择卡片的实际选项；user_confirmed 本身不构成授权。",
            {"ref_id":STRING,"asset_id":STRING,"user_confirmed":BOOLEAN,"creative_goal":STRING,"max_shots":INTEGER,"start_sec":NUMBER,"end_sec":NUMBER},["user_confirmed"]),
     schema('video_analysis_a2a', '持久视频解析子 Agent，在媒体 Worker 执行。create 分析已确认的参考候选或附件；get 读取当前或指定 revision 原结果；query 只基于已归档事实回答 question，不重新观看视频；refine 仅在用户要求精查后按原视频秒数分析指定窗口，focus 是关注点。query/refine/cancel 必须给准确 task_id 与 expected_revision。精查建议不等于授权，未知原请求不能重建或重发。',

@@ -101,19 +101,27 @@ def _tasks(cur, cid, result, check):
         (cid,), 2)
     result['active_jobs'] = active
     jobs = {item['id']:item for item in active}
-    missing = sorted({item['current_job_id'] for item in result['analyses'] if item['current_job_id']} - jobs.keys())
-    if missing:
-        # One bounded unique-key batch, not an extra query per child task.
+    result['groups'] = rows('SELECT group_id,modality,purpose,discovery_job_id FROM research_selection_groups '
+        "WHERE conversation_id=%s AND state='pending' AND is_deleted=0 ORDER BY id", (cid,), MAX_GROUPS)
+    subjects = {group['discovery_job_id'] for group in result['groups'][:6]}
+    missing = {item['current_job_id'] for item in result['analyses'] if item['current_job_id']} - jobs.keys()
+    requested = tuple(sorted(missing | subjects))
+    labels = {}
+    if requested:
         check()
         cur.execute('SELECT id,kind,status,phase,cancel_requested IS NOT NULL AS cancelling,'
+            "LEFT(JSON_UNQUOTE(JSON_EXTRACT(payload,'$.subject')),80) AS subject,"
             "LEFT(JSON_UNQUOTE(JSON_EXTRACT(result,'$.a2a_state')),20) AS a2a_state,"
             "LEFT(JSON_UNQUOTE(JSON_EXTRACT(result,'$.error.side_effect_state')),16) AS side_effect_state "
             'FROM media_jobs FORCE INDEX(uk_media_id) WHERE conversation_id=%s AND id IN %s AND is_deleted=0 LIMIT %s',
-            (cid,tuple(missing),len(missing)))
-        jobs.update((item['id'],item) for item in cur.fetchall())
+            (cid,requested,len(requested)))
+        for item in cur.fetchall():
+            labels[item['id']] = item.pop('subject')
+            if item['id'] in missing:
+                jobs[item['id']] = item
+    for group in result['groups']:
+        group['subject'] = labels.get(group.pop('discovery_job_id')) or ''
     result['jobs'] = jobs
-    result['groups'] = rows('SELECT group_id,modality,purpose FROM research_selection_groups '
-        "WHERE conversation_id=%s AND state='pending' AND is_deleted=0 ORDER BY id", (cid,), MAX_GROUPS)
     result['gates'] = rows('SELECT gate_id,revision,state,expires_at<=NOW(6) AS expired,'
         "LEFT(JSON_UNQUOTE(JSON_EXTRACT(content,'$.gate_type')),32) AS gate_type,"
         "LEFT(JSON_UNQUOTE(JSON_EXTRACT(content,'$.media_modality')),16) AS modality "

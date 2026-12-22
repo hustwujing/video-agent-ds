@@ -259,4 +259,57 @@ class ResearchSelection(OwnedRedis,unittest.TestCase):
                          [('video',['research_ref:ref_a']),('image',['research_img:222222222222'])])
 
 
+    @research_evidence({'media.finish':1,'research.require_plan':2,'interactions.create':1,'interactions.respond':1})
+    def test_probe_excludes_implicit_use_and_adopts_only_clicked_video(self):
+        from shared.discovery_contract import validate_options
+        args = {'probe':True,'subject':'角色（作品甲）','query':'角色'}
+        with self.assertRaisesRegex(ValueError,'direct_analyze'):
+            validate_options({**args,'direct_analyze':True},images=False)
+        actor = self.actor()
+        with db.tx() as cur:
+            cur.execute("UPDATE media_jobs SET kind='reference_discover',payload=%s WHERE conversation_id=%s",
+                        (db.encode(validate_options(args,images=False)),actor[0]))
+        job = media.claim('discovery')
+        media.finish(job,result={'mode':'search','requires_user_confirmation':True,
+                                 'video_candidates':[{'ref_id':'ref_a'},{'ref_id':'ref_b'}]})
+        self.require(actor)
+        with self.assertRaisesRegex(ValueError,'尚未由用户确认'):
+            self.require(actor,args={'research_ref_id':'ref_a'})
+        with db.tx() as cur:
+            cur.execute('SELECT result FROM media_jobs WHERE id=%s',(job['id'],))
+            group=db.decode(cur.fetchone()['result'])['research_groups'][0]
+            self.assertTrue(group['probe'])
+            self.assertEqual(group['subject'],args['subject'])
+            cur.execute('SELECT ref_id FROM reference_candidates WHERE conversation_id=%s',(actor[0],))
+            self.assertFalse(cur.fetchall())
+            card=interactions.create(cur,actor[0],actor[2],actor[3],{
+                'gate_type':'reference_select','media_modality':'video','title':'确认采用',
+                'research_group_id':group['group_id'],
+                'options':[{'id':k,'label':k,'ref_token':'research_ref:ref_'+k} for k in 'ab']},
+                workspace=db.fingerprint({}),resolved={k:{'media':[{'kind':'source','url':'https://www.bilibili.com/video/BVTEST'}]} for k in 'ab'})
+        self.decide(actor,card)
+        with db.tx() as cur:
+            cur.execute('SELECT ref_id FROM reference_candidates WHERE conversation_id=%s',(actor[0],))
+            self.assertEqual([row['ref_id'] for row in cur.fetchall()],['ref_a'])
+
+    @research_evidence({'media.finish':1,'research.record_completion':4})
+    def test_subject_research_preserves_qualified_roles_and_empty_receipt(self):
+        actor=self.actor()
+        with db.tx() as cur:
+            cur.execute('UPDATE media_jobs SET payload=%s WHERE conversation_id=%s',
+                        (db.encode({'subject':'Ａ（作品甲）'}),actor[0]))
+        job,result,_=self.complete(actor,['research_img:111111111111'])
+        original=result['research_groups'][0]['group_id']
+        with db.tx() as cur:
+            for subject,images in [('A(作品乙)',True),('a(作品甲)',False),('a(作品甲)',True)]:
+                replacement=research.record_completion(cur,{**job,'id':db.ident(),'payload':{'subject':subject}},
+                    {'images':[{'ref_token':'research_img:222222222222'}] if images else []})
+                cur.execute('SELECT state,replaced_by FROM research_selection_groups WHERE group_id=%s',(original,))
+                row=cur.fetchone()
+                if images and subject=='a(作品甲)':
+                    self.assertEqual(row,{'state':'replaced','replaced_by':replacement['research_groups'][0]['group_id']})
+                else:
+                    self.assertEqual(row['state'],'pending')
+
+
 if __name__=='__main__':unittest.main(verbosity=2)

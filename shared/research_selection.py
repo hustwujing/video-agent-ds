@@ -4,6 +4,7 @@ Every writer runs under the existing conversation lock. These records authorize
 reference use only, never model submission or paid generation. No name matching.
 """
 import re
+import unicodedata
 import os
 from pathlib import Path
 from . import db
@@ -62,22 +63,88 @@ def discover_groups(kind, args, result):
     return [(modality,tokens) for modality,tokens in groups if tokens]
 
 
+def attach_subjects(cur, cid, groups):
+    ids = sorted({row['discovery_job_id'] for row in groups})
+    if not ids:
+        return
+    if len(ids) > MAX_GROUPS:
+        raise ValueError('搜索主题投影超过上限')
+    cur.execute("SELECT id,LEFT(JSON_UNQUOTE(JSON_EXTRACT(payload,'$.subject')),80) AS subject "
+                "FROM media_jobs FORCE INDEX(uk_media_id) WHERE conversation_id=%s AND id IN %s "
+                "AND is_deleted=0 LIMIT %s", (cid, tuple(ids), len(ids)))
+    subjects = {row['id']: row['subject'] for row in cur.fetchall()}
+    for row in groups:
+        row['subject'] = subjects.get(row.pop('discovery_job_id')) or ''
+
+
+def _subject(value):
+    return ' '.join(unicodedata.normalize('NFKC', value).casefold().split())
+
+
+def _replace_pending(cur, cid, subject, purpose, modality, replacement):
+    cur.execute("SELECT group_id,discovery_job_id,modality,purpose FROM research_selection_groups "
+                "FORCE INDEX(idx_research_group_pending) WHERE conversation_id=%s AND state='pending' "
+                "AND is_deleted=0 ORDER BY id LIMIT %s", (cid, MAX_GROUPS+1))
+    rows = cur.fetchall()
+    if len(rows) > MAX_GROUPS:
+        raise ValueError('待确认搜索组超过上限')
+    rows = [row for row in rows if row['modality']==modality and row['purpose']==purpose]
+    attach_subjects(cur, cid, rows)
+    ids = {row['group_id'] for row in rows if _subject(row['subject']) == _subject(subject)}
+    if not ids:
+        return
+    from . import interactions
+    cur.execute("SELECT gate_id,revision,state,JSON_UNQUOTE(JSON_EXTRACT(content,'$.research_group_id')) AS gid,"
+                "JSON_EXTRACT(content,'$.question_group') AS grouped FROM interaction_gates "
+                "FORCE INDEX(idx_interaction_active) WHERE conversation_id=%s AND state IN ('pending','refreshing') "
+                "AND is_deleted=0 ORDER BY state,id LIMIT 5 FOR UPDATE", (cid,))
+    gates = cur.fetchall()
+    if len(gates)>interactions.MAX_ACTIVE:
+        raise ValueError('活跃卡片超过上限')
+    for gate in gates:
+        # Refresh and grouped cards own their version transitions.
+        if gate['state']=='refreshing' or gate['grouped']:
+            ids.discard(gate['gid'])
+    if not ids:
+        return
+    for gate in gates:
+        if gate['gid'] in ids:
+            interactions._terminal(cur, cid, gate, 'superseded')
+    cur.execute("UPDATE research_selection_groups SET state='replaced',replaced_by=%s,mtime=NOW(6) "
+                "WHERE conversation_id=%s AND group_id IN %s AND state='pending' AND is_deleted=0",
+                (replacement,cid,tuple(sorted(ids))))
+    cur.execute("UPDATE research_selection_candidates SET usable=0,mtime=NOW(6) "
+                "WHERE conversation_id=%s AND group_id IN %s AND is_deleted=0", (cid,tuple(sorted(ids))))
+
+
 def record_completion(cur, job, result):
     groups = discover_groups(job['kind'], db.decode(job['payload']) or {}, result)
     projected = []
     args=db.decode(job['payload']) or {}
+    probe = job['kind']=='reference_discover' and args.get('probe') is True
+    subject = args.get('subject') or ''
+    purpose = args.get('task_type') or ('character_art' if result.get('status')=='character_needs_confirmation' else '')
+    result = {key:value for key,value in result.items() if key not in ('probe','subject','research_groups')}
+    if subject:
+        result['subject'] = subject
+    if probe:
+        result['probe'] = True
     for modality, tokens in groups:
         if not tokens:continue
         group_id = db.fingerprint([job['id'], modality])[:32]
         # A supplied URL is not a system-searched batch requiring a decision.
         # Keep its exact membership for an optional card; this grants no consent.
         state = 'available' if modality == 'video' and result.get('mode') == 'url' else 'pending'
+        if probe:
+            state = 'probe'
+        elif subject and state=='pending':
+            _replace_pending(cur, job['conversation_id'], subject, purpose, modality, group_id)
         cur.execute('INSERT INTO research_selection_groups(group_id,conversation_id,discovery_job_id,discovery_turn_id,modality,purpose,state) '
                     'VALUES(%s,%s,%s,%s,%s,%s,%s)', (group_id,job['conversation_id'],job['id'],job['turn_id'],modality,
-                    args.get('task_type') or ('character_art' if result.get('status')=='character_needs_confirmation' else ''),state))
-        cur.executemany('INSERT INTO research_selection_candidates(conversation_id,group_id,ref_token) VALUES(%s,%s,%s)',
-                        [(job['conversation_id'],group_id,token) for token in tokens])
-        projected.append({'group_id':group_id,'modality':modality,'candidate_tokens':tokens})
+                    purpose,state))
+        cur.executemany('INSERT INTO research_selection_candidates(conversation_id,group_id,ref_token,usable) VALUES(%s,%s,%s,%s)',
+                        [(job['conversation_id'],group_id,token,int(not probe)) for token in tokens])
+        projected.append({'group_id':group_id,'modality':modality,'candidate_tokens':tokens,'subject':subject,'probe':probe,'purpose':purpose})
     return {**result,'research_groups':projected} if projected else result
 
 
@@ -125,7 +192,7 @@ def bind_card(cur, cid, content, *, previous=None, refresh_selected=()):
         if len(candidates)>MAX_CANDIDATES:raise ValueError('搜索组候选超过上限')
     else:candidates,groups=_matching(cur,cid,sorted(search_tokens))
     membership={group['group_id']:{item['ref_token'] for item in candidates if item['group_id']==group['group_id']}
-                for group in groups if group['state'] in {'available','pending','selected'} and group['modality']==content['media_modality']}
+                for group in groups if group['state'] in {'probe','available','pending','selected'} and group['modality']==content['media_modality']}
     eligible=[key for key,values in membership.items() if search_tokens<=values and (not requested or key==requested)]
     if len(eligible)!=1:raise ValueError('请按实际搜索组分别展示候选，并传入准确 research_group_id')
     group_id=eligible[0]
@@ -145,7 +212,7 @@ def bind_card(cur, cid, content, *, previous=None, refresh_selected=()):
         from .reference_dispatch import withdraw
         withdraw(cur,cid,old_group)
         cur.execute("UPDATE research_selection_groups SET state='replaced',replaced_by=%s,mtime=NOW(6) "
-                    "WHERE conversation_id=%s AND group_id=%s AND state IN ('available','pending','selected') AND is_deleted=0",
+                    "WHERE conversation_id=%s AND group_id=%s AND state IN ('probe','available','pending','selected') AND is_deleted=0",
                     (group_id,cid,old_group))
         cur.execute('UPDATE research_selection_candidates SET usable=0,mtime=NOW(6) WHERE conversation_id=%s AND group_id=%s AND is_deleted=0',(cid,old_group))
     content['research_group_id']=group_id
@@ -158,7 +225,7 @@ def decide(cur, cid, content, action, selected_ids, gate_id, revision):
             and str(item.get('ref_token','')).startswith(('research_img:','research_ref:'))]
     state='selected' if action=='select' and tokens else 'skipped'
     changed=cur.execute('UPDATE research_selection_groups SET state=%s,confirmation_gate_id=%s,confirmation_revision=%s,mtime=NOW(6) '
-                        "WHERE conversation_id=%s AND group_id=%s AND state IN ('available','pending','selected','skipped') AND is_deleted=0",
+                        "WHERE conversation_id=%s AND group_id=%s AND state IN ('probe','available','pending','selected','skipped') AND is_deleted=0",
                         (state,gate_id,revision,cid,group))
     if changed!=1:raise ValueError('搜索组已被替换，请读取新的候选卡片')
     cur.execute('UPDATE research_selection_candidates SET selected=0,usable=0,mtime=NOW(6) WHERE conversation_id=%s AND group_id=%s AND is_deleted=0',(cid,group))
@@ -170,8 +237,18 @@ def decide(cur, cid, content, action, selected_ids, gate_id, revision):
         if changed!=len(set(tokens)):raise ValueError('所选引用不属于实际搜索组')
     if content.get('media_modality')=='video':
         from .reference_dispatch import selected
-        selected(cur,cid,group,gate_id,revision,
-                 [token[len('research_ref:'):] for token in tokens if token.startswith('research_ref:')])
+        refs = [token[len('research_ref:'):] for token in tokens if token.startswith('research_ref:')]
+        if refs:
+            cur.execute("SELECT discovery_job_id,discovery_turn_id FROM research_selection_groups "
+                        "WHERE conversation_id=%s AND group_id=%s AND is_deleted=0", (cid,group))
+            origin = cur.fetchone()
+            cur.executemany("INSERT INTO reference_candidates(conversation_id,ref_id,discovery_job_id,discovery_turn_id) "
+                            "VALUES(%s,%s,%s,%s) ON DUPLICATE KEY UPDATE "
+                            "discovery_job_id=IF(state='available',VALUES(discovery_job_id),discovery_job_id),"
+                            "discovery_turn_id=IF(state='available',VALUES(discovery_turn_id),discovery_turn_id),"
+                            "direct_confirmed=0,mtime=NOW(6)",
+                            [(cid,ref,origin['discovery_job_id'],origin['discovery_turn_id']) for ref in refs])
+        selected(cur,cid,group,gate_id,revision,refs)
 
 
 def authorize_video_analysis(cur, cid, ref_id, discovery_job_id):
@@ -180,7 +257,13 @@ def authorize_video_analysis(cur, cid, ref_id, discovery_job_id):
     group=db.fingerprint([discovery_job_id,'video'])[:32]
     changed=cur.execute("UPDATE research_selection_groups SET state='selected',mtime=NOW(6) WHERE conversation_id=%s "
                         "AND group_id=%s AND state IN ('available','pending','selected') AND is_deleted=0",(cid,group))
-    if not changed:return
+    if not changed:
+        cur.execute("SELECT state FROM research_selection_groups WHERE conversation_id=%s AND group_id=%s "
+                    "AND is_deleted=0 LIMIT 1", (cid,group))
+        previous = cur.fetchone()
+        if previous and previous['state'] in {'replaced','skipped','probe'}:
+            raise ValueError('该视频参考组已替换、跳过或尚未确认，请重新确认有效候选')
+        return
     cur.execute('UPDATE research_selection_candidates SET usable=0,mtime=NOW(6) WHERE conversation_id=%s AND ref_token=%s AND selected=1 AND usable=1 AND is_deleted=0',(cid,token))
     cur.execute('UPDATE research_selection_candidates SET selected=(ref_token=%s OR (selected=1 AND usable=1)),'
                 'usable=(ref_token=%s OR (selected=1 AND usable=1)),mtime=NOW(6) WHERE conversation_id=%s '

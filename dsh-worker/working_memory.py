@@ -97,7 +97,7 @@ def format_tasks(snapshot, writer_flags, *, maximum=MAX_BYTES):
                 '等待实际用户回执；过期卡需重新展示，不可代替用户确认。')
         for group in groups[:6]:
             lines.append(f"[PENDING_GATES] research_group={scalar(group['group_id'])} modality={scalar(group['modality'])} "
-                f"purpose={scalar(group['purpose'])}; 用 ask_user(reference_select) 展示本组准确候选并确认或跳过。")
+                f"purpose={scalar(group['purpose'])} subject={scalar(group.get('subject',''))}; 用 ask_user(reference_select) 展示本组准确候选并确认或跳过。")
         if len(groups)>6:
             lines.append(f'+{len(groups)-6} pending research groups')
         if groups:

@@ -139,6 +139,7 @@ EXPECTED_ERRORS['test_cancel_interrupts_real_blocked_response_headers_without_an
 
 # Exact research fences: actual ValueError/lease/transaction/schema failures.
 _RESEARCH_INVALID_COUNTS = {
+    'test_probe_excludes_implicit_use_and_adopts_only_clicked_video':1,
     'test_actual_finish_blocks_until_exact_selection_and_preserves_unselected_guard':2,
     'test_explicit_skip_releases_pending_without_authorizing_candidate':1,
     'test_click_rollback_owner_and_revision_preserve_pending':3,
