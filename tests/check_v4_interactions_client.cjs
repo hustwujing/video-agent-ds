@@ -25,7 +25,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
         if(fail) return route.abort('failed');
         const body=requests.at(-1);
         return route.fulfill({status:202,json:{id:url.pathname.split('/').at(-2),revision:body.revision+Number(body.action==='refresh'),status:body.action==='refresh'?'refreshing':body.action==='decline'?'declined':'answered',turn_id:'c'.repeat(32),
-          response:{action:body.action,selected_ids:body.selected_ids,text:body.text,attachments:[]}}});
+          response:{action:body.action,refresh_prompt:body.refresh_prompt,selected_ids:body.selected_ids,text:body.text,attachments:[]}}});
       } else if(url.pathname.endsWith('/assets')) return route.fulfill({status:201,json:{id:'d'.repeat(32),name:url.searchParams.get('name'),media_type:'application/octet-stream'}});
       await route.fulfill({json});
     });
@@ -142,6 +142,7 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
     snapshot=writerCard;
     await page.evaluate(card=>applyStudioEvent(activeTab(),{seq:24,kind:'interaction.required',payload:card}),writerCard);
     await page.getByRole('heading',{name:'编剧原稿',exact:true}).waitFor();
+    await page.getByRole('button',{name:'用当前编剧提示词改稿',exact:true}).waitFor();
     assert.equal(await page.getByText('不舍 · 等你回来',{exact:false}).count(),1);
     await page.getByRole('button',{name:'修改剧本',exact:true}).click();
     const replacement='<img src=x onerror=alert(1)>再见。';
@@ -278,6 +279,14 @@ const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR
       assert((await node.innerText()).includes('问题 '+(i+1)+' / 2'));
       assert.equal(await node.locator('[data-interaction-text]').inputValue(),'草稿'+i);
     }
+    const rewrite = {...writerCard,id:'9'.repeat(32)};
+    await page.evaluate(card=>applyStudioEvent(activeTab(),{seq:1001,kind:'interaction.required',payload:card}),rewrite);
+    const editor=page.locator('[data-interaction-id="'+rewrite.id+'"]');
+    await editor.locator('[data-interaction-text]').fill('按当前偏好调整结尾');
+    await editor.getByRole('button',{name:'用当前编剧提示词改稿'}).click();
+    await page.waitForFunction(()=>activeTab().interactions.get('9'.repeat(32))?.status==='answered');
+    assert.equal(requests.at(-1).refresh_prompt,true);
+    assert.equal(requests.at(-1).action,'custom');
     console.log('PASS: media/focus preserved, unknown requests replayed, structural writer edits persist across reload, bounded pages preserve edits and original receipt at 320px, no page prefetch, local pages excluded from history, design-review skip differs from decline');
   } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exitCode=1;});

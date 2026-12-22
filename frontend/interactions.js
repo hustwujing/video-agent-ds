@@ -315,6 +315,7 @@ function renderInteractionCard(tab, card, readOnly = false) {
     ${card.allow_upload ? `<label class="chip">添加文件<input type="file" class="sr" multiple data-interaction-upload="${esc(card.id)}" ${disabled ? 'disabled' : ''}></label>` : ''}</div>
     ${uploadRows(draft, card.id)}
     ${draft.assets.length && !draft.uploadQueue?.length ? '<div class="upload-ready" role="status">已上传，提交修改要求后生效</div>' : ''}
+    ${card.script_task_id ? B('interactionRefreshPrompt','用当前编剧提示词改稿','chip',card.id,'',disabled ? 'disabled' : '') : ''}
     ${B('interactionCustom', draft.uploading ? '正在上传…' : '提交修改要求', 'chip', card.id, '', disabled ? 'disabled' : '')}</div>` : '';
   const position = Array.isArray(card.member_ids) ? card.member_ids.indexOf(card.id) : -1;
   const groupLabel = position >= 0 ? '问题 ' + (position + 1) + ' / ' + card.member_ids.length + ' · ' : '';
@@ -337,7 +338,7 @@ function renderInteractionCard(tab, card, readOnly = false) {
     ${draft.error ? '<p class="interaction-error" role="alert">' + esc(draft.error) + '</p>' : ''}</article>`;
 }
 
-async function sendInteraction(tab, card, action, selected = []) {
+async function sendInteraction(tab, card, action, selected = [], refreshPrompt = false) {
   const draft = interactionDraft(tab, card);
   if (draft.sending || draft.uploading || draft.uploadQueue?.length) return;
   if (!draft.pending) {
@@ -346,6 +347,7 @@ async function sendInteraction(tab, card, action, selected = []) {
     draft.pending = {request_id: [...bytes].map(value => value.toString(16).padStart(2, '0')).join(''), revision: card.revision,
       action, selected_ids: selected, text: action === 'custom' ? draft.text : '',
       asset_ids: action === 'custom' ? draft.assets.map(asset => asset.upload_id || asset.asset_id) : []};
+    if (refreshPrompt) draft.pending.refresh_prompt = true;
     if (action === 'edit') draft.pending.script_edits = structuredClone(draft.scriptEdits);
   }
   try { saveInteractionDraft(tab, draft); }
@@ -441,9 +443,9 @@ async function interactionAction(action, value, tab) {
     else if (action === 'interactionRefresh') return sendInteraction(tab, card, 'refresh');
     else if (action === 'interactionSkipReview' && card.gate_type === 'design_review') return sendInteraction(tab, card, 'skip_review');
     else if (action === 'interactionDecline') return sendInteraction(tab, card, 'decline');
-    else if (action === 'interactionCustom') {
+    else if (action === 'interactionCustom' || (action === 'interactionRefreshPrompt' && card.script_task_id)) {
       if (!draft.text.trim() && !draft.assets.length) draft.error = '请填写想法或添加文件';
-      else return sendInteraction(tab, card, 'custom');
+      else return sendInteraction(tab, card, 'custom', [], action === 'interactionRefreshPrompt');
     }
     try { saveInteractionDraft(tab, draft); } catch { draft.error = '暂时无法保存草稿，请保留此页面'; }
   }

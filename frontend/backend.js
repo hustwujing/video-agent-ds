@@ -273,6 +273,7 @@ const BackendAdapter = {
         const expected = body.action === "refresh" ? "refreshing" : body.action === "decline" ? "declined" : "answered";
         const result = await readReceipt(response, row =>
           response.status === 202 && row?.id === gateId && row.status === expected && !row.error &&
+          (!body.refresh_prompt || (row.response?.refresh_prompt === true && row.response.action === 'custom')) &&
           receiptKey(row.turn_id) && row.revision === body.revision + Number(body.action === "refresh"),
           '选择尚未确认受理，内容已保留，请核对后继续');
         if (typeof connectLiveSse === 'function') setTimeout(connectLiveSse, 0);
