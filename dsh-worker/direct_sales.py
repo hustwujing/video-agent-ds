@@ -26,8 +26,13 @@ def _source(host, selected, args, approval):
                         (approval, host.cid, selected, args['phase']))
             row = cur.fetchone()
             scope = db.decode(row['scope']) if row else None
+            # Target order follows the frozen batch. Reference order inside each target is immutable.
+            ids = args.get('shot_ids')
             if (type(scope) is not dict or 'direct_batch' not in scope
-                    or type(scope.get('shot_ids')) is not list or scope['shot_ids'] != args.get('shot_ids')):
+                    or type(scope.get('shot_ids')) is not list or type(ids) is not list
+                    or not 0 < len(ids) == len(scope['shot_ids']) <= value('GENERATION_SCOPE_TARGET_LIMIT')
+                    or any(type(name) is not str or not 1 <= len(name) <= 96 for name in ids)
+                    or sorted(ids) != scope['shot_ids']):
                 raise direct_admission._changed()
             if row['status'] == 'consumed':
                 cur.execute("""SELECT id AS job_id,status FROM media_jobs WHERE id=%s
@@ -49,12 +54,20 @@ def _sources(host, owner, story):
         if parent['owner_id'] != owner:
             raise direct_references.changed()
         generation_scope.require_current(cur, host.cid, story.plans[0].run_id, story.frozen)
-        return direct_references.sources(cur, owner, host.cid, sorted({aid for ids in story.asset_ids.values()
-                                                                           for aid in direct_references.parts(ids)}))
+        ids = sorted({aid for entry in story.asset_ids.values() for aid in direct_references.parts(entry)})
+        scope, bound = direct_references.sources(cur, owner, host.cid, ids,
+                                                 continuation=bool(story.continuation),
+                                                 design_id=story.design.asset if story.design else None)
+        if story.continuation:
+            source = story.continuation
+            source.verify(cur, owner, host.cid, story.plans[0].run_id, bound[source.asset].identity())
+        if story.design:
+            story.design.verify(cur, owner, host.cid, story.plans[0].run_id, bound[story.design.asset].identity())
+        return scope, bound
 
 
-def _sale(plans, registry, choice, manifest, frozen):
-    sale = direct_admission.Sale.from_plans(plans, registry, choice)
+def _sale(plans, registry, choice, manifest, frozen, design=None, continuation=None):
+    sale = direct_admission.Sale.from_plans(plans, registry, choice, design=design, continuation=continuation)
     return replace(sale, workspace_digest=db.fingerprint(manifest), expected_scope=db.fingerprint(frozen))
 
 
@@ -83,16 +96,29 @@ async def _compile(host, parent, selected, args, offers, deadline):
     if story.asset_ids:
         scope, bound = await run_sql(_sources, host, owner, story)
         # Each authorized asset is fetched once, even when several designs share it.
-        limit = min(value('MAX_UPLOAD_BYTES'), max(direct_references.MAX_REFERENCE_BYTES,
-                                                   value('STORYBOARD_REVISION_STATE_BYTES')))
+        reference_limit = direct_clips.LIMITS['design'] if story.design else direct_references.MAX_REFERENCE_BYTES
+        if story.continuation:
+            from shared import direct_tail
+            reference_limit = direct_tail.MAX_SOURCE
+        limit = min(value('MAX_UPLOAD_BYTES'), max(reference_limit, value('STORYBOARD_REVISION_STATE_BYTES')))
         if sum(source.identity()['size'] for source in bound.values()) > limit:
             raise ValueError('本批参考素材超过读取上限，请分批确认')
+        decoders = {}
+        if role == 'video':
+            for plan in plans:
+                profile = direct_clips.decoder(offer.route.ref.route_id, plan.intent)
+                for aid in story.asset_ids.get(plan.target, ()):
+                    if decoders.setdefault(aid, profile) != profile:
+                        raise ValueError('同一附件不能用于不兼容的原片规格，请核对时长和参考素材')
         loaded = {}
         for aid, source in bound.items():
+            if story.continuation:
+                loaded[aid] = await direct_tail.load(scope, source, story.continuation, store=host.store, deadline=deadline)
+                continue
             loaded[aid] = await scope.async_load(
                 source, store=host.store, deadline=deadline,
-                max_bytes=direct_clips.LIMITS[source.identity()['kind']],
-                clip_route=offer.route.ref.route_id if role == 'video' else None)
+                max_bytes=direct_clips.LIMITS['design' if story.design else source.identity()['kind']],
+                clip_route=decoders.get(aid))
 
         def attach(plan):
             selected = story.asset_ids.get(plan.target)
@@ -103,7 +129,7 @@ async def _compile(host, parent, selected, args, offers, deadline):
             return replace(plan, reference=loaded[selected])
         plans = tuple(attach(plan) for plan in plans)
     choice = RouteChoice(role=role, selection_revision=settings['selection_revision'], explicit=offer.route.ref)
-    sale = await run_local(_sale, plans, offers.registry, choice, manifest, story.frozen)
+    sale = await run_local(_sale, plans, offers.registry, choice, manifest, story.frozen, story.design, story.continuation)
     return sale, offer.valid_seconds
 
 

@@ -469,10 +469,10 @@
 | `DB_MAINTENANCE_DRAIN_SECONDS` | 60 | 1～600 | 单连接／单次传输或解析 | 设置维护屏障后等待其他数据库连接退出的最长秒数。 |
 | `DOWNLOAD_URL_TTL_SECONDS` | 900 | 10～604800 | 单连接／单次传输或解析 | 对象存储签名下载地址的有效秒数。 |
 | `OBJECT_STREAM_CHUNK_BYTES` | 1048576 | 4096～16777216 | 单连接／单次传输或解析 | API 流式传输对象时每个数据块的字节数。 |
-| `OBJECT_TRANSFER_CONCURRENCY` | 2 | 1～64 | 单连接／单次传输或解析 | 每次 BOSS 传输内部的并发数。集群并发独立控制。 |
+| `OBJECT_TRANSFER_CONCURRENCY` | 2 | 1～64 | 工作区每进程／SDK 每次传输 | 工作区进程内同时传输、解析和本地文件线程分别按此封顶。原 SDK 分片传输按每次操作封顶。集群准入仍独立控制。 |
 | `OBJECT_TRANSFER_IO_QUEUE` | 4 | 1～128 | 单连接／单次传输或解析 | BOSS 传输内部允许缓冲的数据块数量。 |
-| `BOS_CONNECT_TIMEOUT` | 5 | 1～120 | 单连接／单次传输或解析 | 对象存储 SDK 的连接超时秒数。 |
-| `BOS_READ_TIMEOUT` | 30 | 1～600 | 单连接／单次传输或解析 | 对象存储 SDK 的读取超时秒数。 |
+| `BOS_CONNECT_TIMEOUT` | 5 | 1～120 | 单连接／单次传输或解析 | 对象存储 SDK 和工作区异步连接的超时秒数。 |
+| `BOS_READ_TIMEOUT` | 30 | 1～600 | 单连接／单次传输或解析 | 对象存储 SDK 读取和工作区 PUT 回执的超时秒数。 |
 | `BOS_RETRIES` | 2 | 0～10 | 单连接／单次传输或解析 | 对象存储 SDK 的最大重试参数；不改变任务准入额度。 |
 | `TRANSFER_SECONDS` | 115 | 1～7200 | 单连接／单次传输或解析 | 一次外部文件导入、导出或生成产物下载的总时限秒数。 |
 | `TRANSFER_SOCKET_SECONDS` | 15 | 1～600 | 单连接／单次传输或解析 | 外部文件传输 socket 的超时秒数。 |

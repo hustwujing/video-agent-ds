@@ -1180,7 +1180,17 @@ const INVALID_QUOTE_REFERENCES = "参考素材信息不完整，请重新报价"
 function directReferenceLabel(item) {
   // Keep attachment IDs out of the DOM. A missing reference for a paid edit must stay visible.
   const refs = item.references;
-  const video = item.mode === "reference_to_video" || item.mode === "image_to_video";
+  if (item.mode === "batch_edit_image") {
+    const parent = item.parent_design_id;
+    return refs === undefined && item.reference_asset_id === undefined && typeof parent === "string" &&
+      /^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$/.test(parent) && parent !== item.id
+      ? "同批参考图（" + parent + " 交付后编辑）" : null;
+  }
+  if (item.parent_design_id !== undefined) return null;
+  const design = item.mode === "design_to_video";
+  const dual = item.mode === "dual_reference_to_video";
+  const continuation = item.mode === "continuation_to_video";
+  const video = item.mode === "reference_to_video" || item.mode === "image_to_video" || design || dual || continuation;
   const validId = id => typeof id === "string" && /^[a-f0-9]{32}$/.test(id);
   if (refs === undefined) {
     if (video) return null;
@@ -1188,7 +1198,22 @@ function directReferenceLabel(item) {
     return item.mode === "edit_image" ? null : "";
   }
   if (!video || item.reference_asset_id !== undefined || !Array.isArray(refs) ||
-      typeof item.enable_audio !== "boolean" || refs.length !== (item.enable_audio ? 2 : 1)) return null;
+      typeof item.enable_audio !== "boolean" || refs.length !== (item.enable_audio || dual ? 2 : 1)) return null;
+  if (continuation) {
+    return !item.enable_audio && item.duration_sec === 5 && refs[0]?.kind === "video" && validId(refs[0].asset_id)
+      ? "续拍首帧（来源镜头末帧）" : null;
+  }
+  if (dual) {
+    if (item.enable_audio || ![2, 5].includes(item.duration_sec) ||
+        refs[0]?.kind !== "image" || refs[1]?.kind !== "video" ||
+        !refs.every(r => validId(r.asset_id)) || refs[0].asset_id === refs[1].asset_id) return null;
+    return item.duration_sec === 5
+      ? "画面参考（图片和原片，含音轨的原片将一并发送，输出静音）" : "画面参考（图片和原片）";
+  }
+  if (design) {
+    return !item.enable_audio && item.duration_sec === 4 && refs[0]?.kind === "image" && validId(refs[0].asset_id)
+      ? "画面参考（已确认的定妆原图）" : null;
+  }
   const image = item.mode === "image_to_video";
   if (refs[0]?.kind !== (image ? "image" : "video") || !validId(refs[0].asset_id)) return null;
   const label = image ? "画面参考（图片）" : "画面参考（原片）";

@@ -392,10 +392,10 @@ DB_MAINTENANCE_HEARTBEAT_SECONDS|数据库维护屏障续租间隔；必须小�
 DB_MAINTENANCE_DRAIN_SECONDS|设置维护屏障后等待其他数据库连接退出的最长秒数。
 DOWNLOAD_URL_TTL_SECONDS|对象存储签名下载地址的有效秒数。
 OBJECT_STREAM_CHUNK_BYTES|API 流式传输对象时每个数据块的字节数。
-OBJECT_TRANSFER_CONCURRENCY|每次 BOSS 传输内部的并发数。集群并发独立控制。
+OBJECT_TRANSFER_CONCURRENCY|工作区进程内同时传输、解析和本地文件线程分别按此封顶。原 SDK 分片传输按每次操作封顶。集群准入仍独立控制。
 OBJECT_TRANSFER_IO_QUEUE|BOSS 传输内部允许缓冲的数据块数量。
-BOS_CONNECT_TIMEOUT|对象存储 SDK 的连接超时秒数。
-BOS_READ_TIMEOUT|对象存储 SDK 的读取超时秒数。
+BOS_CONNECT_TIMEOUT|对象存储 SDK 和工作区异步连接的超时秒数。
+BOS_READ_TIMEOUT|对象存储 SDK 读取和工作区 PUT 回执的超时秒数。
 BOS_RETRIES|对象存储 SDK 的最大重试参数；不改变任务准入额度。
 TRANSFER_SECONDS|一次外部文件导入、导出或生成产物下载的总时限秒数。
 TRANSFER_SOCKET_SECONDS|外部文件传输 socket 的超时秒数。
@@ -428,6 +428,7 @@ def scope(name, group):
     if name in {'INGRESS_INSTANCE_COUNT','CLUSTER_ENTRY_RPS','CLUSTER_INGRESS_BURST','INGRESS_IP_RPS','SSE_CONNECT_IP_RPS'}:
         return '兼容解析，不再限流'
     specific={
+        'OBJECT_TRANSFER_CONCURRENCY':'工作区每进程／SDK 每次传输',
         'LIBRARY_EMBEDDING_MAX_INPUTS':'集群共享硬限制',
         'LIBRARY_EMBEDDING_DIMENSIONS':'集合冻结配置',
         'DISCOVERY_MODEL_INFLIGHT_LIMIT':'集群共享硬限制',

@@ -20,7 +20,7 @@ class Selectors(unittest.TestCase):
 
     def test_refuse_forged_or_cross_target_selector(self):
         for bad in (None, {}, [A], {'shot_id':'s', AUDIO:B}, {'shot_id':'x',VIDEO:A},
-                    {'shot_id':'s',IMAGE:A,VIDEO:B}, {'shot_id':'s',VIDEO:A,AUDIO:A},
+                    {'shot_id':'s',IMAGE:A,VIDEO:B,AUDIO:'c'*32}, {'shot_id':'s',VIDEO:A,AUDIO:A},
                     {'shot_id':'s',VIDEO:A,'url':'private'}, {'shot_id':'s',IMAGE:True},
                     {'shot_id':'s',VIDEO:'upl_1234567890'}, {'shot_id':'s',VIDEO:A,AUDIO:None}):
             with self.subTest(bad=bad), self.assertRaises(ValueError):

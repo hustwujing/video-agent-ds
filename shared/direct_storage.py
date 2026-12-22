@@ -3,9 +3,11 @@
 import asyncio
 from contextlib import ExitStack
 from datetime import datetime, timezone
+import hashlib
 import os
 import re
 import socket
+from threading import BoundedSemaphore
 from time import monotonic
 from urllib.parse import urlsplit
 
@@ -14,16 +16,17 @@ from botocore.awsrequest import AWSRequest
 from botocore.credentials import Credentials
 import h11
 
-from .runtime_config import value
+from .runtime_config import OPTIONS, value
 from .storage_budget import BOSS_ORIGIN
-from .direct_local import run_local
+from .direct_local import run_local, workspace_io
 from .direct_media_http import _receive
 from .error_diagnostics import exception_details, report
-from .objects import ObjectStore
+from .objects import ObjectStore, WorkspaceTransferError
 from .transfers import remaining
 
 
 _BLOCK = 128 * 1024
+_WORKSPACE_DNS = BoundedSemaphore(value("OBJECT_TRANSFER_CONCURRENCY"))
 
 
 def _check(condition):
@@ -31,11 +34,13 @@ def _check(condition):
         raise ValueError("invalid private object transfer")
 
 
-def _signed(store, method, ref, *, attachment=False):
+def _signed(store, method, ref, *, attachment=False, workspace=None):
     """Build headers only. No presigned locator, request handler, credential refresh or SDK debug trace."""
     _check(type(store) is ObjectStore and store.profile is None and not store.prefix)
     _check(method in ("GET", "PUT") and set(ref) == {"sha256", "size"} and type(ref["size"]) is int)
-    if attachment:
+    if workspace:
+        _check(not attachment and 0 <= ref["size"] <= OPTIONS["MAX_UPLOAD_BYTES"][2])
+    elif attachment:
         _check(method == "PUT" and 0 <= ref["size"] <= value("MAX_UPLOAD_BYTES"))
     else:
         _check(0 < ref["size"] <= 50_000_000)
@@ -49,7 +54,10 @@ def _signed(store, method, ref, *, attachment=False):
     target = urlsplit(origin)
     credentials = store.client._request_signer._credentials
     _check(type(credentials) is Credentials)
-    path = "/" + store.bucket + "/" + ObjectStore.key(ref)
+    key = ObjectStore.key(ref)
+    if workspace:
+        _check(workspace == (store.bucket, key))
+    path = "/" + store.bucket + "/" + key
     return target, _signed_request(target, path, method, ref, credentials, meta.region_name)
 
 
@@ -90,11 +98,28 @@ def _open(stack, path, put):
     return file
 
 
-async def _send(protocol, writer, request, file, size, deadline, *, local=run_local):
+class _SourceChanged(ValueError):
+    """No final block was sent under an incorrect content key."""
+
+
+def _read_checked(file, size, digest, expected):
+    block = file.read(min(_BLOCK, size))
+    digest.update(block)
+    if ((size and not block)
+            or (len(block) == size and (file.read(1) or digest.hexdigest() != expected))):
+        raise _SourceChanged("Workspace snapshot changed during publication")
+    return block
+
+
+async def _send(protocol, writer, request, file, size, deadline, *, local=run_local, expected=None):
     remaining(deadline)
+    digest = hashlib.sha256() if expected else None
+    if expected and not size:
+        await local(_read_checked, file, 0, digest, expected)
     writer.write(protocol.send(request))
     while size:
-        part = await local(file.read, min(_BLOCK, size))
+        part = (await local(_read_checked, file, size, digest, expected) if expected
+                else await local(file.read, min(_BLOCK, size)))
         _check(part)
         async with asyncio.timeout(remaining(deadline)):
             writer.write(protocol.send(h11.Data(data=part)))
@@ -105,7 +130,14 @@ async def _send(protocol, writer, request, file, size, deadline, *, local=run_lo
         await writer.drain()
 
 
-async def transfer(store, method, ref, path, deadline, *, attachment=False, local=run_local):
+def _store_chunk(file, digest, data):
+    if file is not None:
+        _check(file.write(data) == len(data))
+    if digest is not None:
+        digest.update(data)
+
+
+async def transfer(store, method, ref, path, deadline, *, attachment=False, local=run_local, workspace=None):
     """Private staging files only. Caller owns storage slot, whole-step timeout and full SHA-256 check."""
     status = None
     stage = "prepare"
@@ -113,11 +145,17 @@ async def transfer(store, method, ref, path, deadline, *, attachment=False, loca
     put = method == "PUT"
     left = 0 if put else ref["size"]
     pending = bytearray()
+    digest = hashlib.sha256() if workspace and not put else None
+    verify_only = workspace and not put and path is None
 
     def headers(code, fields):
         nonlocal status
         status = code
         _check(code == 200)
+        if workspace:
+            tags = [v for k, v in fields if k == b"etag"]
+            _check(len(tags) == 1 and re.fullmatch(rb'("[a-zA-Z0-9._-]{1,128}"|[a-zA-Z0-9._-]{1,128})', tags[0]))
+            _check([v for k, v in fields if k == b"content-length"] == [str(left).encode()])
         for key, value in fields:
             if key == b"content-length":
                 _check(value == str(left).encode())
@@ -130,34 +168,83 @@ async def transfer(store, method, ref, path, deadline, *, attachment=False, loca
         pending.extend(data)
         left -= len(data)
         if len(pending) >= _BLOCK or not left:
-            _check(await local(file.write, pending) == len(pending))
+            await local(_store_chunk, file, digest, pending)
             pending.clear()
 
     stack = ExitStack()
+    failed = False
     try:
-        target, request = await local(_signed, store, method, ref, attachment=attachment)
-        file = await local(_open, stack, path, put)
+        target, request = await local(_signed, store, method, ref, attachment=attachment, workspace=workspace)
+        file = None if verify_only else await local(_open, stack, path, put)
         protocol = h11.Connection(h11.CLIENT, max_incomplete_event_size=65536)
         stage = "connect"
         from .direct_bos import _destination
         async with asyncio.timeout(min(remaining(deadline), value("BOS_CONNECT_TIMEOUT"))):
-            address = await _destination(target, 80, deadline)
+            address = await _destination(target, 80, deadline, slots=_WORKSPACE_DNS if workspace else None)
             reader, writer = await asyncio.open_connection(address, 80, family=socket.AF_INET, limit=65536)
         try:
             stage = "send"
-            await _send(protocol, writer, request, file, ref["size"] if put else 0, deadline, local=local)
+            await _send(protocol, writer, request, file, ref["size"] if put else 0, deadline, local=local,
+                        expected=ref["sha256"] if workspace and put else None)
             stage = "response"
-            await _receive(protocol, reader, deadline, headers, chunk, submitted=False)
+            end = min(deadline, monotonic() + value("BOS_READ_TIMEOUT")) if workspace and put else deadline
+            await _receive(protocol, reader, end, headers, chunk, submitted=False)
             _check(status == 200 and left == 0)
+            if digest is not None:
+                stage = "verify"
+                _check(digest.hexdigest() == ref["sha256"])
         finally:
             writer.transport.abort()
     except (asyncio.CancelledError, Exception) as error:
+        failed = True
         report("media.storage_failed", storage_method=method, http_status=status, transport_phase=stage,
                elapsed_ms=round((monotonic() - started) * 1000), **exception_details(error))
-        if isinstance(error, asyncio.CancelledError):
+        if isinstance(error, (asyncio.CancelledError, _SourceChanged)):
             raise
+        if workspace:
+            uncertain = put and stage in ("send", "response") and (
+                status is None or 200 <= status < 300 or status >= 500 or status == 408)
+            raise WorkspaceTransferError(status=status, uncertain=uncertain, corrupt=stage == "verify") from error
         if isinstance(error, TimeoutError):
             raise TimeoutError("private storage transfer timed out") from None
         raise OSError("private storage transfer failed") from None
     finally:
-        await local(stack.close)
+        try:
+            await local(stack.close)
+        except Exception as close_error:
+            report("media.storage_close_failed", storage_method=method, **exception_details(close_error))
+            if not failed:
+                if workspace and put:
+                    raise WorkspaceTransferError(status=status, uncertain=True) from close_error
+                raise
+
+
+async def workspace_transfer(store, method, ref, path):
+    """One runtime object, one storage slot and deadline, one PUT at most.
+
+    A response failure may follow a completed write. Only the entire original
+    object under the same bucket, key, size and SHA-256 can settle that doubt.
+    """
+    ref = dict(ref)
+    original = (store.bucket, ObjectStore.key(ref))
+    deadline = monotonic() + value("TRANSFER_SECONDS")
+    async with workspace_io(deadline) as local:
+        try:
+            await transfer(store, method, ref, path, deadline, workspace=original, local=local)
+        except WorkspaceTransferError as error:
+            if not error.uncertain:
+                raise
+            identity = dict(sha256=ref["sha256"], bytes=ref["size"])
+            report("object.put.unknown", **identity, http_status=error.status, side_effect_state="unknown",
+                   error_code="storage_write_failed", error_phase="storage_write", object_bytes=ref["size"],
+                   reason="write_receipt_unconfirmed", **exception_details(error))
+            try:
+                remaining(deadline)
+                await transfer(store, "GET", ref, None, deadline, workspace=original, local=local)
+            except Exception as lookup:
+                report("object.put.reconciliation_failed", **identity, side_effect_state="unknown",
+                       **exception_details(lookup))
+            else:
+                report("object.put.reconciled", **identity, side_effect_state="completed")
+                return
+            raise

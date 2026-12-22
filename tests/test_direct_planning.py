@@ -8,7 +8,7 @@ from unittest.mock import Mock, patch
 from api.agent_settings import read_selection
 from shared import agent_settings, db, direct_channel, media_catalog, media_planning, media_quote
 from shared.errors import OperationError
-from test_direct_offers import make_offers
+from test_direct_offers import make_offers, offer_pair
 
 
 class DirectPlanning(unittest.TestCase):
@@ -92,9 +92,24 @@ class DirectPlanning(unittest.TestCase):
         self.assertEqual(bad['issues'][0]['code'], 'unverified_combination')
 
     def test_economy_budget_explicit_selection_and_provider(self):
-        offers = make_offers('happywan', 'ark-video', 'pixverse-v7')
-        catalog = self.read(offers)
+        from shared import direct_runtime, direct_offers
         query = dict(requirements=dict(mode='text_to_video', resolution='480p', enable_audio=False), preference='economy', count=2)
+        full = self.read(make_offers('happywan', 'ark-video', 'pixverse-v7'))
+        ambiguous = self.query(full, 'recommend_models', **query, budget='7.9999')
+        self.assertEqual([m['model'] for m in ambiguous['candidates']], ['paiwo-v7'])
+        self.assertEqual({m['model']: m['issue']['code'] for m in ambiguous['excluded']},
+                         dict(happywan='estimate_incomplete', sed2='estimate_incomplete'))
+        for model in ('sed2','happywan'):
+            estimate = self.query(full, 'estimate_cost', model=model, requirements=query['requirements'])['estimate']
+            self.assertFalse(estimate['available'])
+            self.assertIn('duration_sec', estimate['required'])
+        # Preserve the original economic ordering with one unambiguous silent sample per route.
+        pairs = [offer_pair(route, cases=[case]) for route, case in
+                 [('happywan','H1-T1'), ('ark-video','A2-T1'), ('pixverse-v7','PVT1')]]
+        rows = {'direct-catalog.json':[x for x,_ in pairs], 'direct-offers.json':[x for _,x in pairs]}
+        with patch.object(direct_runtime, '_read', side_effect=rows.__getitem__):
+            offers = direct_offers.load_offers(direct_runtime.load_catalog())
+        catalog = self.read(offers)
         result = self.query(catalog, 'recommend_models', **query, budget='7.9999')
         self.assertEqual(result['ranking'][0], 'estimated_credits')
         self.assertEqual([(x['model'], x['provider'], x['estimate']['estimated_credits'])

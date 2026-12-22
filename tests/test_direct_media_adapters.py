@@ -4,6 +4,7 @@ import asyncio
 import base64
 from dataclasses import replace
 import json
+import hashlib
 from time import monotonic
 from threading import Event, get_ident
 import unittest
@@ -45,8 +46,9 @@ def adapter(name):
 def intents(name):
     role, _, model, _ = PROFILES[name]
     for row in capabilities(role, model, route=name)["samples"]:
-        if row['mode'] in ('image_to_video', 'reference_to_video'):
-            continue  # Exercised with real bytes in check_{ark,happywan}_inline.
+        if row['mode'] in ('image_to_video', 'reference_to_video', 'design_to_video', 'continuation_to_video',
+                           'dual_reference_to_video', 'batch_edit_image'):
+            continue  # Reference inputs require real bytes. See the inline, tail, dual and chain tests.
         yield MediaIntent(row["mode"], PROMPT, row["resolution"], row["aspect_ratio"],
                           quality=row.get("quality"), duration_sec=row.get("duration_sec"),
                           enable_audio=row.get("enable_audio"),
@@ -86,13 +88,13 @@ class DirectAdapters(unittest.IsolatedAsyncioTestCase):
                     self.assertEqual((body["quality"], body["n"], body["size"]), ("low", 1, intent.resolution))
                 elif name == "happywan":
                     self.assertEqual(body["parameters"], dict(reference_task_type="auto", resolution="480P",
-                        ratio="16:9", duration=2, audio=False, output_format="mp4", watermark=False))
+                        ratio="16:9", duration=intent.duration_sec, audio=intent.enable_audio, output_format="mp4", watermark=False))
                 elif name == "ark-video":
                     self.assertEqual(body["content"], [dict(type="text", text=PROMPT)])
-                    self.assertEqual((body["duration"], body["generate_audio"]), (4, False))
+                    self.assertEqual((body["duration"], body["generate_audio"]), (intent.duration_sec, intent.enable_audio))
                 else:
                     self.assertEqual((body["duration"], body["quality"], body["generate_audio_switch"]), (3, "480p", False))
-        self.assertEqual(seen, 11)
+        self.assertEqual(seen, 16)
 
     async def test_never_drop_unverified_fields_or_references(self):
         transport = Mock(send=AsyncMock())
@@ -292,6 +294,29 @@ class DirectAdapters(unittest.IsolatedAsyncioTestCase):
                                  duration=4, content=dict(video_url=URL))), prompt=PROMPT)
         self.assertEqual(dict(result.reported), {"output.duration": 4})
         self.assertEqual(dict(result.usage), {"duration": 4})
+
+    async def test_original_duration_and_submission_evidence(self):
+        api = adapter('ark-video')
+        intent = MediaIntent('text_to_video', PROMPT, '480p', '16:9', duration_sec=8, enable_audio=False)
+        exchange = fake(dict(id='123'))
+        accepted = await api.submit(intent, exchange)
+        wire = api.prepare(intent).body
+        self.assertEqual((accepted.state, accepted.body_sha256, accepted.body_bytes),
+                         ('accepted', hashlib.sha256(wire).hexdigest(), len(wire)))
+        exchange.send.assert_awaited_once()
+        for duration in (True, 0, -1, 46, '8'):
+            with self.assertRaises(ValueError):
+                await api.query(accepted.accepted, exchange, prompt=PROMPT, duration_sec=duration)
+        exchange.send.assert_awaited_once()
+        for seconds in (8, 4, 8.0, '8'):
+            response = fake(dict(id='123', duration=seconds, status='succeeded', content=dict(video_url=URL)))
+            result = await api.query(accepted.accepted, response, prompt=PROMPT, duration_sec=8)
+            self.assertIsNone(result.body_sha256)
+            if type(seconds) is int and seconds == 8:
+                self.assertEqual(result.artifact, URL)
+            else:
+                self.assertEqual(result.issue, 'video_spec_mismatch')
+                self.assertIsNone(result.artifact)
 
     def test_price_and_currency_guesses_are_not_usage(self):
         fields = dict(price=1, unit_price=1, total_price=1, cost=1, total_cost=1, amount=1,

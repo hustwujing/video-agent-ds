@@ -4,7 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from time import monotonic
 from contextvars import ContextVar, copy_context
-from functools import wraps
+from functools import partial, wraps
 from threading import BoundedSemaphore
 
 from .runtime_config import allocation, direct_slots, media_slots, value
@@ -25,6 +25,18 @@ _POOLS = {
     for name in ("file", "sql", "storage") if _BUDGET[name]
 }
 _IO = {name: BoundedSemaphore(_BUDGET[name]) for name in ("verify", "storage")}
+
+# Runtime snapshots also run on API/director hosts without any media worker.
+# One local operation per held workspace slot, independent of provider quotas.
+_WORKSPACE = value("OBJECT_TRANSFER_CONCURRENCY")
+_IO["workspace"] = BoundedSemaphore(_WORKSPACE)
+_WORKSPACE_FILES = ThreadPoolExecutor(max_workers=_WORKSPACE, thread_name_prefix="workspace-file")
+
+
+@asynccontextmanager
+async def workspace_io(deadline):
+    async with limit_io("workspace", deadline):
+        yield partial(_submit, _WORKSPACE_FILES)
 
 
 @asynccontextmanager
@@ -112,22 +124,26 @@ async def _run(kind, func, /, *args, **kwargs):
     if not pool or (standalone and not slots.acquire(blocking=False)):
         raise OSError("media local capacity exhausted")
     try:
-        future = asyncio.wrap_future(pool.submit(copy_context().run, func, *args, **kwargs))
-        try:
-            return await asyncio.shield(future)
-        except asyncio.CancelledError:
-            # A thread cannot be interrupted safely. Preserve its resources
-            # through repeated shutdown signals, then propagate cancellation.
-            while not future.done():
-                try:
-                    await asyncio.shield(future)
-                except asyncio.CancelledError:
-                    continue
-                except Exception:
-                    break
-            if not future.cancelled():
-                future.exception()
-            raise
+        return await _submit(pool, func, *args, **kwargs)
     finally:
         if standalone:
             slots.release()
+
+
+async def _submit(pool, func, /, *args, **kwargs):
+    future = asyncio.wrap_future(pool.submit(copy_context().run, func, *args, **kwargs))
+    try:
+        return await asyncio.shield(future)
+    except asyncio.CancelledError:
+        # A thread cannot be interrupted safely. Preserve its resources
+        # through repeated shutdown signals, then propagate cancellation.
+        while not future.done():
+            try:
+                await asyncio.shield(future)
+            except asyncio.CancelledError:
+                continue
+            except Exception:
+                break
+        if not future.cancelled():
+            future.exception()
+        raise

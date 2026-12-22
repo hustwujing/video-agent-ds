@@ -89,7 +89,7 @@ class ControlCase(unittest.TestCase):
                  order_key='direct.'+'a'*32,target=target)]
         provider=dict(pk_id=5, request_key=key,media_kind='video',item_id=target,state='completed',
                       task_id='task',conversation_id=cid)
-        link=dict(target=target,delivery_digest=digest,attempt_id=5,credit_item_id=7)
+        link=dict(target=target,delivery_digest=digest,attempt_id=5,credit_item_id=7,result_ref='owned')
         charge=dict(id=7,target=target,settled_units=credit_units(200))
         asset=dict(id=asset_id,media_type='video/mp4',name=f'{asset_id}-{target}.mp4',
                    object_ref=dict(sha256=digest,size=300))

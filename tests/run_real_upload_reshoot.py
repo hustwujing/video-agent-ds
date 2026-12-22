@@ -1,6 +1,7 @@
 """Paid real-machine reshoot from a user-uploaded video and user-uploaded character image."""
 import argparse
-import json
+import asyncio
+import time
 import os
 import sys
 from pathlib import Path
@@ -9,19 +10,24 @@ import tempfile
 from shared import db,library_paths
 from shared.objects import ObjectStore
 from shared.settings import DATA
-from material_shoot_direct import Unsupported, reshoot_boundary
+from material_shoot_direct import ORIGINALS, Unsupported, reshoot_boundary, settings
 
 from run_real_material_shoot import create_case,select_items,submit,wait_job,verify,cleanup,require_enabled
 
 
 def upload_fixture_assets(case,items):
-    by_slug={item['slug']:item for item in items};store=ObjectStore.attachments()
+    store=ObjectStore.attachments()
     with tempfile.TemporaryDirectory(dir=DATA/'tmp') as folder:
         root=Path(folder);view=root/'view';view.mkdir()
         for item in items:library_paths.attach_item(view,item['id'],item['current_version'])
         video=library_paths.resolve_material_file('blueprints/gesture_control_dance/clips/shot_01.mp4',view=view)
         image=library_paths.resolve_material_file('characters/char_doubao/views/three_view.png',view=view)
-        video_ref=store.put(video);image_ref=store.put(image)
+        expected = {kind:{k:record[k] for k in ('sha256','size')} for kind,record in ORIGINALS.items()}
+        from shared.objects import digest
+        if digest(video)!=expected['video'] or digest(image)!=expected['image']:
+            raise ValueError('The original gesture clip or character changed. Revalidate before charging.')
+        video_ref=store.put(video,expected=expected['video'])
+        image_ref=store.put(image,expected=expected['image'])
     video_id,image_id=db.ident(),db.ident()
     with db.tx() as cur:
         cur.execute("INSERT INTO assets(id,conversation_id,name,media_type,object_ref) VALUES(%s,%s,'user-source.mp4','video/mp4',%s)",(video_id,case['cid'],db.encode(video_ref)))
@@ -29,26 +35,49 @@ def upload_fixture_assets(case,items):
     return video_id,image_id
 
 
+def recipe():
+    return dict(blueprint='free_create', topic='上传视频指定角色重拍', max_shots=1,
+                enable_audio=False, aspect_ratio='16:9', resolution='480p', hook_title='用户角色重拍',
+                script_shots=[dict(duration_sec=5, dialogue_mode='none', enable_audio=False,
+                                   visual_action='让[参考图1]中的角色按照[参考视频1]的手势动作表演，保持角色外观。')])
+
+
 def compile_user_reshoot(case,items,video_id,image_id):
-    import sys
+    from shared import direct_workspace, direct_video_refs, direct_story
+    from shared.runtime_config import value
+    from shared.workspace import read_state
     sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'dsh-worker'))
     from tools import Tools
-    from shared.workspace import read_state
+    choice = settings(case, model='happywan', provider='dashscope')['video']
     with tempfile.TemporaryDirectory(dir=DATA/'tmp') as folder,library_paths.pinned_task('turn',case['tid'],case['cid']) as view:
         workspace=Path(folder)/case['cid'];workspace.mkdir()
         tool=Tools({'id':case['cid'],'lease':case['lease']},{'id':case['tid'],'root_turn_id':case['tid']},workspace,
                    store=ObjectStore(),library_root=view)
-        result=tool.call('plan_init',{'blueprint':'free_create','topic':'上传视频指定角色重拍','max_shots':1,
-            'asset_ids':[video_id,image_id],'slots':{'Slot_Buyer':{'asset_id':image_id,'name':'用户上传角色'}},
-            'enable_audio':False,'aspect_ratio':'16:9','hook_title':'用户角色重拍'})
-        run_id=result.get('run_id') or (result.get('view') or {}).get('run_id');state=read_state(workspace,run_id)
-        shot=state['video_shots'][0]
-        if not shot.get('source_clip_local') or not Path(shot['source_clip_local']).is_file():raise RuntimeError('User video was not bound as the source clip')
-        user_refs=[ref for ref in shot.get('ref_images',[]) if ref.get('upload_id')]
-        if not user_refs:raise RuntimeError('User character image was not bound to the reshoot')
+        result=tool.call('plan_init',recipe())
+        run_id=result.get('run_id') or (result.get('view') or {}).get('run_id')
+        shot, = read_state(workspace,run_id)['video_shots']
+        target = shot['shot_id']
+        bound = tool.call('plan_patch', dict(run_id=run_id,stage='bind_uploads',
+            payload=dict(shot_ids=[target],image_reference_asset_id=image_id,video_reference_asset_id=video_id)))
+        if (bound.get('reference_visual') != 'image_and_video' or bound.get('reference_audio') is not False
+                or bound.get('shot_ids') != [target] or bound.get('cleared') is not False):
+            raise RuntimeError('The requested two-attachment edit was not confirmed')
+    # The patch only commits a portable object. Do not re-read the previous local compiler cache.
     with db.tx() as cur:
-        cur.execute('SELECT workspace FROM conversations WHERE id=%s',(case['cid'],));manifest=db.decode(cur.fetchone()['workspace']) or {}
-    return state,manifest,shot['shot_id'],user_refs
+        parent = db.fence(cur,case['cid'],case['lease'])
+        if parent['owner_id'] != case['uid'] or parent.get('active_run') != run_id:
+            raise RuntimeError('The original workspace changed')
+        manifest = db.decode(parent['workspace'])
+    state = asyncio.run(direct_workspace.read_state(ObjectStore(),manifest['runs/'+run_id+'/run_state.json'],
+                                                   deadline=time.monotonic()+value('TRANSFER_SECONDS')))
+    shot, = state['video_shots']
+    if (state['run_id'] != run_id or state['plan_version'] != bound['plan_version'] or shot['shot_id'] != target
+            or state['generation_settings']['video'] != choice
+            or direct_video_refs.attachments(shot) != (image_id, video_id)
+            or direct_story._video(state,shot,shot['prompt']).mode != 'dual_reference_to_video'
+            or any(tag not in shot['prompt'] for tag in ('[参考图1]', '[参考视频1]'))):
+        raise RuntimeError('User character or original source clip missing from the exact reshoot plan')
+    return state, manifest, target, [image_id]
 
 
 def main():
@@ -68,7 +97,8 @@ def main():
             # Upload IDs and original exact package versions precede plan/paid submission.
             budget.fixture(case)['uploads']={'video_id':video_id,'image_id':image_id};budget.save()
             plan,manifest,shot_id,user_refs=compile_user_reshoot(case,items,video_id,image_id)
-            jid=submit(case,plan,manifest,shot_id,budget=budget);result=wait_job(jid,args.timeout);evidence=verify(case,jid,result,budget=budget)
+            jid=submit(case,plan,manifest,shot_id,budget=budget);result=wait_job(jid,args.timeout);evidence=verify(
+                case,jid,result,budget=budget,expected_entities=('char_doubao','bp_gesture_control_dance'),portrait=False)
             report={'case':'paid_upload_reshoot','passed':True,**evidence,'uploaded_video_asset_id':video_id,
                     'uploaded_character_asset_id':image_id,'bound_user_reference_count':len(user_refs)}
             budget.settle(jid,result['status'])

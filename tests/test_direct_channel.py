@@ -50,17 +50,27 @@ class Channel(unittest.TestCase):
                 self.configure(*offer_pair(name))
                 snapshot = state(video=model)['generation_settings']['video']
                 caps = generation_settings.video_capabilities(snapshot)
-                self.assertEqual((caps['min_sec'],caps['max_sec']), (duration,duration))
-                text = dict(duration_sec=[duration], aspect_ratio=['16:9'], resolution=['480p'], enable_audio=[False])
+                lengths = {'ark-video':[4,5,8], 'happywan':[2,22,45], 'pixverse-v7':[3]}[name]
+                self.assertEqual((caps['min_sec'],caps['max_sec']), (duration,lengths[-1]))
+                text = dict(duration_sec=lengths, aspect_ratio=['16:9'], resolution=['480p'],
+                            enable_audio=[False, True] if name in ('happywan', 'ark-video') else [False])
                 self.assertEqual(generation_settings.video_options(snapshot, ['文生视频']), text)
+                if name == 'ark-video':
+                    scope = dict(generation_settings=snapshot, shot_ids=['a'], domain='video', phase='smoke')
+                    with self.assertRaisesRegex(ValueError, '组合'):
+                        generation_settings.video_settings_patch(scope, dict(duration_sec=8, enable_audio=True), ['t2v'])
                 voice = name != 'pixverse-v7'
                 self.assertEqual(generation_settings.video_options(snapshot),
-                                 dict(text, enable_audio=[False, True] if voice else [False]))
+                                 dict(text, duration_sec=sorted(lengths + ([5] if name=='happywan' else [])),
+                                      enable_audio=[False, True] if voice else [False]))
+                if name == 'happywan':
+                    self.assertEqual(generation_settings.video_options(snapshot, ['dual_reference_to_video']),
+                                     dict(text, duration_sec=[2,5], enable_audio=[False]))
                 for mode, supported in [('i2v', 'ark-video'), ('ref2v', 'happywan')]:
                     actual = generation_settings.video_options(snapshot, [mode])
                     if name == supported:
                         self.assertEqual(set(actual['enable_audio']), {True, False})
-                        self.assertEqual(generation_settings.video_options(snapshot, ['t2v', mode]), text)
+                        self.assertEqual(generation_settings.video_options(snapshot, ['t2v', mode]), dict(text, duration_sec=[duration], enable_audio=[False]))
                     else:
                         self.assertFalse(any(actual.values()))
 

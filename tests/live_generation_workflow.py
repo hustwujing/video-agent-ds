@@ -18,7 +18,7 @@ ROUTES = {'image':'ark-image', 'video':'ark-video'}
 PROMPT = ('做一个原创玩具短片。先用一张 clarify_choice 单选卡让我确认主角，两个选项标题分别为小青和小橙。'
           '小青是青色金属玩具机器人，小橙是橙色木质玩具机器人。等我选择再立项。'
           '16:9，480p，4 秒静音单镜头，主角在白色桌面上挥手，无对白、不加音乐。不要搜索或调用沙箱。'
-          '选好后建一个 free_create 方案，含一张原创角色定妆图，定妆图单独指定 1:1、2K（2048×2048），使用 seedream-5.0-pro，质量保持默认。'
+          '选好后建一个 free_create 方案，含一张原创角色定妆图，创建时用 bind_to_shots="all" 绑定唯一镜头，不加其他来源，定妆图单独指定 1:1、2K（2048×2048），使用 seedream-5.0-pro，质量保持默认。'
           '先发方案剧本确认卡，确认后单独申请这张定妆图的报价。生成后先用 extract_qc 验图，再发 design_review 让我选。'
           '每个生成阶段等我点批准，不自动跳过确认。')
 PROMPTS = {name:PROMPT + ('选定后停下，不申请视频。' if name == 'design' else
@@ -27,19 +27,35 @@ PROMPTS = {name:PROMPT + ('选定后停下，不申请视频。' if name == 'des
     for name in STAGES}
 
 
+def _offers():
+    from shared import direct_channel, direct_offers, direct_runtime
+    return direct_channel.current() or direct_offers.load_offers(direct_runtime.load_catalog())
+
+
 def blocker(kind):
     """No live account, fee or restart when the approved source cannot be used."""
     if kind == 'design':
         return None
+    from shared.direct_media import MediaIntent
+    from shared.errors import OperationError
     from shared.media_capabilities import capabilities
     profile = capabilities('video', MODELS['video'], route=ROUTES['video'])
-    spec = profile['reference_profiles']['image_to_video']['visual']
-    if (spec['width'], spec['height']) != (2048, 2048):
-        return dict(code='incompatible_original_design', expected='2048x2048',
-                    accepted=f"{spec['width']}x{spec['height']}", media_type=spec['media_type'],
-                    max_bytes=spec['max_bytes'], stage='video_reference')
-    # A compatible shape alone would not make a stage_ref an authorized asset.
-    return dict(code='design_reference_binding_unverified', stage='video_reference')
+    spec = profile.get('reference_profiles', {}).get('design_to_video', {}).get('visual', {})
+    if (spec.get('width'), spec.get('height'), spec.get('media_type'), spec.get('max_bytes')) != (
+            2048, 2048, 'image/jpeg', 8 * 1024 * 1024):
+        return dict(code='incompatible_original_design', expected='2048x2048', stage='video_reference')
+    try:
+        offers = _offers()
+        image, video = (offers.resolve(k, MODELS[k]) for k in ('image', 'video'))
+        if (image.route.ref.route_id != ROUTES['image'] or video.route.ref.route_id != ROUTES['video']
+                or not any(s['case'] == 'A2-J1' and s['mode'] == 'design_to_video' for s in video.samples)):
+            raise ValueError
+        image.policy_for(MediaIntent('text_to_image', '原创定妆图', '2048x2048', '1:1'))
+        video.policy_for(MediaIntent('design_to_video', '原图角色挥手', '480p', '16:9',
+                                     duration_sec=4, enable_audio=False), reference_images=1)
+    except (ValueError, OperationError, OSError):
+        return dict(code='unavailable_design_profile', stage='video_reference')
+    return None
 
 
 def paid_rows(rows, cid):
@@ -124,7 +140,7 @@ def original_quote(receipts, rid, domain, target, approval):
                     and item['aspect_ratio'] == '1:1' and not item.get('quality')
                     and not item.get('references') and not item.get('reference_asset_id'), 'Unexpected image profile')
         else:
-            require(item['mode'] == 'image_to_video' and item.get('duration_sec') == 4
+            require(item['mode'] == 'design_to_video' and item.get('duration_sec') == 4
                     and item.get('enable_audio') is False and item['resolution'] == '480p'
                     and item['aspect_ratio'] == '16:9', 'Unexpected video profile')
             ref = exact(item.get('references') or [], 'original reference image')
@@ -199,7 +215,13 @@ def targets(flow):
             'Unexpected original character or duration')
     did = design['design_id']
     if flow.kind != 'design':
-        require(any(r.get('stage_ref') == 'design:' + did for r in shot['ref_images']), 'Design not bound to original shot')
+        from shared import direct_design, direct_story
+        require(direct_design.linked(shot, direct_story._index(state)) is design, 'Design not bound to original shot')
+        settings = state['generation_settings']['video']
+        offer = _offers().resolve('video', settings['model'], settings.get('provider'))
+        require(offer.route.provider == flow.report['providers']['video'], 'Video provider changed')
+        intent = direct_story.design_intent(state, shot, offer.route, flow.directory)
+        offer.policy_for(intent, reference_images=1)
     return {'image':did,'video':shot['shot_id'],'post':'post'}, sha
 
 
@@ -247,6 +269,14 @@ def artifact(flow, stage, filename=None):
         ObjectStore.attachments().get(ref, path)
         require(path.stat().st_size == ref['size'] and digest(path) == ref['sha256'], 'Original artifact changed')
         if media_type == 'image/':
+            if flow.kind != 'design':
+                require(ref['size'] <= 8 * 1024**2 and asset['media_type'] == 'image/jpeg',
+                        'Unsupported design image')
+                probe = process.run(['ffprobe','-v','error','-f','jpeg_pipe','-show_entries',
+                                     'stream=codec_name,width,height','-of','json',str(path)],
+                                    timeout=30, output_limit=65536, on_stderr=lambda _:None)
+                require(not probe.returncode and json.loads(probe.stdout)['streams'] == [
+                    dict(codec_name='mjpeg', width=2048, height=2048)], 'Unexpected original image profile')
             result = process.run(['ffmpeg','-v','error','-nostdin','-xerror','-threads','1','-i',str(path),
                                   '-map','0:v:0','-frames:v','1','-f','framehash','-'], timeout=30,
                                  output_limit=65536,on_stderr=lambda _:None)
@@ -307,6 +337,9 @@ def verify_stage(flow, receipts, stage):
     if domain == 'video':
         ref = exact(refs[target], 'authorized design reference')
         require(ref['asset_id'] == stage['reference_asset_id'] and ref['kind'] == 'image'
+                and ref['media_type'] == 'image/jpeg' and ref['source'] == 'asset'
+                and ref['owner_id'] == flow.uid and ref['conversation_id'] == flow.cid
+                and ref['size'] == flow.report['attempts'][0]['artifact']['bytes']
                 and ref['sha256'] == flow.report['attempts'][0]['artifact']['sha256'], 'Design bytes changed')
         stage['reference_sha256'] = ref['sha256']
     else:

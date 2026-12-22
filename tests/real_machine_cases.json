@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1692,
-  "total_cases": 1753,
+  "new_cases": 1693,
+  "total_cases": 1754,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -21822,7 +21822,7 @@
         "provider",
         "approval",
         "storage",
-        "pixverse_v7"
+        "direct_media"
       ],
       "asserts": [
         "user_visible",
@@ -21879,7 +21879,7 @@
         "provider",
         "approval",
         "storage",
-        "pixverse_v7"
+        "direct_media"
       ],
       "asserts": [
         "user_visible",
@@ -21936,7 +21936,7 @@
         "provider",
         "approval",
         "storage",
-        "pixverse_v7"
+        "direct_media"
       ],
       "asserts": [
         "user_visible",
@@ -21993,7 +21993,7 @@
         "provider",
         "approval",
         "storage",
-        "pixverse_v7"
+        "direct_media"
       ],
       "asserts": [
         "user_visible",
@@ -22050,7 +22050,7 @@
         "provider",
         "approval",
         "storage",
-        "pixverse_v7"
+        "direct_media"
       ],
       "asserts": [
         "user_visible",
@@ -22107,7 +22107,7 @@
         "provider",
         "approval",
         "storage",
-        "pixverse_v7"
+        "direct_media"
       ],
       "asserts": [
         "user_visible",
@@ -23402,7 +23402,7 @@
         "provider",
         "approval",
         "storage",
-        "pixverse_v7"
+        "direct_media"
       ],
       "asserts": [
         "user_visible",
@@ -23459,7 +23459,7 @@
         "provider",
         "approval",
         "storage",
-        "pixverse_v7"
+        "direct_media"
       ],
       "asserts": [
         "user_visible",
@@ -23516,7 +23516,7 @@
         "provider",
         "approval",
         "storage",
-        "pixverse_v7"
+        "direct_media"
       ],
       "asserts": [
         "user_visible",
@@ -23573,7 +23573,7 @@
         "provider",
         "approval",
         "storage",
-        "pixverse_v7"
+        "direct_media"
       ],
       "asserts": [
         "user_visible",
@@ -65830,7 +65830,7 @@
         "bounded_quotes",
         "exact_design_choice",
         "four_role_process_logs",
-        "paiwo_v7_original_input",
+        "sed2_approved_design_jpeg",
         "approved_reference_bytes",
         "process_log_review",
         "tool_path_review",
@@ -65893,7 +65893,7 @@
         "bounded_quotes",
         "exact_design_choice",
         "four_role_process_logs",
-        "paiwo_v7_original_input",
+        "sed2_approved_design_jpeg",
         "approved_reference_bytes",
         "full_assembly_decode",
         "process_log_review",
@@ -65957,7 +65957,7 @@
         "bounded_quotes",
         "exact_design_choice",
         "four_role_process_logs",
-        "paiwo_v7_original_input",
+        "sed2_approved_design_jpeg",
         "approved_reference_bytes",
         "original_pending_task_survived_restart",
         "process_log_review",
@@ -85754,6 +85754,64 @@
             "max_count": 1,
             "expected_data": {
               "failed_count": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-BOSS-WORKSPACE-001",
+      "title": "workspace snapshot lost put receipt",
+      "origin": "new",
+      "source": "Isolated real BOSS snapshot, reconciliation, hydrate and exact cleanup",
+      "selector": "workspace_snapshot_lost_put_receipt",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/run_real_workspace_objects.py",
+      "impacts": [
+        "storage",
+        "workspace",
+        "observability",
+        "recovery",
+        "boss_workspace"
+      ],
+      "asserts": [
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "requires_env": [
+        "XIAOBAI_RUN_REAL_WORKSPACE_OBJECTS"
+      ],
+      "requires_env_values": {
+        "XIAOBAI_RUN_REAL_WORKSPACE_OBJECTS": "1"
+      },
+      "evidence_scope": "Real BOSS, empty and nonempty content-addressed workspace. Drop one valid PUT response before return. No Agent, service or SQL.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "storage_write_failed",
+            "phase": "storage_write",
+            "injection_point": "workspace_snapshot_lost_put_receipt",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data_by_event": {
+              "object.put.unknown": {
+                "http_status": 200,
+                "object_bytes": 43876
+              }
             }
           }
         ],

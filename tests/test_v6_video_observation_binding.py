@@ -194,7 +194,7 @@ class VideoCredentialPreflight(unittest.TestCase):
                 journal = root / (name + '.json')
                 argv = ['entry', 'start', '--case', name, '--output', str(journal)]
                 with patch('run_real_material_shoot.require_enabled'), patch.object(sys, 'argv', argv), \
-                        patch.object(direct_channel, '_current', make_offers('ark-video')), \
+                        patch.object(direct_channel, '_current', make_offers('ark-video', cases=['A2-T1'])), \
                         patch.object(entry, 'workflow_class') as workflow, self.assertRaises(SystemExit):
                     entry.main()
                 workflow.assert_not_called()

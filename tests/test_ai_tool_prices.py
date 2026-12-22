@@ -54,9 +54,13 @@ class PriceImport(unittest.TestCase):
             access = RouteAccess(direct_runtime._route(route), offer['evidence_id'], True, True, True)
             offer.update(verified=True, deployed=True, allowed=True, binding=direct_offers.binding_digest(access))
         enabled = load(catalog, offers)
-        expected = {'G1.1': 10, 'G1.2': 30, 'G1.3': 10, 'G1.5': 35, 'A1-T1': 60, 'A1-E1': 60,
+        expected = {'G1.1': 10, 'G1.2': 30, 'G1.3': 10, 'G1.5': 35, 'A1-T1': 60, 'A1-E1': 60, 'A1-J1': 60,
+                    'A2-T8': 400, 'A2-T5A': 250, 'A2-T5': 250, 'A2-C5': 250, 'H1-T22': 660, 'H1-T45': 1350, 'A2-J1': 200,
                     'A2-T1': 200, 'A2-I': 200, 'A2-IA': 200, 'H1-T1': 60, 'H1-D1': 120,
-                    'H1-D2': 120, 'PVT1': 90}
+                    'H1-D2': 120, 'H1-D3': 120, 'H1-D4': 300, 'PVT1': 90}
+        self.assertEqual(len(expected), 23)
+        self.assertEqual(set(snapshot['audit']), set(expected))
+        self.assertEqual(snapshot['audit']['A1-J1']['key'], ('seedream-5.0-pro', 'IMAGE', '2k', False, False))
         for role, model in CANDIDATE_ROUTES:
             offer = enabled.resolve(role, model)
             for row in offer.samples:
@@ -67,6 +71,9 @@ class PriceImport(unittest.TestCase):
                 self.assertEqual(estimate['estimated_credits'], f'{amount*3}.0000')
         self.assertFalse(expected)
         self.assertEqual(snapshot['audit']['H1-D1']['reference_seconds'], 2)
+        self.assertEqual(snapshot['audit']['H1-D3']['reference_seconds'], 2)
+        self.assertEqual(snapshot['audit']['H1-D4']['reference_seconds'], 5)
+        self.assertEqual(snapshot['audit']['H1-D4']['key'], ('happywan','VIDEO','480p',False,False))
         self.assertEqual(snapshot['audit']['A2-IA']['key'][-2:], (False, False))
         offers[0]['prices']['G1.1']['unit_weight'] = 1
         with self.assertRaises(ValueError):

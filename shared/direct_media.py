@@ -5,17 +5,18 @@ download and delivery. Never serialize these private request/result objects to U
 """
 
 import base64
+import hashlib
 from dataclasses import dataclass
 from http.client import HTTPException
 from inspect import iscoroutinefunction
 import json
 import re
-from time import monotonic
+from time import monotonic, monotonic_ns
 from typing import Protocol
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from . import direct_clips
+from . import direct_chain, direct_clips
 from .direct_local import run_local
 from .direct_media_http import HTTPS, Request, Response
 from .error_diagnostics import exception_details, report
@@ -58,6 +59,8 @@ class Result:
     # metadata, telemetry usage counters and settlement authority.
     reported: tuple[tuple[str, int | str], ...] = ()
     report_source: str | None = None
+    body_sha256: str | None = None
+    body_bytes: int = 0
 
 
 # An Ark private deployment is addressed by its deployment ID. Its responses
@@ -156,18 +159,19 @@ def _multipart(fields, png):
     return Request("POST", "/images/edits", b"".join(parts), "multipart/form-data; boundary=" + boundary)
 
 
-def _png_size(data):
-    # Additional wire guard only. The host must fully decode authorized inputs and results.
-    if type(data) is not bytes or not data.startswith(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR") or len(data) < 33:
-        return None
-    return f"{int.from_bytes(data[16:20], 'big')}x{int.from_bytes(data[20:24], 'big')}"
-
-
-def _image(route, intent):
+def _image(route, intent, clips):
+    if intent.mode == direct_chain.MODE:
+        if (route.ref.route_id != 'ark-image' or intent.reference_png is not None
+                or type(clips) is not tuple or len(clips) != 1 or type(clips[0]) is not bytes
+                or not 32 < len(clips[0]) <= direct_chain.LIMIT or not direct_clips.design_jpeg(clips[0])):
+            raise ValueError('同批原图必须为单张已交付的 2048×2048 JPEG')
+        url = 'data:image/jpeg;base64,' + base64.b64encode(clips[0]).decode('ascii')
+        return _json('/images/generations', dict(model=route.upstream_id, prompt=intent.prompt,
+                     response_format='url', size=intent.resolution, image=[url], watermark=False, output_format='png'))
     gpt = route.ref.route_id == "openai-image"
     png = intent.reference_png
     if intent.mode == "edit_image":
-        if _png_size(png) != "1024x1024" or len(png) > 1_316_572:
+        if direct_clips.png_size(png) != "1024x1024" or len(png) > 1_316_572:
             raise ValueError("编辑模式需要已核验的单张参考图和匹配的输出尺寸")
     elif png is not None:
         raise ValueError("文生图不接受参考素材")
@@ -189,12 +193,8 @@ def _inline(intent, clips):
         raise ValueError("需要与报价一致的参考素材")
     data = {}
     for kind, blob in zip(kinds, clips, strict=True):
-        if (type(blob) is not bytes or not 32 < len(blob) <= direct_clips.LIMITS[kind]
-                or kind == 'image' and _png_size(blob) != '864x496'
-                or kind == 'video' and blob[4:8] != b'ftyp'
-                or kind == 'audio' and (blob[:4] != b'RIFF' or blob[8:12] != b'WAVE')):
-            raise ValueError("参考素材与已验证的格式或尺寸不符")
-        data[kind] = 'data:' + direct_clips.MIMES[kind] + ';base64,' + base64.b64encode(blob).decode('ascii')
+        direct_clips.verify_transport(intent, kind, blob)
+        data['image' if kind in ('design', 'tail') else kind] = 'data:' + direct_clips.MIMES[kind] + ';base64,' + base64.b64encode(blob).decode('ascii')
     return data
 
 
@@ -210,7 +210,8 @@ def _video(route, intent, clips):
             fields["watermark"] = False
         for kind, url in media.items():
             key = kind + '_url'
-            fields['content'].append({'type': key, 'role': 'reference_' + kind, key: {'url': url}})
+            role = 'first_frame' if intent.mode == 'continuation_to_video' else 'reference_' + kind
+            fields['content'].append({'type': key, 'role': role, key: {'url': url}})
     elif name == "happywan":
         fields.update(input=dict(prompt=intent.prompt), parameters=dict(
             reference_task_type="auto", resolution="480P", ratio="16:9", duration=duration,
@@ -348,7 +349,7 @@ class DirectMediaAdapter:
         except UnicodeError:
             raise ValueError("生成描述包含无效字符") from None
         values = dict(mode=intent.mode, resolution=intent.resolution, aspect_ratio=intent.aspect_ratio,
-                      reference_images=reference_images, reference_videos=int(intent.mode == 'reference_to_video'),
+                      reference_images=reference_images, reference_videos=int('video' in direct_clips.kinds(intent)),
                       reference_audios=int(intent.mode in direct_clips.MODES and intent.enable_audio is True))
         for key in ("duration_sec", "enable_audio", "quality"):
             if getattr(intent, key) is not None:
@@ -365,18 +366,19 @@ class DirectMediaAdapter:
     def prepare(self, intent: MediaIntent, *, clips=()) -> Request:
         """Compile exactly one observed combination. There is no model or mode fallback."""
         has_reference = type(intent) is MediaIntent and intent.reference_png is not None
-        if type(intent) is not MediaIntent or (clips and self.route.adapter.role != "video") or (
+        if type(intent) is not MediaIntent or (clips and self.route.adapter.role != "video"
+                and intent.mode != direct_chain.MODE) or (
                 self.route.adapter.role == "video" and has_reference):
             raise ValueError("参考素材与生成类型不一致")
-        self.validate_profile(intent, reference_images=int(has_reference or intent.mode == 'image_to_video'))
-        return _image(self.route, intent) if self.route.adapter.role == "image" else _video(self.route, intent, clips)
+        self.validate_profile(intent, reference_images=direct_clips.image_count(intent) if self.route.adapter.role == 'video' else int(has_reference or intent.mode == direct_chain.MODE))
+        return _image(self.route, intent, clips) if self.route.adapter.role == "image" else _video(self.route, intent, clips)
 
     async def submit(self, intent: MediaIntent, transport: Transport, *, clips=()) -> Result:
         """Call once after the host's fenced, committed authorization to submit."""
         request = await run_local(self.prepare, intent, clips=clips)
         return await self._exchange(request, transport, intent=intent)
 
-    async def query(self, accepted: AcceptedRequest, transport: Transport, *, prompt: str, enable_audio=False) -> Result:
+    async def query(self, accepted: AcceptedRequest, transport: Transport, *, prompt: str, enable_audio=False, duration_sec=None) -> Result:
         """One GET. Supply the original prompt only for private diagnostic redaction."""
         name = self.route.ref.route_id
         if (type(accepted) is not AcceptedRequest or accepted.route != self.route
@@ -387,12 +389,14 @@ class DirectMediaAdapter:
         if name == "pixverse-v7" and not re.fullmatch("[1-9][0-9]{0,19}", accepted.provider_task_id):
             raise ValueError("视频任务编号无效")
         request = Request("GET", _ASYNC_PATHS[name][1] + accepted.provider_task_id)
+        if duration_sec is not None and (type(duration_sec) is not int or not 1 <= duration_sec <= 45):
+            raise ValueError("原视频时长无效")
         if type(enable_audio) is not bool:
             raise ValueError("原视频声音设置无效")
         return await self._exchange(request, transport, accepted=accepted, prompt=prompt, intent=None,
-                                    enable_audio=enable_audio)
+                                    enable_audio=enable_audio, duration_sec=duration_sec)
 
-    async def _exchange(self, request, transport, *, intent=None, accepted=None, prompt="", enable_audio=False):
+    async def _exchange(self, request, transport, *, intent=None, accepted=None, prompt="", enable_audio=False, duration_sec=None):
         started = monotonic()
         send = getattr(transport, "send", None)
         if not iscoroutinefunction(send):
@@ -404,20 +408,24 @@ class DirectMediaAdapter:
             sensitive += (transport.secret, transport.root)
 
         try:
+            intervals = direct_chain.INTERVALS.get()
+            start_ns = monotonic_ns()
             reply = await send(self.route, request)
+            if intervals is not None and request.method == 'POST':
+                intervals[self.scope.request] = (start_ns, monotonic_ns())
         except (OSError, OperationError, HTTPException) as error:
             report("media.transport_failed", transport_phase="status" if accepted else "submission",
                    error_type=type(error).__name__, **exception_details(error))
             timeout = isinstance(error, TimeoutError) or (
                 isinstance(error, OperationError) and error.failure.code == "transfer_timeout")
-            return self._interpret(request, None, started, sensitive, intent, accepted,
+            return await run_local(self._interpret, request, None, started, sensitive, intent, accepted,
                                    transport_issue="timeout" if timeout else "transport_failed")
 
         # Keep the single network exchange on the event loop. The local pool
         # handles bounded JSON parsing and image decoding without any I/O.
-        return await run_local(self._interpret, request, reply, started, sensitive, intent, accepted, enable_audio=enable_audio)
+        return await run_local(self._interpret, request, reply, started, sensitive, intent, accepted, enable_audio=enable_audio, duration_sec=duration_sec)
 
-    def _interpret(self, request, reply, started, sensitive, intent, accepted, *, transport_issue=None, enable_audio=False):
+    def _interpret(self, request, reply, started, sensitive, intent, accepted, *, transport_issue=None, enable_audio=False, duration_sec=None):
         body = {}
         status = wait = None
 
@@ -430,7 +438,9 @@ class DirectMediaAdapter:
             operation = {"GET": "query", "POST": "submit"}[request.method] if fields else None
             counters = _REPORT_PATHS[self.route.ref.route_id]
             usage = tuple((counters[k], v) for k, v in fields if type(v) is int)
-            return Result(state, elapsed_ms=round((monotonic() - started) * 1000),
+            wire_body = request.body
+            return Result(state, body_sha256=hashlib.sha256(wire_body).hexdigest() if wire_body else None,
+                          body_bytes=len(wire_body) if wire_body else 0, elapsed_ms=round((monotonic() - started) * 1000),
                           reported=fields, report_source=operation, usage=usage, **kwargs)
 
         def fail(issue, *, candidate=None, outcome=None):
@@ -476,7 +486,7 @@ class DirectMediaAdapter:
             return fail("rejected", outcome="rejected")
         if self.route.adapter.role == "image":
             return self._image_result(intent, status, body, finish, fail)
-        return self._video_result(accepted, status, body, finish, fail, enable_audio)
+        return self._video_result(accepted, status, body, finish, fail, enable_audio, duration_sec)
 
     def _image_result(self, intent, status, body, finish, fail):
         gpt = self.route.ref.route_id == "openai-image"
@@ -493,18 +503,19 @@ class DirectMediaAdapter:
                 artifact = base64.b64decode(row["b64_json"], validate=True)
             except ValueError:
                 return fail("invalid_base64", outcome="completed")
-            if (_png_size(artifact) != intent.resolution or body.get("size") != intent.resolution
+            if (direct_clips.png_size(artifact) != intent.resolution or body.get("size") != intent.resolution
                     or body.get("output_format") != "png" or body.get("quality") != "low"):
                 return fail("image_spec_mismatch", outcome="completed")
         else:
             if "b64_json" in row or not row.get("url"):
                 return fail("invalid_image_result")
             artifact = _url(row["url"])
-            if not artifact or row.get("size") != intent.resolution or row.get("output_format") != "jpeg":
+            if not artifact or row.get("size") != intent.resolution or row.get("output_format") != (
+                    "png" if intent.mode == direct_chain.MODE else "jpeg"):
                 return fail("image_spec_mismatch", outcome="completed")
         return finish("succeeded", artifact=artifact)
 
-    def _video_result(self, accepted, status, body, finish, fail, enable_audio):
+    def _video_result(self, accepted, status, body, finish, fail, enable_audio, duration_sec):
         name = self.route.ref.route_id
         pix = name == "pixverse-v7"
         wan = name == "happywan"
@@ -560,7 +571,7 @@ class DirectMediaAdapter:
         if name == "ark-video" and any(
                 key in body and (type(body[key]) is not type(expected) or body[key] != expected)
                 for key, expected in (("generate_audio", enable_audio), ("ratio", "16:9"), ("resolution", "480p"),
-                                      ("output_format", "mp4"), ("duration", 4))):
+                                      ("output_format", "mp4"), ("duration", duration_sec if duration_sec is not None else 4))):
             return fail("video_spec_mismatch", outcome="completed")
         artifact = _url(location)
         if not artifact:

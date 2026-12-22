@@ -1,9 +1,10 @@
 """Consume one leased direct job step. SQL and file operations stay off the I/O loop."""
+import asyncio
 from functools import partial
 import logging
 import time
 
-from shared import (agent_settings, credit_ledger, db, direct_execution, direct_snapshot,
+from shared import (agent_settings, credit_ledger, db, direct_chain, direct_execution, direct_snapshot,
                     generation_scope, materials, media, media_errors, media_queue, telemetry)
 from shared.direct_local import CapacityBusy, run_sql
 from shared.direct_takes import asset_id as _asset_id
@@ -92,7 +93,7 @@ def _asset_rows(cur, job, settled):
 _DIAGNOSTICS = 8
 _AGENT_BYTES = 16 * 1024
 _INPUT_FAILURES = frozenset('direct_input_' + kind for kind in (
-    'missing', 'changed', 'invalid', 'size', 'denied', 'format', 'decode', 'policy'))
+    'parent', 'missing', 'changed', 'invalid', 'size', 'denied', 'format', 'decode', 'policy'))
 
 
 def _agent_records(records, incomplete):
@@ -255,6 +256,9 @@ def _failure(cur, job, args, batch, released, releases):
                 or target not in released or request != direct_execution.request_key(job['id'],target)):
             continue
         primary.append(dict(phase='input_validation',code=code,target=target,allow_resubmit=False))
+        if public is None and code == 'direct_input_parent':
+            public = Failure('direct_input_unavailable','本批原图未交付，关联编辑未发送，积分已解冻',
+                             'input_validation','请核对原图任务结果').public(job['id'])
         if public is None and code == 'direct_input_policy':
             public = Failure('provider_content_rejected','该镜头相同内容此前未通过审核，本次未提交，积分已解冻',
                              'input_validation','请修改提示词或更换参考素材后重新确认').public(job['id'])
@@ -347,7 +351,8 @@ def _select(job, args, batch, *, after=None, delay=None, prepared=None):
             status = _finish(cur,row,args,batch,items,delivered,plan)
         elif after is None:
             cursor = args.get('_direct_cursor','')
-            return next((t for t in pending if t>cursor),pending[0])
+            return direct_chain.select(args['_direct_snapshot']['plans'], items, cursor,
+                                       cancelled=row['cancel_requested'] is not None)
         else:
             cur.execute("""UPDATE media_jobs SET payload=JSON_SET(payload,'$._direct_cursor',%s)
                            WHERE id=%s AND lease=%s AND is_deleted=0""",(after,job['id'],job['lease']))
@@ -380,6 +385,31 @@ async def _step(job, runtime):
         return
     if isinstance(target, publication.Source):
         return await _publish(job, args, batch, target, runtime)
+    if type(target) is tuple:
+        intervals = {}
+        token = direct_chain.INTERVALS.set(intervals)
+        try:
+            steps = await asyncio.gather(*(_one(job, runtime, args, batch, t) for t in target),
+                                         return_exceptions=True)
+        finally:
+            direct_chain.INTERVALS.reset(token)
+        for outcome in steps:
+            if isinstance(outcome, BaseException):
+                raise outcome
+        keys = [direct_execution.request_key(job['id'], t) for t in target]
+        overlap = direct_chain.overlap(intervals, keys)
+        if overlap:
+            report('media.direct.parallel', job_id=job['id'], request_key=keys[0],
+                   peer_request=keys[1], overlap_ns=overlap)
+        target, delay = target[0], min(steps)
+    else:
+        delay = await _one(job, runtime, args, batch, target)
+    source = await run_sql(_select,job,args,batch,after=target,delay=delay)
+    if isinstance(source, publication.Source):
+        await _publish(job, args, batch, source, runtime)
+
+
+async def _one(job, runtime, args, batch, target):
     e = _execution(job,args,batch,target)
     delay = value('GENERATION_POLL_SECONDS')
     try:
@@ -407,9 +437,7 @@ async def _step(job, runtime):
                 or (step.attempt and (step.attempt.state in ('failed','rejected','cancelled')
                     or (step.attempt.state=='completed' and step.attempt.result_ref)))):
             delay = 0
-    source = await run_sql(_select,job,args,batch,after=target,delay=delay)
-    if isinstance(source, publication.Source):
-        await _publish(job, args, batch, source, runtime)
+    return delay
 
 
 def _step_failed(exc, *, target=None):

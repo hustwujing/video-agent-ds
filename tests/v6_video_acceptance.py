@@ -94,6 +94,58 @@ def frozen_parameters(snapshot, take, route, sent, *, expected_quote_digest, job
     return {'params_sha256': hashlib.sha256(sent.body).hexdigest(), 'params_bytes': len(sent.body)}
 
 
+def direct_wire_evidence(records, expected):
+    """Compare one real direct POST and subsequent polling with the approved SQL snapshot."""
+    rows = [row for row in records if (row.get('job_id') == expected['job_id']
+            or row.get('conversation_id') == expected['conversation_id'])
+            and row.get('event') in ('media.direct.observed', 'media.direct.finishing')]
+    if len(rows) < 3:
+        return dict(complete=False, requests=[], missing=['missing_direct_submission_query_or_delivery'])
+    require(all(all(row.get(k) == expected[k] for k in ('conversation_id', 'turn_id', 'job_id'))
+                for row in rows), 'Unexpected job for the owned direct fixture')
+    submit, *queries, finished = rows
+    require(finished.get('event') == 'media.direct.finishing' and finished.get('status') == 'completed'
+            and finished.get('committed') is True and finished.get('asset_count') == 1,
+            'Original direct delivery was not committed exactly once')
+    for i, row in enumerate(rows[:-1]):
+        require(row['event'] == 'media.direct.observed'
+                and all(row.get(k) == expected[k] for k in ('request_key', 'attempt', 'route'))
+                and row.get('operation') == ('submit' if i == 0 else 'query')
+                and row.get('state') == ('completed' if i == len(queries) else 'accepted'),
+                'Unexpected direct submission, retry, route or query')
+    hashes = ('body_sha256', 'body_bytes', 'task_id_sha256')
+    if (any(not submit.get(k) for k in hashes) or any(not row.get('task_id_sha256') for row in queries)
+            or any(not row.get('_line_sha256') for row in rows)):
+        return dict(complete=False, requests=[], missing=['incomplete_direct_wire_evidence'])
+    require(all(submit[k] == expected[k] for k in hashes)
+            and all(row['task_id_sha256'] == expected['task_id_sha256']
+                    for row in queries), 'Direct POST or accepted provider task differs from the original')
+    proof = dict(job_id=expected['job_id'], request_key=expected['request_key'], duration=expected['duration'],
+                 query_count=len(queries), line_sha256=[row['_line_sha256'] for row in rows],
+                 **{k:submit[k] for k in hashes})
+    return dict(complete=True, requests=[proof], missing=[])
+
+
+def continuation_wire(records, expected):
+    modes = [row.get('mode') for row in expected]
+    require(modes in (['text_to_video', 'continuation_to_video'], ['continuation_to_video'])
+            and all(item['route'] == 'ark-video' and item['duration'] == 5 for item in expected)
+            and all(len({item[key] for item in expected}) == len(expected)
+                    for key in ('job_id', 'request_key', 'attempt', 'body_sha256', 'task_id_sha256')),
+            'Expected distinct original Ark jobs and task identities in order')
+    jobs = {item['job_id'] for item in expected}
+    cid = expected[0]['conversation_id']
+    rows = [row for row in records if row.get('event') in ('media.direct.observed', 'media.direct.finishing')
+            and (row.get('conversation_id') == cid or row.get('job_id') in jobs)]
+    require(all(row.get('job_id') in jobs for row in rows), 'Extra direct job for the continuation fixture')
+    proofs = [direct_wire_evidence([row for row in rows if row.get('job_id') == item['job_id']], item)
+              for item in expected]
+    missing = [reason for proof in proofs for reason in proof['missing']]
+    if len(expected) != 2:
+        missing.append('original_parent_process_evidence_outside_capture')
+    return dict(complete=not missing, missing=missing, requests=[r for proof in proofs for r in proof['requests']])
+
+
 def wire_evidence(records, expected):
     """Match historical INFO invocation hashes, immutable parameters and original acceptance.
 
@@ -248,19 +300,18 @@ class VideoAudit:
                            'observation_ref': end, 'observation_refs': [start, end], **identities})
         return result
 
-    def finish(self, identities, expected, *, business, retained=True):
-        from scripts.real_machine_acceptance import evaluate_collected
-        require(not self.finished, 'Process audit may be finalized once')
-        self.finished = True
+    def journal_records(self):
         raw_records = []
         budget = 4 * 1024**2
-        self.capture.finish(directory=self.directory)
         for source_id, source in self.collector.sources.items():
             if source['kind'] != 'journal':
                 continue
             path = self.directory / (source_id + '.raw.log')
             if not path.exists():
                 self.collector.missing.add('raw_service_evidence_missing')
+                continue
+            if path.stat().st_size > budget:
+                self.collector.missing.add('raw_service_budget_exceeded')
                 continue
             with path.open('rb') as stream:
                 raw = stream.read(budget)
@@ -272,9 +323,27 @@ class VideoAudit:
                     continue
                 if isinstance(row, dict):
                     raw_records.append({**row, '_line_sha256': hashlib.sha256(line).hexdigest()})
+        return raw_records
+
+    def finish(self, identities, expected, *, business, retained=True):
+        from scripts.real_machine_acceptance import evaluate_collected
+        require(not self.finished, 'Process audit may be finalized once')
+        self.finished = True
+        self.capture.finish(directory=self.directory)
+        raw_records = self.journal_records()
+        direct = bool(expected) and any(item.get('direct') for item in expected)
         violations = []
         try:
-            wire = wire_evidence(raw_records, expected)
+            if direct:
+                require(all(item.get('direct') and all(item.get(k) == identities[k]
+                        for k in ('conversation_id', 'turn_id')) for item in expected), 'Unexpected direct identity')
+                if self.selector == SELECTORS['continuation']:
+                    wire = continuation_wire(raw_records, expected)
+                else:
+                    require(len(expected) == 1, 'Unexpected direct request count')
+                    wire = direct_wire_evidence(raw_records, expected[0])
+            else:
+                wire = wire_evidence(raw_records, expected)
         except ValueError as error:
             violations.append(str(error))
             wire = {'complete': False, 'missing': ['supplier_wire_contract_failed'], 'requests': []}
@@ -285,6 +354,10 @@ class VideoAudit:
                 pool = self.pool.finish()
         except (OSError, ValueError, KeyError, IndexError) as error:
             pool['reason'] = str(error)[:240]
+        if self.selector == SELECTORS['continuation'] and not expected:
+            missing.add('missing_original_continuation_pair')
+        if self.selector == SELECTORS['duration45'] and not expected:
+            missing.add('missing_original_45_second_submission')
         if not pool['complete']:
             missing.add('worker_pool_coverage_not_certified')
         (self.directory / 'media-pool.json').write_text(json.dumps(pool, indent=2) + '\n')
@@ -296,9 +369,15 @@ class VideoAudit:
         if owned_errors:
             violations.append('actual_owned_process_error_observed')
         for item in expected:
+            # Direct jobs resume in the async loop, outside the generic job.start/end pool.
+            if item.get('direct'):
+                continue
             for event in ('job.start', 'job.end'):
                 if not any(row['event'] == event and row['identities'].get('job_id') == item['job_id'] for row in observations):
                     missing.add('missing_original_media_job_lifecycle')
+        if direct and not retained and [call['name'] for call in self.calls] != (
+                ['Canary.generate'] * len(expected) + ['close_owned_video_fixture']):
+            missing.add('direct_generation_or_cleanup_call_missing')
         if retained:
             missing.add('owned_fixture_retained_cleanup_not_certified')
         if not business:
@@ -311,7 +390,9 @@ class VideoAudit:
             ref = self.emit('case.assertion', identities, operation=name, phase='verification',
                             outcome='passed' if verified else 'not_checked',
                             matched_count=len(wire['requests']), expected_count=len(expected))
-            checks[name] = {'passed': True if verified else None, 'evidence': 'actual_original_receipts_files_and_cli_capture',
+            checks[name] = {'passed': True if verified else None,
+                            'evidence': ('original_direct_sql_body_task_and_delivery' if direct else
+                                         'actual_original_receipts_files_and_cli_capture'),
                             'observation_refs': [ref]}
         self.collector.finish_source('audit_assertions')
         collection = self.collector.report()

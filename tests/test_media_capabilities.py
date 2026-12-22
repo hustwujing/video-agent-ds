@@ -130,7 +130,7 @@ class MediaCapabilities(unittest.TestCase):
             self.assertNotIn('samples', capabilities(role, model))
             self.assertNotIn('samples', capabilities(role, model, route=''))
         self.assertEqual(cases, {'G1.1', 'G1.2', 'G1.3', 'G1.4', 'G1.5',
-                                 'A1-T1', 'A1-T2', 'A1-E1', 'A2-T1', 'H1-T1', 'PVT1', 'A2-I', 'A2-IA', 'H1-D1', 'H1-D2'})
+                                 'A1-T1', 'A1-T2', 'A1-E1', 'A1-J1', 'A2-T1', 'A2-T8', 'A2-T5A', 'A2-T5', 'A2-C5', 'A2-J1', 'H1-T22', 'H1-T45', 'H1-T1', 'PVT1', 'A2-I', 'A2-IA', 'H1-D1', 'H1-D2', 'H1-D3', 'H1-D4'})
 
     def test_image_request_pairs_match_probe_records(self):
         # Pin request dimensions independently of the table used by the adapters.
@@ -138,14 +138,15 @@ class MediaCapabilities(unittest.TestCase):
             'G1.1': ('1024x1024', '1:1', 0), 'G1.2': ('1024x1024', '1:1', 1),
             'G1.3': ('1344x576', '21:9', 0), 'G1.4': ('1024x640', '8:5', 0),
             'G1.5': ('3840x2160', '16:9', 0), 'A1-T1': ('2048x2048', '1:1', 0),
-            'A1-T2': ('960x960', '1:1', 0), 'A1-E1': ('2048x2048', '1:1', 1),
+            'A1-T2': ('960x960', '1:1', 0), 'A1-E1': ('2048x2048', '1:1', 1), 'A1-J1': ('2048x2048', '1:1', 1),
         }
         for model, route in (('gpt-image-2', 'openai-image'), ('seedream-5.0-pro', 'ark-image')):
             for row in capabilities('image', model, route=route)['samples']:
                 size, ratio, count = expected.pop(row['case'])
                 self.assertEqual((row['resolution'], row['aspect_ratio'], row['reference_images']),
                                  (size, ratio, count))
-                self.assertEqual(row['mode'], 'edit_image' if count else 'text_to_image')
+                self.assertEqual(row['mode'], 'batch_edit_image' if row['case'] == 'A1-J1' else
+                                 'edit_image' if count else 'text_to_image')
                 self.assertEqual(row.get('quality'), 'low' if route == 'openai-image' else None)
         self.assertFalse(expected)
 
@@ -168,8 +169,8 @@ class MediaCapabilities(unittest.TestCase):
         for model, route, seconds in (('sed2', 'ark-video', 4), ('happywan', 'happywan', 2),
                                       ('paiwo-v7', 'pixverse-v7', 3)):
             self.assertTrue(validate('video', model, {'duration_sec': seconds}, route=route)['valid'])
-            for fields in ({'duration_sec': seconds - 1}, {'duration_sec': seconds + 1},
-                           {'mode': 'text_to_video', 'enable_audio': True},
+            for fields in ({'duration_sec': seconds - 1}, {'duration_sec': 6 if model == 'sed2' else seconds + 1},
+                           {'mode': 'text_to_video', 'duration_sec': seconds, 'enable_audio': True},
                            {'mode': 'text_to_video', 'reference_images': 1}, {'resolution': '720p'}):
                 self.assertFalse(validate('video', model, fields, route=route)['valid'])
 

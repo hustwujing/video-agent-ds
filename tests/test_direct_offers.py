@@ -226,7 +226,7 @@ class OfferTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     offer.policy_for(clean, reference_images=bool(refs))
                 seen += 1
-        self.assertEqual(seen, 11)
+        self.assertEqual(seen, 16)
 
     def test_price_is_per_exact_case_with_immutable_version(self):
         name = 'ark-image'

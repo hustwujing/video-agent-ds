@@ -1,4 +1,5 @@
 from shared.error_diagnostics import best_effort, exception_details, report
+import asyncio
 import hashlib
 import json
 import os
@@ -43,13 +44,40 @@ def portable_json(name):
             and not any(part.endswith("_files") for part in path.parts[:-1]))
 
 
+class WorkspaceTransferError(OSError):
+    """Only structural facts can cross the transport boundary."""
+
+    def __init__(self, *, status, uncertain=False, corrupt=False):
+        super().__init__("BOSS workspace transfer failed")
+        self.status, self.uncertain, self.corrupt = status, uncertain, corrupt
+
+
+def _workspace_transfer(store, method, ref, path):
+    """Synchronous worker entry only. Never run or nest a blocking SDK fallback."""
+    from .direct_storage import workspace_transfer
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        pass
+    else:
+        raise RuntimeError("Await workspace_transfer from an asynchronous caller")
+    asyncio.run(workspace_transfer(store, method, ref, path))
+
+
 @contextmanager
 def storage_access(phase):
     try:
         yield
     except (OSError, BotoCoreError, ClientError, S3UploadFailedError) as error:
         code = str(error.response.get("Error", {}).get("Code", "")) if isinstance(error, ClientError) else ""
-        if phase == "storage_read" and (isinstance(error, FileNotFoundError) or code in {"NoSuchKey", "404", "NotFound"}):
+        if isinstance(error, WorkspaceTransferError) and error.status is not None and error.status >= 400:
+            code = str(error.status)
+        if isinstance(error, WorkspaceTransferError) and error.uncertain:
+            failure = Failure("storage_write_failed", "文件归档结果未能确认", phase,
+                              "请保留排查编号，核对原文件归档状态，避免重复执行", False, "unknown")
+        elif isinstance(error, WorkspaceTransferError) and error.corrupt:
+            failure = ObjectStore.invalid_size().failure
+        elif phase == "storage_read" and (isinstance(error, FileNotFoundError) or code in {"NoSuchKey", "404", "NotFound"}):
             failure = Failure("stored_file_missing", "文件记录存在，但存储中找不到文件", phase,
                               "重新上传原文件，或使用排查编号检查产物是否已归档")
         elif code in {"403", "AccessDenied"}:
@@ -60,6 +88,8 @@ def storage_access(phase):
             failure = Failure("storage_write_failed", "文件归档失败", phase, "使用排查编号检查归档状态", True)
         metadata = error.response.get('ResponseMetadata', {}) if isinstance(error, ClientError) else {}
         status = metadata.get('HTTPStatusCode') if isinstance(metadata, dict) else None
+        if isinstance(error, WorkspaceTransferError):
+            status = error.status
         report("object.access_failed", storage_code=code if re.fullmatch(r'[A-Za-z0-9_.-]{1,80}', code) else None,
                   http_status=status if type(status) is int else None, error_code=failure.code, error_phase=phase, error_type=type(error).__name__, **exception_details(error))
         raise OperationError(failure) from error
@@ -166,7 +196,9 @@ class ObjectStore:
         start = perf_counter()
         obs.event("object.put.start", sha256=ref["sha256"], bytes=ref["size"])
         with storage_access("storage_write"):
-            if self.bucket:
+            if self.bucket and self.profile is None and not self.prefix:
+                _workspace_transfer(self, "PUT", ref, path)
+            elif self.bucket:
                 self.client.upload_file(str(path), self.bucket, key, Config=TRANSFER)
             else:
                 dest = self.local / key
@@ -207,12 +239,20 @@ class ObjectStore:
                 raise
             obs.event("object.get.end", bytes=ref["size"], duration_ms=round((perf_counter() - start) * 1000))
             return
+        verified = False
         with storage_access("storage_read"):
-            if self.bucket:
+            if self.bucket and self.profile is None and not self.prefix and not ref.get("prefix"):
+                # Preserve the previous destination until the entire original has been verified.
+                with tempfile.TemporaryDirectory(dir=dest.parent) as folder:
+                    staged = Path(folder) / "object"
+                    _workspace_transfer(self, "GET", {"sha256": ref["sha256"], "size": ref["size"]}, staged)
+                    staged.replace(dest)
+                    verified = True
+            elif self.bucket:
                 self.client.download_file(self.bucket, key, str(dest), Config=TRANSFER)
             else:
                 shutil.copyfile(self.local / key, dest)
-        if digest(dest) != {"sha256": ref["sha256"], "size": ref["size"]}:
+        if not verified and digest(dest) != {"sha256": ref["sha256"], "size": ref["size"]}:
             dest.unlink(missing_ok=True)
             raise self.invalid_size()
         obs.event("object.get.end", sha256=ref["sha256"], bytes=ref["size"],

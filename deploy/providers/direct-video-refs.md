@@ -2,7 +2,7 @@
 
 ## 编码前恢复矩阵
 
-本项在现有导演 plan_patch 工具内修改已保存的镜头输入。沿用[素材边界](direct-materials.md)、[编译与批准](direct-story.md)、[独立执行](direct-dispatch.md)以及[任务恢复清单](../../docs/checklists/task-extension.md)。不增加队列、角色、外部请求权限或参考输入的默认选项。只允许用户明确指定的一张 PNG 或一段 MP4 用于视觉内容参考，另选音频只用于声音参考，不保证复制画面、音轨或音色。
+本项在现有导演 plan_patch 工具内修改已保存的镜头输入。沿用[素材边界](direct-materials.md)、[编译与批准](direct-story.md)、[独立执行](direct-dispatch.md)以及[任务恢复清单](../../docs/checklists/task-extension.md)。不增加队列、角色、外部请求权限或参考输入的默认选项。用户可明确指定一件视觉参考，再选择是否另附声音参考。只有[已探测的双视觉组合](dual-reference.md)可同时指定 PNG 与 MP4，不能再附声音参考。不保证复制画面、音轨或音色。
 
 | 场景 | 证据与处理 |
 | --- | --- |
@@ -22,10 +22,11 @@
 {"shot_ids":["shot_01"],"video_reference_asset_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
 {"shot_ids":["shot_03"],"image_reference_asset_id":"cccccccccccccccccccccccccccccccc","audio_reference_asset_id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
 {"shot_ids":["shot_02"],"video_reference_asset_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","audio_reference_asset_id":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+{"shot_ids":["shot_01"],"image_reference_asset_id":"cccccccccccccccccccccccccccccccc","video_reference_asset_id":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
 {"shot_ids":["shot_01"],"clear_video_references":true}
 ~~~
 
-图片和原片二选一。单视觉参考对应已选静音镜头，双参考对应已选有声镜头。逐镜核对 shot_spec.audio_enabled 与已有 enable_audio，不依据全片默认值补造。图片只收 image/png，原片只收 video/mp4，声音只收 audio/wav 或平台等价的 audio/x-wav。类型声明不证明原件可用。报价和意图前须由宿主按同一会话、账户、原件版本及实测组合验证，缺少证据拒绝。不得用 asset_ids、audio_role、上传缓存、台词、原片依赖或文件名称推断直接参考。
+图片和原片同时选择时固定先图后原片。仅当另附独立 WAV 时须为有声镜头，其他组合须为静音镜头。五秒双视觉组合的原片自带 AAC，按原件完整发送，输出无声。逐镜核对 shot_spec.audio_enabled 与已有 enable_audio，不依据全片默认值补造。图片只收 image/png，原片只收 video/mp4，声音只收 audio/wav 或平台等价的 audio/x-wav。类型声明不证明原件可用。报价和意图前须由宿主按同一会话、账户、原件版本及实测组合验证，缺少证据拒绝。不得用 asset_ids、audio_role、上传缓存、台词、原片依赖或文件名称推断直接参考。
 
 镜头行 direct_video_refs 保存本镜头 shot_id 和明确用途对应的附件 ID。只授予原方案的素材选择，不授予内容访问、外发或扣款权限。缺少绑定返回空选择，存在畸形字段、串镜或与现有生成输入冲突则拒绝。按[模型探测](../../docs/checklists/model-probing.md)及[逐路线接入](../../docs/checklists/provider-integration.md)单独决定是否开放售卖。
 

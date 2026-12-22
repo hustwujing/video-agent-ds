@@ -7,13 +7,17 @@
 | GPT Image 2 G1.1、G1.3 | 1k/low，1024×1024 或 1344×576 | 10 |
 | GPT Image 2 G1.2 | 1k/low 编辑，一张参考图加 20 | 30 |
 | GPT Image 2 G1.5 | 4k/low，3840×2160 | 35 |
-| Seedream 5.0 Pro A1-T1、A1-E1 | 2048×2048，文生图或单图编辑 | 60 |
-| Seedance 2.0 A2-T1、A2-I、A2-IA | 480p，4 秒，每秒 50 | 200 |
+| Seedream 5.0 Pro A1-T1、A1-E1、[A1-J1](direct-chain.md) | 2048×2048，文生图或单图编辑 | 60 |
+| Seedance 2.0 A2-T1、A2-I、A2-IA、[A2-J1](direct-design-video.md) | 480p，4 秒，每秒 50 | 200 |
+| Seedance 2.0 [A2-T5、A2-C5](direct-continuation.md)、A2-T5A | 480p，5 秒静音文生或续拍、5 秒有声文生 | 250 |
+| Seedance 2.0 A2-T8 | 480p，8 秒静音文生 | 400 |
+| HappyWan [H1-T22、H1-T45](long-outputs.md) | 480p，22 秒有声文生或 45 秒静音文生，每秒 30 | 660 或 1350 |
 | HappyWan H1-T1 | 480p，2 秒，每秒 30 | 60 |
-| HappyWan H1-D1、H1-D2 | 480p，2 秒输出加 2 秒原片，各每秒 30 | 120 |
+| HappyWan H1-D1、H1-D2、[H1-D3](dual-reference.md) | 480p，2 秒输出加 2 秒原片，各每秒 30 | 120 |
+| HappyWan [H1-D4](dual-reference.md) | 480p，5 秒输出加 5 秒原片，各每秒 30 | 300 |
 | PixVerse v7 PVT1 | 480p，3 秒，每秒 30，仅离线候选 | 90 |
 
-sed2 映射 doubao-seedance-2-0，图加音频仍无参考视频。该档无独立有声行时沿用同档通用价。happywan 使用普通行并加原片秒价，仅允许已校验原片与输出各 2 秒的固定组合。审计文件保留两项权重，报价使用两项之和乘以输出秒数。公开价表存在 paiwo-v7 行，ai-tool 此版本的执行代码仅实现 PixVerse V6 Max。V7 仅有本项目探测，未授权售卖。G1.4 的 1024×640 和 A1-T2 的 960×960 缺对应档位，不就近套价。
+sed2 映射 doubao-seedance-2-0，图加音频仍无参考视频。该档无独立有声行时沿用同档通用价。happywan 的参考视频使用普通行并加原片秒价，仅允许已校验原片与输出等长的固定组合。双视觉参考使用静音行，不另计图片费。审计文件保留两项权重，报价使用两项之和乘以输出秒数。公开价表存在 paiwo-v7 行，ai-tool 此版本的执行代码仅实现 PixVerse V6 Max。V7 仅有本项目探测，未授权售卖。G1.4 的 1024×640 和 A1-T2 的 960×960 缺对应档位，不就近套价。
 
 ## 导入和验证
 

@@ -42,10 +42,10 @@ def validate_gateway_ipv4(address):
     raise ValueError('invalid private gateway binding')
 
 
-async def _resolve(host, port, deadline):
+async def _resolve(host, port, deadline, *, slots=None):
     """Bounded DNS only. Each caller must validate every peer before connecting."""
     remaining(deadline)
-    slots = _RESOLVERS
+    slots = _RESOLVERS if slots is None else slots
     if not slots.acquire(blocking=False):
         raise OSError("media resolver busy")
     result = Future()

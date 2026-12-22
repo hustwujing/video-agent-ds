@@ -155,7 +155,7 @@ class VideoAcceptanceContract(unittest.TestCase):
         argv = ['entry', 'start', '--case', 'continuation', '--output', str(self.root / 'child.json'),
                 '--parent-journal', str(original), '--parent-shot', 'parent', '--max-credits', '5',
                 '--process-log', str(self.root / 'service.log'), '--retain-fixture']
-        with patch('run_real_material_shoot.require_enabled'), patch.object(entry, 'direct_preflight'), patch.object(sys, 'argv', argv), \
+        with patch('run_real_material_shoot.require_enabled'), patch.object(entry, 'direct_preflight', return_value={'continuation_to_video':40000}), patch.object(sys, 'argv', argv), \
                 patch.object(entry, 'workflow_class', return_value=Mock(return_value=flow)), \
                 patch.object(entry, 'MediaPoolProof'), patch.object(entry, 'VideoAudit', return_value=audit):
             audit.call.side_effect = lambda ids, operation, action, summarize: action()

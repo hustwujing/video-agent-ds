@@ -2,12 +2,13 @@
 from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, replace
 from decimal import Decimal
+import hashlib
 import logging
 from math import isfinite
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from shared import db, media, media_errors, direct_archive, direct_execution as execution
+from shared import db, direct_chain, direct_clips, media, media_errors, direct_archive, direct_execution as execution
 from shared.credit_ledger import Receipt
 from shared.direct_local import admitted_step, finish_receipt, run_local, run_sql
 from shared.direct_media import DirectMediaAdapter
@@ -107,10 +108,15 @@ def _observe(transaction, e, prior, result, ref):
                operation='submit' if prior.fresh else 'query' if prior.accepted else 'lookup_submission',
                usage=dict(result.usage), **exception_details(exc))
         raise
+    wire = {}
+    if prior.fresh and result.body_sha256:
+        wire.update(body_sha256=result.body_sha256, body_bytes=result.body_bytes)
+    if result.accepted:
+        wire['task_id_sha256'] = hashlib.sha256(result.accepted.provider_task_id.encode()).hexdigest()
     report('media.direct.observed', job_id=e.job_id, request_key=e.request,
            attempt=prior.scope.attempt, route=e.route.ref.route_id,
            operation='submit' if prior.fresh else 'query' if prior.accepted else 'lookup_submission',
-           state=observed.state, duration_ms=result.elapsed_ms, usage=dict(result.usage))
+           state=observed.state, duration_ms=result.elapsed_ms, usage=dict(result.usage), **wire)
     stage = {'accepted': 'provider_accepted', 'unknown': 'provider_unconfirmed',
              'completed': 'artifact_pending', 'rejected': 'provider_rejected',
              'failed': 'provider_failed', 'cancelled': 'provider_cancelled'}.get(observed.state)
@@ -162,12 +168,17 @@ def _prepare(e, plan, authority, registry, deadline, finalize, transaction, reco
 
     def authorize(cur, original):
         from shared import direct_channel
+        if plan.intent.mode == direct_chain.MODE:
+            parent = plan.reference
+            if type(parent) is not direct_chain.Parent or parent.loaded is None:
+                raise _invalid()
+            direct_chain.source(cur, original, parent.identity(), expected=parent.loaded.identity())
         choice, current = authority(cur, original)
         offers = direct_channel.current()
         if offers is not None:
             offer = offers.resolve(e.route.adapter.role, e.route.model, e.route.provider)
             if (offer.route != e.route or offer.ttl_seconds != plan.ttl_seconds
-                    or offer.policy_for(plan.intent, reference_images=int(plan.intent.mode in ('edit_image', 'image_to_video'))) != plan.policy):
+                    or offer.policy_for(plan.intent, reference_images=direct_clips.image_count(plan.intent)) != plan.policy):
                 raise _invalid()
         if current != compiled.quote:
             raise _invalid()
@@ -187,6 +198,8 @@ def _prepare(e, plan, authority, registry, deadline, finalize, transaction, reco
             prior = execution.intent(cur, e, authorize=authorize, recovery_only=recovery_only,
                                      check_terms=check_terms)
             if prior and prior.fresh:
+                if plan.intent.mode == direct_chain.MODE:
+                    direct_chain.bind(cur, e, plan.reference)
                 stage = ('provider_waiting_response' if e.route.reconciliation.execution_mode == 'sync'
                          else 'provider_submitting')
                 _progress(lambda: nullcontext(cur), e, stage)
@@ -245,7 +258,9 @@ async def _advance(e, plan: Plan, *, authority, registry, transport, store, root
             raise _invalid()
         if isinstance(transport, HTTPS):
             transport = replace(transport, submission_trace=prior.submission_trace)
-        if type(plan.reference) is tuple:
+        if plan.intent.mode == direct_chain.MODE:
+            result = await adapter.submit(compiled.intent, transport, clips=(plan.reference.loaded.data,))
+        elif type(plan.reference) is tuple:
             result = await adapter.submit(compiled.intent, transport, clips=tuple(clip.data for clip in plan.reference))
         else:
             result = await adapter.submit(compiled.intent, transport)
@@ -290,7 +305,7 @@ async def _advance(e, plan: Plan, *, authority, registry, transport, store, root
         finding = await reconcile(registry, e, prior,
                                   operation='query_task' if prior.accepted else 'lookup_submission',
                                   transport=transport, deadline=deadline, prompt=compiled.intent.prompt,
-                                  enable_audio=compiled.intent.enable_audio)
+                                  enable_audio=compiled.intent.enable_audio, duration_sec=compiled.intent.duration_sec)
         if finding.result is None:
             return Step(prior, None, finding.status)
         result = finding.result
@@ -312,7 +327,10 @@ def _input_source(e, selector):
             return None
         if job['cancel_requested'] is not None:
             raise OperationError(Failure('direct_cancelled','已停止提交','submission'))
-        scope, assets = direct_references.verify(cur,e.owner_id,e.conversation_id,{e.target:selector})
+        if direct_chain.symbolic(selector):
+            scope, assets = direct_chain.source(cur,e,selector)
+        else:
+            scope, assets = direct_references.verify(cur,e.owner_id,e.conversation_id,{e.target:selector})
         item = execution._hold(cur,e,terms)
         if item['state'] != 'frozen' or execution._clock(cur,job) >= item['deadline_us']:
             raise OperationError(Failure('direct_hold_closed','本次积分冻结已失效','authorization'))
@@ -332,7 +350,7 @@ def _without_submission(e, code):
 @admitted_step
 async def advance_original(e, snapshot, *, authority, store, deadline, **resources):
     """Reconstruct one approved target. Only host-selected asset IDs are accepted."""
-    from shared import direct_clips, direct_references, direct_snapshot
+    from shared import direct_references, direct_snapshot
     key = dict(expected_quote_digest=e.batch_digest,target=e.target)
     plan, compiled = await run_local(direct_snapshot.recover_one, snapshot, **key)
     if compiled.quote != e.approved.quote:
@@ -354,12 +372,26 @@ async def advance_original(e, snapshot, *, authority, store, deadline, **resourc
                                   recovered=compiled,recovery_only=True,**resources)
         scope,bound = source
         await run_sql(_progress,db.tx,e,'processing_inputs')
+        if direct_chain.symbolic(selector):
+            loaded = await scope.async_load(bound, store=store, deadline=deadline, max_bytes=direct_chain.LIMIT,
+                                            expected_sha256=bound.identity()['sha256'])
+            parent = direct_chain.Parent(selector['target'], loaded)
+            try:
+                restored = await run_local(direct_snapshot.decode_one,snapshot,reference=parent,**key)
+            except ValueError:
+                raise direct_references.changed() from None
+            return await _advance(e, restored, authority=authority, store=store, deadline=deadline, **resources)
         loaded = []
         for ref in direct_references.parts(selector):
+            if 'continuation' in ref:
+                from shared import direct_tail
+                loaded.append(await direct_tail.load(scope, bound[ref['asset_id']], direct_tail.validate(ref, e.target),
+                                                     store=store, deadline=deadline, expected=ref))
+                continue
             loaded.append(await scope.async_load(
                 bound[ref['asset_id']], store=store, deadline=deadline,
-                max_bytes=direct_clips.LIMITS[ref['kind']], expected_sha256=ref['sha256'],
-                clip_route=e.route.ref.route_id if type(selector) is list else None))
+                max_bytes=direct_clips.LIMITS['design' if compiled.intent.mode == 'design_to_video' else ref['kind']], expected_sha256=ref['sha256'],
+                clip_route=direct_clips.decoder(e.route.ref.route_id, compiled.intent) if type(selector) is list else None))
         reference = tuple(loaded) if type(selector) is list else loaded[0]
         restored = await run_local(direct_snapshot.decode_one,snapshot,reference=reference,**key)
         return await _advance(e,restored,authority=authorized,store=store,deadline=deadline,**resources)

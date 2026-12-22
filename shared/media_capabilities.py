@@ -33,6 +33,7 @@ _IMAGE_SAMPLES = {
         ('A1-T1', '2048x2048', '1:1', 0),
         ('A1-T2', '960x960', '1:1', 0),
         ('A1-E1', '2048x2048', '1:1', 1),
+        ('A1-J1', '2048x2048', '1:1', 1),
     ),
 }
 _VIDEO_SAMPLES = {'ark-video': ('A2-T1', 4), 'happywan': ('H1-T1', 2), 'pixverse-v7': ('PVT1', 3)}
@@ -40,7 +41,7 @@ _VIDEO_SAMPLES = {'ark-video': ('A2-T1', 4), 'happywan': ('H1-T1', 2), 'pixverse
 
 # Explicit observed reference profiles. Audio means a separate reference, never preserved sound.
 _CLIP_SAMPLES = {
-    'ark-video': (('A2-IA', 'image_to_video', True), ('A2-I', 'image_to_video', False)),
+    'ark-video': (('A2-J1', 'design_to_video', False), ('A2-IA', 'image_to_video', True), ('A2-I', 'image_to_video', False)),
     'happywan': (('H1-D1', 'reference_to_video', True), ('H1-D2', 'reference_to_video', False)),
 }
 
@@ -136,15 +137,28 @@ def _candidate(route: str) -> dict:
         for case, size, ratio, count in _IMAGE_SAMPLES[route]:
             sample = {'case': case, 'mode': 'edit_image' if count else 'text_to_image',
                       'aspect_ratio': ratio, 'resolution': size, 'reference_images': count}
+            if case == 'A1-J1':
+                sample['mode'] = 'batch_edit_image'
             if route == 'openai-image':
                 sample['quality'] = 'low'
             samples.append(sample)
+    durations = {'ark-video': (('A2-T5', 5, False), ('A2-T5A', 5, True), ('A2-T8', 8, False)),
+                 'happywan': (('H1-T22', 22, True), ('H1-T45', 45, False))}
+    for tag, duration, audio in durations.get(route, ()):
+        samples.append(dict(samples[0], case=tag, duration_sec=duration, enable_audio=audio))
+    if route == 'ark-video':
+        samples.append(dict(samples[0], case='A2-C5', mode='continuation_to_video', duration_sec=5, reference_images=1))
     for sample in samples:
         sample.update(reference_videos=0, reference_audios=0)
     for case, mode, audio in _CLIP_SAMPLES.get(route, ()):
         samples.append(dict(case=case, mode=mode, duration_sec=seconds, aspect_ratio='16:9', resolution='480p',
-                            enable_audio=audio, reference_images=int(mode == 'image_to_video'),
+                            enable_audio=audio, reference_images=int(mode in ('image_to_video', 'design_to_video')),
                             reference_videos=int(mode == 'reference_to_video'), reference_audios=int(audio)))
+    if route == 'happywan':
+        from .direct_clips import DUAL, DUAL_SAMPLES
+        for case, duration in DUAL_SAMPLES:
+            samples.append(dict(samples[0], case=case, mode=DUAL, duration_sec=duration,
+                                reference_images=1, reference_videos=1))
     return {**_sample_limits(samples), 'status': 'needs_review', **CANDIDATE_POLICIES[route].public()}
 
 

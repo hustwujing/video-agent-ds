@@ -949,7 +949,7 @@ def build():
             cases[-1].update(impacts=['v6','source_todos','media','api','mysql','storage','tool_routing','generation'],
                 requires_env=gates, requires_env_values=dict.fromkeys(gates, '1'),
                 asserts=['real_director','original_approvals','bounded_quotes','exact_design_choice','four_role_process_logs']
-                        + ([] if name == 'design' else ['paiwo_v7_original_input','approved_reference_bytes'])
+                        + ([] if name == 'design' else ['sed2_approved_design_jpeg','approved_reference_bytes'])
                         + {'design':[], 'design_video':[], 'delivery':['full_assembly_decode'],
                            'recovery':['original_pending_task_survived_restart']}[name],
                 evidence_scope='owned paid API journey, requires explicit --max-credits per case; recovery also requires an exclusive window and --allow-service-restart')
@@ -1021,7 +1021,7 @@ def build():
                  'image_parallel_chain','native_bgm','native_subtitles','retimed_video'):
         add(cases,'RM-NEXT-PAID',['generation_domain_'+name],'tests/run_real_generation_domains.py',
             'owned session, deployed Media Worker, real supplier and object store',
-            ['next_generation','media_scheduler','provider','approval','storage','pixverse_v7'],'new')
+            ['next_generation','media_scheduler','provider','approval','storage','direct_media'],'new')
         cases[-1].update(fidelity='end_to_end_no_mock',execution_class='exclusive',
             requires_env=['XIAOBAI_RUN_PAID_MATERIAL_SHOOT'],
             requires_env_values={'XIAOBAI_RUN_PAID_MATERIAL_SHOOT':'1'},
@@ -1376,6 +1376,15 @@ def build():
             requires_env_values={'XIAOBAI_RUN_PAID_DIRECT_ORDER':'1'},
             evidence_scope='Actual direct tool calls with isolated catalog approval, SQL, Redis, gateway and BOSS. No autonomous Agent, browser, remote cancellation or cost assurance.')
 
+    add(cases, 'RM-BOSS-WORKSPACE', ['workspace_snapshot_lost_put_receipt'],
+        'tests/run_real_workspace_objects.py', 'Isolated real BOSS snapshot, reconciliation, hydrate and exact cleanup',
+        ['storage', 'workspace', 'observability', 'recovery', 'boss_workspace'], 'new')
+    cases[-1].update(fidelity='real_dependency_with_fault_injection',
+        asserts=['projection_or_external_state', 'diagnostic_trace'],
+        requires_env=['XIAOBAI_RUN_REAL_WORKSPACE_OBJECTS'],
+        requires_env_values={'XIAOBAI_RUN_REAL_WORKSPACE_OBJECTS':'1'},
+        evidence_scope='Real BOSS, empty and nonempty content-addressed workspace. Drop one valid PUT response before return. No Agent, service or SQL.')
+
     # Apply the same acceptance contract to every historical and new identity.
     source_todos_cases(cases)
     fault_policies = register_credit_faults(cases)
@@ -1404,6 +1413,11 @@ def build():
                 if case['id'].startswith('RM-V6-') else [], 'agent_required':False,
             'required_reviews':['process_logs','tool_routing'], 'missing_evidence':'needs_review'}
         case['asserts']=list(dict.fromkeys([*case['asserts'],'process_log_review','tool_path_review','no_unexplained_errors','no_duplicate_side_effects']))
+        if case['suite_command'] == 'tests/run_real_workspace_objects.py':
+            case['acceptance_policy']['expected_errors'] = [
+                dict(code='storage_write_failed', phase='storage_write', injection_point=case['selector'],
+                     min_count=1, max_count=1, expected_data_by_event={
+                         'object.put.unknown':dict(http_status=200, object_bytes=43876)})]
         if case['suite_command'] == 'tests/check_direct_provider_selection.py':
             case['acceptance_policy']['expected_errors'] = [
                 dict(code=code, phase=phase, injection_point=code, min_count=1, max_count=1,

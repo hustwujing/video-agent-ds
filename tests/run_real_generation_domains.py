@@ -16,6 +16,7 @@ import tempfile
 
 from shared import agent_settings, db, generation_scope, generation_settings, library_paths, materials, script_confirmation, turns, workspace_projection
 from shared.credit_pricing import credit_units, format_credits
+import generation_duration as duration_cases
 from generation_domain_direct import credits, originals, preflight, stages, verify_quote, verify_takes
 from shared.business import run_cli
 from shared.objects import ObjectStore
@@ -128,20 +129,25 @@ class Canary:
             frozen = generation_settings.resolve(cur, db.fence(cur, self.case['cid'], self.case['lease']))
         for role in dict(stages(self.name)):
             model = {'image':'seedream-5.0-pro', 'video':'sed2'}[role]
-            if frozen[role]['model'] != model:
+            provider = None
+            if self.name in duration_cases.DURATIONS:
+                goal = duration_cases.DURATIONS[self.name]
+                model, provider = goal.model, goal.provider
+            if frozen[role]['model'] != model or provider and frozen[role].get('provider', provider) != provider:
                 agent_settings.save_selection(self.case['uid'], self.case['cid'], role, model=model, profile=None,
+                                              provider=provider,
                                               expected_revision=frozen[role]['selection_revision'], request_id=db.ident())
         with db.tx() as cur:
             return generation_settings.resolve(cur, db.fence(cur, self.case['cid'], self.case['lease']))
 
     def compile(self):
         frozen = self.settings()
-        duration = 22 if self.name == 'duration_audio' else 4
+        duration = {'duration_audio': 22, 'retimed_video': 5, 'native_bgm': 5, 'native_subtitles': 5}.get(self.name, 4)
         audio = self.name in {'duration_audio', 'native_bgm', 'native_subtitles'}
         shot = {'duration_sec': duration, 'prompt': '固定镜头，雨后窗边一只蓝色陶瓷花瓶，柔和自然光。',
                 'enable_audio': audio, 'dialogue': '', 'dialogue_mode': 'none'}
         if audio:
-            shot['voice_direction'] = '只有柔和钢琴和窗外雨声，无人声。'
+            shot['voice_direction'] = duration_cases.AUDIO_DIRECTION
         if self.name == 'native_bgm':
             shot.update(native_bgm=True, native_subtitles=False)
         elif self.name == 'native_subtitles':
@@ -167,6 +173,10 @@ class Canary:
                              json.dumps({'design_id': name, 'aspect_ratio':'1:1', 'image_resolution':'2K', 'title': name, 'prompt': prompt, 'bind_to_shots': 'all',
                                          'source_refs': ['design:' + source] if source else []})], root)
             if self.name == 'retimed_video':
+                initial, = read_state(root, rid)['video_shots']
+                if initial['duration_sec'] != 5 or initial.get('takes'):
+                    raise ValueError('Expected the untouched original five-second script')
+                self.report['initial_duration'] = 5
                 duration = 8
                 run_cli(['plan-patch', '--run-id', rid, '--stage', 'shot_refs', '--payload-json',
                          json.dumps({'shot_id': 'shot_01', 'duration_sec': duration})], root)
@@ -272,7 +282,12 @@ class Canary:
         if max_credits is not None and quoted > credit_units(max_credits):
             raise RuntimeError('Actual quoted credits exceed this invocation budget; no submission')
         if budget is not None:
-            verify_quote(approval['quote'], self.report['profiles'], domain, phase, selected)
+            if self.name == 'image_then_video' and domain == 'video':
+                from generation_domain_direct import reviewed_original
+                verify_quote(approval['quote'], self.report['profiles'], domain, phase, selected,
+                             original=reviewed_original(self.report))
+            else:
+                verify_quote(approval['quote'], self.report['profiles'], domain, phase, selected)
             attempt['reserved_credits'] = credits(quoted)
             budget['reserved_credits'] = credits(credit_units(budget['reserved_credits']) + quoted)
             budget['remaining_credits'] = credits(credit_units(budget['remaining_credits']) - quoted)
@@ -295,6 +310,12 @@ class Canary:
             scope = db.decode(row['scope'])
             if ('direct_batch' not in scope or scope['domain'] != domain or scope['shot_ids'] != sorted(selected)):
                 raise RuntimeError('Original direct approval scope changed before consent')
+            if self.name == 'image_parallel_chain' or self.name == 'image_then_video' and domain == 'video':
+                attempt['quote_digest'] = scope['quote_digest']
+            if self.name == 'image_parallel_chain' or self.name in duration_cases.DURATIONS:
+                profile, = self.report['profiles']
+                if scope.get('quote_digest') != profile['quote_digest']:
+                    raise RuntimeError('Paid scope differs from the original plan')
             generation_scope.require_current(cur, self.case['cid'], rid, scope)
             cur.execute("UPDATE approvals SET status='approved' WHERE id=%s AND conversation_id=%s "
                         "AND status='pending' AND is_deleted=0", (approval['approval_id'], self.case['cid']))
@@ -330,13 +351,29 @@ class Canary:
         domain = attempt['domain']
         with db.tx() as cur:
             receipts, assets = originals(cur, self.case, self.report['run_id'], attempt)
-        attempt['provider_receipts'] = receipts
+            attempt['provider_receipts'] = receipts
+            snapshot = None
+            if self.name == 'image_parallel_chain':
+                import generation_chain
+                snapshot = generation_chain.original(cur, attempt, self.case, assets)
+                generation_chain.ledger(cur, self.case['uid'], attempt, self.report['credit_budget'],
+                                        self.report['profiles'][0])
+            if self.name == 'image_then_video' and domain == 'video':
+                from generation_domain_direct import verify_design_reference
+                verify_design_reference(cur, self.case, self.report, attempt)
+            if self.name in duration_cases.DURATIONS:
+                snapshot = duration_cases.ledger(cur, self.case['uid'], attempt, self.report['credit_budget'],
+                                                 self.report['profiles'][0])
         with self.workspace() as (root, _):
-            verify_takes(read_state(root, self.report['run_id']), attempt, self.report['jobs'])
-        attempt['artifacts'] = self.probe(assets, domain)
+            state = read_state(root, self.report['run_id'])
+            verify_takes(state, attempt, self.report['jobs'])
+        if self.name in duration_cases.DURATIONS:
+            duration_cases.verify(self, state, attempt, assets, snapshot)
+        else:
+            attempt['artifacts'] = self.probe(assets, domain, snapshot=snapshot, attempt=attempt)
         self.save()
 
-    def probe(self, assets, domain):
+    def probe(self, assets, domain, *, snapshot=None, attempt=None):
         evidence = []
         with tempfile.TemporaryDirectory(dir=DATA / 'tmp') as folder:
             for index, asset in enumerate(assets):
@@ -348,6 +385,22 @@ class Canary:
                         check=True, capture_output=True, text=True, timeout=30)
                     detail = json.loads(run.stdout)['streams'][0]
                     assert (detail['width'], detail['height']) == (2048, 2048)
+                    if self.name in ('image_then_video', 'image_parallel_chain'):
+                        import hashlib
+                        ref = db.decode(asset['object_ref'])
+                        maximum = 8 * 1024 * 1024 if self.name == 'image_then_video' else 18_000_000
+                        if not 32 < path.stat().st_size == ref['size'] <= maximum:
+                            raise RuntimeError('Design original exceeds the tested size')
+                        with path.open('rb') as stream:
+                            sha = hashlib.file_digest(stream, 'sha256').hexdigest()
+                        if sha != ref['sha256']:
+                            raise RuntimeError('Design original and asset bytes differ')
+                        detail.update(sha256=sha, bytes=ref['size'])
+                        if snapshot and asset['id'] == attempt['parent_binding']['asset_id']:
+                            import generation_chain
+                            with path.open('rb') as fh:
+                                original = fh.read(8 * 1024 * 1024 + 1)
+                            attempt['wire_expected'] = generation_chain.expected(snapshot, attempt, self.case, original)
                     subprocess.run(['ffmpeg', '-v', 'error', '-nostdin', '-threads', '1', '-i', str(path),
                         '-frames:v', '1', '-f', 'null', '-'], check=True, capture_output=True, timeout=30)
                 else:
@@ -381,6 +434,10 @@ class Canary:
         self.report['cleanup_complete'] = cleanup(self.case)
         if not self.report['cleanup_complete']:
             raise RuntimeError('Canary cleanup deferred; reconcile before marking passed')
+        if self.name == 'image_parallel_chain' or self.name in duration_cases.DURATIONS:
+            self.report['business_passed'] = True
+            self.save()
+            return  # The process capture checks the original request before marking passed.
         self.report['passed'] = True
         self.save()
         print(json.dumps({'case': self.report['case'], 'passed': True}), flush=True)
@@ -395,9 +452,13 @@ def main():
     parser.add_argument('--process-log', type=Path, action='append')
     args = parser.parse_args()
     require_enabled()
+    if args.case == 'image_parallel_chain' and not args.process_log:
+        parser.error('NEXT-007 requires the real worker process log')
     from generation_domain_direct import unsupported_goal, record_blocker
     if blocker := unsupported_goal(args.case):
         record_blocker(args.output, 'generation_domain_' + args.case, blocker)
+    if args.case in duration_cases.DURATIONS and not args.process_log:
+        parser.error('Original duration cases require the media worker process log before admission')
     flow = Canary(args.case, args.output, max_credits=args.max_credits)
     capture = None
     if args.process_log:

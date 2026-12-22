@@ -6,7 +6,7 @@ from scripts.real_machine_acceptance import REQUIRED_CHECKS
 from real_edit_acceptance import runner_claim
 from shared.runtime_config import value
 from shared.settings import DATA
-from v6_video_acceptance import MediaPoolProof, VideoAudit
+from v6_video_acceptance import MediaPoolProof, VideoAudit, direct_wire_evidence
 
 
 def complete_lifecycle(rows):
@@ -99,10 +99,23 @@ class DomainCapture(VideoAudit):
         (self.directory / 'media-pool.json').write_text(json.dumps(pool))
         jobs = report['jobs']
         rows = self.collector.observations
-        checked = (pool['complete'] and report['cleanup_complete'] and report['passed']
+        from generation_duration import DURATIONS
+        duration = self.selector.removeprefix('generation_domain_') in DURATIONS
+        chain = self.selector == 'generation_domain_image_parallel_chain'
+        business = report.get('business_passed') if duration or chain else report['passed']
+        checked = (pool['complete'] and report['cleanup_complete'] and business is True
                    and len(self.calls) == len(jobs) and all(c['name'] == 'Canary.generate' for c in self.calls)
                    and not self.collector.missing and not any(r['signals'] for r in rows)
                    and verified_jobs(jobs, rows, self.ids['conversation_id']))
+        if duration or chain:
+            job, = jobs
+            if chain:
+                import generation_chain
+                wire = generation_chain.evidence(self.journal_records(), job['wire_expected'])
+            else:
+                wire = direct_wire_evidence(self.journal_records(), job['wire_expected'])
+            (self.directory / 'wire.json').write_text(json.dumps(wire))
+            checked = checked and wire['complete'] and not self.collector.missing
         checks = {}
         for name in REQUIRED_CHECKS:
             ref = self.emit('case.assertion', self.ids, operation=name, phase='execution',
@@ -117,5 +130,9 @@ class DomainCapture(VideoAudit):
                                   'phase_refs': self.refs, 'errors': []},
                  'tool_routing': {'complete': checked, 'sources': sources, 'mode': 'direct_tools',
                                   'calls': self.calls, 'checks': checks}}
+        acceptance = runner_claim(claim)
+        if duration or chain:
+            report['passed'] = checked
+            self.flow.save()
         print(json.dumps({'case': self.selector, 'passed': report['passed'],
-                          'acceptance': runner_claim(claim)}), flush=True)
+                          'acceptance': acceptance}), flush=True)

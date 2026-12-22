@@ -564,6 +564,11 @@ def _resolve_video_routes(
         }
         if gen_mode == "文生视频":
             params.pop("keep_original_sound", None)
+            wants_sound = sound_mode in ("用角色预装干声说新台词", "原生配音")
+            if rc["model"] == "happywan":
+                params["sound"] = wants_sound
+            elif rc["model"] == "sed2":
+                params["supports_audio"] = wants_sound
         field_map_eff = dict(rc.get("plan_fields", {}))
         if swap_with_audio and rc["model"] in ("wan-3.0", "wan-3.0-enhanced", "happywan", "paiwo-v7"):
             params["generate_type"] = "ref2v"
@@ -5741,6 +5746,16 @@ def _init_free_create_plan(
 
         gen_mode = "原片视觉换角" if use_vid else ("多图配干声重拍" if shot_audio_on else ("定妆图生视频" if user_img_refs else "文生视频"))
 
+        if (policy.get('unified_video_model') == 'happywan' and shot_audio_on
+                and not (use_vid or user_img_refs or shot_auds or dlg_text_sc or raw_speakers)
+                and shot_dialogue_mode == 'none' and not (sc_shot or {}).get('native_bgm')):
+            gen_mode = '文生视频'
+
+        if (policy.get('unified_video_model') == 'sed2' and shot_audio_on
+                and not (use_vid or user_img_refs or shot_auds or raw_speakers)
+                and shot_dialogue_mode in ('none', 'voiceover')):
+            gen_mode = '文生视频'
+
         shot_clip_local = use_vid["local_path"] if use_vid else None
         shot_clip_asset_id = f"upload://{use_vid['upload_id']}" if use_vid else None
         shot_segment_sec: list[float] | None = None
@@ -6704,6 +6719,14 @@ def _compile_storyboard_revision(state: dict[str, Any], artifact: dict[str, Any]
         dialogue = '\n'.join((str(line.get('speaker') or '') + '：' if line.get('speaker') else '') + line['text'] for line in lines)
         audio = row.get('enable_audio', bool(dialogue or row.get('voice_direction') or row.get('native_bgm')))
         mode = '多图配干声重拍' if audio else ('定妆图生视频' if refs else '文生视频')
+        if (audio and policy.get('unified_video_model') == 'happywan'
+                and not (refs or old.get('ref_audios') or dialogue or row.get('native_bgm'))
+                and row.get('dialogue_mode', 'none') == 'none'):
+            mode = '文生视频'
+        if (audio and policy.get('unified_video_model') == 'sed2'
+                and not (refs or old.get('ref_audios') or row.get('speakers'))
+                and row.get('dialogue_mode', 'none') in ('none', 'voiceover')):
+            mode = '文生视频'
         spec = {'mode':mode, 'scene_mode':'replace_scene', 'style_mode':'original_preserve',
                 'target_style_name':(state.get('world_anchor') or {}).get('base_visual_style') or '',
                 'target_style_desc':state.get('style_bridge_desc') or '',
@@ -9204,6 +9227,14 @@ def _apply_patch_stage_in_memory(
                             if r.get('replaces_pack_id') in overridden_views)
             _inherit_designs(state, sid, vid_refs, present_ids)
             gen_mode = "多图配干声重拍" if want_audio else ("定妆图生视频" if vid_refs else "文生视频")
+            if (want_audio and policy.get('unified_video_model') == 'happywan'
+                    and not (vid_refs or vid_auds or item_speakers or item.get('native_bgm') or item.get('dialogue'))
+                    and item.get('dialogue_mode') == 'none'):
+                gen_mode = '文生视频'
+            if (want_audio and policy.get('unified_video_model') == 'sed2'
+                    and not (vid_refs or vid_auds or item_speakers)
+                    and item.get('dialogue_mode') in ('none', 'voiceover')):
+                gen_mode = '文生视频'
             routes = _resolve_video_routes(
                 policy,
                 gen_mode,

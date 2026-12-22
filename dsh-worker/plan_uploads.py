@@ -222,13 +222,14 @@ def video_assets(cur, cid, owner, payload, ids):
     from shared import direct_clips, direct_video_refs as refs
     from shared.direct_inputs import InputScope
     rows = assets(cur, cid, list(ids))
-    expected = ['image/png' if refs.IMAGE in payload else 'video/mp4', 'audio/wav']
+    expected = [mime for key, mime in ((refs.IMAGE, 'image/png'), (refs.VIDEO, 'video/mp4'),
+                                      (refs.AUDIO, 'audio/wav')) if key in payload]
     scope = InputScope.from_parent(dict(id=cid,owner_id=owner),owner_id=owner,conversation_id=cid)
     for index, aid in enumerate(ids):
         row = rows[aid]
         mime = row['media_type']
         if ('audio/wav' if mime == 'audio/x-wav' else mime) != expected[index]:
-            raise ValueError('请使用 PNG 图片或 MP4 原片，可搭配一段 WAV 声音参考')
+            raise ValueError('请核对每个附件的用途和格式，图片需为 PNG，原片需为 MP4，独立声音参考需为 WAV')
         kind = mime.partition('/')[0]
         original = scope.asset(dict(row,conversation_id=cid),kind=kind)
         if original.identity()['size'] > direct_clips.LIMITS[kind]:
@@ -307,7 +308,10 @@ def compile_video_refs(tools, selected, payload, selection, owner, manifest, *, 
         check()
         updated = transfer(tools.store,'put',path,check=check,deadline=deadline,purpose='plan_upload')
     targets, ids = selection
+    visual = 'image' if refs.IMAGE in payload else 'video'
+    if refs.IMAGE in payload and refs.VIDEO in payload:
+        visual = 'image_and_video'
     result = dict(run_id=selected,plan_version=compiled['plan_version'],catalog_adoptions=[],
-                  shot_ids=list(targets),reference_visual=('image' if refs.IMAGE in payload else 'video') if ids else None,
-                  reference_audio=len(ids)==2,cleared=not ids)
+                  shot_ids=list(targets),reference_visual=visual if ids else None,
+                  reference_audio=refs.AUDIO in payload,cleared=not ids)
     return state, compiled, manifest | {key:updated}, result

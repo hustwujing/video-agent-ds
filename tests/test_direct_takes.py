@@ -94,6 +94,26 @@ class Takes(unittest.TestCase):
             with self.assertRaises(ValueError):
                 update(bad, job, assets, next_files)
 
+    def test_audio_prompt_expansion_reserved_before_approval(self):
+        data = state()
+        target = data['video_shots'][0]
+        target.update(voice_direction='轻声' * 350, native_subtitles=True, dialogue_text='日出。')
+        ids = (target['shot_id'],)
+        with patch.object(direct_takes, '_check_limits') as bounds:
+            direct_takes.reserve(data, {}, ids)
+            single = bounds.call_args.kwargs['reserve_bytes']
+            data['video_shots'].append(dict(target, shot_id='s2'))
+            ids += ('s2',)
+            direct_takes.reserve(data, {}, ids)
+            double = bounds.call_args.kwargs['reserve_bytes']
+        self.assertGreater(double - single, len(target['voice_direction'].encode()))
+        limit = run_state.measure(data, run_state.HARD_BYTES)[0] + double - 1
+        prior = direct_takes.value
+        with patch.object(direct_takes, 'value', side_effect=lambda k:
+                          limit if k == 'STORYBOARD_REVISION_STATE_BYTES' else prior(k)):
+            with self.assertRaises(ValueError):
+                direct_takes.reserve(data, {}, ids)
+
     def test_capacity_before_payment(self):
         data = state()
         files = {'runs/run/run_state.json':dict(size=1024,sha256='1'*64)}

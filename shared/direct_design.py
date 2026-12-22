@@ -1,4 +1,5 @@
 """Typed design attachments. A plan selector alone never grants access to bytes."""
+from dataclasses import dataclass
 import re
 
 
@@ -33,3 +34,114 @@ def declared(args):
             raise ValueError('请在设计图的 source_refs 中明确选择单张 PNG 附件')
         selected.add(source)
     return sorted(selected)
+
+
+def _require(ok):
+    if not ok:
+        raise ValueError('请核对当前镜头唯一绑定的定妆原图和已确认版本，不允许替换或跳过')
+
+
+def _id(key):
+    return type(key) is str and bool(re.fullmatch('[a-f0-9]{32}', key))
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class Original:
+    shot: str
+    target: str
+    job: str
+    asset: str
+    sha256: str
+    size: int
+    base_hash: str
+
+    def verify(self, cur, owner, cid, run, identity):
+        """The conversation lock fences the published projection and authenticated decisions."""
+        from . import db
+        obj = {'sha256': self.sha256, 'size': self.size}
+        _require(identity.get('owner_id') == owner and identity.get('version') == identity.get('ref_digest')
+                 and identity.get('source') == 'asset' and identity.get('asset_id') == self.asset
+                 and identity.get('conversation_id') == cid and identity.get('media_type') == 'image/jpeg'
+                 and identity.get('kind') == 'image' and identity.get('sha256') == self.sha256
+                 and identity.get('size') == self.size
+                 and identity.get('ref_digest') == db.fingerprint({'object': obj, 'key': None}))
+        cur.execute("""SELECT state,base_hash,content_hash,source_job_id,media_type,object_ref,
+                              confirmation_gate_id,confirmation_revision,confirmation_turn_id
+                       FROM design_review_states FORCE INDEX(uk_design_review)
+                       WHERE conversation_id=%s AND run_id=%s AND target_id=%s AND is_deleted=0
+                         AND JSON_STORAGE_SIZE(object_ref)<=16384 LIMIT 1""", (cid, run, self.target))
+        row = cur.fetchone()
+        _require(row and row['state'] == 'confirmed' and row['source_job_id'] == self.job
+                 and row['base_hash'] == self.base_hash and row['media_type'] == 'image/jpeg'
+                 and row['content_hash'] == db.fingerprint([self.base_hash, self.job])
+                 and db.decode(row['object_ref']) == obj)
+        gate, revision, turn = row['confirmation_gate_id'], row['confirmation_revision'], row['confirmation_turn_id']
+        _require((_id(gate) and type(revision) is int and revision > 0 and turn is None)
+                 or (_id(turn) and gate is None and revision is None))
+
+
+def linked(row, index):
+    """Resolve only the compiler's one-to-one design edge, never a user path or asset selector."""
+    from . import generation_scope
+    refs = row.get('ref_images')
+    _require(type(refs) is list and len(refs) == 1 and type(refs[0]) is dict)
+    ref = refs[0]
+    target = row.get('depends_on_design_id')
+    _require(type(target) is str and target in index and index[target][0] == 'image'
+             and row.get('depends_on_design_ids') == [target]
+             and generation_scope.dependencies(row) == [target] and ref.get('stage_ref') == 'design:' + target
+             and ref.keys() <= {'stage_ref','local_path','owner_name','desc','role_tag','layer_role'})
+    design = index[target][1]
+    _require(design.get('enabled') is True and design.get('bind_to_shots') == [row['shot_id']]
+             and design.get('aspect_ratio') == '1:1' and design.get('image_resolution') in ('2K', '2048x2048')
+             and ref.get('owner_name') == ref.get('desc') == (design.get('title') or target)
+             and ref.get('role_tag') == (design.get('role_tag') or '参考图')
+             and ref.get('layer_role') == design.get('layer_role'))
+    return design
+
+
+def check_header(row, prompt):
+    """Match the exact plain design label emitted by the V6 shot compiler."""
+    ref = row['ref_images'][0]
+    title, role = ref.get('owner_name'), ref.get('role_tag')
+    _require(all(type(s) is str and s.strip() and '\n' not in s and '\r' not in s for s in (title, role)))
+    label = title.strip()
+    if role.strip() not in label:
+        label += '·' + role.strip()
+    prefix = '【当前实绑参考索引】\n- 参考图（按提交顺序严格对应）：[参考图1]（' + label + '）\n'
+    _require(prompt.startswith(prefix) and prompt[len(prefix):].strip() and prompt.count('【当前实绑参考索引】') == 1)
+
+
+def original(row, index, run, manifest, root, reviews=None):
+    from . import direct_execution, direct_takes
+    from .objects import WORKSPACE
+    design = linked(row, index)
+    target = design['design_id']
+    takes, _ = direct_takes._versions(design, 0)
+    position = design.get('active_take_index')
+    _require(type(position) is int and 0 <= position < len(takes) and design.get('status') == 'completed'
+             and not any(design.get(k) for k in ('active_task_id','needs_regen','result_url','stale_reason')))
+    take = takes[position]
+    job, version = take.get('media_job_id'), take.get('version')
+    _require(_id(job) and version > 0 and take.get('take_id') == f'{target}_v{version}'
+             and take.get('task_id') == design.get('task_id') == direct_execution.request_key(job, target)
+             and take.get('model') == design.get('model_used') == 'seedream-5.0-pro'
+             and take.get('route_used') == design.get('route_used') == 'ark-image'
+             and design.get('selected_take') in (None, take['take_id'])
+             and design.get('selected_take_version') in (None, version)
+             and take.get('input_history_status') == 'recorded' and not take.get('result_url'))
+    key = f'runs/{run}/generated/{target}_v{version}.jpg'
+    local = take.get('local_path')
+    _require(local in (WORKSPACE + '/' + key, str(root) + '/' + key)
+             and local == design.get('local_path') == row['ref_images'][0].get('local_path'))
+    asset = direct_takes.asset_id(job, target)
+    sha, size = take.get('sha256'), take.get('size')
+    obj = {'sha256': sha, 'size': size}
+    _require(take.get('asset_id') == asset and type(size) is int and 32 < size <= 8 * 1024 * 1024
+             and type(sha) is str and re.fullmatch('[0-9a-f]{64}', sha) and manifest.get(key) == obj)
+    base = ''
+    if reviews is not None:
+        review = reviews.get(target)
+        _require(review and review['object_ref'] == obj and review['media_type'] == 'image/jpeg')
+        base = review['content_hash']
+    return Original(row['shot_id'], target, job, asset, sha, size, base)

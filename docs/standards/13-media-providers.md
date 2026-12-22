@@ -14,6 +14,8 @@
 
 [五项选模查询](../../deploy/MEDIA_SELECTION.md)由 API 与导演共享。现网可选目录必须受服务端登记、策略及会话归属约束。新路线单独使用[实测能力](../../deploy/providers/media-capabilities.md)和[直连协议](../../deploy/providers/direct-adapters.md)，未完成验收不得加入目录。推荐只能比较同口径且有证据的指标，缺失时标注并回到可解释顺序。禁止把默认值或同名配置当作实测质量、可靠性或速度依据。
 
+[双视觉参考](../../deploy/providers/dual-reference.md)应按同一已验收组合核实角色图、原片的顺序、用途、尺寸、时长与流信息。嵌入原片的声音即便不进入输出也会随原件外发，审批必须明确。不得把多个单项样本自由组合，或把原片秒数作为未获批准的额外费用。
+
 ## 接入边界与配置
 
 | 对象 | 必须承担的职责 |
@@ -155,3 +157,13 @@
 ### 图片模型回执核验
 
 12 月 23 日按 ai-tool 的 OpenAIImageProvider 文生图请求独立探测。网关成功回执可省略 model，也可能返回 gpt-image-2 或[官方快照](https://developers.openai.com/api/docs/models/gpt-image-2) gpt-image-2-2026-04-21。仅此路线允许上述精确标识，禁止按前缀猜测其他版本。出站仍使用批准的 gpt-image-2，价格、授权和图片检查不变。矛盾身份仍保留原单，不核销、不重发。不追认已经丢失原始交付凭据的历史回执。
+
+### 有声生成和派生参考
+
+报价前按完整样本核对模式、时长、画幅、声音和参考角色。批量改设置按规格元组取交集。禁止将某一时长支持的声音开关复用到未经验证的其他时长。配乐和字幕创作要求按[真实音画样本](../../deploy/providers/text-sound.md)编译，区分提示与可独立控制的 API 字段。保存原提示的审批摘要和 Take，声明未核验的语义限制。
+
+[定妆原图](../../deploy/providers/direct-design-video.md)及[尾帧续拍](../../deploy/providers/direct-continuation.md)必须先核验原授权、来源任务、选中 Take、归档字节和作用域。引用角色和派生摘要进入原审批，修改或丢失时禁止提交。原图走唯一索引 uk_design_review，续拍在会话围栏内以 uk_media_id 和 uk_direct_target 非锁定点查父订单及交付摘要。禁止追加远程 SQL 事务或在锁内转码。回收遵守[长片校验](../../deploy/providers/long-outputs.md)与相同核销规则。
+
+### 同批原图引用
+
+A1-J1 只允许同批 2048² JPEG 原件作为一次 Ark 设计编辑的单张参考，返回 2048² PNG。批量审批须列出子项的 `parent_design_id`，冻结快照必须承诺唯一父目标和整批输入。禁止用历史图、其他会话附件、未交付的供应商地址或文生图替代。实际发送前复核父项交付和字节摘要，并在子请求提交事务写入 `diagnostics.batch_parent`。复核条件、原件上限和失租规则见[恢复矩阵](../../deploy/providers/direct-chain.md)。NEXT-007 须记录两个独立请求在同一进程的实际异步发送时间交集、三条逐项回执及可重构的原始请求体摘要，不能以排队时间、假并发或多订单替代。

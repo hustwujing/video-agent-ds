@@ -2,7 +2,7 @@
 from dataclasses import asdict
 import re
 
-from . import credit_ledger, db, direct_clips
+from . import credit_ledger, db, direct_chain, direct_clips
 from .credit_pricing import CreditPolicy, price_image_units, price_video_units
 from .direct_batch import Batch, approved_manifest, compile_batch
 from .direct_inputs import BoundInput, LoadedInput
@@ -73,8 +73,15 @@ def _route(row):
     return MediaRoute(**data)
 
 
-def _selector(identity, owner, cid, run, kind="image"):
+def _selector(identity, owner, cid, run, kind="image", *, target=None, maximum=None):
     _require(type(identity) is dict)
+    if kind == 'tail':
+        from . import direct_tail
+        base = dict(identity)
+        meta = base.pop('continuation', None)
+        _selector(base, owner, cid, run, 'video', maximum=direct_tail.MAX_SOURCE)
+        direct_tail.validate(identity, target)
+        return dict(base, continuation=meta)
     source = identity.get('source')
     common = ('schema', 'owner_id', 'conversation_id', 'source', 'kind', 'ref_digest', 'sha256', 'size', 'version')
     if source == 'asset':
@@ -94,8 +101,8 @@ def _selector(identity, owner, cid, run, kind="image"):
             _require(identity['stage'] in ('video_shots', 'design_image_stage') and version == identity['ref_digest']
                      and type(identity['index']) is int and 0 <= identity['index'] < TAKE_INPUT_MARKERS)
     _require(identity['schema'] == 'direct-input/v1' and identity['owner_id'] == owner
-             and identity['conversation_id'] == cid and identity['kind'] == kind
-             and type(identity['size']) is int and 33 <= identity['size'] <= direct_clips.LIMITS[kind]
+             and identity['conversation_id'] == cid and identity['kind'] == ('image' if kind == 'design' else kind)
+             and type(identity['size']) is int and 33 <= identity['size'] <= (maximum or direct_clips.LIMITS[kind])
              and all(type(identity[k]) is str and _HEX.fullmatch(identity[k]) for k in ('sha256', 'ref_digest')))
     return dict(identity)
 
@@ -134,8 +141,8 @@ def _profiles(rows, count, adapter):
         intent = MediaIntent(**_fields(row['intent'], _FIELDS))
         policy = CreditPolicy(**_fields(row['policy'], ('unit_weight', 'reference_weight', 'minimum', 'free')))
         _require(type(intent.prompt) is str and intent.prompt.strip() and policy.free is False)
-        references = int(intent.mode == 'edit_image')
-        adapter.validate_profile(intent, reference_images=int(intent.mode in ('edit_image', 'image_to_video')))
+        references = int(intent.mode in ('edit_image', direct_chain.MODE))
+        adapter.validate_profile(intent, reference_images=direct_clips.image_count(intent))
         if adapter.route.adapter.role == 'image':
             quantity = 1
             units = price_image_units(policy, images=quantity, reference_images=references)
@@ -181,9 +188,12 @@ def _inspect(snapshot, expected, *, limit=_MAX_BYTES):
         terms = manifest[target]
         _require(type(row['ttl_seconds']) is int and row['ttl_seconds'] == terms.ttl_seconds)
         kinds = direct_clips.kinds(intent)
-        if kinds:
+        if intent.mode == direct_chain.MODE:
+            _require(direct_chain.symbolic(ref))
+        elif kinds:
             _require(type(ref) is list and len(ref) == len(kinds))
-            ref = [_selector(r, owner, cid, run, k) for r, k in zip(ref, kinds, strict=True)]
+            _require('tail' not in kinds or len(rows) == 1)
+            ref = [_selector(r, owner, cid, run, k, target=target) for r, k in zip(ref, kinds, strict=True)]
             _require(all(r['source'] == 'asset' for r in ref) and len({r['asset_id'] for r in ref}) == len(ref))
         else:
             if ref is not None:
@@ -199,6 +209,7 @@ def _inspect(snapshot, expected, *, limit=_MAX_BYTES):
         amounts.append(units)
         inputs.append((intent, ref))
     _require(used == len(profiles))
+    direct_chain.validate(targets, inputs)
     # Rebuilding Batch recomputes every quote fingerprint, ledger terms and
     # the full ordered scope. No image bytes or provider requests are needed.
     batch = Batch(owner, cid, run, revision, tuple(items), tuple(quotes), tuple(amounts), _approved_digest=digest)
@@ -245,12 +256,15 @@ def recover_one(snapshot, *, expected_quote_digest: str, target: str) -> tuple[P
 
 
 def _restore(batch, inputs, index, reference):
+    from .direct_tail import Tail
     _, ref = inputs[index]
     if ref is None:
         _require(reference is None)
+    elif direct_chain.symbolic(ref):
+        _require(type(reference) is direct_chain.Parent and reference.loaded is not None and reference.identity() == ref)
     elif type(ref) is list:
         _require(type(reference) is tuple and len(reference) == len(ref)
-                 and all(type(loaded) is LoadedInput and loaded.identity() == expected
+                 and all(type(loaded) is (Tail if 'continuation' in expected else LoadedInput) and loaded.identity() == expected
                          for loaded, expected in zip(reference, ref, strict=True)))
     else:
         _require(type(reference) is LoadedInput and type(reference.bound) is BoundInput
@@ -262,7 +276,7 @@ def _restore(batch, inputs, index, reference):
     return plan
 
 
-def decode_one(snapshot, *, expected_quote_digest: str, target: str, reference: LoadedInput | tuple[LoadedInput, ...] | None = None) -> Plan:
+def decode_one(snapshot, *, expected_quote_digest: str, target: str, reference: LoadedInput | direct_chain.Parent | tuple[LoadedInput, ...] | None = None) -> Plan:
     """Compile just the selected item after the host reloads its authorized original."""
     return _restore(*_one(snapshot, expected_quote_digest, target), reference)
 

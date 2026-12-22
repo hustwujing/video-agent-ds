@@ -61,7 +61,7 @@ def fixture(kind):
             if domain == 'image':
                 quote['items'][0].update(mode='text_to_image', resolution='2048x2048', aspect_ratio='1:1')
             else:
-                quote['items'][0].update(mode='image_to_video', resolution='480p', aspect_ratio='16:9',
+                quote['items'][0].update(mode='design_to_video', resolution='480p', aspect_ratio='16:9',
                     duration_sec=4, enable_audio=False, references=[dict(kind='image',
                     asset_id=business['attempts'][0]['artifact']['asset_id'])])
         approval = dict(id=aid, conversation_id=CID, run_id=RID, phase=phase, scope=scope,
@@ -257,6 +257,7 @@ class GenerationWorkflow(unittest.TestCase):
             live.approve(flow, stage)
         flow.request.assert_not_called()
 
+    @patch('shared.media_capabilities.capabilities', lambda *a, **k: {})
     def test_blocked_original_reference_never_launches_or_restarts(self):
         self.assertIsNone(live.blocker('design'))
         for kind in ('design_video', 'delivery', 'recovery'):

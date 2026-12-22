@@ -230,3 +230,5 @@ plan_update 为 attached 表示已同步。unavailable 表示已交付的附件�
 ## 会话附件的私有存储
 
 线上原始上传返回 409 attachment_direct_required，阶段 input_validation、不可重试、副作用 none，提示刷新工作台后从对话重选文件。API 不读取正文、不调用对象存储。会话附件的 api_upload_capacity 表示接收前拒绝，storage_write_failed 表示未进入资产登记，asset_publication_unknown 表示登记结果未知。用户仅见操作建议与排查编号，内部按阶段保留安全诊断。
+
+工作区对象 PUT 缺有效回执且核对未证实，沿用 `storage_write_failed`、阶段 `storage_write`，`retryable=false`、`side_effect_state=unknown`。提示用户保留排查编号、核对原归档，避免重复执行。仅内部保留传输阶段、异常链和核对事实；同一原对象验证成功不向用户报失败。详见[工作区对象说明](../deploy/BOSS_WORKSPACE.md)。

@@ -1,9 +1,10 @@
 """Server-only direct approvals. No JSON path to opt in, no I/O outside caller SQL."""
 from dataclasses import dataclass
 
-from . import agent_settings, credit_ledger, db, direct_references, direct_snapshot, generation_scope, materials, turns
+from . import agent_settings, credit_ledger, db, direct_chain, direct_tail, direct_references, direct_snapshot, generation_scope, materials, turns
 from .credit_pricing import format_credits
 from .direct_batch import Batch, compile_batch
+from .direct_design import Original
 from .errors import Failure, OperationError
 from .media_routes import RouteChoice, RouteRegistry
 from .runtime_config import OPTIONS, value
@@ -30,18 +31,30 @@ class Sale:
     snapshot: str
     workspace_digest: str | None = None
     expected_scope: str | None = None
+    design: Original | None = None
+    continuation: direct_tail.Original | None = None
 
     @classmethod
-    def from_plans(cls, plans, registry, choice):
-        return cls(compile_batch(plans), registry, choice, db.encode(direct_snapshot.encode(plans)))
+    def from_plans(cls, plans, registry, choice, *, design=None, continuation=None):
+        return cls(compile_batch(plans), registry, choice, db.encode(direct_snapshot.encode(plans)), design=design, continuation=continuation)
 
     def __post_init__(self):
         if type(self.batch) is not Batch or type(self.registry) is not RouteRegistry or type(self.choice) is not RouteChoice:
             raise ValueError('需要服务端生成报价和路线授权')
-        manifest = direct_snapshot.batch_manifest(db.decode(self.snapshot), expected_quote_digest=self.batch.quote_digest)
+        snapshot = db.decode(self.snapshot)
+        manifest = direct_snapshot.batch_manifest(snapshot, expected_quote_digest=self.batch.quote_digest)
+        uses_design = any(p['intent']['mode'] == 'design_to_video' for p in snapshot['profiles'])
+        if uses_design != (self.design is not None) or (uses_design and (
+                type(self.design) is not Original or self.batch.targets != (self.design.shot,))):
+            raise _changed()
+        uses_tail = any(p['intent']['mode'] == direct_tail.MODE for p in snapshot['profiles'])
+        if uses_tail != (self.continuation is not None) or (uses_tail and (
+                type(self.continuation) is not direct_tail.Original or self.batch.targets != (self.continuation.shot,)
+                or direct_tail.validate(snapshot['plans'][0]['reference'][0], self.continuation.shot) != self.continuation)):
+            raise _changed()
         if manifest != self.batch or len({item.ttl_seconds for item in self.batch.items}) != 1:
             raise _changed()
-        if any(ref['source'] != 'asset' for refs in self.references().values() for ref in direct_references.parts(refs)):
+        if any(ref['source'] not in ('asset', 'batch_design') for refs in self.references().values() for ref in direct_references.parts(refs)):
             raise direct_references.changed()
 
     def references(self):
@@ -70,7 +83,14 @@ class Sale:
             if (db.fingerprint(db.decode(parent['workspace']) or {}) != self.workspace_digest
                     or db.fingerprint(base) != self.expected_scope):
                 raise _changed()
-        direct_references.verify(cur,batch.owner_id,batch.conversation_id,self.references())
+        refs = self.references()
+        direct_references.verify(cur, batch.owner_id, batch.conversation_id,
+                                {k:v for k,v in refs.items() if not direct_chain.symbolic(v)})
+        if self.continuation:
+            source = self.continuation
+            source.verify(cur, batch.owner_id, batch.conversation_id, batch.run_id, refs[source.shot][0])
+        if self.design:
+            self.design.verify(cur, batch.owner_id, batch.conversation_id, batch.run_id, refs[self.design.shot][0])
         selected = agent_settings.resolve(cur, parent, batch.domain)
         if (selected != frozen.get('generation_settings') or selected['model'] != batch.route.model
                 or selected.get('provider', batch.route.provider) != batch.route.provider
@@ -129,7 +149,9 @@ def public_quote(sale, expires, phase):
                 if intent.get(k) is not None}
         if item.target in refs:
             entry = refs[item.target]
-            if type(entry) is list:
+            if direct_chain.symbolic(entry):
+                spec['parent_design_id'] = entry['target']
+            elif type(entry) is list:
                 spec['references'] = [dict(kind=ref['kind'], asset_id=ref['asset_id']) for ref in entry]
             else:
                 spec['reference_asset_id'] = entry['asset_id']
@@ -204,6 +226,9 @@ def request(cid, lease, turn, phase, sale, *, valid_seconds):
         quote = public_quote(sale, expires, phase)
         summary = (f"确认后将冻结 {quote['estimated_credits']} 积分，按实际交付逐项结算。"
                    "提交后无法取消的项目仍会继续生成，未交付的项目解冻积分。")
+        for item in quote['items']:
+            if 'parent_design_id' in item:
+                summary += f"「{item['id']}」将以本批「{item['parent_design_id']}」交付的原图为唯一编辑参考，原图未交付时不发送该编辑。"
         cur.execute("""INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope)
                        VALUES (%s,%s,%s,%s,%s,%s,%s)""", (approval,cid,batch.run_id,phase,key,summary,payload))
         materials.inherit(cur,'turn',turn,'approval',approval,cid)

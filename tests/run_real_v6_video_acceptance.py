@@ -12,7 +12,7 @@ from pathlib import Path
 import tempfile
 
 from v6_video_acceptance import (SELECTORS, VideoAudit, MediaPoolProof, digest,
-                                media_file, require, MAX_MEDIA_BYTES)
+                                require, MAX_MEDIA_BYTES)
 
 
 def load_journal(path):
@@ -119,17 +119,15 @@ class UnavailableProfile(ValueError):
 
 def direct_preflight(case):
     """Qualify the whole original workflow before creating even its first fixture."""
-    from shared import direct_channel, direct_story
-    from shared.direct_media import MediaIntent
+    from shared import direct_channel
     from shared.errors import OperationError
 
-    offer = direct_channel.current().resolve('video', 'sed2')
-    seconds = 45 if case == 'duration45' else 5
     try:
-        if case == 'continuation':
-            direct_story._inputs({'continue_from_shot': 'shot_01'}, 'video')
-        offer.policy_for(MediaIntent('text_to_video', '固定机位拍摄窗边的花瓶', '480p', '16:9',
-                                     duration_sec=seconds, enable_audio=False))
+        if case == 'duration45':
+            from generation_duration import DURATIONS
+            return DURATIONS[case].validate_offer(direct_channel.current())
+        from generation_continuation import prices
+        return prices(direct_channel.current())[1]
     except (ValueError, OperationError) as error:
         reason = '45 秒单片' if case == 'duration45' else '5 秒原片及尾帧接续'
         raise UnavailableProfile(f'当前直连未开放{reason}，未创建账号、冻结积分或提交生成。原付费目标未验证。') from error
@@ -246,6 +244,9 @@ def workflow_class():
                     and targets[0]['adapter_routes']['primary']['model'] == state['generation_settings']['video']['model']
                     and targets[0]['adapter_routes']['primary']['params']['duration'] == self.report['expected_duration'],
                     'Approval did not retain a single frozen primary with the exact duration')
+            if self.report.get('case') == SELECTORS['continuation']:
+                from generation_continuation import before_consent
+                before_consent(self.report, state)
 
         def compile_video(self, *, reuse=False, parent_shot='shot_01'):
             self.owned_for_submission()
@@ -270,9 +271,10 @@ def workflow_class():
                     shots = [self.shot('shot_01', 45 if self.name == 'duration45' else 5)]
                     if self.name == 'continuation':
                         shots.append(self.shot('shot_02', 5, 'shot_01'))
-                    with db.tx() as cur:
-                        frozen = generation_settings.resolve(cur, db.fence(cur, self.case['cid'], self.case['lease']))
-                    plan = run_cli(['plan-init', '--generation-settings-json', db.encode(frozen), '--blueprint', 'free_create', '--max-shots', str(len(shots)),
+                    frozen = self.settings()
+                    dimensions = ['--resolution', '480p', '--aspect-ratio', '16:9']
+                    plan = run_cli(['plan-init', '--generation-settings-json', db.encode(frozen), *dimensions,
+                        '--blueprint', 'free_create', '--max-shots', str(len(shots)),
                         '--script-shots-json', json.dumps(shots, ensure_ascii=False), '--enable-audio', 'false'], root)
                     rid = plan['run_id']
                     state = read_state(root, rid)
@@ -286,7 +288,16 @@ def workflow_class():
                     require(not shot.get('takes'), 'Fresh target already has Takes')
                     primary = shot['adapter_routes']['primary']
                     require(primary.get('model') and isinstance(primary.get('params'), dict), 'Missing compiled provider route')
+                    if not reuse or self.report.get('case') == SELECTORS['continuation']:
+                        require(all(db.encode(tier) == db.encode(primary) for tier in shot['adapter_routes'].values()),
+                                'A paid shot may not switch model or parameters')
                     shot['adapter_routes'] = {'primary': primary}
+                if not reuse and self.name == 'continuation':
+                    from generation_continuation import check_plan
+                    check_plan(state, root)
+                if not reuse and self.name == 'duration45':
+                    from generation_domain_direct import preflight
+                    self.report['profiles'] = preflight(self.name, state, previous, root, self.case)
                 prepared = self.prepare_workspace(root, previous, state)
             with db.tx() as cur:
                 row = db.fence(cur, self.case['cid'], self.case['lease'])
@@ -376,26 +387,27 @@ def workflow_class():
                 require(account and account['username'] == 'real-material-' + self.case['uid'][:12],
                         'Only original artificial test accounts may be observed')
                 rows, assets = originals(cur, self.case, self.report['run_id'], attempt)
-                receipt = original_direct_receipt(attempt, rows)
+                original_direct_receipt(attempt, rows)
+                if self.name == 'duration45':
+                    import generation_duration
+                    snapshot = generation_duration.ledger(cur, self.case['uid'], attempt, self.report['credit_budget'],
+                                                          self.report['profiles'][0])
+                else:
+                    import generation_continuation
+                    snapshot, parent_asset = generation_continuation.ledger(cur, self, attempt)
                 connection.rollback()
             if observed:
                 self.report['observation']['stage'] = 'original_artifact_verification'
             attempt['provider_receipts'] = rows
-            with self.workspace() as (root, _):
+            with self.workspace() as (root, manifest):
                 history = self.report['jobs'] if attempt in self.report['jobs'] else [attempt]
-                verify_takes(read_state(root, self.report['run_id']), attempt, history)
-            asset, = assets
-            with tempfile.TemporaryDirectory(dir=DATA / 'tmp') as folder:
-                ref = db.decode(asset['object_ref'])
-                require(0 < ref['size'] <= MAX_MEDIA_BYTES, 'Original direct asset exceeds bound')
-                path = Path(folder) / 'original.mp4'
-                self.store.get(ref, path)
-                artifact = media_file(path, 45 if self.name == 'duration45' else 5)
-                require(artifact['sha256'] == receipt['delivery_digest'], 'Original delivery digest differs')
-                attempt['artifact'] = artifact
-            # A decoded parent alone is never evidence of a dependent child.
-            require(self.name != 'continuation' or attempt['selected'] == [self.report.get('parent_shot_id')],
-                    'Direct child reference binding cannot be certified')
+                state = read_state(root, self.report['run_id'])
+                verify_takes(state, attempt, history)
+                if self.name == 'continuation':
+                    generation_continuation.verify(self, state, root, manifest, attempt, assets, snapshot, parent_asset)
+            if self.name == 'duration45':
+                generation_duration.verify(self, state, attempt, assets, snapshot)
+            attempt['artifact'], = attempt['artifacts']
             attempt['verified'] = True
             self.save()
 
@@ -434,7 +446,7 @@ def main():
         from run_real_material_shoot import require_enabled
         require_enabled()
         try:
-            direct_preflight(args.case)
+            rates = direct_preflight(args.case)
         except UnavailableProfile as error:
             from generation_domain_direct import record_blocker
             record_blocker(args.output, SELECTORS[args.case], dict(code='unavailable_video_profile',
@@ -443,6 +455,11 @@ def main():
             raw_budget = os.getenv('XIAOBAI_REAL_VIDEO_MAX_CREDITS', '')
             require(raw_budget.isdigit() and len(raw_budget) <= 12, 'Explicit total quote budget is missing or invalid')
             args.max_credits = int(raw_budget)
+        if args.case == 'continuation':
+            from shared.credit_pricing import credit_units
+            from shared.direct_tail import MODE
+            required = rates[MODE] if args.parent_journal else sum(rates.values())
+            require(0 < required <= credit_units(args.max_credits), 'Explicit budget cannot cover both original stages')
         if not args.process_log:
             raw_logs = os.getenv('XIAOBAI_REAL_VIDEO_PROCESS_LOGS', '[]')
             require(len(raw_logs.encode()) <= 8192, 'Process log path configuration exceeds bound')
@@ -496,6 +513,9 @@ def main():
         flow.observation_only = True
         try:
             flow.store = ObjectStore()
+            if 'reused_parent' in saved:
+                saved['reused_parent'].pop('verified', None)
+                flow.verify_original(saved['reused_parent'])
             for attempt in saved['jobs']:
                 saved['observation']['job_id'] = attempt.get('job_id')
                 require(attempt.get('job_id'), 'Submission may have committed before journal update; reconcile exact approval_id in SQL, never restart')
@@ -526,7 +546,8 @@ def main():
     from shared.settings import DATA
     pool = MediaPoolProof(DATA, args.process_log, value('MEDIA_WORKER_COUNT'))
     audit = VideoAudit(args.process_log, args.output.with_suffix('.evidence'), SELECTORS[args.case], pool=pool)
-    flow = cls(args.case, args.output)
+    options = {'max_credits': args.max_credits} if args.case == 'duration45' else {}
+    flow = cls(args.case, args.output, **options)
     flow.report.update(case=SELECTORS[args.case], max_credits=args.max_credits, expected_duration=45 if args.case == 'duration45' else 5)
     business = False
     try:
@@ -536,7 +557,8 @@ def main():
             if prior_hash:
                 flow.report['previous_child_journal_sha256'] = prior_hash
             flow.case = saved['fixture']
-            flow.report.update(fixture=flow.case, run_id=saved['run_id'], parent_journal_sha256=digest(args.parent_journal))
+            flow.report.update(fixture=flow.case, run_id=saved['run_id'], parent_journal_sha256=digest(args.parent_journal),
+                               fixture_credits=saved.get('fixture_credits'), parent_shot_id=args.parent_shot)
             flow.save()
             flow.owned_for_submission()
             parents = [item for item in saved['jobs'] if item.get('selected') == [args.parent_shot]
@@ -558,13 +580,17 @@ def main():
         flow.save()
         for sid in targets:
             flow.owned_for_submission()
-            spent = sum(item['quote']['estimated_credits'] for item in flow.report['jobs'])
-            remaining = args.max_credits - spent
-            require(remaining > 0, 'Total explicit quote budget exhausted; no new submission')
+            from shared.credit_pricing import credit_units
+            from generation_domain_direct import credits
+            spent = sum(credit_units(item['quote']['estimated_credits']) for item in flow.report['jobs'])
+            balance = credit_units(args.max_credits) - spent
+            require(balance > 0, 'Total explicit quote budget exhausted; no new submission')
+            remaining = credits(balance)
             ids = {'conversation_id': flow.case['cid'], 'turn_id': flow.case['tid']}
             audit.call(ids, 'Canary.generate', lambda: flow.generate('video', 'smoke', selected=[sid], max_credits=remaining),
                        lambda result: {'result_category': 'original_video_verified', 'result_count': len(flow.report['jobs'])})
-        business = all(item.get('verified') for item in flow.report['jobs'])
+        business = ([item['selected'] for item in flow.report['jobs']] == [[sid] for sid in targets]
+                    and all(item.get('verified') for item in flow.report['jobs']))
         flow.report['business_passed'] = business
         flow.save()
         if business and not args.retain_fixture:
@@ -574,7 +600,9 @@ def main():
                                                 'result_count': int(result['cleanup_complete'])})
             flow.report.update(result)
     except BaseException as error:
-        flow.report.update(error_type=type(error).__name__, error=str(error)[:2000],
+        if type(error) is ValueError and str(error) == 'Original child route changed':
+            flow.report['error'] = 'Original child route changed'
+        flow.report.update(error_type=type(error).__name__, diagnostic_sha256=hashlib.sha256(str(error).encode('utf-8', 'replace')).hexdigest(),
                            recovery='observe original journal only; no automatic new approval/request')
         raise
     finally:

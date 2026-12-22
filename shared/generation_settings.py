@@ -159,18 +159,30 @@ def shot_sound_mode(shot, default):
     return default
 
 
+def _shared_profiles(snapshot, modes, offers):
+    model = validate_role('video', snapshot)['model']
+    samples = offers.resolve('video', model, snapshot.get('provider')).samples
+    aliases = {'文生视频': 'text_to_video', 't2v': 'text_to_video',
+               'i2v': 'image_to_video', 'ref2v': 'reference_to_video'}
+    selected = {aliases.get(mode, mode) for mode in modes}
+    # Intersect entire priced tuples. Separate intersections can advertise audio
+    # at one duration when the only common duration is silent.
+    profiles = {}
+    for sample in samples:
+        key = tuple(sample[k] for k in _VIDEO_KEYS)
+        profiles.setdefault(key, set()).add(sample['mode'])
+    return [dict(zip(_VIDEO_KEYS, key)) for key, available in profiles.items()
+            if selected.issubset(available)]
+
+
+_VIDEO_KEYS = ('duration_sec', 'resolution', 'aspect_ratio', 'enable_audio')
+
+
 def video_options(snapshot, modes=()):
     offers = direct_channel.current()
     if offers is not None:
-        model = validate_role('video', snapshot)['model']
-        samples = offers.resolve('video', model, snapshot.get('provider')).samples
-        aliases = {'文生视频': 'text_to_video', 't2v': 'text_to_video',
-                   'i2v': 'image_to_video', 'ref2v': 'reference_to_video'}
-        selected = {aliases.get(mode, mode) for mode in modes}
-        # A batch edit must work for every selected input mode.
-        return {k: [v for v in dict.fromkeys(s[k] for s in samples)
-                    if selected.issubset({s['mode'] for s in samples if s[k] == v})]
-                for k in ('duration_sec', 'resolution', 'aspect_ratio', 'enable_audio')}
+        common = _shared_profiles(snapshot, modes, offers)
+        return {k: sorted({s[k] for s in common}) for k in _VIDEO_KEYS}
     capabilities = video_capabilities(snapshot)
     spec = VIDEO[snapshot['model']]
     durations = [n for n in (5, 10, 15, 20) if capabilities['min_sec'] <= n <= capabilities['max_sec']]
@@ -193,11 +205,17 @@ def video_settings_patch(scope, updates, modes=()):
         raise ValueError('仅支持修改待拍视频确认卡的规格')
     if not scope.get('generation_settings'):
         raise ValueError('历史确认缺少模型快照，请重新获取报价')
+    modes = tuple(modes)
     options = video_options(scope['generation_settings'], modes)
     if (not isinstance(updates, dict) or not updates or any(
             key not in options or not any(type(v) is type(choice) and v == choice for choice in options[key])
             for key, v in updates.items())):
         raise ValueError('请使用当前视频确认卡支持的时长、画幅、分辨率和声音设置')
+    offers = direct_channel.current()
+    if offers is not None and not any(
+            all(profile[k] == item for k, item in updates.items())
+            for profile in _shared_profiles(scope['generation_settings'], modes, offers)):
+        raise ValueError('这些设置没有共同可用的生成规格，请核对时长与声音的组合')
     operations = []
     for stage, keys in (('budget', ('aspect_ratio','resolution')), ('shot_refs', ('duration_sec','enable_audio'))):
         fields = {key:updates[key] for key in keys if key in updates}

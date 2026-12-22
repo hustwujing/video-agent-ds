@@ -2,7 +2,7 @@
 from copy import deepcopy
 import re
 
-from . import credit_ledger, db, direct_execution, direct_snapshot, direct_story, generation_scope, run_state
+from . import credit_ledger, db, direct_chain, direct_execution, direct_snapshot, direct_story, generation_scope, run_state
 from .business import checked_id
 from .errors import OperationError
 from .objects import WORKSPACE
@@ -162,10 +162,14 @@ def reserve(state, manifest, targets):
         ext = 'jpg' if role == 'image' else 'mp4'
         ref = dict(sha256='0'*64, size=_FORMATS['image/jpeg' if role == 'image' else 'video/mp4'][1])
         # MediaRoute permits 128 ASCII characters per public identifier.
-        key, take = _record(run, target, version, ext, '0'*32, 'x'*128, 'x'*128, row['prompt'], ref)
+        key, take = _record(run, target, version, ext, '0'*32, 'x'*128, 'x'*128, direct_story.compiled_prompt(row), ref)
         _require(key not in files)
         files[key] = ref
         fields = _activate(row, role, take)
+        if row.get('continue_from_shot'):
+            # One receipt of bounded IDs, two digests and a versioned offset.
+            size += 1024
+            markers += 16
         size += len(db.encode(dict(fields, takes=[take])).encode()) + 2
         markers += len(fields) + len(take) + 4
         if role == 'image':
@@ -231,17 +235,40 @@ def apply(state, manifest, root, job, items):
                          for k, v in take.items()) and files.get(key) == ref
                      and type(files[key].get('size')) is int)
             continue
-        aid = direct_story._inputs(row, role)
-        if type(reference) is list:
+        if intent.mode == direct_chain.MODE:
+            edge = direct_story._batch_image(row, index, batch.targets, batch.route, root)
+            _require(edge and edge[1].identity() == reference and ext == 'png'
+                     and reference['target'] in items and items[reference['target']]['media_type'] == 'image/jpeg')
+            actual, aid = edge[0], None
+        elif intent.mode == 'continuation_to_video':
+            from . import direct_tail
+            source = direct_tail.original(row, index, batch.run_id, files, root)
+            _require(len(batch.targets) == 1 and type(reference) is list and len(reference) == 1
+                     and direct_tail.validate(reference[0], target) == source)
+            aid = (source.asset,)
+            actual = direct_story.continuation_intent(updated, row, batch.route, root, source, retained=True)
+            row['continuation_binding'] = direct_tail.binding(reference[0], job['id'])
+        elif intent.mode == 'design_to_video':
+            from .direct_design import original
+            design = original(row, index, batch.run_id, files, root)
+            _require(len(batch.targets) == 1 and type(reference) is list and len(reference) == 1
+                     and reference[0]['sha256'] == design.sha256 and reference[0]['size'] == design.size)
+            aid = (design.asset,)
+            actual = direct_story.design_intent(updated, row, batch.route, root, design, retained=True)
+        else:
+            aid = direct_story._inputs(row, role)
+            _require(direct_story._prompt(row, aid, root) == intent.prompt)
+            actual = (direct_story._image(row, batch.route, intent.prompt, aid) if role == 'image'
+                      else direct_story._video(updated, row, intent.prompt, retained=True))
+            direct_story._check_routes(row, batch.route, intent)
+        if direct_chain.symbolic(reference):
+            _require(intent.mode == direct_chain.MODE and aid is None)
+        elif type(reference) is list:
             _require(aid == tuple(ref['asset_id'] for ref in reference))
         else:
             _require((not reference or reference.get('source') == 'asset')
                      and aid == (reference['asset_id'] if reference else None))
-        _require(direct_story._prompt(row, aid, root) == intent.prompt)
-        actual = (direct_story._image(row, batch.route, intent.prompt, aid) if role == 'image'
-                  else direct_story._video(updated, row, intent.prompt, retained=True))
         _require(actual == intent and key not in files)
-        direct_story._check_routes(row, batch.route, intent)
         _activate(row, role, take)
         files[key] = ref
         if role == 'image':

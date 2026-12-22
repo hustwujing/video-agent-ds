@@ -22,9 +22,9 @@ _CONFLICTS = ('source_clip_asset_id','source_clip_local','source_segment_sec','u
 
 def _ids(selector):
     if type(selector) is not dict or set(selector) not in (
-            {VIDEO}, {IMAGE}, {VIDEO,AUDIO}, {IMAGE,AUDIO}):
-        raise ValueError('请选择一段 MP4 或一张 PNG，可搭配一段 WAV，不能混用其他素材用途')
-    ids = tuple(selector[key] for key in (VIDEO, IMAGE, AUDIO) if key in selector)
+            {VIDEO}, {IMAGE}, {VIDEO,AUDIO}, {IMAGE,AUDIO}, {IMAGE,VIDEO}):
+        raise ValueError('可选一张 PNG 或一段 MP4 搭配一段 WAV，也可选 PNG 和 MP4 双参考静音重拍')
+    ids = tuple(selector[key] for key in (IMAGE, VIDEO, AUDIO) if key in selector)
     if (any(type(item) is not str or not _ASSET.fullmatch(item) for item in ids)
             or len(set(ids)) != len(ids)):
         raise ValueError('直连视频参考只接受本对话内不同的附件编号，请从素材清单重新选择')
@@ -50,7 +50,7 @@ def request(payload, *, limit):
 
 
 def attachments(row):
-    """Return (visual_id[, audio_id]) in provider input order, or () for no direct selection."""
+    """Return explicit reference IDs in provider order (image, video, audio)."""
     if type(row) is not dict or KEYS.intersection(row):
         raise ValueError('镜头参考字段无效，请按镜头重新绑定')
     spec = row.get('shot_spec', {})
@@ -66,9 +66,9 @@ def attachments(row):
     ids = _ids({k:v for k,v in entry.items() if k != 'shot_id'})
     if any(r.get(name) for r in (row,spec) for name in _CONFLICTS):
         raise ValueError('镜头已有其他生成素材、音轨要求或接续关系，请先核对原绑定')
-    expected = len(ids) == 2
+    expected = AUDIO in entry
     if (spec.get('audio_enabled',row.get('enable_audio')) is not expected
             or any(source.get(key,expected) is not expected for source in (row,spec)
                    for key in ('enable_audio','audio_enabled'))):
-        raise ValueError('参考声音须选择有声镜头，单张图片或单段原片参考须选择静音镜头，请核对逐镜声音设置')
+        raise ValueError('参考声音须选择有声镜头，未指定声音参考则须选择静音镜头，请核对逐镜声音设置')
     return ids

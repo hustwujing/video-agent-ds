@@ -71,12 +71,31 @@ def reshoot_boundary():
                           dict(reference_video='MP4', character_reference='PNG')) from error
 
 
-def settings(case):
+    try:
+        catalog = direct_channel.current()
+        offer = catalog.resolve('video', 'happywan', 'dashscope') if catalog else None
+    except OperationError:
+        offer = None
+    if not offer or not any(all(row.get(k) == v for k, v in RESHOOT.items()) for row in offer.samples):
+        raise Unsupported('direct_combined_visual_unavailable', '未开放原角色图与五秒手势原片同传的报价，未下单', RESHOOT)
+
+
+RESHOOT = dict(case='H1-D4', mode='dual_reference_to_video', duration_sec=5, resolution='480p',
+               aspect_ratio='16:9', enable_audio=False, reference_images=1, reference_videos=1, reference_audios=0)
+ORIGINALS = {
+    'image': dict(media_type='image/png', size=834564,
+                  sha256='afc1e1ffe6135db84f80d1f99aea5d29b9ceafa5b6cbb648bd6d7fb745a744e3'),
+    'video': dict(media_type='video/mp4', size=1442005,
+                  sha256='1323f3fe17c3d99aad998845270dc6887306f8b71b49316c46ab7ea3e79ccc71'),
+}
+
+
+def settings(case, *, model='sed2', provider='ark'):
     from shared import agent_settings, generation_settings
     with db.tx() as cur:
         choice = generation_settings.resolve(cur, db.fence(cur, case['cid'], case['lease']))['video']
-    if choice['model'] != 'sed2' or choice.get('provider', 'ark') != 'ark':
-        agent_settings.save_selection(case['uid'], case['cid'], 'video', model='sed2', provider='ark',
+    if choice['model'] != model or choice.get('provider', 'ark') != provider:
+        agent_settings.save_selection(case['uid'], case['cid'], 'video', model=model, provider=provider,
                                       profile=None, expected_revision=choice['selection_revision'],
                                       request_id=db.ident())
     with db.tx() as cur:
@@ -97,6 +116,12 @@ def validate_quote(quote, plan, targets):
         row = expected[item['id']]
         intent = direct_story._video(plan, row, row['prompt'])
         spec = {key:getattr(intent, key) for key in CONTROL}
+        if intent.mode == RESHOOT['mode']:
+            image_id, video_id = direct_video_refs.attachments(row)
+            if (route.ref.route_id != 'happywan' or route.provider != 'dashscope'
+                    or spec != {key:RESHOOT[key] for key in CONTROL} or credit_units(item['credits']) != credit_units(300)
+                    or item.get('references') != [dict(kind='image',asset_id=image_id),dict(kind='video',asset_id=video_id)]):
+                raise ValueError('Original reshoot references, provider or approved price changed')
         if (any(item.get(key) != val for key, val in spec.items()) or not any(
                 all(sample.get(k) == item.get(k) for k in spec) for sample in offer.samples)):
             raise ValueError('Direct quote differs from the original shot')
@@ -129,6 +154,40 @@ def ledger(cur, uid, attempt):
     return rows
 
 
+def _check_reshoot(cur, case, attempt, receipt, uploads):
+    from shared import direct_snapshot
+    target, = attempt['shot_ids']
+    jid, aid, rid = attempt['job_id'], attempt['approval_id'], attempt['run_id']
+    cur.execute("""SELECT JSON_EXTRACT(payload,'$._direct_snapshot') AS original,
+                          JSON_UNQUOTE(JSON_EXTRACT(payload,'$.quote_digest')) AS digest
+                   FROM media_jobs WHERE id=%s AND owner_id=%s AND conversation_id=%s
+                   AND run_id=%s AND is_deleted=0 AND JSON_STORAGE_SIZE(payload)<=1048576 LIMIT 1""",
+                (jid, case['uid'], case['cid'], rid))
+    row = cur.fetchone()
+    batch, inputs = direct_snapshot._approved(db.decode(row['original']), row['digest'])
+    (intent, refs), = inputs
+    execution = batch.execution(target, approval_id=aid, job_id=jid, order_key='direct.'+aid, lease='0'*32)
+    cur.execute("""SELECT binding FROM direct_execution_bindings FORCE INDEX(uk_direct_attempt)
+                   WHERE attempt_id=%s AND is_deleted=0 AND JSON_STORAGE_SIZE(binding)<=65536 LIMIT 1""",
+                (receipt['attempt_id'],))
+    binding = db.decode(cur.fetchone()['binding'])
+    if (any(getattr(intent,k)!=RESHOOT[k] for k in CONTROL) or batch.targets != (target,)
+            or batch.owner_id != case['uid'] or batch.conversation_id != case['cid'] or batch.run_id != rid
+            or batch.route.model != 'happywan' or batch.route.ref.route_id != 'happywan'
+            or batch.route.provider != attempt['quote']['provider'] or batch.route.provider != 'dashscope'
+            or batch.route.price_version != attempt['quote']['price_version']
+            or batch.units != credit_units(300) or db.decode(db.encode(execution.binding())) != binding
+            or attempt['dedupe_key'] != db.fingerprint(['direct-admission-v1',case['uid'],case['cid'],rid,
+                                                       attempt['args'],batch.quote_digest])):
+        raise RuntimeError('Reshoot execution is not bound to the approved inputs')
+    for ref, kind in zip(refs, ('image','video'), strict=True):
+        if (ref['kind'] != kind or ref['source'] != 'asset' or ref['asset_id'] != uploads[kind+'_id']
+                or any(ref[key] != val for key,val in ORIGINALS[kind].items())):
+            raise RuntimeError('Reshoot did not use the two original attachments in order')
+    attempt.update(reference_sha256=[r['sha256'] for r in refs], input_sha256=execution.input_digest,
+                   quote_digest=batch.quote_digest)
+
+
 def original_deliveries(budget, case, jid, result):
     """Bind the order, provider request, current Take, SQL asset and delivery hash."""
     from generation_domain_direct import originals
@@ -140,6 +199,9 @@ def original_deliveries(budget, case, jid, result):
     targets = check['selected']
     with db.tx() as cur:
         receipts, assets = originals(cur, case, attempt['run_id'], check)
+        if budget.report.get('active_case') == 'paid_upload_reshoot':
+            receipt, = receipts
+            _check_reshoot(cur, case, attempt, receipt, budget.fixture(case)['uploads'])
         attempt['credit_transactions'] = ledger(cur, case['uid'], attempt)
         cur.execute("""SELECT id FROM media_jobs WHERE id=%s AND conversation_id=%s AND dedupe_key=%s
                        AND is_deleted=0 AND (cancel_requested IS NOT NULL)=%s LIMIT 1""",

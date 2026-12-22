@@ -3,7 +3,7 @@ from dataclasses import asdict, dataclass, replace
 import hashlib
 import re
 
-from . import credit_ledger, db, direct_clips
+from . import credit_ledger, db, direct_chain, direct_clips
 from .credit_pricing import CreditPolicy, price_image_units, price_video_units
 from .direct_inputs import LoadedInput
 from .direct_media import DirectMediaAdapter, MediaIntent
@@ -33,7 +33,7 @@ class Plan:
     intent: MediaIntent
     policy: CreditPolicy
     ttl_seconds: int
-    reference: LoadedInput | tuple[LoadedInput, ...] | None = None
+    reference: LoadedInput | direct_chain.Parent | tuple[LoadedInput, ...] | None = None
 
     def compile(self):
         if (not all(type(k) is str and re.fullmatch('[0-9a-f]{32}', k)
@@ -48,6 +48,11 @@ class Plan:
         if direct_clips.kinds(intent):
             identity = direct_clips.identities(intent, reference, self.owner_id, self.conversation_id,
                                                self.route.ref.route_id)
+        elif intent.mode == direct_chain.MODE:
+            if type(reference) is not direct_chain.Parent or reference.target == self.target:
+                raise ValueError('本批缺少匹配的原图')
+            reference.check(self.owner_id, self.conversation_id)
+            identity = reference.identity()
         elif reference is not None:
             if type(reference) is not LoadedInput:
                 raise ValueError('expected host-loaded reference')
@@ -63,8 +68,8 @@ class Plan:
                                 self.run_id, self.target, self.revision, asdict(self.intent), identity])
         preview = Scope(self.owner_id, 'preview', self.target, scope, 'preview', 'preview', self.route.ref.version)
         adapter = DirectMediaAdapter(self.route, preview)
-        if direct_clips.kinds(intent):
-            adapter.validate_profile(intent, reference_images=int(intent.mode == 'image_to_video'))
+        if intent.mode == direct_chain.MODE or direct_clips.kinds(intent):
+            adapter.validate_profile(intent, reference_images=direct_clips.image_count(intent))
         else:
             adapter.prepare(intent)
         media = self.route.adapter.role

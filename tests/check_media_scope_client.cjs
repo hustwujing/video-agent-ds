@@ -99,6 +99,29 @@ async function ownedStatic(){
     await page.getByText('当前生成内容已变化，请确认最新范围',{exact:true}).waitFor();
     const post=await card('post','post','3'.repeat(32));
     assert.match(await post.innerText(),/后期合片确认/);assert.match(await post.innerText(),/1 部成片/);
+    const chainLabels = await page.evaluate(() => {
+      const item = {mode:'batch_edit_image', id:'d2', parent_design_id:'d1'};
+      return [item, {...item,parent_design_id:undefined}, {...item,parent_design_id:'d2'},
+              {...item,parent_design_id:'<script>'}, {...item,references:[]},
+              {...item,reference_asset_id:'a'.repeat(32)}].map(directReferenceLabel);
+    });
+    assert.deepEqual(chainLabels,['同批参考图（d1 交付后编辑）', null, null, null, null, null]);
+    const designLabels = await page.evaluate(() => {
+      const item = {mode:'design_to_video', duration_sec:4, enable_audio:false, references:[{kind:'image',asset_id:'e'.repeat(32)}]};
+      return [item, {...item,enable_audio:true}, {...item,references:[]},
+        {...item,references:[{kind:'video',asset_id:'e'.repeat(32)}]}].map(directReferenceLabel);
+    });
+    assert.deepEqual(designLabels,['画面参考（已确认的定妆原图）',null,null,null]);
+    const labels = await page.evaluate(() => {
+      const prev = {kind:'video',asset_id:'c'.repeat(32)};
+      const photo = {kind:'image',asset_id:'a'.repeat(32)};
+      const item = {mode:'dual_reference_to_video', duration_sec:5, enable_audio:false, references:[photo,prev]};
+      const tail = {...item,mode:'continuation_to_video', references:[prev]};
+      return [item,{...item,references:[prev,photo]},{...item,enable_audio:true},
+              tail,{...tail,references:[photo]}].map(directReferenceLabel);
+    });
+    assert.deepEqual(labels,['画面参考（图片和原片，含音轨的原片将一并发送，输出静音）', null,
+                            null, '续拍首帧（来源镜头末帧）', null]);
     const directId='4'.repeat(32);
     await page.evaluate(({id,seq})=>{
       applyStudioEvent(activeTab(),{seq,kind:'approval.required',payload:{id,phase:'batch',summary:'生成视频',

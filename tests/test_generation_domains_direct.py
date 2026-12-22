@@ -1,5 +1,7 @@
 """Generation canary rehearsal with disposable SQL/Redis, real compiler and controlled media."""
 import asyncio
+import base64
+import subprocess
 import io
 import json
 import logging
@@ -74,7 +76,44 @@ class DirectDomains(unittest.TestCase):
 
     def execute(self, jid, timeout):
         self.jid = jid
-        if self.phase == 'batch':
+        if getattr(self, 'chain', False):
+            self.transport = fake({})
+            # Separate objects and two different JPEGs catch wrong-parent substitutions.
+            parent = generated('mjpeg', '2048x2048')
+            sibling = subprocess.check_output(['ffmpeg', '-nostdin', '-v', 'error', '-f', 'lavfi', '-i',
+                'color=c=blue:s=2048x2048:r=24', '-threads', '1', '-frames:v', '1', '-c:v', 'mjpeg',
+                '-f', 'image2pipe', 'pipe:1'], timeout=10)
+            self.assertNotEqual(parent, sibling)
+            objects = dict(parent=parent, sibling=sibling, child=generated('png', '2048x2048'))
+            roots = set()
+            ready = asyncio.Event()
+
+            async def download(url, deadline, *, on_headers, on_chunk):
+                raw = objects[url.removeprefix('https://output.invalid/')]
+                mime = b'image/png' if url.endswith('/child') else b'image/jpeg'
+                on_headers(200, [(b'content-type', mime), (b'content-length', str(len(raw)).encode())])
+                await on_chunk(raw)
+
+            self.download.side_effect = download
+
+            async def send(route, request):
+                body = json.loads(request.body)
+                if 'image' in body:
+                    target = 'child'
+                    self.assertEqual(roots, {'parent', 'sibling'})
+                    self.assertEqual(body['image'], ['data:image/jpeg;base64,' + base64.b64encode(parent).decode()])
+                    self.assertEqual(body['output_format'], 'png')
+                else:
+                    target = 'sibling' if 'empty wooden table' in body['prompt'] else 'parent'
+                    self.assertNotIn(target, roots)
+                    roots.add(target)
+                    if len(roots) == 2:
+                        ready.set()
+                    await asyncio.wait_for(ready.wait(), 5)
+                return Response(200, json.dumps(dict(data=[dict(url='https://output.invalid/' + target,
+                    size='2048x2048', output_format=body.get('output_format','jpeg'))])).encode())
+            self.transport.send.side_effect = send
+        elif self.phase == 'batch':
             task = 'fixture-'+jid
             self.transport = fake({})
             self.transport.send.side_effect = [
@@ -91,7 +130,7 @@ class DirectDomains(unittest.TestCase):
             with db.tx() as cur:
                 cur.execute('SELECT status FROM media_jobs WHERE id=%s',(jid,))
                 if cur.fetchone()['status'] in {'completed','failed','cancelled'}:
-                    self.assertEqual(self.transport.send.await_count,2 if self.phase=='batch' else 1)
+                    self.assertEqual(self.transport.send.await_count, 3 if getattr(self,'chain',False) else 2 if self.phase=='batch' else 1)
                     return shoot.wait_job(jid,min(timeout,3))
         self.fail('Original direct job did not finish')
 
@@ -102,7 +141,22 @@ class DirectDomains(unittest.TestCase):
             self.phase = 'batch' if role == 'video' else 'design'
             flow.generate(role,phase,max_credits=flow.remaining_credits())
         jobs = flow.report['jobs']
-        self.assertEqual([j['take_version'] for j in jobs], [1,2] if name.endswith('_repair') else [1])
+        if name == 'image_parallel_chain':
+            job, = jobs
+            self.assertEqual(job['take_version'], 1)
+            self.assertEqual(job['reserved_credits'], 3)
+            self.assertEqual(flow.remaining_credits(), 17)
+            self.assertEqual(set(job['wire_expected']['requests']), {'parent', 'sibling', 'child'})
+            self.assertEqual(len({a['sha256'] for a in job['artifacts']}), 3)
+            self.assertEqual(self.download.await_count, 3)
+        elif name == 'image_then_video':
+            image, video = jobs
+            self.assertEqual((image['domain'], video['domain']), ('image', 'video'))
+            self.assertEqual([j['take_version'] for j in jobs], [1,1])
+            self.assertEqual(video['reference_sha256'], image['artifacts'][0]['sha256'])
+            self.assertTrue(flow.report['design_receipt']['read_by_stage_fixture'])
+        else:
+            self.assertEqual([j['take_version'] for j in jobs], [1,2] if name.endswith('_repair') else [1])
         collector = ProcessCollector()
         collector.add_source('media')
         collector.feed('media',self.log.getvalue().encode())
@@ -121,6 +175,13 @@ class DirectDomains(unittest.TestCase):
     def test_image(self):
         self.exercise('image')
 
+    def test_image_parallel_chain(self):
+        self.chain = True
+        self.exercise('image_parallel_chain')
+
+    def test_image_then_video(self):
+        self.exercise('image_then_video')
+
     def test_video(self):
         self.exercise('video')
 
@@ -131,16 +192,24 @@ class DirectDomains(unittest.TestCase):
         self.exercise('video_repair')
 
     def test_unavailable_before_first_order(self):
-        for name in ('image_then_video','image_parallel_chain','native_bgm','native_subtitles',
-                     'retimed_video','duration_audio'):
+        # Keep the refusal test on a deployment selling only Ark four-second text clips.
+        from generation_domain_direct import unsupported_goal
+        with patch.object(direct_channel, 'current', return_value=make_offers('ark-video', cases=['A2-T1'])):
+            for name, seconds in (('retimed_video', 8), ('duration_audio', 22), ('native_bgm', 5), ('native_subtitles', 5)):
+                blocker = unsupported_goal(name)
+                self.assertEqual(blocker['code'], 'unavailable_video_profile')
+                self.assertEqual(blocker['duration_sec'], seconds)
+        for name in ('image_then_video','image_parallel_chain'):
             with self.subTest(name=name):
                 flow = self.start(name)
-                with self.assertRaises((ValueError,OperationError)) as blocked:
+                unavailable = (patch('shared.media_capabilities.capabilities', return_value={})
+                               if name == 'image_then_video' else
+                               patch.object(direct_channel,'current',return_value=make_offers('ark-image', cases=['A1-T1']))
+                               )
+                with unavailable, self.assertRaises((ValueError,OperationError)) as blocked:
                     flow.compile()
                 reason = {
-                    'image_then_video':'参考素材或接续关系', 'image_parallel_chain':'参考素材或接续关系',
-                    'native_bgm':'指定对白、配音或原生配乐', 'native_subtitles':'指定对白、配音或原生配乐',
-                    'retimed_video':'时长（秒）尚无匹配的实测记录', 'duration_audio':'镜头时长超出所选模型能力',
+                    'image_then_video':'参考素材或接续关系', 'image_parallel_chain':'尚未开放报价',
                 }[name]
                 self.assertIn(reason,str(blocked.exception))
                 self.assertFalse(flow.report['jobs'])

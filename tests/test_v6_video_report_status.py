@@ -19,9 +19,9 @@ class VideoReportStatus(unittest.TestCase):
         output = Path(directory.name) / 'report.json'
         class Flow:
             save = Canary.save
-            def __init__(self, name, output):
+            def __init__(self, name, output, *, max_credits):
                 self.name, self.output = name, output
-                self.report = {'passed': False, 'jobs': []}
+                self.report = {'passed': False, 'jobs': [], 'credit_budget': {'max_credits': max_credits}}
                 self.case = {'cid': 'owned-cid', 'tid': 'original-turn'}
                 self.save()
             def start(self):pass
@@ -55,6 +55,7 @@ class VideoReportStatus(unittest.TestCase):
         report, audit = self.run_entry()
         self.assertIs(report['passed'], True)
         self.assertIs(report['business_passed'], True)
+        self.assertEqual(report['credit_budget']['max_credits'], 5)
         self.assertIs(report['cleanup_complete'], True)
         self.assertEqual(report['process_review']['status'], 'passed')
         audit.finish.assert_called_once()

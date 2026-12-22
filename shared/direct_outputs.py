@@ -21,7 +21,7 @@ from threading import BoundedSemaphore
 from time import monotonic
 from urllib.parse import urlsplit
 
-from . import process
+from . import direct_clips, process
 from .direct_media import DirectMediaAdapter, MediaIntent, Result
 from .direct_media_http import download
 from .direct_local import limit_io, run_local, run_sql
@@ -88,6 +88,7 @@ class _Spec:
     height: int
     seconds: int = 0
     audio_rate: int = 0
+    inline: bool = False
 
 
 def _spec(adapter, intent, recovered_edit=False):
@@ -95,12 +96,12 @@ def _spec(adapter, intent, recovered_edit=False):
         raise CollectionError("identity")
     # Use the same exact combination as submission. No fresh provider request.
     try:
-        if recovered_edit:
-            if intent.mode != "edit_image" or intent.reference_png is not None:
+        if recovered_edit or intent.mode == "batch_edit_image":
+            if intent.mode not in ("edit_image", "batch_edit_image") or intent.reference_png is not None:
                 raise CollectionError("identity")
             adapter.validate_profile(intent, reference_images=1)
-        elif intent.mode in ('reference_to_video', 'image_to_video'):
-            adapter.validate_profile(intent, reference_images=int(intent.mode == 'image_to_video'))
+        elif intent.mode in direct_clips.MODES:
+            adapter.validate_profile(intent, reference_images=direct_clips.image_count(intent))
         else:
             adapter.prepare(intent)
     except ValueError:
@@ -109,8 +110,9 @@ def _spec(adapter, intent, recovered_edit=False):
     maximum = value("MAX_UPLOAD_BYTES")
     if adapter.route.adapter.role == "image":
         width, height = map(int, intent.resolution.split("x"))
-        if name == "openai-image":
-            return _Spec("png", "png_pipe", "image/png", "png", min(maximum, 18_000_000), width, height)
+        if name == "openai-image" or intent.mode == "batch_edit_image":
+            return _Spec("png", "png_pipe", "image/png", "png", min(maximum, 18_000_000), width, height,
+                         inline=name == "openai-image")
         return _Spec("mjpeg", "jpeg_pipe", "image/jpeg", "jpg", min(maximum, 18_000_000), width, height)
     width, height = (864, 496) if name == "ark-video" else (854, 480)
     return _Spec("h264", "mov", "video/mp4", "mp4", min(maximum, 50_000_000), width, height, intent.duration_sec,
@@ -310,19 +312,81 @@ async def _probe(argv, fd, deadline, *, output_limit=65536):
                     proc.stderr.close()
 
 
-async def _decode(fd, spec, deadline):
-    # ffprobe decodes every frame for frame entries. Bound output even on malformed files.
-    argv = [
+def _compact_frames(raw):
+    # ffprobe emits fields in section order, with an empty suffix for side data.
+    frames = []
+    for line in raw.decode("ascii").splitlines():
+        if not line:
+            continue
+        fields = line.rstrip(",").split(",")
+        if fields[0] == "video":
+            kind, pts, width, height = fields
+            frame = {"width": int(width), "height": int(height)}
+        elif fields[0] == "audio":
+            kind, pts = fields
+            frame = {}
+        else:
+            raise CollectionError("format")
+        frame.update(media_type=kind, best_effort_timestamp_time=pts)
+        frames.append(frame)
+    return frames
+
+
+async def _measure(fd, spec, deadline):
+    base = [
         "prlimit", "--as=1073741824", "--", "ffprobe", "-v", "error", "-max_alloc", "67108864",
         "-protocol_whitelist", "file", "-threads", "1", "-max_pixels", "8294400",
-        "-err_detect", "crccheck+explode", "-f", spec.demuxer, "-count_frames", "-show_entries",
-        "frame=media_type,width,height,best_effort_timestamp_time:stream=codec_name,codec_type,channels,sample_rate,width,height,"
-        "avg_frame_rate,sample_aspect_ratio,nb_frames,nb_read_frames,duration:format=duration:"
-        "format_tags=major_brand:stream_side_data=rotation",
-        "-of", "json", f"/proc/self/fd/{fd}",
+        "-err_detect", "crccheck+explode", "-f", spec.demuxer,
     ]
+    file = f"/proc/self/fd/{fd}"
+    streams = ("stream=codec_name,codec_type,channels,sample_rate,width,height,"
+               "avg_frame_rate,sample_aspect_ratio,nb_frames,nb_read_frames,duration:format=duration:"
+               "format_tags=major_brand:stream_side_data=rotation")
+    frames = "frame=media_type,width,height,best_effort_timestamp_time"
+    # Preserve the single pass for small artifacts. Large JSON per-frame reports
+    # would exceed the existing 64 KiB limit even for an approved 22 s clip.
+    separate = spec.seconds > 8 or spec.audio_rate and spec.seconds > 4
+    entries = streams if separate else frames + ":" + streams
+    args = [*base, "-count_frames", "-show_entries", entries, "-of", "json", file]
+    data = json.loads(await _probe(args, fd, deadline))
+    if separate:
+        args = [*base, "-show_entries", frames + ":frame_side_data=", "-of", "csv=p=0", file]
+        data["frames"] = _compact_frames(await _probe(args, fd, deadline))
+    return data
+
+
+async def _check_audio(fd, seconds, duration, deadline):
+    args = ["prlimit", "--as=1073741824", "--", "ffmpeg", "-v", "error", "-nostdin",
+            "-xerror", "-threads", "1", "-max_alloc", "67108864", "-protocol_whitelist", "file",
+            "-f", "mov", "-enable_drefs", "0", "-use_absolute_path", "0",
+            "-i", f"/proc/self/fd/{fd}", "-map", "0:a:0", "-filter_threads", "1"]
+    if seconds <= 4:
+        pcm = await _probe([*args, "-ac", "1", "-ar", "4000", "-f", "s16le", "pipe:1"], fd, deadline)
+        if abs(len(pcm) - round(duration * 8000)) > 800 or not any(pcm):
+            raise CollectionError("spec")
+        return
+    # Observe all samples of the same mono s16 PCM without piping the whole
+    # recording. reset=0 keeps cumulative extrema and count across all blocks.
+    filters = ("aresample=4000:osf=s16:ochl=mono,asetnsamples=n=4096:p=0,"
+               "astats=metadata=1:reset=0:measure_perchannel=none:"
+               "measure_overall=Number_of_samples+Min_level+Max_level,ametadata=print:file=-")
+    stats = await _probe([*args, "-af", filters, "-f", "null", "-"], fd, deadline)
+    final = stats.decode("ascii").splitlines()[-3:]
+    levels = {}
+    for line in final:
+        match = re.fullmatch(r"lavfi\.astats\.Overall\.(Min_level|Max_level|Number_of_samples)=(-?[0-9]{1,9})\.000000", line)
+        if not match:
+            raise CollectionError("format")
+        levels[match[1]] = int(match[2])
+    low, high = levels["Min_level"], levels["Max_level"]
+    if (not -32768 <= low <= high <= 32767 or low == high == 0
+            or abs(levels["Number_of_samples"] - duration * 4000) > 400):
+        raise CollectionError("spec")
+
+
+async def _decode(fd, spec, deadline):
     try:
-        data = json.loads(await _probe(argv, fd, deadline))
+        data = await _measure(fd, spec, deadline)
         if len(data["streams"]) != 1 + int(bool(spec.audio_rate)):
             raise CollectionError("spec")
         stream = data["streams"][0]
@@ -364,14 +428,7 @@ async def _decode(fd, spec, deadline):
                        for i, item in enumerate(frames))):
             raise CollectionError("spec")
         if spec.audio_rate:
-            # Downmix at a fixed rate. The supported 2/4 s clips stay below the 64 KiB stdout budget.
-            pcm = await _probe(["prlimit", "--as=1073741824", "--", "ffmpeg", "-v", "error", "-nostdin",
-                                "-xerror", "-threads", "1", "-max_alloc", "67108864", "-protocol_whitelist", "file",
-                                "-f", "mov", "-enable_drefs", "0", "-use_absolute_path", "0",
-                                "-i", f"/proc/self/fd/{fd}", "-map", "0:a:0", "-filter_threads", "1",
-                                "-ac", "1", "-ar", "4000", "-f", "s16le", "pipe:1"], fd, deadline)
-            if abs(len(pcm) - round(duration * 8000)) > 800 or not any(pcm):
-                raise CollectionError("spec")
+            await _check_audio(fd, spec.seconds, duration, deadline)
         return count, round(duration * 10**6)
     except (KeyError, TypeError, ValueError, ZeroDivisionError):
         raise CollectionError("format") from None
@@ -516,7 +573,7 @@ async def collect_output(adapter: DirectMediaAdapter, intent: MediaIntent, resul
     with _budget(adapter, deadline, expected_sha256) as end:
         spec = await run_local(_spec, adapter, intent, recovered_edit)
         if (type(result) is not Result or result.state != "succeeded" or result.issue or result.incident
-                or result.candidate_task_id or type(result.artifact) is not (bytes if spec.codec == "png" else str)):
+                or result.candidate_task_id or type(result.artifact) is not (bytes if spec.inline else str)):
             raise CollectionError("identity")
         prior = result.accepted
         if spec.seconds:
@@ -531,7 +588,7 @@ async def collect_output(adapter: DirectMediaAdapter, intent: MediaIntent, resul
             parent, path, file, existing = await run_local(_stage, stack, directory, adapter, spec, expected_sha256)
             if existing:
                 return await _inspect(stack, parent, path, file, spec, expected_sha256, end, existing=True)
-            if spec.codec == "png":
+            if spec.inline:
                 if len(result.artifact) > spec.limit:
                     raise CollectionError("too_large")
                 await run_local(file.write, result.artifact)

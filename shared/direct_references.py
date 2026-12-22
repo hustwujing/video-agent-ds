@@ -17,7 +17,7 @@ def changed():
                                   'input_validation', '请重新选择当前对话中的原件并确认生成方案'))
 
 
-def sources(cur, owner, cid, ids):
+def sources(cur, owner, cid, ids, *, design_id=None, continuation=False):
     """The caller owns the parent lock. Take only bounded shared locks on completed assets."""
     if (not 1 <= len(ids) <= credit_ledger.MAX_ITEMS
             or any(type(i) is not str or not re.fullmatch('[a-f0-9]{32}', i) for i in ids)):
@@ -26,12 +26,25 @@ def sources(cur, owner, cid, ids):
     marks = ','.join(['%s'] * len(ids))
     cur.execute(f"""SELECT id,conversation_id,media_type,object_ref FROM assets FORCE INDEX(uk_asset_id)
                     WHERE conversation_id=%s AND id IN ({marks}) AND is_deleted=0
-                    AND media_type IN ('image/png','video/mp4','audio/wav','audio/x-wav') AND JSON_STORAGE_SIZE(object_ref)<=16384
+                    AND media_type IN ('image/png','image/jpeg','video/mp4','audio/wav','audio/x-wav') AND JSON_STORAGE_SIZE(object_ref)<=16384
                     ORDER BY id LIMIT %s FOR SHARE""", (cid,*ids,len(ids)))
     bound = {row['id']:scope.asset(row,kind=row['media_type'].split('/')[0]) for row in cur.fetchall()}
-    if set(bound) != set(ids) or any(x.identity()['size'] > direct_clips.LIMITS[x.identity()['kind']]
-                                        for x in bound.values()):
+    if continuation:
+        from .direct_tail import MAX_SOURCE
+        if design_id is not None or len(ids) != 1 or set(bound) != set(ids):
+            raise changed()
+        ref = bound[ids[0]].identity()
+        if ref['media_type'] != 'video/mp4' or not ref['sha256'] or ref['size'] > MAX_SOURCE:
+            raise changed()
+        return scope,bound
+    if set(bound) != set(ids):
         raise changed()
+    for aid, source in bound.items():
+        ref = source.identity()
+        design = aid == design_id
+        if (design != (ref['media_type'] == 'image/jpeg')
+                or ref['size'] > direct_clips.LIMITS['design' if design else ref['kind']]):
+            raise changed()
     return scope,bound
 
 
@@ -46,7 +59,15 @@ def verify(cur, owner, cid, selectors):
     if any(item['source'] != 'asset' for item in items):
         raise changed()
     ids = sorted({item['asset_id'] for item in items})
-    scope, bound = sources(cur,owner,cid,ids)
+    jpeg = {item['asset_id'] for item in items if item['media_type'] == 'image/jpeg'}
+    if len(jpeg) > 1:
+        raise changed()
+    continuation = len(items) == 1 and 'continuation' in items[0]
+    if continuation:
+        from .direct_tail import validate
+        validate(items[0], next(iter(selectors)))
+        items = [{k: v for k, v in items[0].items() if k != 'continuation'}]
+    scope, bound = sources(cur,owner,cid,ids,continuation=continuation, design_id=next(iter(jpeg), None))
     for item in items:
         original = bound[item['asset_id']].identity()
         # Completed direct uploads can have an ETag and no SHA until the first read.

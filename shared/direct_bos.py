@@ -64,11 +64,11 @@ def _prepare(ref):
     return target, request, match
 
 
-async def _destination(target, port, deadline):
+async def _destination(target, port, deadline, *, slots=None):
     # DNS does not select a backup origin. Validate the entire answer and
     # connect to one numeric peer, keeping the configured Host.
     _check(target.geturl() == BOSS_ORIGIN and port == 80)
-    records = await _resolve(target.hostname, port, deadline)
+    records = await _resolve(target.hostname, port, deadline, **({"slots": slots} if slots is not None else {}))
     _check(0 < len(records) <= 128)
     peers = [record[4][0] for record in records]
     for ip in peers:
