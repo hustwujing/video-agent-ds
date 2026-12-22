@@ -8,7 +8,7 @@
 |---|---|---|
 | T01 混编与禁音 | core/orchestrator.py 编译、post_assemble.py 合片本身不查库。改变音频引用会影响 generation_plans 的会话与 run 唯一记录、approvals 的审批范围、media_jobs 的输入及产物 | 暂无新表依据。核验报价与音轨变化后旧确认失效，历史产物不被覆盖，重放不重扣 |
 | T02 多卡 | shared/interactions.py:187,231,262,401,411,519,541，api/history.py:73，shared/director_context.py:120。interaction_gates 用 uk_interaction_gate 和会话内 uk_interaction_dedupe。interaction_receipts 以会话和 request_id 去重。turns.uk_turn_dedupe、conversation_events.uk_event_sequence 保证各自身份 | 单活跃卡由应用约束。不能仅扩大 LIMIT。定义持久组 ID、成员、封组状态和最后接续唯一键。复用已有 gate 索引，组查询须验证会话、组、状态、软删除、稳定游标前缀。先测后决定是否单列组表 |
-| T03 探测与重搜 | shared/media.py:242,595–624 → shared/research_selection.py:34,65,84,101,154,177,252。research_selection_groups 按原任务和模态唯一，research_selection_candidates 按组和 token 唯一，reference_candidates 与 reference_analysis_dispatches 按会话和 ref 唯一 | 待确认配额存在预检和落库间隙。新增探测不能占用确认坑位也不能无限累积。按会话、模态、主题和代次定位当前组，迟到旧结果不得覆盖较新决定。先验证复用现有 available 的授权边界，探测来源和直接链接须能区分 |
+| T03 探测与重搜 | shared/media.py:242,595–624 → shared/research_selection.py:34,65,84,101,154,177,252。research_selection_groups 按原任务和模态唯一，research_selection_candidates 按组和 token 唯一，reference_candidates 与 reference_analysis_dispatches 按会话和 ref 唯一 | 独立函数的预检和落库间隙由会话级准入保护，见下文复验。新增探测不能占用确认坑位也不能无限累积。按会话、模态、主题和代次定位当前组，迟到旧结果不得覆盖较新决定。先验证复用现有 available 的授权边界，探测来源和直接链接须能区分 |
 | T04 旧作改稿 | shared/script_confirmation.py:70,93,104,139 对 creative_plans 按会话与 run 唯一键锁定。scriptwriter_tasks 和 storyboard_tasks 以任务 ID 唯一。两类 operations 以 input_id、call_key 去重，以 task_id、revision 定位版本。编剧另有 task_id、artifact_version 唯一键 | 任务版本不能证明原作品未改变。任务快照冻结项目、run、方案版本、内容摘要与素材版本，回填在会话锁下复核。当前 creative_plans 没有独立编剧任务列，先核实工作区能否按 run 直达原任务，禁止遍历历史 JSON 找最近稿 |
 | T05 编剧路由 | shared/scriptwriters.py:106,158,217 和 dsh-worker/scriptwriter.py:174。conversation_agent_settings、scriptwriter_tasks.effective_settings、director_model_requests.uk_director_model_request | 暂无新增表依据。核对路由变化前后模型预留、纠错、旧任务恢复次数及停用配置后的原请求对账 |
 | T06 弱命中 | shared/catalog_selection.py:29,45,65,72,135,148。catalog_character_selections.uk_catalog_selection 按会话与角色包唯一。素材按 material_items.uk_material_entity 批读，再按 conversation_material_refs 精确版本核对 | 搜索单次最多 20 条，待选展示只取 3 条。弱命中不能直接写 pending，不能降级已有强命中。验证同包跨卡不同变体的并发合并和软删除 |
@@ -29,8 +29,14 @@
 
 ### 阻断项与验证方法
 
-1. 在隔离库构造同会话 126 个 pending 组。分三个事务先后执行 available_budget 均通过，再以三个不同任务调用 record_completion，每个 image_search 返回一个合法图片候选。最终有界读得到 129，超过 MAX_GROUPS 128。只复现了数据库函数调用顺序，未证明上线调度必然允许该组合。复测完整准入与取消。建议在原会话锁内按任务身份预留可产生的组数，完成时原子转换，失败、取消、超时、接管及归档恰好释放一次。不得丢弃已完成的结果。
+1. 在隔离库构造同会话 126 个 pending 组。分三个事务先后执行 available_budget 均通过，再以三个不同任务调用 record_completion，每个 image_search 返回一个合法图片候选。最终有界读得到 129，超过 MAX_GROUPS 128。只复现了数据库函数调用顺序，未证明上线调度必然允许该组合。若未来允许同会话并行多个搜索，须先在原会话锁内按任务身份预留可产生的组数，完成时原子转换，失败、取消、超时、接管及归档恰好释放一次。不得丢弃已完成的结果。
 2. _matching 以 idx_research_candidate_token 按会话、token、usable、软删除读，最多返回 1601 条。available 不计入 pending，重复探测同一 token 可能积累可匹配行。decide 按 token 撤销其他组选中，media.py 对未处于 analyzing 的同 ref 可重写来源。必须测试跨主题重复、旧结果迟到、已解析重搜及授权保留，禁止按显示名归并。
 3. respond 先锁所属会话、查幂等回执再锁 gate，随后写接续、回复、回执和事件。expire_one 先按 idx_interaction_expiry 读最早一项，再 SKIP LOCKED 锁会话。需验证最早会话持续竞争时后续过期项是否饥饿。刷新现在按会话锁取最多两条，须改为准确身份。组完成与单卡回执分别去重，禁止逐张卡持锁回表。以两个 API 实例验证末卡竞争、死锁回滚和主事务提交前后退出。
 4. 所有新增持久状态同步 shared/conversation_deletion.py 的分页软删除、schema 校验和恢复演练。旧卡独立成组，原付费请求、确认、模板和素材历史逐项校验。停写备份后在空库验证转换与回退。写入多卡后禁止直接启动只支持单卡的旧版本。
 5. 实现后仍须补变更 SQL 全清单、实际选择索引、扫描和回表、连接占用及锁等待、热点长历史和十万到达测试，覆盖配额释放、缓存失效和恢复。以上均未作为已通过项。
+
+## v7 后 T01 与 T03 准入复验
+
+T03 的 129 组样本直接调用底层方法，绕过 shared/media.py 的 media_workspace.admit。真实路径在会话锁下通过 ix_media_conversation_active 对 queued、running 各限 3 项并总限 3 项，只允许一个分析与一个独立搜索重叠。隔离 MySQL 和 Redis 下运行 check_v6_research_selection.ResearchSelection.test_concurrent_search_admission_reserves_one_job_with_two_group_headroom，MEDIA_RESEARCH_PARALLEL_ENABLED 分别为 0、1 均通过。126 组并发提交两次只受理一个，完成后 127 组，下一次拒绝。当前无多搜索超限证据，保留现有互斥，探测和主题替换另验。
+
+T01 只在现有段、镜头上选择混音预设和声音引用，未增加任何 SQL、队列、重试、远程调用或协议。无历史改写。既有审批、报价和提交使用编译后的镜头，既有产物保留。发布前检查在途、备份和 Nginx，按提交同步，回退恢复原编译文件。新增 tests/check_v7_plan_audio.py 使用 V6_MATERIALS.md 的精确素材视图与临时私有工作区，原逻辑四处断言失败，修改后四项通过，FFmpeg 实际合片分窗检测 320 Hz 背景与后段 960 Hz 信号。素材用合成信号替代真人对白，不调用供应商。提交音频、合片可用性、验收和报价 17 项通过。十万到达隔离检查放行 3、拒绝 99997，恢复与过程检查通过，未模拟十万路同时合片。

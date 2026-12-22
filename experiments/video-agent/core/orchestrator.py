@@ -3639,10 +3639,13 @@ def init_run_plan(
     slot_kinds = _blueprint_slot_kinds(bp)
     aspect_ratio_eff = norm_ar_override or ASPECT_RATIO_MAP.get(bp["default_aspect_ratio"], "16:9")
     sound_mode = variant.get("sound_mode_override", bp["sound_mode"])
+    default_preset = timeline.get("default_editing_preset") or "edit_mv_beat_sync"
     if enable_audio is True and sound_mode == "纯音乐后期贴回":
         sound_mode = "用角色预装干声说新台词"
     elif enable_audio is False and sound_mode == "用角色预装干声说新台词":
         sound_mode = "纯音乐后期贴回"
+        default_preset = "edit_mv_beat_sync"
+        tl_variant = {**tl_variant, "audio_mix": {**tl_variant["audio_mix"], "mix_rule": "静音原视频声音"}}
     if style_id:
         if style_id not in shared["styles"]:
             raise ValueError(f"未知 style_id='{style_id}'，合法候选项为: {sorted(shared['styles'].keys())}")
@@ -3658,7 +3661,7 @@ def init_run_plan(
             )
         chosen_preset_id = editing_preset_id
     else:
-        chosen_preset_id = timeline.get("default_editing_preset") or "edit_mv_beat_sync"
+        chosen_preset_id = default_preset
         if chosen_preset_id not in shared["editing_presets"]:
             chosen_preset_id = next(iter(shared["editing_presets"].keys()))
 
@@ -4132,6 +4135,8 @@ def init_run_plan(
             )
             target_dur = round(eff_dur, 3)
             mode = shot.get("generation_mode_by_variant", {}).get(variant_id, shot["generation_mode"])
+            if sound_mode == "纯音乐后期贴回" and mode == "多图配干声重拍":
+                mode = "定妆图生视频"
             has_local_clip = bool(shot.get("clean_clip_local") and Path(str(shot["clean_clip_local"])).exists())
             if mode == "原片视觉换角" and not has_local_clip:
                 _record_missing(
@@ -4236,6 +4241,8 @@ def init_run_plan(
                     if npc_codes:
                         shot_char_feats.append(f"{smeta.get('role_name', '固定配角')}（{smeta.get('original_anchor', '')}）")
                         shot_char_props.append(f"{smeta.get('role_name', '固定配角')}：保持自然身形比例")
+                    if sound_mode == "纯音乐后期贴回":
+                        continue
                     for code in smeta.get("default_npc_audio_refs", []):
                         kitem = kit_by_code.get(code)
                         if kitem:
@@ -4974,7 +4981,8 @@ def _init_blended_plan(
     all_missing_assets: list[dict[str, Any]] = []
     aligned_audio = None
     first_ar = aspect_ratio
-    first_preset = editing_preset_id
+    explicit_preset = editing_preset_id
+    segment_presets = []
     all_uploads: list[dict[str, Any]] = []
     seen_uids: set[str] = set()
 
@@ -5006,7 +5014,7 @@ def _init_blended_plan(
             topic=str(seg.get("topic") or default_topic),
             resolution=resolution,
             style_id=seg_style_id,
-            editing_preset_id=str(seg.get("editing_preset_id") or first_preset),
+            editing_preset_id=str(seg.get("editing_preset_id") or editing_preset_id),
             budget_cap=budget_cap,
             low_credit=low_credit,
             max_shots=seg_max_shots,
@@ -5027,8 +5035,9 @@ def _init_blended_plan(
             raise ValueError('每段画幅必须与合片画幅一致，请先确认统一画幅')
         if len(all_shots) + len(seg_state['video_shots']) > limit or len(all_designs) + len(seg_state['design_image_stage']) > limit:
             raise ValueError('混编方案的视频或定妆图数量超出计划上限')
-        if not first_preset:
-            first_preset = seg_state.get("editing_preset_id", "edit_comic_drama_landscape")
+        segment_presets.append(seg_state["editing_preset_id"])
+        if seg.get("editing_preset_id") and not explicit_preset:
+            explicit_preset = seg_state["editing_preset_id"]
         seg_label = str(seg.get("label") or f"第{idx}段·{seg_state['blueprint_title'][:14]}")
         seg_titles.append(seg_state["blueprint_title"])
 
@@ -5105,12 +5114,18 @@ def _init_blended_plan(
                     sh["is_hero_smoke_shot"] = True
                     break
 
-    chosen_preset = first_preset if first_preset in shared["editing_presets"] else "edit_comic_drama_landscape"
     blended_title = " × ".join(dict.fromkeys(seg_titles))[:64] or (default_topic or "多段融合创作方案")
     has_dialogue = any(
         s.get("generation_mode") == "多图配干声重拍"
         or bool((s.get("adapter_routes") or {}).get("primary", {}).get("params", {}).get("sound"))
         for s in all_shots
+    )
+    # The blended timeline below ducks background music when dialogue is present.
+    keep_audio = {"人声压低背景音", "等音量叠加", "inherit_template"}
+    chosen_preset = explicit_preset or next(
+        (key for key in segment_presets
+         if not has_dialogue or shared["editing_presets"][key]["audio_mix"]["mix_rule"] in keep_audio),
+        "edit_comic_drama_landscape",
     )
     has_any_source_clip = any(bool(s.get("source_clip_local") and Path(str(s["source_clip_local"])).exists()) for s in all_shots)
     resolved_style_desc = (
