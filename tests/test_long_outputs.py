@@ -110,7 +110,32 @@ class LongOutputs(unittest.TestCase):
         api = adapter("ark-video")
         original = intent(4, False, "design_to_video")
         spec = outputs._spec(api, original)
-        self.assertEqual((spec.width, spec.height, spec.seconds, spec.audio_rate), (864, 496, 4, 0))
+        self.assertEqual((spec.width, spec.height, spec.seconds, spec.audio_rates), (864, 496, 4, ()))
         for bad in (replace(original, enable_audio=True), replace(original, duration_sec=8)):
             with self.assertRaises(outputs.CollectionError):
                 outputs._spec(api, bad)
+
+    def test_ark_five_second_text_audio_has_two_measured_rates_only(self):
+        api = adapter("ark-video")
+        expected = intent(5, True)
+        self.assertEqual(outputs._spec(api, expected).audio_rates, (32000, 44100))
+        self.assertEqual(outputs._spec(self.api, intent(22, True)).audio_rates, (48000,))
+        for rate, source, accepted in ((32000, "sine", True), (44100, "sine", True),
+                                       (48000, "sine", False), (44100, "anullsrc", False)):
+            with self.subTest(rate=rate, source=source):
+                path = self.paths["music"][0].with_name(f"ark-{source}-{rate}.mp4")
+                subprocess.run(["ffmpeg", "-v", "error", "-nostdin", "-n", "-f", "lavfi",
+                                "-i", "color=c=blue:s=864x496:r=24", "-f", "lavfi",
+                                "-i", f"{source}=sample_rate={rate}", "-c:a", "aac", "-ac", "2",
+                                "-t", "5", "-c:v", "libx264", "-preset", "ultrafast", "-threads", "1",
+                                str(path)], timeout=20, check=True)
+                path.chmod(0o600)
+                digest = hashlib.sha256(path.read_bytes()).hexdigest()
+                def verify():
+                    return outputs.verify_output(api, expected, path, expected_sha256=digest,
+                                                 deadline=monotonic() + 20)
+                if accepted:
+                    self.assertTrue(verify().has_audio)
+                else:
+                    with self.assertRaises(outputs.CollectionError):
+                        verify()

@@ -87,7 +87,7 @@ class _Spec:
     width: int
     height: int
     seconds: int = 0
-    audio_rate: int = 0
+    audio_rates: tuple[int, ...] = ()
     inline: bool = False
 
 
@@ -118,8 +118,13 @@ def _spec(adapter, intent, recovered_edit=False):
     width, height = (864, 496) if name == "ark-video" else (854, 480)
     if name == "happywan" and intent.mode == direct_gesture.MODE:
         width, height = 720, 1280
+    rates = ()
+    if intent.enable_audio:
+        rates = (32000,) if name == "ark-video" else (48000,)
+        if name == "ark-video" and intent.mode == "text_to_video" and intent.duration_sec == 5:
+            rates = (32000, 44100)
     return _Spec("h264", "mov", "video/mp4", "mp4", min(maximum, 50_000_000), width, height, intent.duration_sec,
-                 (32000 if name == 'ark-video' else 48000) if intent.enable_audio else 0)
+                 rates)
 
 
 @contextmanager
@@ -348,7 +353,7 @@ async def _measure(fd, spec, deadline):
     frames = "frame=media_type,width,height,best_effort_timestamp_time"
     # Preserve the single pass for small artifacts. Large JSON per-frame reports
     # would exceed the existing 64 KiB limit even for an approved 22 s clip.
-    separate = spec.seconds > 8 or spec.audio_rate and spec.seconds > 4
+    separate = spec.seconds > 8 or bool(spec.audio_rates) and spec.seconds > 4
     entries = streams if separate else frames + ":" + streams
     args = [*base, "-count_frames", "-show_entries", entries, "-of", "json", file]
     data = json.loads(await _probe(args, fd, deadline))
@@ -390,20 +395,21 @@ async def _check_audio(fd, seconds, duration, deadline):
 async def _decode(fd, spec, deadline):
     try:
         data = await _measure(fd, spec, deadline)
-        if len(data["streams"]) != 1 + int(bool(spec.audio_rate)):
+        if len(data["streams"]) != 1 + int(bool(spec.audio_rates)):
             raise CollectionError("spec")
         stream = data["streams"][0]
         frames = data["frames"]
-        if spec.audio_rate:
+        if spec.audio_rates:
             audio = data["streams"][1]
+            rate = int(audio["sample_rate"])
             samples = [frame for frame in frames if frame.get("media_type") == "audio"]
             frames = [frame for frame in frames if frame.get("media_type") == "video"]
             if (audio["codec_type"] != "audio" or audio["codec_name"] != "aac" or audio["channels"] != 2
-                    or int(audio["sample_rate"]) != spec.audio_rate
+                    or rate not in spec.audio_rates
                     or not samples or int(audio["nb_read_frames"]) != len(samples)
-                    or abs(Fraction(samples[0]["best_effort_timestamp_time"])) > Fraction(1, spec.audio_rate)
+                    or abs(Fraction(samples[0]["best_effort_timestamp_time"])) > Fraction(1, rate)
                     or len(samples) + len(frames) != len(data["frames"])
-                    or abs(Fraction(audio["duration"]) - Fraction(stream["duration"])) > Fraction(2048, spec.audio_rate)):
+                    or abs(Fraction(audio["duration"]) - Fraction(stream["duration"])) > Fraction(2048, rate)):
                 raise CollectionError("spec")
         if (stream["codec_type"] != "video" or stream["codec_name"] != spec.codec
                 or stream.get("sample_aspect_ratio", "1:1") != "1:1"
@@ -426,11 +432,11 @@ async def _decode(fd, spec, deadline):
                 or int(stream.get("nb_frames", count)) != count or Fraction(stream["avg_frame_rate"]) != 24
                 or abs(duration - Fraction(count, 24)) > Fraction(1, 10**6)
                 or abs(Fraction(container["duration"]) - max(duration, Fraction(audio["duration"])
-                                                            if spec.audio_rate else duration)) > Fraction(1, 1000)
+                                                            if spec.audio_rates else duration)) > Fraction(1, 1000)
                 or any(abs(Fraction(item["best_effort_timestamp_time"]) - Fraction(i, 24)) > Fraction(1, 10**6)
                        for i, item in enumerate(frames))):
             raise CollectionError("spec")
-        if spec.audio_rate:
+        if spec.audio_rates:
             await _check_audio(fd, spec.seconds, duration, deadline)
         return count, round(duration * 10**6)
     except (KeyError, TypeError, ValueError, ZeroDivisionError):
@@ -526,7 +532,7 @@ async def _inspect(stack, parent, path, file, spec, expected, deadline, *, exist
         # A concurrent writer won the one link. Recheck its bytes, never replace.
         winner = await run_local(_open_existing, stack, parent, path)
         return await _inspect(stack, parent, path, winner, spec, sha256, deadline, existing=True)
-    return CollectedOutput(path, sha256, before.st_size, spec.mime, spec.width, spec.height, frames, duration, bool(spec.audio_rate))
+    return CollectedOutput(path, sha256, before.st_size, spec.mime, spec.width, spec.height, frames, duration, bool(spec.audio_rates))
 
 
 async def _offline(adapter, intent, path, deadline, expected):
