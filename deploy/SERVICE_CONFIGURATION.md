@@ -246,6 +246,7 @@ charged，未知、失败和重复更换配置均不得抹掉已占用值。预�
 |XIAOBAI_BILI_SEARCH_APPKEY|搜索调用方标识|
 |XIAOBAI_BILI_SEARCH_SECRET|对应签名密钥，仅由搜索适配器使用|
 |XIAOBAI_BILI_SEARCH_TIMEOUT_SECONDS|默认 6，范围 2 至 15 秒，HTTP 预算扣除发现耗时|
+|XIAOBAI_BILI_SEARCH_DETAIL_ENABLED|默认 1，当前环境显式设 0 关闭候选详情补查。修改后重启全部 Media Worker，直接链接和分析必需读取不受影响。|
 |REGION、ZONE|宿主注入的机房区域和可用区，启用时必需|
 
 上线前备份配置，核对所有实例继承的地域、SDK 和任务状态，重启两台 Media Worker。

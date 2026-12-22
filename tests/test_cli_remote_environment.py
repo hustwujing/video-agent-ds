@@ -29,6 +29,8 @@ class RemoteCliEnvironment(unittest.TestCase):
         source = '''from shared import telemetry as obs
 obs.event('reference.detail_unavailable', status=412, job_id='wrong-child-job',
     error_code='PRIVATE_CODE', reason='PRIVATE_BODY', response='PRIVATE_RESPONSE',
+    response_diagnostic={'response_status':412,'content_type':'text/html','body':'PRIVATE',
+                         'rejection':'bilibili_security_policy','response_bytes':100,'response_sha256':'a'*64},
     url='https://example.invalid/?token=PRIVATE_TOKEN', retry_limit=99)
 for status in (True, '412', 200, 600, -1):
     obs.event('reference.detail_unavailable', status=status)
@@ -44,6 +46,7 @@ obs.event('reference.detail_unavailable_extra', status=412)
         self.assertEqual(len(logged.records), 1)
         self.assertEqual(logged.records[0].levelname, 'ERROR')
         failure = json.loads(logged.records[0].getMessage())
+        self.assertEqual(failure['response_diagnostic']['rejection'], 'bilibili_security_policy')
         self.assertEqual(failure['job_id'], 'host-original-job')
         self.assertEqual({key: failure[key] for key in (
             'status', 'error_code', 'error_phase', 'side_effect_state', 'reason', 'retry_limit')},
@@ -174,6 +177,7 @@ obs.event('vision.end',vision_request_id='b'*32,error_code='vision_output_trunca
                     return SimpleNamespace(returncode=0,stdout=b'{"ok":true,"data":{}}',stderr=b'')
                 job=self.job(kind)
                 environment={
+                    'XIAOBAI_BILI_SEARCH_DETAIL_ENABLED':'0',
                     'BILIBILI_LLM_GATEWAY_API_KEY':'real-test-credential',
                     'XIAOBAI_VISION_MODEL':'qwen3.8-flash',
                     'XIAOBAI_DB_HOST':'mysql.test',
@@ -184,6 +188,7 @@ obs.event('vision.end',vision_request_id='b'*32,error_code='vision_output_trunca
                 with patch.dict(os.environ,environment),patch('shared.business.process.run',side_effect=execute):
                     _run_cli(command,Path(folder),editing=True,job=job)
                 self.assertEqual(captured['XIAOBAI_SERVICE'],'edit-cli')
+                self.assertEqual(captured['XIAOBAI_BILI_SEARCH_DETAIL_ENABLED'],'0')
                 self.assertEqual(captured['XIAOBAI_MEDIA_JOB_ID'],job['id'])
                 self.assertEqual(captured['XIAOBAI_MEDIA_JOB_LEASE'],job['lease'])
                 if kind == 'reference_analyze':

@@ -45,13 +45,15 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+import zlib
 from http.client import HTTPException
 from pathlib import Path
 from typing import Any, Callable, Iterator
-from shared.discovery_diagnostics import ReferenceSourceError, observe, record
+from shared.discovery_diagnostics import ReferenceSourceError, observe, optional_detail_blocked, record
 from shared.discovery_contract import (MAX_IMAGE_BYTES, MAX_CANDIDATES, MAX_RESULTS, validate_image_dimensions,
                                        IMAGE_INDEX_MAX_BYTES, IMAGE_INDEX_MAX_RECORDS)
 from shared.http_read import decode_body, read_body
+from shared.reference_response import detail_response
 from shared.errors import Failure, OperationError
 
 from .catalog import LocalCatalogProvider, _tokenize
@@ -207,8 +209,8 @@ class _BilibiliDetailHTTPError(ReferenceSourceError):
     This is not a model outcome or permission to retry the request. Only
     optional candidate enrichment may reuse already obtained WBI metadata.
     """
-    def __init__(self, status: int):
-        super().__init__('detail', 'http_non200', status=status)
+    def __init__(self, status: int, diagnostic=None):
+        super().__init__('detail', 'http_non200', status=status, diagnostic=diagnostic)
 
 
 def extract_aid(text: str) -> str | None:
@@ -386,7 +388,17 @@ def _default_http_fetch(
             return int(resp.status), resp_headers, raw, final_url
     except urllib.error.HTTPError as exc:
         resp_headers = {k.lower(): v for k, v in (exc.headers.items() if exc.headers else [])}
-        return int(exc.code), resp_headers, b"", safe_url
+        raw = b""
+        with exc:
+            # Preserve the original HTTP failure even if the denial page is malformed.
+            if (exc.code == 412 and safe_url.startswith("https://api.bilibili.com/x/web-interface/view/detail?")
+                    and exc.geturl() == safe_url):
+                limit = min(65536, max_bytes)
+                try:
+                    raw = decode_body(read_body(exc, limit, min(timeout, 2)), limit)
+                except (OSError, ValueError, HTTPException, EOFError, zlib.error):
+                    raw = b""
+        return int(exc.code), resp_headers, raw, safe_url
 
 
 def _default_responses_call(body: dict[str, Any], timeout: int = 45) -> dict[str, Any]:
@@ -494,11 +506,13 @@ def _fetch_bilibili_view_detail(
     )
     if status != 200:
         from shared import telemetry
+        diagnostic = detail_response(status, _hdrs, raw)
         telemetry.event('reference.detail_unavailable', level=logging.ERROR, status=status,
+                        response_diagnostic=diagnostic,
                         error_code='reference_detail_http_error', error_phase='reference_metadata',
                         side_effect_state='none', reason='bilibili_detail_http_non200',
                         retry_limit=0)
-        raise _BilibiliDetailHTTPError(status)
+        raise _BilibiliDetailHTTPError(status, diagnostic)
     j = json.loads(raw.decode("utf-8"))
     code = j.get("code") if isinstance(j, dict) else None
     if type(code) is not int or not -(2**31) <= code < 2**31:
@@ -1786,10 +1800,14 @@ def _run_stage1_search_once(
             )
 
         need_detail_bvs = [bv for bv in target_bvs if not _has_complete_native_meta(bv)]
+        if optional_detail_blocked():
+            need_detail_bvs = []
         if need_detail_bvs:
             _emit_progress("reference_enrich", f"正在核对 {len(need_detail_bvs)} 个 B 站候选视频元信息…")
 
         def _safe_bili(bv_id: str) -> dict[str, Any] | None:
+            if optional_detail_blocked():
+                return dict(native_by_bv[bv_id]) if bv_id in native_by_bv else None
             try:
                 return _fetch_bilibili_view_detail(bv_id, fetch_fn, timeout=5)
             except (ReferenceSourceError, OSError, ValueError, KeyError, TypeError) as error:
@@ -2599,7 +2617,7 @@ def discover_reference(
                 followup_titles.append(t_clean)
             if len(followup_titles) >= 2:
                 break
-        if followup_titles:
+        if followup_titles and not optional_detail_blocked():
             native_fetcher = None if fetch_fn is _default_http_fetch else fetch_fn
 
             def _search_followup(ft: str) -> list[str]:
@@ -2611,6 +2629,8 @@ def discover_reference(
                 return [str(h.get("bvid") or "").strip() for h in hits]
 
             def _followup_detail(bvid: str) -> dict[str, Any] | None:
+                if optional_detail_blocked():
+                    return None
                 try:
                     return _fetch_bilibili_view_detail(bvid, fetch_fn)
                 except (ReferenceSourceError, OSError, ValueError, KeyError, TypeError) as error:
@@ -2772,6 +2792,8 @@ def discover_reference(
                         need_fb_detail.append((bv, h))
                 for bv, h in need_fb_detail[: max_cand + 1]:
                     check_wave()
+                    if optional_detail_blocked():
+                        break
                     try:
                         det = _fetch_bilibili_view_detail(bv, fetch_fn, timeout=5)
                     except (ReferenceSourceError, OSError, ValueError, KeyError, TypeError, HTTPException) as error:

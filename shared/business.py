@@ -81,7 +81,12 @@ def _forward_child_line(raw,operation,job=None,*,progress=None):
         # arbitrary strings, URLs or response bodies at this log boundary.
         status = entry.get('status')
         if type(status) is int and 100 <= status <= 599 and status != 200:
+            from .reference_response import safe_response_diagnostic
+            diagnostic = safe_response_diagnostic(entry.get('response_diagnostic'))
+            if diagnostic.get('response_status') != status:
+                diagnostic = {}
             obs.event('reference.detail_unavailable', level=logging.ERROR, status=status,
+                      response_diagnostic=diagnostic,
                       error_code='reference_detail_http_error', error_phase='reference_metadata',
                       side_effect_state='none', reason='bilibili_detail_http_non200', retry_limit=0)
     elif entry.get('event') in ('discovery.request_failed', 'discovery.receipt_unconfirmed'):
@@ -260,6 +265,7 @@ def _run_cli(arguments, root, *, editing=False, job=None, timeout=45, check=None
         if job['kind'] in {'reference_discover', 'reference_analyze', 'image_search'}:
             from .bili_search import environment
             env.update(environment())
+            env['XIAOBAI_BILI_SEARCH_DETAIL_ENABLED'] = str(configured('BILI_SEARCH_DETAIL_ENABLED'))
         if job['kind'] in {'video_read','reference_discover','reference_analyze','image_search'}:
             env.update({key:val for key,val in os.environ.items() if key.startswith(('XIAOBAI_VISION_','XIAOBAI_VIDEO_REVIEW_','XIAOBAI_DISCOVERY_')) or key=='BILIBILI_LLM_GATEWAY_API_KEY'})
             if not env.get('BILIBILI_LLM_GATEWAY_API_KEY'):

@@ -9,6 +9,7 @@ import time
 import uuid
 
 from .errors import Failure
+from .runtime_config import value
 from . import failure_diagnostics, telemetry
 from .reference_response import safe_response_diagnostic
 
@@ -51,6 +52,12 @@ class ReferenceSourceError(RuntimeError):
             self.public_message = 'B 站搜索服务发现失败，暂时无法获取搜索节点'
         elif api_code == -3:
             self.public_message = 'B 站搜索签名校验失败'
+        elif stage == 'detail' and status == 412:
+            if self.diagnostic.get('rejection') == 'bilibili_security_policy':
+                self.data['rejection'] = 'bilibili_security_policy'
+                self.public_message = 'B 站安全风控拒绝了视频详情请求（HTTP 412）'
+            else:
+                self.public_message = 'B 站拒绝了视频详情请求（HTTP 412），具体原因未确认'
         elif status == 429:
             self.public_message = '参考网站暂时限制了访问频率'
         elif status in (401, 403, 412) or reason == 'api_rejected':
@@ -85,17 +92,21 @@ class _Diagnostics:
         self.records = {}
         self.count = 0
         self.search_verification_required = False
+        self.detail_blocked = False
 
     def add(self, code, source, error):
         if code not in _MESSAGES:
             raise ValueError('Unknown discovery diagnostic code')
         # Call sites supply fixed source labels; no queries, URLs or error text.
-        key = (code, str(source)[:48])
+        detail = (error.stage, error.reason, error.status, error.api_code, error.data.get('rejection')) if isinstance(error, ReferenceSourceError) else ()
+        key = (code, str(source)[:48], detail)
         first = False
         with self.lock:
             self.count += 1
             if isinstance(error, ReferenceSourceError) and error.reason == 'verification_required':
                 self.search_verification_required = True
+            if isinstance(error, ReferenceSourceError) and error.data.get('rejection') == 'bilibili_security_policy':
+                self.detail_blocked = True
             if key not in self.records and len(self.records) < MAX_WARNINGS:
                 self.records[key] = {'count': 0, 'error_type': type(error).__name__[:64] if error else ''}
                 if isinstance(error, ReferenceSourceError):
@@ -113,7 +124,17 @@ class _Diagnostics:
 
     def snapshot(self):
         with self.lock:
-            return self.count, [(code, source, dict(value)) for (code, source), value in self.records.items()]
+            return self.count, [(code, source, dict(value)) for (code, source, _), value in self.records.items()]
+
+
+def optional_detail_blocked():
+    if not value("BILI_SEARCH_DETAIL_ENABLED"):
+        return True
+    current = _current.get()
+    if current is None:
+        return False
+    with current.lock:
+        return current.detail_blocked
 
 
 def bilibili_search_blocked():
@@ -154,6 +175,7 @@ def _evidence(error, code, source):
 def _notice(result, records):
     # A blocked search route can coexist with candidates from another lookup.
     reason = next((d['message'] for _, _, d in records if d.get('reason') == 'verification_required'), '')
+    reason = reason or next((d['message'] for _, _, d in records if d.get('data', {}).get('rejection')), '')
     reason = reason or next((d['message'] for _, _, d in records if d.get('message')), '')
     if result.get('video_candidates'):
         prefix = (reason or '部分检索或素材处理未完成') + '。现有结果可能不完整，你可以从已返回的视频中选择参考。'

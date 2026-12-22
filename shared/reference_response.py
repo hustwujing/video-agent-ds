@@ -43,6 +43,10 @@ def safe_response_diagnostic(value):
     digest = value.get('response_sha256')
     if isinstance(digest, str) and len(digest) == 64 and all(c in '0123456789abcdef' for c in digest):
         output['response_sha256'] = digest
+    if (value.get('rejection') == 'bilibili_security_policy' and output.get('response_status') == 412
+            and output.get('content_type') == 'text/html' and output.get('response_sha256')
+            and 0 < output.get('response_bytes', 0) <= 65536):
+        output['rejection'] = 'bilibili_security_policy'
     return output
 
 
@@ -108,3 +112,16 @@ class ResponseDiagnostic:
             if isinstance(error, json.JSONDecodeError):
                 fields.update(json_position=error.pos, json_line=error.lineno, json_column=error.colno)
         return safe_response_diagnostic(fields)
+
+
+def detail_response(status, headers, raw):
+    """Only the known Bilibili detail error template confirms a policy block."""
+    diagnostic = ResponseDiagnostic()
+    diagnostic.received(status, headers, raw)
+    fields = diagnostic.snapshot()
+    if (status == 412 and fields.get('content_type') == 'text/html' and len(raw) <= 65536
+            and b'class="txt-item err-default"' in raw
+            and ('由于触发哔哩哔哩安全风控策略，该次访问请求被拒绝'.encode() in raw
+                 or b'The request was rejected because of the bilibili security control policy.' in raw)):
+        fields['rejection'] = 'bilibili_security_policy'
+    return fields

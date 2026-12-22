@@ -299,6 +299,7 @@ GROUPS = {
         ("DISCOVERY_MODEL_INFLIGHT_LIMIT", 4, 1, 64, "Global unresolved discovery model requests including archived attempts"),
         ("DISCOVERY_MODEL_REQUESTS_PER_MINUTE", 12, 1, 1000, "Global discovery model submissions in the last minute"),
         ("BILI_SEARCH_TIMEOUT_SECONDS", 6, 2, 15, "Bilibili search HTTP deadline in seconds including elapsed discovery time"),
+        ("BILI_SEARCH_DETAIL_ENABLED", 1, 0, 1, "Allow optional Bilibili video detail enrichment for search candidates"),
         ("DISCOVERY_TIMEOUT_SECONDS", 120, 30, 600, "Total wall-clock seconds per discovery job including capacity waits"),
         ("QUEUE_DISCOVERY_MAX_WAIT_SECONDS", 180, 30, 86400, "Maximum material discovery queue wait"),
         ("PROVIDER_INFLIGHT_LIMIT", 30, 1, 10000, "Global pending upstream attempts including unknown submissions"),

@@ -34,6 +34,7 @@ class ReferenceDetailHTTP(unittest.TestCase):
         patch.object(failure_diagnostics, 'DATA', Path(self.temp.name)).start()
         # Isolated dependency fixture: never inherit a deployed job/lease.
         patch.dict(os.environ, {'XIAOBAI_MEDIA_JOB_ID': ''}).start()
+        os.environ.pop('XIAOBAI_BILI_SEARCH_DETAIL_ENABLED', None)
         case = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -126,6 +127,69 @@ class ReferenceDetailHTTP(unittest.TestCase):
             return web._run_stage1_search_once('雨后街角', '雨后街角 ' + BV, 'bilibili', '', 2,
                 self.responses, self.fetch, precomputed_native_bili=native)
         return run()
+
+    def test_disabled_enrichment_preserves_native_metadata_and_required_read(self):
+        key = 'XIAOBAI_BILI_SEARCH_DETAIL_ENABLED'
+        self.assertFalse(discovery_diagnostics.optional_detail_blocked())
+        with patch.dict(os.environ, {key:'2'}), self.assertRaises(ValueError):
+            discovery_diagnostics.optional_detail_blocked()
+        with patch.dict(os.environ, {key:'0'}):
+            result = self.stage(self.native())
+            self.assertEqual(result['bili_details'][0]['bvid'], BV)
+            self.assertFalse(result['partial_result'])
+            self.assertEqual(self.counts['/x/web-interface/view/detail'], 0)
+            self.status = 200
+            self.assertEqual(web._fetch_bilibili_view_detail(BV, self.fetch)['cid'], 345)
+            self.assertEqual(self.counts['/x/web-interface/view/detail'], 1)
+
+    def test_policy_response_and_scope(self):
+        import gzip
+        import io
+        html = ('<html><div class="txt-item err-default">由于触发哔哩哔哩安全风控策略，该次访问请求被拒绝。PRIVATE</div>').encode()
+        link = 'https://www.bilibili.com/video/' + BV
+        for raw, confirmed in ((gzip.compress(html), True), (b'<html>PRIVATE', False),
+                               (gzip.compress(html + b'x'*65536), False), (b'\x1f\x8b', False)):
+            with patch.object(web.urllib.request, 'build_opener') as factory:
+                def reject(req, timeout):
+                    raise HTTPError(req.full_url, 412, '', {'Content-Type':'text/html'}, io.BytesIO(raw))
+                factory.return_value.open.side_effect = reject
+                result = self.direct(link, web._default_http_fetch)
+                self.assertEqual(factory.return_value.open.call_count, 1)
+                self.assertIn('安全风控' if confirmed else '具体原因未确认', result['user_message'])
+                self.assertNotIn('PRIVATE', str(result))
+                self.assertFalse(discovery_diagnostics.optional_detail_blocked())
+
+        @discovery_diagnostics.observe
+        def mixed():
+            for body in (b'', html):
+                try:
+                    web._fetch_bilibili_view_detail(BV, lambda url,*args:(412,{'content-type':'text/html'},body,url))
+                except web.ReferenceSourceError as error:
+                    discovery_diagnostics.record('discovery_source_unavailable', 'reference_source', error)
+                self.assertEqual(discovery_diagnostics.optional_detail_blocked(), bool(body))
+            self.assertFalse(discovery_diagnostics.bilibili_search_blocked())
+            return {}
+        result = mixed()
+        self.assertEqual(len(result['warnings']), 2)
+        self.assertIn('安全风控', result['user_message'])
+        self.assertFalse(discovery_diagnostics.optional_detail_blocked())
+
+    def test_confirmed_policy_skips_only_optional_enrichment_in_current_search(self):
+        native = self.native()
+        body = b'<div class="txt-item err-default">The request was rejected because of the bilibili security control policy.'
+        @discovery_diagnostics.observe
+        def run():
+            try:
+                web._fetch_bilibili_view_detail(BV, lambda url,*args:(412,{'content-type':'text/html'},body,url))
+            except web.ReferenceSourceError as error:
+                discovery_diagnostics.record('discovery_source_unavailable', 'reference_source', error)
+            return self.stage(native)
+        result = run()
+        self.assertIn('安全风控', result['user_message'])
+        self.assertEqual(result['bili_details'][0]['bvid'], BV)
+        self.assertEqual(self.counts['/x/web-interface/view/detail'], 0)
+        self.stage(native)
+        self.assertEqual(self.counts['/x/web-interface/view/detail'], 1)
 
     def test_actual_412_preserves_original_wbi_metadata_and_one_model_request(self):
         native = self.native()
