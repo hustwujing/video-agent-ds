@@ -110,6 +110,20 @@ def finish(request_id, *, state, actual_tokens=None, error_code=None):
               model_request_id=request_id,status=state,actual_tokens=actual_tokens,error_code=error_code)
 
 
+def unknown_cause(job_id, execution_id):
+    """One outstanding paid request per job. Never infer a cause from another revision."""
+    if not execution_id:
+        return None
+    probe = ("(SELECT execution_id,error_code FROM model_gateway_requests FORCE INDEX(ix_gateway_job_state) "
+             "WHERE job_id=%s AND state=%s LIMIT 1)")
+    with db.tx() as cur:
+        cur.execute(probe + " UNION ALL " + probe, (job_id, 'unknown', job_id, 'expired_unknown'))
+        rows = cur.fetchall()
+    if len(rows) == 1 and rows[0]['execution_id'] == execution_id:
+        return rows[0]['error_code']
+    return None
+
+
 def expire_one():
     with db.tx() as cur:
         probe="(SELECT id,job_id,request_id,unconfirmed_until FROM model_gateway_requests FORCE INDEX(ix_gateway_expiry) WHERE state=%s AND unconfirmed_until<=NOW(6) ORDER BY unconfirmed_until,id LIMIT 1 FOR UPDATE SKIP LOCKED)"
@@ -117,7 +131,7 @@ def expire_one():
         row=min(cur.fetchall(),key=lambda row:(row['unconfirmed_until'],row['id']),default=None)
         if not row:return False
         cur.execute("UPDATE model_gateway_requests SET state='expired_unknown',review_at=NOW(6),"
-                    "error_code='model_outcome_unknown' WHERE id=%s",(row['id'],))
+                    "error_code=COALESCE(error_code,'model_outcome_unknown') WHERE id=%s",(row['id'],))
     obs.event('sandbox.model_occupancy_expired',job_id=row['job_id'],model_request_id=row['request_id'],
               side_effect_state='unknown',local_occupancy_released=True)
     return True

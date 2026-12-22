@@ -115,6 +115,7 @@ class GatewayTransport(fixtures.GatewayLifecycle):
     def test_http_slow_headers_total_deadline_blocks_changed_retry(self):
         self.mode='headers';start=time.monotonic()
         self.assertEqual(self.request().status_code,409);self.assertLess(time.monotonic()-start,2)
+        self.assertEqual(self.row()['error_code'], 'model_response_timeout')
         self.assertEqual(self.row()['state'],'unknown')
         self.assertEqual(self.request('changed').status_code,409);self.assertEqual(self.submissions,1)
 
@@ -122,6 +123,7 @@ class GatewayTransport(fixtures.GatewayLifecycle):
         self.mode='drip';start=time.monotonic()
         with self.assertRaises(httpx.RemoteProtocolError):self.request()
         self.assertLess(time.monotonic()-start,2)
+        self.assertEqual(self.row()['error_code'], 'model_response_timeout')
         self.assertEqual(self.row()['state'],'unknown');self.assertEqual(self.request('changed').status_code,409)
         self.assertEqual(self.submissions,1)
 

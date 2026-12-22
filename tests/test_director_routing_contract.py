@@ -81,6 +81,8 @@ class DirectorRouting(unittest.TestCase):
                     registered = json.loads(reader.readline(mcp.LIMIT))['result']['tools']
         guide = (ROOT / 'dsh-worker/director.md').read_text()
         self.assertEqual(loaded, runtime.director_policy() + '\n' + tools.template_original.policy() + '\n' + guide)
+        for detail in ("model_outcome_unknown", "具体原因", "重复计费", "不要直接邀请重试"):
+            self.assertIn(detail, loaded)
         self.assertEqual('deliver_original' in tools.BY_NAME, tools.template_original.enabled())
         self.assertEqual('original_blueprint_id' in tools.BY_NAME['ask_user']['properties'], tools.template_original.enabled())
         self.assertIn('沿用 refresh_spec 的 gate_type、media_modality、selection_mode，换批时省略 run_id，由服务端继承', loaded)

@@ -23,6 +23,29 @@ import model_transport
 
 
 class SandboxFailureSemantics(unittest.TestCase):
+    def test_interrupted_response_reports_only_verified_cause_and_preserves_unknown(self):
+        import agent_job
+        diagnostic = dict(code='model_outcome_unknown', transport_stage='response_read',
+                          transport_error_type='IncompleteRead', response_bytes=4289, http_status=200)
+        for cause, expected in [('model_response_timeout', '超时'), (None, '中途断开'),
+                                ('private-value', '中途断开'), (OSError('private-value'), '中途断开')]:
+            with patch.object(agent_job.model_requests, 'unknown_cause', side_effect=[cause]) as probe:
+                issue = agent_job.terminal_issue(diagnostic, 'job', 'execution')
+                probe.assert_called_once_with('job', 'execution')
+            failure = media_failure(dict(ok=False, failure_reason=issue), 'agent_edit')
+            self.assertIn(expected, failure.message)
+            self.assertNotIn('private-value', str(failure))
+            self.assertIn('重复计费', failure.guidance)
+            self.assertFalse(failure.retryable)
+            self.assertEqual((failure.code, failure.phase, failure.side_effect_state),
+                             ('model_outcome_unknown', 'model', 'unknown'))
+        with patch.object(agent_job.model_requests, 'unknown_cause') as probe:
+            agent_job.terminal_issue(dict(code='model_throttled'), 'job', 'execution')
+            probe.assert_not_called()
+        local = sandbox_issues.public(dict(diagnostic, transport_error_type='TimeoutError'))
+        self.assertIn('超时', local['message'])
+        self.assertNotIn('超时', sandbox_issues.public(dict(diagnostic, transport_stage='client_write'))['message'])
+
     def test_worker_preserves_public_failure_at_completion(self):
         for code, effect, retryable in (
             ('model_outcome_unknown', 'unknown', False),

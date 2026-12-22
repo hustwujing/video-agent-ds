@@ -314,6 +314,8 @@ class ModelStream(StreamingResponse):
         except (TimeoutError,httpx.HTTPError,ValueError,OSError) as error:
             code = ('model_delivery_failed' if self.settled else 'model_settlement_unconfirmed'
                     if self.settlement_started else 'model_outcome_unknown')
+            if not self.settlement_started and isinstance(error, (TimeoutError, httpx.TimeoutException)):
+                self.usage.error_code = self.usage.error_code or 'model_response_timeout'
             diagnostic_event('sandbox.model_stream_failed',model_request_id=self.request_id,
                       error_type=type(error).__name__,code=code,error_code=code,
                       side_effect_state='completed' if self.done else 'unknown',
@@ -415,7 +417,8 @@ async def forward(harness: str, route: str, request: Request):
         await complete(upstream,client,request_id,state='rejected',actual=0,code='model_preconnect_failed')
         raise HTTPException(503,'model_preconnect_failed',headers={'x-xiaobai-model-error':'model_preconnect_failed'}) from None
     except (Exception,asyncio.CancelledError) as error:
-        await complete(upstream,client,request_id,state='unknown',code='model_outcome_unknown')
+        cause = 'model_response_timeout' if isinstance(error, (TimeoutError, httpx.TimeoutException)) else 'model_outcome_unknown'
+        await complete(upstream,client,request_id,state='unknown',code=cause)
         obs.event('sandbox.model_transport_failed',job_id=job_id,model_request_id=request_id,error_type=type(error).__name__,**exception_details(error),exception_site=exception_site(error))
         if isinstance(error,asyncio.CancelledError):raise
         raise HTTPException(409,'model_outcome_unknown',headers={'x-xiaobai-model-error':'model_outcome_unknown'}) from None

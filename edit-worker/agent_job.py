@@ -20,7 +20,7 @@ from e2b.exceptions import FileNotFoundException, RateLimitException, SandboxExc
 from aliyun import (APP, SANDBOX_USER, WORK_DIR, _configuration, collect, inventory, owned,
                     preparation_expired, preparation_timeout, sandbox_step, stage_runner, create_sandbox,
                     allocation, creation_rejection)
-from shared import db, media, sandbox_agents, sandbox_issues, telemetry as obs
+from shared import db, media, model_requests, sandbox_agents, sandbox_issues, telemetry as obs
 from shared.errors import Failure, OperationError
 from shared.error_diagnostics import report
 from shared.objects import ObjectStore, digest
@@ -132,6 +132,18 @@ def prepare_inputs(sandbox, job, spec, store, manifest, *, previous=()):
                     put(sandbox, remote, data, atomic=True)
         item["local_path"] = str(remote)
     return list(inputs.values())
+
+
+def terminal_issue(diagnostic, job_id, execution_id):
+    cause = None
+    if diagnostic.get('code') == 'model_outcome_unknown':
+        try:
+            cause = model_requests.unknown_cause(job_id, execution_id)
+        except Exception as error:
+            report('sandbox.model_cause_lookup_failed', job_id=job_id, execution_id=execution_id,
+                   error_type=type(error).__name__, error_code='model_outcome_unknown',
+                   error_phase='model', side_effect_state='unknown')
+    return sandbox_issues.public(diagnostic, gateway_cause=cause)
 
 
 def revisions(job):
@@ -336,7 +348,7 @@ def run(job, workspace, store, manifest):
         diagnostic=sandbox_issues.diagnostic(obs.scrub(receipt.get("last_issue") or {}))
         kind = receipt.get('error_type')
         retries = receipt.get('agent_retries',0)
-        issue = sandbox_issues.public(diagnostic)
+        issue = terminal_issue(diagnostic, jid, state['execution_id'])
         report("sandbox.agent_failed",job_id=jid, execution_id=state['execution_id'], revision=revision,
                   error_type=kind if isinstance(kind,str) and kind in sandbox_issues.RUNNER_ERRORS else 'OtherError',
                   error_code=issue['code'] if issue else 'sandbox_agent_failed',

@@ -38,6 +38,23 @@ class GatewayLifecycle(unittest.TestCase):
             cur.execute('SELECT requests_left,tokens_left FROM sandbox_agent_jobs WHERE job_id=%s',(scope[0],))
             self.assertEqual(cur.fetchone(),{'requests_left':69,'tokens_left':99890})
 
+    def test_timeout_cause_scoped_to_original_execution_through_release(self):
+        scope = self.scope()
+        attempt = self.reserve(scope)
+        self.assertIsNone(model_requests.unknown_cause(*scope[:2]))
+        model_requests.finish(attempt['request_id'], state='unknown', error_code='model_response_timeout')
+        self.assertEqual(model_requests.unknown_cause(*scope[:2]), 'model_response_timeout')
+        self.assertIsNone(model_requests.unknown_cause(scope[0], db.ident()))
+        self.assertIsNone(model_requests.unknown_cause(db.ident(), scope[1]))
+        with db.tx() as cur:
+            cur.execute("UPDATE model_gateway_requests SET unconfirmed_until=NOW(6) WHERE request_id=%s",
+                        (attempt['request_id'],))
+        self.assertTrue(model_requests.expire_one())
+        model_requests.finish(attempt['request_id'], state='completed', actual_tokens=15)
+        self.assertEqual(model_requests.unknown_cause(*scope[:2]), 'model_response_timeout')
+        with self.assertRaises(model_requests.Rejected):
+            self.reserve(scope, 'changed')
+
     def test_same_request_concurrently_submits_once(self):
         scope=self.scope();barrier=Barrier(2)
         def claim():

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1392,
-  "total_cases": 1453,
+  "new_cases": 1393,
+  "total_cases": 1454,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -28409,15 +28409,20 @@
             "code": "model_outcome_unknown",
             "phase": "model_request",
             "injection_point": "test_http_heartbeat_cannot_extend_total_deadline",
-            "min_count": 2,
-            "max_count": 2,
-            "expected_data_by_event": {
-              "sandbox.model_stream_failed": {
-                "failed_count": 1
-              },
-              "sandbox.model_result": {
-                "failed_count": 1
-              }
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          },
+          {
+            "code": "model_response_timeout",
+            "phase": "model_request",
+            "injection_point": "test_http_heartbeat_cannot_extend_total_deadline",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
             }
           }
         ],
@@ -28581,18 +28586,23 @@
         ],
         "expected_errors": [
           {
+            "code": "model_response_timeout",
+            "phase": "model_request",
+            "injection_point": "test_http_slow_headers_total_deadline_blocks_changed_retry",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          },
+          {
             "code": "model_outcome_unknown",
             "phase": "model_request",
             "injection_point": "test_http_slow_headers_total_deadline_blocks_changed_retry",
-            "min_count": 2,
-            "max_count": 2,
-            "expected_data_by_event": {
-              "sandbox.model_result": {
-                "failed_count": 1
-              },
-              "sandbox.model_transport_failed": {
-                "failed_count": 1
-              }
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
             }
           }
         ],
@@ -29039,18 +29049,23 @@
         ],
         "expected_errors": [
           {
+            "code": "model_response_timeout",
+            "phase": "model_request",
+            "injection_point": "test_two_gateway_processes_share_one_global_pending_slot",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          },
+          {
             "code": "model_outcome_unknown",
             "phase": "model_request",
             "injection_point": "test_two_gateway_processes_share_one_global_pending_slot",
-            "min_count": 2,
-            "max_count": 2,
-            "expected_data_by_event": {
-              "sandbox.model_result": {
-                "failed_count": 1
-              },
-              "sandbox.model_transport_failed": {
-                "failed_count": 1
-              }
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
             }
           }
         ],
@@ -71159,6 +71174,59 @@
               "result_count": 0,
               "expected_count": 100000,
               "matched_count": 100001
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-MODEL-LEDGER-010",
+      "title": "timeout cause scoped to original execution through release",
+      "origin": "new",
+      "source": "isolated SQL, real loopback sockets and native runtime fault injection",
+      "selector": "test_timeout_cause_scoped_to_original_execution_through_release",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_gateway_lifecycle.py",
+      "impacts": [
+        "model_gateway",
+        "sandbox",
+        "reconciliation",
+        "admission",
+        "bounded_resources",
+        "schema"
+      ],
+      "asserts": [
+        "original_request_identity",
+        "no_unknown_replay",
+        "bounded_transport",
+        "durable_occupancy",
+        "once_only_budget",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "isolated SQL deadlines and loopback upstream; no paid model calls or cloud availability conclusion",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "model_response_timeout",
+            "phase": "model_request",
+            "injection_point": "test_timeout_cause_scoped_to_original_execution_through_release",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
             }
           }
         ],

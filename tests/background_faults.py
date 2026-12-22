@@ -149,7 +149,8 @@ def gateway_result(state='unknown', code='model_outcome_unknown'):
 
 
 def gateway_transport(kind='TimeoutError'):
-    return [gateway_result(),('sandbox.model_transport_failed','model_outcome_unknown',
+    return [gateway_result(code='model_response_timeout' if kind == 'TimeoutError' else 'model_outcome_unknown'),
+            ('sandbox.model_transport_failed','model_outcome_unknown',
                               'model_request',dict(error_type=kind))]
 
 
@@ -163,7 +164,7 @@ GATEWAY_FAULTS = {
               requests_left=0, budget_left=185, input_estimate=0, output_floor=0))],
     'test_http_heartbeat_cannot_extend_total_deadline': [
         ('sandbox.model_stream_failed','model_outcome_unknown','model_request',dict(error_type='TimeoutError')),
-        gateway_result()],
+        gateway_result(code='model_response_timeout')],
     'test_http_known_rejection_can_retry_after_no_effect': [
         ('sandbox.model_upstream','model_throttled','model_request',dict(status=429,harness='deepseek')),
         gateway_result('rejected','model_throttled')],
@@ -249,6 +250,7 @@ CASES = {
              dict(media_kind=kind, status='failed', outcome='confirmed', reason=None, attempt=1))
             for kind in ('image', 'video', 'audio', 'music', 'text') for _ in range(2)]},
     'check_gateway_lifecycle': {
+        'test_timeout_cause_scoped_to_original_execution_through_release': [gateway_result(code='model_response_timeout')],
         'test_unknown_blocks_original_and_changed_payload_without_extra_budget': [SANDBOX_UNKNOWN],
         'test_new_execution_cannot_bypass_original_unknown': [SANDBOX_UNKNOWN]},
     'check_director_model_lifecycle': {

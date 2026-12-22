@@ -82,3 +82,11 @@
 按[网关错误矩阵](../docs/ERROR_CONTRACTS.md#沙箱模型网关)联合读取 state、error_code 和 actual_tokens，completed 仅表示原模型调用已结束。无可用用量时按原预留核查，不自动退款。清理总预算仍为 12 秒，上游与客户端各最多 1 秒，账本阶段 10 秒。无新增请求、并发池、SQL、配置或表变更。原 HTTP 入口、校准开关和全局准入保持不变。
 
 发布前跑隔离 SQL 生命周期、双进程 HTTP、预算、校准、沙箱安全和十万到达测试。按 ix_gateway_pending 有界核查 started 和 unknown，核对媒体任务、供应商及清理，备份配置与代码，检查 Nginx，空闲时单独停止网关并再次核查。启动后验证实际进程配置、网关直连健康、入口健康和部署目录故障注入。异常时还原旧版本并重新启动网关，不改写历史账本或重发原请求。
+
+### 响应超时与用户提示
+
+- 网关在未完成的响应总时限或读超时时，将 model_response_timeout 写入原请求 error_code，state 保持 unknown。前置连接失败仍为 rejected。终止、结算及下发阶段的故障不得覆盖已确认的结算。对账到期保留已有 error_code，既有历史记录不补猜原因。
+- 沙箱桥接报告读流中断时，中间事件只说明已知现象。统一 Media Worker 在验证最终失败回执后，仅对 model_outcome_unknown 按原 job 查询一次。取 unknown 和 expired_unknown 各一条，必须恰好一条且 execution 匹配才采纳。查询故障留脱敏诊断，主错误仍可交付。任务卡和导演接续沿用 model_outcome_unknown、model、retryable=false、side_effect_state=unknown，提示核对原请求与费用，再次提交可能重复计费。
+- SQL 仅新增失败收尾的只读短事务。两次 ix_gateway_job_state 等值定位各 LIMIT 1，UNION ALL 同一往返，至多返回两组执行身份和原因码。无连表、排序、行锁或额外轮询。隔离 MySQL 同 job 5,000 条完成记录和 1 条未决，EXPLAIN ANALYZE 两支均为该索引定位，实际各取 1、0 行。到期更新仍按原 id 单行执行。无 DDL、配置、入口或 Redis 改动。并发受现有编辑执行和续办池约束，十万用户到达时未准入者不进入此查询。该局部验证不代表十万用户实测。
+- 发布前检查在途任务、原未决占位、导出和清理，备份原代码和配置，检查 Nginx。同步模型网关、Media 和导演实例，核对实例配置、健康和原请求身份。恢复时同组回退，保留账本，旧版可继续识别 unknown。禁止重放或修改历史失败事件。
+- 复核 check_gateway_transport.py 的慢响应头、心跳断流、双进程准入，check_gateway_lifecycle.py 的跨执行隔离、超期和迟到回执，以及 test_sandbox_failure_semantics.py 的用户提示、断流和诊断读取失败。使用环回模拟上游与隔离库，无需发起付费调用。

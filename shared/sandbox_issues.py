@@ -333,11 +333,25 @@ def safe_failure(value):
     return result
 
 
-def public(value):
+def public(value, *, gateway_cause=None):
     code = value.get("code")
     if not isinstance(code, str) or code not in MESSAGES:
         return None
     message = MESSAGES[code]
+    if code == 'model_outcome_unknown':
+        stage = value.get('transport_stage')
+        error = value.get('transport_error_type')
+        if gateway_cause == 'model_response_timeout' or (
+                error == 'TimeoutError' and stage in ('response_headers', 'response_read')):
+            reason = '等待模型完整响应超时'
+        elif stage == 'response_read' and error in ('IncompleteRead', 'ConnectionResetError', 'RemoteDisconnected'):
+            reason = '模型响应中途断开'
+        elif stage == 'request_send' and error == 'TimeoutError':
+            reason = '发送模型请求超时'
+        else:
+            reason = None
+        if reason:
+            message = reason + '，' + message
     if reason := command_reason(value):
         message = COMMAND_ERRORS[reason]
     if code == 'script_python_error' and isinstance(value.get('exception_type'), str):
@@ -357,6 +371,8 @@ def public(value):
     phase = ('input_validation' if code == 'script_arguments_invalid' else
              'model' if code.startswith('model_') else 'sandbox_execution')
     result={"code": code, "message": message, "phase": phase}
+    if code == 'model_outcome_unknown':
+        result['guidance'] = '请先用排查编号核对原请求和费用，重新提交可能重复计费'
     if code in {'model_outcome_unknown','model_request_duplicate','model_preconnect_failed','model_capacity'}:
         result.update(retryable=code in {'model_preconnect_failed','model_capacity'},
                       side_effect_state='unknown' if code=='model_outcome_unknown' else 'completed' if code=='model_request_duplicate' else 'none')
