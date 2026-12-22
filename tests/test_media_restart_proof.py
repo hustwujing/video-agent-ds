@@ -10,6 +10,23 @@ from shared import db
 import media_restart_proof as proof
 
 
+class ReplacementCounters(unittest.TestCase):
+    def test_restart_resets_historical_automatic_restarts_on_all_workers(self):
+        old = {name: dict(MainPID=str(i), InvocationID=str(i)*32, NRestarts=count)
+               for name, i, count in [('media', 1, '2'), ('media@2', 2, '0')]}
+        new = {name: dict(MainPID=str(i), InvocationID=str(i)*32, NRestarts='0')
+               for name, i in [('media', 3), ('media@2', 4)]}
+        proof.check_replacement(old, new)
+        for name in old:
+            for field, invalid in [('NRestarts', '1'), ('NRestarts', '2'), ('NRestarts', ''),
+                                   ('MainPID', old[name]['MainPID']), ('InvocationID', old[name]['InvocationID'])]:
+                with self.subTest(worker=name, field=field, value=invalid):
+                    with patch.dict(new[name], {field:invalid}), self.assertRaises(RuntimeError):
+                        proof.check_replacement(old, new)
+        with patch.dict(old['media'], NRestarts=''), self.assertRaises(RuntimeError):
+            proof.check_replacement(old, new)
+
+
 @unittest.skipUnless(os.getenv('MYSQL_ROOT_PASSWORD'), 'Requires owned disposable MySQL')
 class RestartProof(unittest.TestCase):
     close_database = fixture_module.ProviderDeletion.close_database

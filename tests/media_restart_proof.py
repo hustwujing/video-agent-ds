@@ -35,9 +35,16 @@ def check_replacement(before, after):
     if not before or before.keys() != after.keys():
         raise RuntimeError('Media Worker deployment changed during restart')
     for name, old in before.items():
-        if (old['InvocationID'] == after[name]['InvocationID'] or old['MainPID'] == after[name]['MainPID']
-                or old['NRestarts'] != after[name]['NRestarts']):
-            raise RuntimeError('Incomplete restart or unexpected automatic restart')
+        current = after[name]
+        if old['InvocationID'] == current['InvocationID'] or old['MainPID'] == current['MainPID']:
+            raise RuntimeError(f'Incomplete restart for {name}: activation or main process unchanged')
+        # An explicit systemctl restart resets the previous activation's automatic
+        # restart count. A nonzero new count is suspect even if both counts match.
+        previous = old.get('NRestarts')
+        if not isinstance(previous, str) or not re.fullmatch(r'[0-9]{1,10}', previous):
+            raise RuntimeError(f'Invalid automatic restart baseline for {name}')
+        if current.get('NRestarts') != '0':
+            raise RuntimeError(f'Unexpected automatic restart or missing counter for {name}')
 
 
 def active_job(cid, jid, *, provider=False):
