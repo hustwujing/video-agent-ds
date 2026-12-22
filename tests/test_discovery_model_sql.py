@@ -14,19 +14,21 @@ class DiscoverySQL(unittest.TestCase):
             models.receipt('j', 'r', result={'ok': True})
         cur.execute.assert_called_once()
         sql, args = cur.execute.call_args.args
-        self.assertIn("WHERE job_id=%s AND request_key=%s AND state IN ('started','unknown')", sql)
-        self.assertEqual(args, ('completed', db.encode({'ok': True}), None, 'j', 'r'))
+        self.assertIn("FORCE INDEX(uk_discovery_request)", sql)
+        self.assertIn("WHERE job_id=%s AND request_key=%s AND (state IN ('started','unknown')", sql)
+        self.assertEqual(args, (db.encode({'ok': True}), 'j', 'r'))
 
-    def test_only_missed_success_can_append_to_expired(self):
+    def test_success_uses_one_conditional_write_even_when_already_settled(self):
         cur = Mock(rowcount=0)
         with patch.object(db, 'tx', return_value=nullcontext(cur)) as transaction:
             models.receipt('j', 'r', result='first')
         transaction.assert_called_once_with()
-        first, late = cur.execute.call_args_list
-        self.assertIn("state IN ('started','unknown')", first.args[0])
-        self.assertIn("SET response=COALESCE(response,%s) WHERE job_id=%s AND request_key=%s "
-                      "AND state='expired_unknown'", late.args[0])
-        self.assertEqual(late.args[1], (db.encode('first'), 'j', 'r'))
+        cur.execute.assert_called_once()
+        sql, args = cur.execute.call_args.args
+        self.assertIn("response=%s,error=IF(state='expired_unknown',error,NULL),"
+                      "state=IF(state='expired_unknown',state,'completed')", sql)
+        self.assertIn("OR (state='expired_unknown' AND response IS NULL)", sql)
+        self.assertEqual(args, (db.encode('first'), 'j', 'r'))
 
     def test_late_failure_never_appends_or_reopens(self):
         for effect, expected in (('unknown', 'unknown'), ('none', 'failed')):
@@ -36,8 +38,10 @@ class DiscoverySQL(unittest.TestCase):
             cur.execute.assert_called_once()
             sql, args = cur.execute.call_args.args
             self.assertIn("state IN ('started','unknown')", sql)
-            self.assertEqual(args[0:2], (expected, None))
-            self.assertEqual(db.decode(args[2])['side_effect_state'], effect)
+            self.assertEqual(args[0], expected)
+            self.assertIn("state=%s,response=NULL,error=%s", sql)
+            self.assertEqual(args[2:], ('j', 'r'))
+            self.assertEqual(db.decode(args[1])['side_effect_state'], effect)
 
     def test_lost_or_cancelled_job_stops_at_parent_bound_projection(self):
         for row, signal in ((None, db.LeaseLost), (dict(kind='image_search', status='running',

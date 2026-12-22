@@ -241,4 +241,4 @@ plan_update 为 attached 表示已同步。unavailable 表示已交付的附件�
 
 ## 发现模型的迟到响应
 
-`shared.discovery_models.receipt` 只处理原请求。成功与过期竞争时先尝试结算活动原单，未命中时仅补过期原单的首份结果。保留原错误、释放原因和请求身份。失败与重复回执不能覆盖已确认事实。见[数据库约束](standards/03-database.md)。
+`shared.discovery_models.receipt` 只处理原请求。成功与过期竞争时用一次条件写结算活动原单或仅补过期原单的首份结果。保留原错误、释放原因和请求身份。失败与重复回执不能覆盖已确认事实。见[数据库约束](standards/03-database.md)。

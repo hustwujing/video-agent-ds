@@ -189,20 +189,24 @@ def reserve(job: dict, kind: str, payload: dict) -> tuple[str | None, Any]:
 def receipt(job_id: str, request_key: str, *, result=None, failure: Failure | None = None) -> None:
     # A late response may settle its immutable request record after lease loss.
     # It settles only model capacity, never advances the job or publishes artifacts.
-    state = ('unknown' if failure.side_effect_state == 'unknown' else 'failed') if failure else 'completed'
     encoded = db.encode(result) if failure is None else None
     if encoded is not None and len(encoded.encode()) > MAX_RESPONSE_BYTES:
         raise ValueError('检索模型结果超过持久化字节上限')
     with db.tx() as cur:
-        cur.execute('UPDATE discovery_model_attempts SET state=%s,response=%s,error=%s '
-                    "WHERE job_id=%s AND request_key=%s AND state IN ('started','unknown')",
-                    (state, encoded, db.encode(failure.public()) if failure else None, job_id, request_key))
-        # A successful active write always transitions to completed. If expiry
-        # won the race, only append evidence under the original request key.
-        if failure is None and cur.rowcount == 0:
-            cur.execute("UPDATE discovery_model_attempts SET response=COALESCE(response,%s) "
-                        "WHERE job_id=%s AND request_key=%s AND state='expired_unknown'",
-                        (encoded, job_id, request_key))
+        if failure is None:
+            # Keep the original error and terminal state when expiry won.
+            # MySQL evaluates single-table assignments from left to right.
+            cur.execute("UPDATE discovery_model_attempts FORCE INDEX(uk_discovery_request) SET "
+                        "response=%s,error=IF(state='expired_unknown',error,NULL),"
+                        "state=IF(state='expired_unknown',state,'completed') "
+                        "WHERE job_id=%s AND request_key=%s AND (state IN ('started','unknown') "
+                        "OR (state='expired_unknown' AND response IS NULL))", (encoded, job_id, request_key))
+        else:
+            state = 'unknown' if failure.side_effect_state == 'unknown' else 'failed'
+            cur.execute("UPDATE discovery_model_attempts FORCE INDEX(uk_discovery_request) SET "
+                        "state=%s,response=NULL,error=%s WHERE job_id=%s AND request_key=%s "
+                        "AND state IN ('started','unknown')",
+                        (state, db.encode(failure.public()), job_id, request_key))
 
 
 def unresolved_for_conversation(cur, cid):

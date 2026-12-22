@@ -162,18 +162,17 @@ class SqlBudget(unittest.TestCase):
                     shot_ids=list(fixture.batch.targets))
         return fixture, job, args
 
-    def receipt_budget(self, groups, name, job, token, *, fallback=False, **values):
+    def receipt_budget(self, groups, name, job, token, **values):
         with measured() as statements:
             models.receipt(job['id'], token, **values)
         groups['discovery.' + name] = statements
-        self.assertEqual(len(statements), 2 if fallback else 1)
+        self.assertEqual(len(statements), 1)
         self.assertIn("state IN ('started','unknown')", statements[0][0])
         for sql, params, _ in statements:
             self.assertIn('WHERE job_id=%s AND request_key=%s', sql)
             self.assertEqual(params[-2:], (job['id'], token))
-        if fallback:
-            self.assertIn('response=COALESCE(response,%s)', statements[1][0])
-            self.assertIn("AND state='expired_unknown'", statements[1][0])
+        self.assertIn('FORCE INDEX(uk_discovery_request)', sql)
+        self.assertEqual("state='expired_unknown' AND response IS NULL" in sql, 'failure' not in values)
 
     def original_attempt(self, job, token):
         with db.tx() as cur:
@@ -193,8 +192,8 @@ class SqlBudget(unittest.TestCase):
         self.assertEqual((expired['state'], expired['response'], expired['is_deleted']), ('expired_unknown', None, 1))
         self.assertEqual(db.decode(expired['error'])['code'], failure.code)
         self.assertTrue(db.decode(expired['error'])['occupancy_expiry']['local_occupancy_released'])
-        self.receipt_budget(groups, 'receipt_expired', job, token, result={'late':1}, fallback=True)
-        self.receipt_budget(groups, 'receipt_expired_duplicate', job, token, result={'late':2}, fallback=True)
+        self.receipt_budget(groups, 'receipt_expired', job, token, result={'late':1})
+        self.receipt_budget(groups, 'receipt_expired_duplicate', job, token, result={'late':2})
         self.receipt_budget(groups, 'receipt_expired_error', job, token, failure=failure)
         current = self.original_attempt(job, token)
         self.assertEqual(db.decode(current['response']), {'late':1})
@@ -272,7 +271,7 @@ class SqlBudget(unittest.TestCase):
         self.assertTrue(cold[8][0].startswith('INSERT INTO media_admission'))
         self.check_locked_projection(cold[2], job)
         self.receipt_budget(groups, 'receipt', job, token, result={'ok':True})
-        self.receipt_budget(groups, 'receipt_duplicate', job, token, result={'ok':False}, fallback=True)
+        self.receipt_budget(groups, 'receipt_duplicate', job, token, result={'ok':False})
         with measured() as statements:
             self.assertEqual(models.reserve(job,'reference_analysis',job['analysis_input']),(None,{'ok':True}))
         groups['discovery.replay']=statements;self.assertEqual(len(statements),4)
@@ -315,8 +314,8 @@ class SqlBudget(unittest.TestCase):
         for sql, _, _ in groups['discovery.receipt_expired']:
             row = by_sql[sql][0]
             self.assertEqual(row['table_name'], 'discovery_model_attempts')
-            self.assertIn(row['key'], {'uk_discovery_request','uk_discovery_call','idx_discovery_job'})
-            self.assertEqual(row['used_key_parts'][0], 'job_id')
+            self.assertEqual(row['key'], 'uk_discovery_request')
+            self.assertEqual(row['used_key_parts'], ['job_id','request_key'])
 
     def test_committed_take_drains_only_accepted_tiers_under_current_lease(self):
         """The current contract binds one request per target, never a fallback tier."""
@@ -472,6 +471,13 @@ class SqlBudget(unittest.TestCase):
                                            'competing_connections':8,'capacity':1,'accepted':1}
 
     def test_competing_receipts_and_expiry_preserve_first_evidence(self):
+        rounds = 32
+        with patch.dict(os.environ, {'XIAOBAI_DISCOVERY_MODEL_REQUESTS_PER_MINUTE':'1000'}):
+            expired = sum(self.race_one_receipt() for _ in range(rounds))
+        RESULTS['receipt_race'] = {'connections':3, 'rounds':rounds, 'expired':expired,
+                                   'completed':rounds-expired, 'first_response_preserved':True}
+
+    def race_one_receipt(self):
         job = self.job('image_search')
         token, _ = models.reserve(job, 'responses', {'max_tokens':200})
         with db.tx() as cur:
@@ -495,7 +501,7 @@ class SqlBudget(unittest.TestCase):
             self.assertIsNone(row['error'])
         models.receipt(job['id'], token, result={'winner':3})
         self.assertEqual(self.original_attempt(job, token), row)
-        RESULTS['receipt_race'] = {'connections':3, 'state':row['state'], 'first_response_preserved':True}
+        return int(expired)
 
     def test_same_load_baseline_pressure(self):
         baseline_source=subprocess.check_output(['git','show',BASELINE_COMMIT+':shared/discovery_models.py'],cwd=ROOT,text=True)
