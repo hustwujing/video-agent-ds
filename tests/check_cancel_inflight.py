@@ -85,8 +85,16 @@ class InFlight(DirectBatchCase):
         originals = self.rows()
         self.assertEqual(self.posts, [first, second])
         self.assertTrue(all(row['result_ref'] and row['state']=='completed' for row in originals.values()))
-        with patch.object(self.download, 'side_effect', TimeoutError):
+        # AsyncMock.side_effect is a descriptor. Restore the actual response
+        # explicitly so the one-shot timeout cannot bleed into the sibling.
+        serve = self.download.side_effect
+        try:
+            self.download.side_effect = TimeoutError
             self.dispatch()
+        finally:
+            self.download.side_effect = serve
+        self.download.assert_awaited_once()
+        self.assertTrue(self.download.await_args.args[0].endswith('&target=' + first))
         self.assertEqual(self.inspect(), ('running', 0, 980_000, 20_000))
         saved = db.decode(self.rows()[first]['diagnostics'])['collection']
         self.assertEqual(saved['count'], 1)

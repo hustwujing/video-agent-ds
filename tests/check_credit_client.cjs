@@ -163,18 +163,29 @@ assert(Object.hasOwn(routes, selector));
         assert.match(await read(), /双方承担/);
         break;
       case "credit_ui_malformed_amount":
-      case "credit_ui_invalid_balance":
+      case "credit_ui_invalid_balance": {
         if (selector === "credit_ui_malformed_amount") history = {...page1, items:[{...movement, amount:4}]};
         else summary = {...balance, available:"0"};
         await control("refresh").click();
         await retry();
-        assert.match(await read(), /1\.0001/);
-        history = page1;
-        summary = balance;
+        const available = panel.locator(".credit-summary strong").first();
+        assert.equal(await available.innerText(), "1.0001");
+        assert.match(await read(), /流水 3/);
+        // Retry removes the error immediately. Only a new, matching pair of
+        // snapshots proves the second GET finished and the panel recovered.
+        summary = {...balance, version:"4", available:"2.0001"};
+        history = {...page1, items:[{...movement, version:summary.version, kind:"grant",
+          order_key:null, target:null, amount:"1.0000", reason_message:"已发放",
+          available_before:balance.available, available_after:summary.available, frozen_before:balance.frozen}]};
         await control("retry").click();
-        await control("retry").waitFor({state:"detached"});
-        assert.match(await read(), /1\.0001/);
+        await panel.locator(".credit-summary").getByText("2.0001", {exact:true}).waitFor();
+        assert.equal(await available.innerText(), "2.0001");
+        assert.match(await read(), /流水 4/);
+        assert.equal(await panel.getAttribute("aria-busy"), null);
+        assert.equal(await panel.getByRole("status").innerText(), "");
+        assert.equal(await control("retry").count(), 0);
         break;
+      }
       case "credit_ui_invalid_order_total":
       case "credit_ui_duplicate_target":
         answer = selector === "credit_ui_invalid_order_total"

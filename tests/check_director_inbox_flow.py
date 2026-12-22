@@ -26,6 +26,7 @@ from v6_research_hooks import OwnedRedis
 
 
 class Model(BaseHTTPRequestHandler):
+    model = 'deepseek-chat'
     blocked = threading.Event()
     release = threading.Event()
     requests = []
@@ -34,6 +35,9 @@ class Model(BaseHTTPRequestHandler):
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+        if body.get('model') != self.model:
+            self.send_error(400, 'Unexpected inbox fixture model')
+            return
         # The native provider can coalesce a tool result and a new user input
         # into one user message. Match only its top-level text blocks.
         latest = '\n'.join(block.get('text', '') for block in body['messages'][-1]['content']
@@ -126,6 +130,7 @@ class DirectorInboxFlow(OwnedRedis, lab.RealMySQL):
         self.trace = self.enterContext(DirectToolEvidence(self._testMethodName, {'execution_id': db.ident()}))
         self.enterContext(patch.dict(os.environ, {
             'XIAOBAI_REDIS_URL': self.redis_url, 'XIAOBAI_REDIS_PREFIX': 'inbox-flow:' + db.ident() + ':',
+            'XIAOBAI_DSH_MODEL': Model.model,
             'XIAOBAI_SANDBOX_HARNESSES': 'deepseek', 'XIAOBAI_SANDBOX_MODEL_DEEPSEEK': 'controlled'}))
 
     def test_twelve_live_sessions_receive_append_with_one_executor_each(self):

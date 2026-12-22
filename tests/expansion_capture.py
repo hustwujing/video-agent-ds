@@ -23,7 +23,7 @@ FAULTS = {
     'test_terminal_job_event_carries_structured_reference':
         ('sandbox_capabilities_failed', 'sandbox_capabilities', ['sandbox.preparation_retried'], {'attempt': 1}),
     'test_missing_object_does_not_create_partial_target':
-        ('stored_file_missing', 'storage_read', ['object.access_failed'], {'http_status': 404}),
+        ('stored_file_missing', 'storage_read', ['object.access_failed'], {'path_exists': False}),
     'test_redis_publish_failure_does_not_rollback_accepted_turn':
         ('wake_publish_failed', 'notification',
          ['redis.turn_ready.publish_failed', 'redis.turn_ready.event_publish_failed'], {'retry_limit': 0}),
@@ -52,7 +52,8 @@ class ExpansionProfile(Profile):
         self.local = LOCAL_OPERATIONS.get(self.selector)
         if not self.local and type(self.owner).__name__ == 'InvalidMaterialCases':
             self.local = ('shared.materials', 'prepare_upload')
-        self.local_calls = self.http_requests = 0
+        self.local_calls = 0
+        self.copies = Counter()
         self.objects = Counter()
 
     def __call__(self, frame, event, arg):
@@ -63,9 +64,17 @@ class ExpansionProfile(Profile):
         if self.local == (module, name):
             self.local_calls += 1
         if module == 'shared.objects' and name in ('put', 'get'):
+            store = frame.f_locals['self']
+            if self.selector in OBJECT_CALLS and (store.bucket is not None or store.local != self.owner.files):
+                self.foreign = True
             self.objects[name] += 1
-        if module == 'distributed_lab' and name in ('do_HEAD', 'do_PUT', 'do_GET'):
-            self.http_requests += 1
+        if (self.selector in OBJECT_CALLS and module == 'shutil' and name == 'copyfile'
+                and frame.f_back.f_globals.get('__name__') == 'shared.objects'):
+            operation = frame.f_back.f_code.co_name
+            key = 'src' if operation == 'get' else 'dst'
+            if not Path(frame.f_locals[key]).is_relative_to(self.owner.files):
+                self.foreign = True
+            self.copies[operation] += 1
 
     def complete(self):
         if self.local is None and self.selector not in OBJECT_CALLS:
@@ -75,8 +84,11 @@ class ExpansionProfile(Profile):
             return False
         if self.local:
             return 0 < self.local_calls <= 16
-        return (0 < self.http_requests <= 16 and
-                (self.objects['put'], self.objects['get']) == OBJECT_CALLS[self.selector])
+        puts, gets = OBJECT_CALLS[self.selector]
+        # The second content-identical put must hit the existing immutable file.
+        writes = 1 if self.selector == 'test_same_content_uses_same_immutable_object_key' else puts
+        return (self.objects == Counter(put=puts, get=gets)
+                and self.copies == Counter(copy_local=writes, get=gets))
 
 
 class Observe(logging.Handler):
@@ -114,6 +126,9 @@ class Observe(logging.Handler):
                     or row.get('error_code') != code or row.get('reason') != code
                     or any(row['data'].get(k) != v for k, v in data.items())):
                 raise AssertionError('Fault measurements did not match the injection')
+            if code == 'stored_file_missing' and (raw.get('error_type') != 'FileNotFoundError'
+                    or raw.get('http_status') is not None or raw.get('path_exists') is not False):
+                raise AssertionError('Missing file must originate in the owned directory')
             if code == 'wake_publish_failed' and (raw.get('error_type') != 'ConnectionError'
                     or raw.get('conversation_id') != owner.original_conversation):
                 raise AssertionError('Redis failure did not match original enqueue')
@@ -166,13 +181,14 @@ def install(cls):
                 return returned
             end = emit(dict(**scope, event='case.phase', phase='execution', outcome='completed',
                             result_count=proof.statements, matched_count=proof.assertions,
-                            request_sent=proof.http_requests, resource_count=proof.local_calls))
+                            resource_count=proof.local_calls + sum(proof.objects.values()),
+                            file_copy_count=sum(proof.copies.values())))
             sources = [{'source_id': 'process_output'}]
             logs = dict(complete=True, sources=sources, phases=['execution'],
                         phase_refs={'execution': [begin, end]}, errors=faults.checked(self, end))
             route = dict(complete=True, mode='not_applicable', agent_calls=proof.tools,
                          sources=sources, absence_asserted=True,
-                         reason='Isolated fixture with observed SQL, local validation or loopback HTTP and no Agent invocation')
+                         reason='Isolated fixture with observed SQL, local validation or owned file operations and no Agent invocation')
             emit(dict(case=selector, passed=True, acceptance=dict(schema_version=1,
                       identities=dict(execution_id=execution), collection_scope='isolated_process',
                       process_logs=logs, tool_routing=route)))

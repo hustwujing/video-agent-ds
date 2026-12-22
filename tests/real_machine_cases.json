@@ -3793,7 +3793,7 @@
             "max_count": 1,
             "injection_point": "test_missing_object_does_not_create_partial_target",
             "expected_data": {
-              "http_status": 404
+              "path_exists": false
             }
           }
         ],

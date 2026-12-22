@@ -553,9 +553,14 @@ class BossMediaCases(RealMySQL):
         from shared.objects import ObjectStore
         with tempfile.TemporaryDirectory(dir=ROOT/'.data') as folder:
             target=Path(folder,'missing')
-            with telemetry.bind(injection_point=self._testMethodName, reason='stored_file_missing'):
+            store = ObjectStore()
+            ref = {'sha256': '0'*64, 'size': 1}
+            exists = (self.files / store.key(ref)).exists()
+            self.assertFalse(exists)
+            with telemetry.bind(injection_point=self._testMethodName, reason='stored_file_missing',
+                                path_exists=exists):
                 with self.assertRaises(OperationError) as raised:
-                    ObjectStore().get({'sha256': '0'*64, 'size': 1}, target)
+                    store.get(ref, target)
             self.assertEqual(raised.exception.failure.code, 'stored_file_missing')
             self.assertEqual(raised.exception.failure.phase, 'storage_read')
             self.assertEqual(list(self.files.iterdir()), [])

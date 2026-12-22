@@ -11,7 +11,7 @@ class ExpansionEvidence(unittest.TestCase):
         with self.assertRaises(ValueError):
             install(type('BossMediaCases', (unittest.TestCase,), {}))
 
-    def test_loopback_and_original_file_operations_are_both_required(self):
+    def test_owned_copies_and_original_file_operations_are_both_required(self):
         def test_download_digest_mismatch_is_rejected(self):
             pass
         proof = ExpansionProfile(test_download_digest_mismatch_is_rejected.__get__(self))
@@ -19,10 +19,16 @@ class ExpansionEvidence(unittest.TestCase):
         proof.methods = proof.assertions = 1
         proof.objects.update(put=1, get=1)
         self.assertFalse(proof.complete())
-        proof.http_requests = 2
+        proof.copies.update(copy_local=1, get=2)
         self.assertFalse(proof.complete())
         proof.objects['get'] += 1
         self.assertTrue(proof.complete())
+        proof.copies['get'] += 1
+        self.assertFalse(proof.complete())
+        proof.copies['get'] -= 1
+        proof.foreign = True
+        self.assertFalse(proof.complete())
+        proof.foreign = False
         proof.tools = 1
         self.assertFalse(proof.complete())
 
