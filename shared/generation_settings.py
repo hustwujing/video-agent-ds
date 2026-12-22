@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 
-from . import agent_policy, agent_settings, db
+from . import agent_policy, agent_settings, db, direct_channel
 from .generation_profiles import IMAGE, VIDEO
 
 
@@ -54,6 +54,14 @@ def resolve(cur, parent):
 
 def video_capabilities(snapshot):
     snapshot = validate_role('video', snapshot)
+    offers = direct_channel.current()
+    if offers is not None:
+        from .media_capabilities import CANDIDATE_PROMPT_LIMIT
+        samples = offers.resolve('video', snapshot['model']).samples
+        seconds = [s['duration_sec'] for s in samples]
+        return dict(model=snapshot['model'], min_sec=min(seconds), max_sec=max(seconds),
+                    max_prompt_length=CANDIDATE_PROMPT_LIMIT,
+                    aspect_ratios=list(dict.fromkeys(s['aspect_ratio'] for s in samples)))
     spec = VIDEO[snapshot['model']]
     bounds = re.fullmatch(r'round_clamp_(\d+)_(\d+)', spec['duration_mode'])
     if not bounds:
@@ -94,6 +102,14 @@ def shot_sound_mode(shot, default):
 
 
 def video_options(snapshot, modes=()):
+    offers = direct_channel.current()
+    if offers is not None:
+        model = validate_role('video', snapshot)['model']
+        samples = offers.resolve('video', model).samples
+        if set(modes) - {'text_to_video', '文生视频', 't2v'}:
+            samples = ()
+        return {k: list(dict.fromkeys(s[k] for s in samples))
+                for k in ('duration_sec', 'resolution', 'aspect_ratio', 'enable_audio')}
     capabilities = video_capabilities(snapshot)
     spec = VIDEO[snapshot['model']]
     durations = [n for n in (5, 10, 15, 20) if capabilities['min_sec'] <= n <= capabilities['max_sec']]

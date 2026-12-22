@@ -42,6 +42,11 @@ const assert=require('assert/strict');
           selection:{revision,model:selected,profile:selections.get(path.split('/').at(-1))||null},model_overrides_enabled:true,profiles_enabled:true,
           builtin_profiles:path.endsWith('/script_writer')?builtinProfiles:[],
           limits:{profile_bytes:65536,profile_page_size:32}};
+        if(json.role==='video'){
+          json.policy={...policy,default_model:'paiwo-v7',allowed_models:['sed2'],providers:{sed2:'ark'},
+            managed_models:admin?['paiwo-v7','sed2']:undefined};
+          json.selection.model='paiwo-v7';
+        }
       }else if(path.includes('/agent-settings/builtins/')){
         json={role:'script_writer',reference:{builtin:path.split('/').at(-1),sha256:url.searchParams.get('sha256')},name:path.split('/').at(-1),text:builtinText};
       }else if(path.endsWith('/agent-settings/profiles')){
@@ -241,6 +246,18 @@ const assert=require('assert/strict');
     assert.equal(writes.at(-1).expected_version,0);
     assert.equal(writes.at(-1).text,builtinText+'个人补充');
     assert.deepEqual(selections.get('script_writer'),builtin.reference,'copy silently changed selection');
+    // Direct offers filter the conversation picker, never the global policy editor.
+    admin=true;
+    await page.locator('[data-agent-field="role"]').selectOption('video');
+    await page.locator('[data-agent-field="model"] option[value="sed2"]').waitFor({state:'attached'});
+    assert(await page.locator('[data-agent="saveSelection"]').isDisabled());
+    assert(await page.locator('[data-agent-field="model"] option[value=""]').evaluate(option=>option.disabled));
+    assert(await page.locator('[data-agent-field="model"] option[value="paiwo-v7"]').evaluate(option=>option.disabled));
+    assert.match(await page.locator('[data-agent-field="model"] option[value="sed2"]').textContent(),/ark/);
+    await page.locator('[data-agent-field="model"]').selectOption('sed2');
+    assert(await page.locator('[data-agent="saveSelection"]').isEnabled());
+    await page.locator('[data-agent="mode"]').click();
+    assert.equal(await page.locator('[data-agent-field="allowed"]').inputValue(),'paiwo-v7\nsed2');
     assert.deepEqual(errors,[]);
     assert.equal(writes.length,8);
     assert.equal(new Set(writes.map(row=>row.request_id)).size,6);

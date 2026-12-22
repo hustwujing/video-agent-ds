@@ -93,6 +93,12 @@ def _read(cur, owner, order, target, *, audit=False):
                        FROM provider_cost_events FORCE INDEX(uk_cost_attempt)
                        WHERE attempt_id=%s ORDER BY revision DESC LIMIT 1 FOR SHARE""", (attempt['pk_id'],))
         row.update(cur.fetchone() or {})
+    now_us = credit_ledger._clock(cur) if row['state'] == 'frozen' else None
+    return customer_facts(row, has_result=bool(binding and binding['has_result']), now_us=now_us), row
+
+
+def customer_facts(row, *, has_result, now_us):
+    """Project one verified set of facts, from shared locks or a single consistent snapshot."""
     closed = row['state'] != 'frozen'
     delivered = row['state'] == 'settled'
     attempted = row['attempt_id'] is not None
@@ -101,10 +107,10 @@ def _read(cur, owner, order, target, *, audit=False):
             or delivered and (row['reason'] != 'delivered' or row['provider_state'] != 'completed')):
         raise credit_ledger.LedgerError()
     net = row['settled_units'] - row['refunded_units']
-    explanation = 'refund' if row['refunded_units'] else reason
+    explanation = 'refund' if row['refunded_units'] else row['reason']
     if not closed:
         # Read DB time after any wait for the item lock. Expiry is not a posting.
-        if credit_ledger._clock(cur) >= row['deadline_us']:
+        if now_us >= row['deadline_us']:
             explanation = 'expiry_pending'
         else:
             explanation = {None: 'awaiting_submission', 'accepted': 'awaiting_provider',
@@ -120,7 +126,7 @@ def _read(cur, owner, order, target, *, audit=False):
         bearer = 'shared'
     else:
         bearer = 'user'
-    stage, message = _progress(row, explanation, bool(binding and binding['has_result']))
+    stage, message = _progress(row, explanation, has_result)
     # Difference relative to the authorized ceiling, never a debt.
     facts = dict(state=row['state'], stage=stage, stage_message=message, quoted_units=row['amount_units'],
                  frozen_units=0 if closed else row['amount_units'], deadline_us=row['deadline_us'],
@@ -129,7 +135,7 @@ def _read(cur, owner, order, target, *, audit=False):
                  difference_units=row['amount_units'] - net if closed else None,
                  bearer=bearer, reason=explanation,
                  decision_reason=row['reason'])
-    return facts, row
+    return facts
 
 
 def customer_item(cur, owner, order, target):

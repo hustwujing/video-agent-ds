@@ -241,3 +241,7 @@ media_queue_usage 和 media_resource_usage 必须使用业务范围加 bucket �
 直连任务、原审批、绑定、解冻与发布使用现有唯一键和事务。写入前后均须保证恢复读取有界，包括 MySQL 二进制 JSON 存储大小。执行期不得在数据库锁中等待供应商、文件、子进程或对象传输。按[调度 SQL](../../deploy/providers/direct-dispatch.md)、[占用扫描](../../deploy/providers/direct-execution.md)和[到期扫描](../../deploy/providers/credit-expiry.md)复核逐项锁序、LIMIT 和分页。没有新增表、索引、触发器或 Redis 键。
 
 [直连编辑](../../deploy/providers/direct-reference.md)在原会话锁内按 uk_asset_id 批量复核已完成附件，限定同一会话、未删除状态、ID 数和单行 JSON 大小。取件前提交事务。发单前再次锁内校验原版本。禁止在锁内等待下载、解码或签名。
+
+## 积分对客查询
+
+按登录主体与有界主键游标读账，单订单在同一只读快照批量取明细，禁止逐行查账、锁定付款行或使用外部费用反推余额。缺失或矛盾拒绝返回。见[查询索引及核验](../../deploy/providers/credit-views.md)。

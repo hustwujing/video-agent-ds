@@ -576,10 +576,12 @@ def main():
     from shared.runtime_config import direct_slots, validate_direct_slots
     runtime = load_runtime()
     slots = validate_direct_slots() if runtime is not None else direct_slots()
-    # This release has no production price or independent sale evidence.
-    # Retain the original bindings for recovery, never self-grant route access.
-    if runtime is not None and runtime.active_refs:
-        raise ValueError('Direct sales require verified production pricing and access')
+    from shared import direct_channel, direct_runtime
+    offers = direct_channel.configure(runtime or direct_runtime.load_catalog())
+    if runtime is None and direct_channel.current() is not None:
+        raise ValueError('直连生成缺少执行配置')
+    if runtime is not None:
+        runtime = runtime.with_access(offers.access)
     library_sync=Synchronizer().start()
     logging.basicConfig(level=logging.INFO)
     logging.getLogger("httpx").setLevel(logging.WARNING)

@@ -98,9 +98,17 @@ def _account(cur, owner, *, lock):
     return account
 
 
-def balance(cur, owner):
+def balance(cur, owner, *, allow_unopened=False):
     _scope(owner)
-    return _account(cur, owner, lock=False)
+    if not allow_unopened:
+        return _account(cur, owner, lock=False)
+    # No row means no grants yet. An archived row must never look like an empty account.
+    cur.execute("""SELECT available_units,frozen_units,version,is_deleted FROM credit_accounts
+                   WHERE owner_id=%s""", (owner,))
+    account = cur.fetchone()
+    if account and account.pop('is_deleted'):
+        raise LedgerError()
+    return account
 
 
 def _receipt(cur, owner, key, digest, *, replayed=True):
@@ -314,14 +322,19 @@ def refund(cur, owner, key, *, order_key, target, settlement_key, units, actor, 
                  evidence=evidence, order_key=order_key, target=target, original_key=settlement_key)
 
 
-def history(cur, owner, *, before_id=None, limit=50):
+def history(cur, owner, *, before_id=None, limit=50, with_timestamp=False):
     _scope(owner)
     _positive(limit, MAX_PAGE)
     if before_id is not None:
         _positive(before_id)
     boundary = ' AND id<%s' if before_id is not None else ''
     args = (owner, before_id, limit + 1) if boundary else (owner, limit + 1)
-    cur.execute(f"""SELECT {_RECEIPT} FROM credit_transactions FORCE INDEX(idx_credit_history)
+    fields = _RECEIPT
+    if with_timestamp:
+        fields = """id,kind,units,available_before,available_after,frozen_before,frozen_after,
+                    account_version,order_key,target,reason,
+                    CAST(UNIX_TIMESTAMP(ctime)*1000000 AS UNSIGNED) AS created_us"""
+    cur.execute(f"""SELECT {fields} FROM credit_transactions FORCE INDEX(idx_credit_history)
                     WHERE owner_id=%s AND is_deleted=0{boundary} ORDER BY id DESC LIMIT %s""", args)
     rows = list(cur.fetchall())
     more = len(rows) > limit

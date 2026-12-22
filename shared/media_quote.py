@@ -35,11 +35,42 @@ def _rate(rate):
     return rate
 
 
-def preview(role, model, requirements, count=1):
+def _direct(offer, role, model, requirements, count):
+    from .direct_media import MediaIntent
+    from .media_capabilities import REQUIREMENT_FIELDS
+    from .media_validation import matching_samples
+
+    if (role, model) != (offer.route.adapter.role, offer.route.model):
+        raise _missing()
+    matches = matching_samples(offer.samples, requirements)
+    if not matches:
+        raise _missing()
+    identity = dict(provider=offer.route.provider, source='direct_offer', price_version=offer.route.price_version)
+    if len(matches) != 1:
+        required = [k for k in REQUIREMENT_FIELDS if len({row.get(k) for row in matches}) > 1]
+        return dict(**identity, available=False, required=required)
+    row = matches[0]
+    # Planning takes no prompt or private input bytes. The synthetic text is local to profile validation.
+    intent = MediaIntent(row['mode'], '估算', row['resolution'], row['aspect_ratio'],
+                         quality=row.get('quality'), duration_sec=row.get('duration_sec'),
+                         enable_audio=row.get('enable_audio'))
+    policy = offer.policy_for(intent, reference_images=row['reference_images'])
+    units = (money.price_image_units(policy, images=1, reference_images=row['reference_images'])
+             if role == 'image' else money.price_video_units(policy, billable_seconds=intent.duration_sec))
+    if units * count > money.MAX_CREDIT_UNITS:
+        raise _missing()
+    return dict(**identity, available=True, count=count, resolution=row['resolution'],
+                specification={k: row[k] for k in REQUIREMENT_FIELDS if k in row},
+                per_item_credits=money.format_credits(units), estimated_credits=money.format_credits(units * count))
+
+
+def preview(role, model, requirements, count=1, *, offer=None):
     """Estimate identical independent items. No invented default duration or video resolution."""
     from .runtime_config import value
     if type(count) is not int or not 1 <= count <= value('GENERATION_SCOPE_TARGET_LIMIT'):
         raise _missing()
+    if offer is not None:
+        return _direct(offer, role, model, requirements, count)
     resolution = requirements.get('resolution')
     if role == 'image' and not resolution:
         from .generation_profiles import IMAGE

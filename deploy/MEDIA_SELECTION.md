@@ -93,3 +93,7 @@ PYTHONPATH=.:tests:experiments/video-agent .venv/bin/python -B -m unittest check
 只读选模工具保持原权限。新增[服务端原计划快照](providers/direct-snapshot.md)和[媒体调度](providers/direct-dispatch.md)。私有绑定不授予新发权限，未定价的路线不能通过调用参数启用。引用素材尚未接通的模式拒绝进入直连队列，禁止丢弃引用继续。
 
 [单参考图](providers/direct-reference.md)目前覆盖 Ark 和 OpenAI 图片编辑的精确样本。选模必须同时核验输入数量、格式、大小、输出规格和路线授权。视频和音频可从平台读取，仍须逐路线验证实际提交协议才能作为生成输入。
+
+## 可售目录与导演确认
+
+[售价清单](providers/direct-offers.md)与当前角色授权求交集，供应商随模型显示。同模型仅允许一个可售绑定。切换后先按当前设置重新编译，再按[方案规范](providers/direct-story.md)取原料，重新确认。对已消费原单返回原回执。[恢复矩阵](providers/direct-director.md)涵盖只读预览、确认和入队。

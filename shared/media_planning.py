@@ -66,10 +66,13 @@ def query(catalog, name, args):
         return {**result, **matches}
     model = catalog.require(args.get('model'))
     result.update(model=model, requires_selection=model != catalog.current)
+    offer = catalog.offer(model)
+    if offer is not None:
+        result['provider'] = offer.route.provider
     if name == 'media_get_capabilities':
-        return dict(result, capabilities=media_capabilities.capabilities(catalog.role, model))
-    checked = media_validation.validate(catalog.role, model, requirements)
+        return dict(result, capabilities=media_capabilities.capabilities(catalog.role, model, offer=offer))
+    checked = media_validation.validate(catalog.role, model, requirements, offer=offer)
     result.update(checked)
     if name == 'media_estimate_cost' and checked['valid']:
-        result['estimate'] = media_quote.preview(catalog.role, model, requirements, count)
+        result['estimate'] = media_quote.preview(catalog.role, model, requirements, count, offer=offer)
     return result

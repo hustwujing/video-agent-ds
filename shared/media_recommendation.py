@@ -20,7 +20,8 @@ def recommend(catalog, requirements, *, model=None, preference='balanced', budge
     models = (catalog.require(selected),) if selected else catalog.models
     options, excluded = [], []
     for priority, name in enumerate(models):
-        checked = media_validation.validate(catalog.role, name, requirements)
+        offer = catalog.offer(name)
+        checked = media_validation.validate(catalog.role, name, requirements, offer=offer)
         signal = (signals or {}).get(name, Signals())
         if not checked['valid']:
             excluded.append(dict(model=name, issue=checked['issues'][0]))
@@ -29,7 +30,7 @@ def recommend(catalog, requirements, *, model=None, preference='balanced', budge
             excluded.append(dict(model=name, issue=dict(code='route_unavailable', message='该路线暂不可用')))
             continue
         try:
-            quote = media_quote.preview(catalog.role, name, requirements, count)
+            quote = media_quote.preview(catalog.role, name, requirements, count, offer=offer)
         except OperationError as error:
             if error.failure.code != 'media_estimate_missing':
                 raise
@@ -59,7 +60,8 @@ def recommend(catalog, requirements, *, model=None, preference='balanced', budge
     basis = [key for key, _ in criteria]
     requested = {'speed': 'latency_ms', 'quality': 'creative_score', 'economy': 'estimated_credits'}.get(preference)
     return dict(preference=preference, ranking=basis, missing_comparison=requested if requested not in basis else None,
-                candidates=[dict(model=name, requires_selection=name != catalog.current, estimate=quote,
+                candidates=[dict(model=name, **({'provider': quote['provider']} if 'provider' in quote else {}),
+                                 requires_selection=name != catalog.current, estimate=quote,
                                  reason=('符合已检查规格，沿用当前模型' if name == catalog.current
                                          else '符合已检查规格，需先切换模型') if requirements else '已在会话授权范围内',
                                  unverified=unknown, latency_ms=signal.latency_ms,

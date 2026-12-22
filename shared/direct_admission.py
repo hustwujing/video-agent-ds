@@ -28,6 +28,8 @@ class Sale:
     registry: RouteRegistry
     choice: RouteChoice
     snapshot: str
+    workspace_digest: str | None = None
+    expected_scope: str | None = None
 
     @classmethod
     def from_plans(cls, plans, registry, choice):
@@ -64,6 +66,12 @@ class Sale:
                 or self.choice.selection_revision != batch.selection_revision
                 or frozen['domain'] != batch.domain or frozen['shot_ids'] != list(batch.targets)):
             raise _changed()
+        if self.workspace_digest is not None:
+            base = {k: v for k, v in frozen.items() if k not in (
+                'direct_batch', 'direct_plan_version', 'direct_expires_us', 'quote_digest')}
+            if (db.fingerprint(db.decode(parent['workspace']) or {}) != self.workspace_digest
+                    or db.fingerprint(base) != self.expected_scope):
+                raise _changed()
         direct_references.verify(cur,batch.owner_id,batch.conversation_id,self.references())
         selected = agent_settings.resolve(cur, parent, batch.domain)
         if (selected != frozen.get('generation_settings') or selected['model'] != batch.route.model
@@ -107,15 +115,22 @@ class Sale:
         return key
 
 
-def _quote(sale, expires):
+def public_quote(sale, expires, phase):
     batch,refs = sale.batch,sale.references()
+    raw = db.decode(sale.snapshot)
+    items = []
+    for row, item, amount in zip(raw['plans'], batch.items, batch.amounts, strict=True):
+        intent = raw['profiles'][row['profile']]['intent']
+        spec = {k: intent[k] for k in ('mode', 'duration_sec', 'resolution', 'aspect_ratio', 'quality', 'enable_audio')
+                if intent.get(k) is not None}
+        if item.target in refs:
+            spec['reference_asset_id'] = refs[item.target]['asset_id']
+        items.append(dict(id=item.target, name=item.target, credits=format_credits(amount),
+                          hold_seconds=item.ttl_seconds, **spec))
     return dict(model=batch.route.model, provider=batch.route.provider, price_version=batch.route.price_version,
-                estimated_credits=format_credits(batch.units), expires_at=expires // 1000,
-                supports_cancel=batch.route.reconciliation.supports_cancel,
-                items=[dict(id=item.target, name=item.target, credits=format_credits(amount),
-                            hold_seconds=item.ttl_seconds,
-                            **(dict(reference_asset_id=refs[item.target]['asset_id']) if item.target in refs else {}))
-                       for item, amount in zip(batch.items, batch.amounts, strict=True)])
+                domain=batch.domain, phase=phase, direct=True, estimated_credits=format_credits(batch.units),
+                expires_at=expires // 1000 if expires is not None else None,
+                supports_cancel=batch.route.reconciliation.supports_cancel, items=items)
 
 
 def _reserve_approval(cur, cid):
@@ -171,14 +186,14 @@ def request(cid, lease, turn, phase, sale, *, valid_seconds):
             expires = original.pop('direct_expires_us', None)
             if original != scope or type(expires) is not int:
                 raise _changed()
-            return dict(approval_id=prior['id'], status=prior['status'], quote=_quote(sale, expires))
+            return dict(approval_id=prior['id'], status=prior['status'], quote=public_quote(sale, expires, phase))
         _reserve_approval(cur, cid)
         expires = credit_ledger._clock(cur) + valid_seconds * 1_000_000
         payload = db.encode(dict(scope, direct_expires_us=expires))
         if len(payload.encode()) > value('GENERATION_SCOPE_MAX_BYTES'):
             raise ValueError('确认范围过大，请减少本次生成数量')
         approval = db.ident()
-        quote = _quote(sale, expires)
+        quote = public_quote(sale, expires, phase)
         summary = (f"确认后将冻结 {quote['estimated_credits']} 积分，按实际交付逐项结算。"
                    "提交后无法取消的项目仍会继续生成，未交付的项目解冻积分。")
         cur.execute("""INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope)

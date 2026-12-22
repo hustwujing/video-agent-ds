@@ -1,7 +1,7 @@
 """SQL-authoritative settings with owner isolation, revision CAS and exact write receipts."""
 import re
 
-from . import agent_policy as policy, db
+from . import agent_policy as policy, db, direct_channel
 from .runtime_config import value
 
 
@@ -165,6 +165,10 @@ def save_selection(owner_id, cid, role, *, model, profile, expected_revision, re
         exact_profile = read_profile(cur, owner_id, role, profile)
         snapshot = policy.effective(role, current,
             {'revision': expected_revision + 1, 'model': model, 'profile': profile}, exact_profile)
+        offers = direct_channel.current()
+        if offers is not None and role in ('image', 'video'):
+            # This also checks the actual default on reset. A committed receipt above stays replayable.
+            offers.resolve(role, snapshot['model'])
         cur.execute('SELECT revision FROM conversation_agent_settings '
                     'WHERE conversation_id=%s AND role=%s AND is_deleted=0 FOR UPDATE', (cid, role))
         row = cur.fetchone()

@@ -99,8 +99,22 @@ async function ownedStatic(){
     await page.getByText('当前生成内容已变化，请确认最新范围',{exact:true}).waitFor();
     const post=await card('post','post','3'.repeat(32));
     assert.match(await post.innerText(),/后期合片确认/);assert.match(await post.innerText(),/1 部成片/);
+    const directId='4'.repeat(32);
+    await page.evaluate(({id,seq})=>{
+      applyStudioEvent(activeTab(),{seq,kind:'approval.required',payload:{id,phase:'batch',summary:'生成视频',
+        quote:{direct:true,domain:'video',phase:'batch',provider:'ark<img>',model:'sed2',supports_cancel:false,
+          expires_at:Date.now()+300000,estimated_credits:'4.0000',items:[{id:'s',name:'镜头',credits:'4.0000',
+            duration_sec:4,aspect_ratio:'16:9',resolution:'480p',enable_audio:false}]}}});
+    },{id:directId,seq:++seq});
+    const direct=page.locator('#gate-'+directId), text=await direct.innerText();
+    for(const expected of ['ark<img>', 'sed2', '4 秒', '无声', '480p', '受理后无法取消', '下单冻结 4.0000 积分', '报价有效至'])
+      assert(text.includes(expected),expected);
+    assert.equal(await direct.locator('img, select, input').count(),0);
+    fail=false;
+    await Promise.all([page.waitForResponse(r=>r.url().endsWith('/'+directId+'/approved')),
+                       direct.getByRole('button',{name:'确认生成视频'}).click()]);
     assert.deepEqual(errors,[]);assert.equal(external,0,'unexpected external request');
-    assert.deepEqual(received,['1','2'].map(n=>'/api/conversations/'+cid+'/approvals/'+n.repeat(32)+'/approved'));
+    assert.deepEqual(received,['1','2','4'].map(n=>'/api/conversations/'+cid+'/approvals/'+n.repeat(32)+'/approved'));
     assert.equal(writes,received.length);
     assert(reads>0&&reads<50);
     completed=true;

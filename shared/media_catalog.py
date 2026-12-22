@@ -1,7 +1,9 @@
 """One owner-scoped media policy snapshot, shared by API and director reads."""
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from types import MappingProxyType
 
-from . import agent_policy, agent_settings
+from . import agent_policy, agent_settings, direct_channel
 from .errors import Failure, OperationError
 from .runtime_config import value
 
@@ -14,6 +16,7 @@ class Catalog:
     selected: str | None
     policy_revision: int
     selection_revision: int
+    direct: Mapping | None = field(default=None, repr=False)
 
     @property
     def current(self):
@@ -26,11 +29,33 @@ class Catalog:
                                          'model_selection', '请查看当前会话可用模型，重新选择后再确认'))
         return name
 
+    def offer(self, model):
+        return self.direct[self.require(model)] if self.direct is not None else None
+
     def summary(self):
+        providers = {k: v.route.provider for k, v in self.direct.items()} if self.direct is not None else None
         return dict(role=self.role, policy_revision=self.policy_revision, selection_revision=self.selection_revision,
                     current_model=self.current if self.current in self.models else None,
                     selection_unavailable=self.current not in self.models, default_model=self.default,
-                    provider='updream', preview_only=True)
+                    provider=providers.get(self.current) if providers is not None else 'updream',
+                    preview_only=True, **({'providers': providers} if providers is not None else {}))
+
+
+def available(role, models):
+    """Intersect the checked SQL policy with the immutable host snapshot. Empty is a valid outage."""
+    offers = direct_channel.current()
+    if offers is None or role not in ('image', 'video'):
+        return None
+    result = {}
+    for name in models:
+        if not offers.has_model(role, name):
+            continue
+        try:
+            result[name] = offers.resolve(role, name)
+        except OperationError as error:
+            if error.failure.code != 'generation_route_unavailable':
+                raise
+    return MappingProxyType(result)
 
 
 def read(cur, parent, role):
@@ -44,5 +69,6 @@ def read(cur, parent, role):
                 (parent['id'], role, parent['owner_id']))
     selection = cur.fetchone() or {}
     enabled = value('CONVERSATION_MODEL_OVERRIDES_ENABLED')
-    return Catalog(role, tuple(models), policy['default_model'], selection.get('model') if enabled else None,
-                   policy['revision'], selection.get('revision', 0))
+    direct = available(role, models)
+    return Catalog(role, tuple(direct if direct is not None else models), policy['default_model'],
+                   selection.get('model') if enabled else None, policy['revision'], selection.get('revision', 0), direct)

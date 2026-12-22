@@ -11,6 +11,7 @@ import template_original
 import media_tools
 from shared import db, edit_runtime, sandbox_agents, turns, telemetry as obs
 from shared.runtime_config import value as configured
+from shared import direct_channel
 from shared.business import MEDIA, checked_id, options, run_cli, run_id
 from shared.errors import Failure, OperationError, MediaPlanBusy, WorkspaceChanged, from_exception, safe_reason
 from shared.documents import DOCUMENT_TYPES, parse
@@ -602,6 +603,12 @@ class Tools:
         selected = args.get("run_id") or current["active_run"]
         if selected:
             selected = run_id(selected)
+        if (name in ('request_approval', 'run_generation') and args.get('phase') != 'post'
+                and direct_channel.current() is not None and (name == 'request_approval' or args.get('dry_run'))):
+            if name == 'request_approval':
+                return self.approval(selected, args)
+            import direct_sales
+            return direct_sales.prepare(self, selected, args, preview=True)
         if name == "request_approval":
             self.restore_metadata(current["workspace"], selected)
             return self.approval(selected, args)
@@ -1265,6 +1272,8 @@ class Tools:
         if action == "revise_approval":
             updates = args.get("updates", {})
             scope = db.decode(approval['scope'])
+            if 'direct_batch' in scope:
+                raise ValueError('请先暂缓本次确认，调整方案后重新获取直连报价')
             if scope.get('domain') == 'image':
                 if (not isinstance(updates, dict) or not updates or set(updates) - {
                         'aspect_ratio', 'image_resolution', 'image_quality'}):
@@ -1372,6 +1381,17 @@ class Tools:
             self.plan('plan_patch', selected, {'stage':'generation_models', 'payload':frozen}, model_settings=True)
 
     def approval(self, selected, args):
+        if args.get('phase') != 'post' and direct_channel.current() is not None:
+            import direct_sales
+            from shared import generation_scope, generation_settings
+            selected = run_id(selected)
+            with db.tx() as cur:
+                parent = turns.assert_running(cur, self.cid, self.turn, self.lease)
+                settings = generation_settings.resolve(cur, parent)
+                prepared = generation_scope.read(cur, self.cid, selected)
+            if settings != prepared['targets'].get('generation_settings'):
+                self.plan('plan_patch', selected, {'stage':'generation_models', 'payload':settings}, model_settings=True)
+            return direct_sales.prepare(self, selected, args)
         if args['phase'] == 'post' and args.get('shot_ids'):
             raise ValueError('后期合片只支持整片范围；请移除 shot_ids 后创建确认卡，无需修改方案或重复提交生成任务')
         selected = run_id(selected)
@@ -1645,7 +1665,11 @@ class Tools:
                          or (known[0]['kind'] == 'reference_analyze' and name in KINDS - {'reference_analyze'})))
             if not duplicate and not pair:
                 raise ValueError("本轮已提交后台任务；仅可配对一个独立搜索与一个视频解析，请等待任务卡更新")
-        result = submit(self.cid, self.lease, self.turn, name, selected, args,analysis_operation=analysis_operation)
+        if name == 'run_generation' and direct_channel.current() is not None:
+            import direct_sales
+            result = direct_sales.prepare(self, selected, args, submit=True)
+        else:
+            result = submit(self.cid, self.lease, self.turn, name, selected, args,analysis_operation=analysis_operation)
         if result["status"] in {"queued", "running"}:
             self.background_jobs.setdefault(result['job_id'], {'key': key, 'kind': name})
             self.background_job = self.background_job or result["job_id"]

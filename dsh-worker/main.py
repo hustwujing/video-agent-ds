@@ -355,6 +355,8 @@ def claim_available(runtime, active_count, capacity):
 
 
 def main():
+    from shared import direct_channel, direct_runtime
+    direct_channel.configure(direct_runtime.load_catalog())
     from shared.priority_schema import require_ready
     from shared.storage_budget import require_shared_object_store
     require_shared_object_store()

@@ -55,11 +55,15 @@ class Gate:
 
     @staticmethod
     def control(method, path):
+        if path.startswith('/api/credits/'):
+            return False  # An order key can be named "cancel". It grants no control reserve.
         return (path.endswith('/cancel') or '/turns/' in path
                 or (method in {'GET', 'HEAD'} and path.startswith('/api/library/exports') and not path.endswith('/download')))
 
     @staticmethod
     def priority(method, path):
+        if path.startswith('/api/credits/'):
+            return False
         if method in {'GET','HEAD'} and path == '/api/studio/library':return True
         if path.startswith('/api/library/exports') and (method in {'GET','HEAD'} or path.endswith('/cancel')):return True
         if method in {'GET','HEAD'} and path.startswith('/api/library/items/') and path.endswith('/download'):return True

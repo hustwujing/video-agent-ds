@@ -61,7 +61,12 @@ def _effective_limits(info: dict, values: dict) -> dict:
     return limits
 
 
-def validate(role: str, model: str, requirements: dict, *, route: str | None = None) -> dict:
+def matching_samples(samples, requirements):
+    """Only for validated fields. Never combine choices from different verified rows."""
+    return [s for s in samples if all(s[key] == v for key, v in requirements.items() if key != 'prompt_length')]
+
+
+def validate(role: str, model: str, requirements: dict, *, route: str | None = None, offer=None) -> dict:
     """Match only supplied fields. A match grants no execution or billing authority."""
     if type(requirements) is not dict or len(requirements) > len(REQUIREMENT_FIELDS):
         return _result([_issue('invalid_requirements', '请提供限定字段的参数对象', 'requirements',
@@ -69,7 +74,7 @@ def validate(role: str, model: str, requirements: dict, *, route: str | None = N
     if any(type(key) is not str or key not in REQUIREMENT_FIELDS for key in requirements):
         return _result([_issue('unknown_field', '包含未登记的生成参数', 'requirements',
                                limit={'fields': list(REQUIREMENT_FIELDS)})])
-    info = capabilities(role, model, route=route)
+    info = capabilities(role, model, route=route, offer=offer)
     if not info['known']:
         return _result([_issue('unknown_binding', '媒体类型、模型或路线未登记或不匹配', 'model')])
 
@@ -84,11 +89,10 @@ def validate(role: str, model: str, requirements: dict, *, route: str | None = N
         elif upper_bound_unverified(rule):
             unverified.append(field)
 
-    if info['candidate'] and not issues:
+    if 'samples' in info and not issues:
         # A matching resolution and a matching ratio may come from different cases.
         samples = info['samples']
-        if not any(all(row[key] == value for key, value in requirements.items() if key != 'prompt_length')
-                   for row in samples):
+        if not matching_samples(samples, requirements):
             issues.append(_issue('unverified_combination', '尚无同时满足这些参数的实测样本',
                                  'requirements', limit={'samples': samples}))
     return _result(issues, unverified)

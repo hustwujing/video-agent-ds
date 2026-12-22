@@ -134,20 +134,23 @@ def _candidate(route: str) -> dict:
             samples.append(sample)
     for sample in samples:
         sample.update(reference_videos=0, reference_audios=0)
+    return {**_sample_limits(samples), 'status': 'needs_review', **CANDIDATE_POLICIES[route].public()}
+
+
+def _sample_limits(samples):
     limits = {name: _choices(row[name] for row in samples)
               for name in samples[0] if name not in ('case', 'mode')}
     limits['prompt_length'] = {**_bounds(1, CANDIDATE_PROMPT_LIMIT), 'source': 'adapter'}
     modes = {row['mode']: {'reference_images': _bounds(row['reference_images'], row['reference_images'])}
              for row in samples}
-    return {'limits': limits, 'mode_limits': modes, 'samples': samples, 'status': 'needs_review',
-            **CANDIDATE_POLICIES[route].public()}
+    return {'limits': limits, 'mode_limits': modes, 'samples': samples}
 
 
 def upper_bound_unverified(rule: dict) -> bool:
     return 'max' in rule and (rule['max'] is None or rule.get('source') == 'adapter')
 
 
-def capabilities(role: str, model: str, *, route: str | None = None) -> dict:
+def capabilities(role: str, model: str, *, route: str | None = None, offer=None) -> dict:
     """Return a fresh JSON-safe description. Never echo unregistered identifiers."""
     result = {'role': None, 'model': None, 'route': None, 'known': False, 'candidate': route is not None,
               'modes': [], 'limits': {}, 'defaults': {}, 'mode_limits': {}, 'conditions': [],
@@ -157,7 +160,15 @@ def capabilities(role: str, model: str, *, route: str | None = None) -> dict:
     profiles = IMAGE if role == 'image' else VIDEO
     if type(model) is not str or len(model) > 128 or model not in profiles:
         return result
-    if route is not None:
+    if offer is not None:
+        if route is not None or (role, model) != (offer.route.adapter.role, offer.route.model):
+            return result
+        # Only tested request fields are public. No evidence IDs or private bindings.
+        samples = [{k: v for k, v in s.items() if k in REQUIREMENT_FIELDS} for s in offer.samples]
+        detail = {**_sample_limits(samples), 'status': 'enabled', 'provider': offer.route.provider,
+                  **offer.route.reconciliation.public()}
+        route = offer.route.ref.route_id
+    elif route is not None:
         if type(route) is not str or route != CANDIDATE_ROUTES.get((role, model)):
             return result
         detail = _candidate(route)

@@ -226,3 +226,7 @@ provider_cost_conflict 表示原请求、账户、凭证、金额或可冲正余
 供应商事件先按原请求记录私有回执及受控日志。任务终态只取未交付项的公开分类、建议及解冻事实。内部接续在公开事件写入后追加 untrusted_diagnostic，禁止进入用户视图。无可用拒绝证据时使用 direct_delivery_unavailable，不推断上游是否执行或扣费。存储日志只记录受控阶段、状态码和错误类型，不留签名。
 
 [参考图核验](../deploy/providers/direct-reference.md)在确认前发现错版返回 direct_input_changed。发单前失效并已释放时向用户展示 direct_input_unavailable，指引选择本对话原图后重新确认。内部保留输入原因、目标与原请求关联。禁止把存储超时解释为用户操作失误。
+
+## 直连报价与账单查询
+
+无精确授权时用 generation_route_unavailable，更换模型或规格后重新报价。模型、原件、范围或价格漂移用 generation_reconfirmation_required 或 direct_input_changed，过期用 generation_quote_expired。容量不足和读取超时分别为 direct_input_busy 和 direct_input_timeout。读取失败不宣称原单取消或已退。积分查询的 credit_query_invalid、credit_order_missing、credit_read_conflict、credit_read_unavailable 分别对应回首页、查原单、凭编号核查、退避重试。原始诊断仅供受控日志与内部处理，不放入客户订单、浏览器或确认摘要。

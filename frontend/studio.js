@@ -1184,21 +1184,22 @@ function renderGateCardHtml(req, tab) {
   if (req.quote?.domain) {
     const quote=req.quote, image=quote.domain==='image', post=quote.domain==='post';
     const title=post ? '后期合片确认' : image ? '图片生成确认' : '视频生成确认';
-    const mediaSettings = post ? null : mediaGateSettings(req, tab);
+    const mediaSettings = post || quote.direct ? null : mediaGateSettings(req, tab);
     const modified = mediaSettings && Object.keys(mediaGateUpdates(mediaSettings)).length > 0;
-    const action=post ? '确认合片' : mediaSettings.completed ? '已保存，等待新确认' :
-      mediaSettings.request ? '重试原规格修改' : modified ? '保存并重新报价' : image ? '确认生成图片' :
+    const action=post ? '确认合片' : mediaSettings?.completed ? '已保存，等待新确认' :
+      mediaSettings?.request ? '重试原规格修改' : modified ? '保存并重新报价' : image ? '确认生成图片' :
       quote.phase==='repair' ? '确认视频返修' : '确认生成视频';
-    const specs=[quote.model,quote.aspect_ratio,quote.resolution,
-      quote.domain==='video' ? (quote.enable_audio == null ? '声音按镜头设置' : quote.enable_audio ? '生成声音' : '不生成声音') : null].filter(Boolean).join(' · ');
+    const specs=[quote.direct && quote.provider,quote.model,quote.aspect_ratio,quote.resolution,
+      quote.domain==='video' && !quote.direct ? (quote.enable_audio == null ? '声音按镜头设置' : quote.enable_audio ? '生成声音' : '不生成声音') : null].filter(Boolean).join(' · ');
     const draft=ensureGateDraft(req,view);
     return `<article class="gate-card" id="gate-${esc(req.id)}" data-media-domain="${esc(quote.domain)}">
       <div class="card-head"><span class="eyebrow">${esc(title)}</span><h2>${esc(req.message || title)}</h2></div>
       <p class="lead">${esc(specs)}${specs ? ' · ' : ''}本次 ${quote.items.length} ${image ? '张图片' : post ? '部成片' : '个镜头'}</p>
-      <ul class="gate-items">${quote.items.map(item=>`<li><b>${esc(item.name || item.id)}</b> <small>${esc(item.id)}${(item.seconds ?? item.duration_sec) ? ` · ${esc(item.seconds ?? item.duration_sec)} 秒${typeof item.enable_audio === 'boolean' ? (item.enable_audio ? ' · 有声' : ' · 无声') : ''}` : ''}${item.image_settings ? ' · ' + esc([item.image_settings.aspect_ratio, item.image_settings.image_resolution, {high:'高清',medium:'标准'}[item.image_settings.image_quality]].filter(Boolean).join(' · ')) : ''} · ${esc(item.credits)} 积分</small></li>`).join('')}</ul>
-      <p>预计 ${esc(quote.estimated_credits)} 积分</p>
+      <ul class="gate-items">${quote.items.map(item=>`<li><b>${esc(item.name || item.id)}</b> <small>${esc(item.id)}${quote.direct ? ' · ' + esc([item.aspect_ratio,item.resolution,item.quality,item.reference_asset_id && '含参考图'].filter(Boolean).join(' · ')) : ''}${(item.seconds ?? item.duration_sec) ? ` · ${esc(item.seconds ?? item.duration_sec)} 秒${typeof item.enable_audio === 'boolean' ? (item.enable_audio ? ' · 有声' : ' · 无声') : ''}` : ''}${item.image_settings ? ' · ' + esc([item.image_settings.aspect_ratio, item.image_settings.image_resolution, {high:'高清',medium:'标准'}[item.image_settings.image_quality]].filter(Boolean).join(' · ')) : ''} · ${esc(item.credits)} 积分</small></li>`).join('')}</ul>
+      <p>${quote.direct ? '下单冻结' : '预计'} ${esc(quote.estimated_credits)} 积分</p>
+      ${quote.direct ? `<p class="micro">报价有效至 ${esc(new Date(quote.expires_at).toLocaleString('zh-CN', {hour12:false}))} · ${quote.supports_cancel ? '可申请取消，以供应商回执为准' : '供应商受理后无法取消'}。按交付结算，未交付的项目解冻积分。</p>` : ''}
       <p class="micro">${image ? '本次仅生成以上图片，视频需要另行确认。' : post ? '按当前镜头和后期设置合成成片。' : '本次仅生成以上视频镜头。'}</p>
-      ${!post ? renderMediaGateSettings(req, tab, draft) : ''}
+      ${mediaSettings ? renderMediaGateSettings(req, tab, draft) : ''}
       <div class="decision-row">
         ${B('confirmGate',draft.submitting ? '正在提交…' : action,'primary shoot-button',req.id,'',draft.submitting || mediaSettings?.storageError || mediaSettings?.completed ? 'disabled' : '')}
         ${B('rejectGate','暂缓并修改','decision-edit',req.id,'',draft.submitting ? 'disabled' : '')}
@@ -2133,6 +2134,10 @@ async function loadPresetPage(page=1) {
 }
 
 function renderLayer() {
+  if (S.creditAbort && S.modal?.abort !== S.creditAbort) {
+    S.creditAbort.abort();
+    S.creditAbort = null;
+  }
   if(S.textPreviewAbort && S.modal?.abort!==S.textPreviewAbort){S.textPreviewAbort.abort();S.textPreviewAbort=null;}
   const host = $("#layer");
   if (!host) return;
@@ -2146,6 +2151,10 @@ function renderLayer() {
   const tab = activeTab();
   const view = tab?.view;
 
+  if (m.type === 'credits') {
+    CreditPanel.mount(host, m);
+    return;
+  }
   if (m.type === 'agentSettings') {
     AgentSettingsUI.mount(host, m.cid);
     return;
@@ -2408,6 +2417,7 @@ function renderLayer() {
       `<p class="micro">${esc(modeInfo)}</p><p class="micro">固定导演模型：${esc(S.currentModel || "由服务配置")}</p>${projLine}
        ${sandboxHtml}
        <div style="margin-top:12px;display:grid;gap:8px">
+         ${S.mode === 'live' ? B('openCredits', '我的积分', 'outline wide') : ''}
          ${S.mode === 'live' && tab ? B('openAgentSettings', '模型与创作偏好', 'outline wide') : ''}
          ${B("newChat", I("redo") + " 新建对话", "outline wide")}
          ${tab ? B("copyDiagnostics", "复制排查信息", "outline wide", tab.id) : ""}
@@ -3989,7 +3999,7 @@ async function confirmGateWithSchemeA(gateId) {
   renderChatStream();
   try {
     if (req.quote?.domain) {
-      if (['image','video'].includes(req.quote.domain)) {
+      if (!req.quote.direct && ['image','video'].includes(req.quote.domain)) {
         const settings = mediaGateSettings(req, tab);
         if (settings.storageError) throw Error(settings.storageError);
         if (settings.completed) return;
@@ -4248,6 +4258,12 @@ async function performAction(a, v = "") {
       }
       return;
     }
+    case 'openCredits':
+      if (S.mode === 'live' && S.modal?.type !== 'credits') {
+        S.modal = {type: 'credits', abort: new AbortController()};
+        renderLayer();
+      }
+      return;
     case 'openAgentSettings':
       if (tab && S.mode === 'live') { S.modal = {type:'agentSettings', cid:tab.id}; renderLayer(); }
       return;
@@ -4549,7 +4565,7 @@ case "newChat": {
     case 'gatePickImageSetting':
     case 'gatePickVideoSetting': {
       const [gid, key, raw] = v.split('|');
-      const req = tab?.pendingGates.find(gate => gate.id === gid && ['image','video'].includes(gate.quote?.domain));
+      const req = tab?.pendingGates.find(gate => gate.id === gid && !gate.quote?.direct && ['image','video'].includes(gate.quote?.domain));
       if (!req) return;
       const draft = ensureGateDraft(req, tab.view);
       const settings = mediaGateSettings(req, tab);
@@ -5168,6 +5184,14 @@ function bindEvents() {
   // Studio header actions
   $("#exit-studio")?.addEventListener("click", () => studioDialog?.close());
   studioDialog?.addEventListener("close", suspendLiveSse);
+  const closeCredits = () => {
+    if (S.modal?.type === 'credits') {
+      S.modal = null;
+      renderLayer();
+    }
+  };
+  studioDialog?.addEventListener("close", closeCredits);
+  window.addEventListener('pagehide', closeCredits);
   window.addEventListener('pagehide', suspendLiveSse);
   window.addEventListener('offline', suspendLiveSse);
   window.addEventListener('online', () => void refreshForeground());

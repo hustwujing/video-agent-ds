@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from .auth import owner
-from shared import agent_policy as policy, agent_profile_storage, agent_settings as settings, db
+from shared import agent_policy as policy, agent_profile_storage, agent_settings as settings, db, direct_channel, media_catalog
 from shared.errors import Failure, OperationError
 from shared.runtime_config import value
 
@@ -132,11 +132,19 @@ def read_selection(cid: str, role: Role, uid: str = Depends(owner)):
             'WHERE conversation_id=%s AND role=%s AND owner_id=%s AND is_deleted=0', (cid, role, uid))
         selected = cur.fetchone() or {'revision': 0, 'model': None, 'profile': None}
         selected['profile'] = db.decode(selected['profile'])
-    # Keep obsolete selections visible so the user can reset them. Only new
-    # task resolution checks whether that exact model/profile remains usable.
+    # Keep obsolete selections visible for reset. Never rewrite global policy
+    # with just the currently sellable subset when an administrator edits it.
+    can_manage = uid in policy.admin_ids()
+    if role in ('image', 'video') and direct_channel.current() is not None:
+        models = policy.checked_models(role, current['default_model'], current['allowed_models'])
+        direct = media_catalog.available(role, models)
+        if can_manage:
+            current['managed_models'] = models
+        current['allowed_models'] = list(direct)
+        current['providers'] = {k: v.route.provider for k, v in direct.items()}
     return {'role': role, 'owner_id': uid, 'selection': selected, 'policy': public(current),
             'builtin_profiles': policy.agent_builtin_profiles.entries(role),
-            'can_manage': uid in policy.admin_ids(),
+            'can_manage': can_manage,
             'limits': {'profile_bytes': value('AGENT_PROFILE_BYTES'),
                        'profile_page_size': value('AGENT_SETTINGS_PAGE_LIMIT')},
             'model_overrides_enabled': bool(value('CONVERSATION_MODEL_OVERRIDES_ENABLED')),

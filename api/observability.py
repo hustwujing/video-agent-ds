@@ -35,7 +35,8 @@ class TraceMiddleware:
         content_type = headers.get(b"content-type", b"").decode(errors="replace")
         response_type = ""
         api = path.startswith("/api/")
-        capture = api and obs.debug_enabled() and not (
+        credits = path.startswith('/api/credits/')
+        capture = api and not credits and obs.debug_enabled() and not (
             path.endswith(("/assets/import", "/export", "/workspace-export")) or "/assets/uploads" in path
         )
         inbound = obs.Body() if capture else None
@@ -70,6 +71,9 @@ class TraceMiddleware:
                 status = message["status"]
                 response_type = dict(message["headers"]).get(b"content-type", b"").decode(errors="replace")
                 message["headers"] += [(b"x-request-id", request.encode()), (b"x-trace-id", trace.encode())]
+                if credits:
+                    message["headers"] = [(k, v) for k, v in message["headers"] if k.lower() != b'cache-control']
+                    message["headers"].append((b'cache-control', b'private, no-store'))
                 if response_type.startswith("text/event-stream"):
                     obs.event("http.sse.open", status=status)
             elif outbound is not None and message["type"] == "http.response.body":
@@ -97,7 +101,8 @@ class TraceMiddleware:
                                       '请先核对原任务状态并提供排查编号', False, 'unknown')
                 obs.event("http.server.error", level=logging.ERROR, error_type=type(error).__name__, **exception_details(error),
                           error_code=failure.code, error_phase=failure.phase, error_site=exception_site(error))
-                obs.capture("http.server.error", "output", {"error": str(error)})
+                if not credits:
+                    obs.capture("http.server.error", "output", {"error": str(error)})
                 if response_started:
                     raise
                 status = {"state_service_unavailable": 503, "database_busy": 503, "storage_capacity": 503, "database_unavailable": 503, "session_database_unavailable": 503, "bos_unconfigured": 503, "uploaded_object_mismatch": 422,

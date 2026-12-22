@@ -7,7 +7,7 @@ const AgentSettingsUI = (() => {
   const hasRole = role => Object.hasOwn(roles, role);
   const promptRole = role => ['script_writer','storyboard','video_analysis'].includes(role);
   const button = (action, label, disabled=false) => `<button type="button" class="outline" data-agent="${action}" ${disabled?'disabled':''}>${esc(label)}</button>`;
-  const option = (id, label, selected) => `<option value="${esc(id)}" ${id===selected?'selected':''}>${esc(label)}</option>`;
+  const option = (id, label, selected, disabled=false) => `<option value="${esc(id)}" ${id===selected?'selected':''} ${disabled?'disabled':''}>${esc(label)}</option>`;
   const profileKey = ref => !ref ? '' : ref.builtin ? `builtin:${ref.builtin}:${ref.sha256}` : `${ref.profile_id}:${ref.version}`;
   function readDraft() {
     try {
@@ -66,9 +66,13 @@ const AgentSettingsUI = (() => {
         (state.profile && !selected?option(state.profile,'当前选择的准确版本',state.profile):'')+
         builtins.map(item=>option(profileKey(item.reference),`${item.label}（内置）`,state.profile)).join('')+
         current.map(item=>option(`${item.profile_id}:${item.version}`,`${item.name} · 版本 ${item.version}`,state.profile)).join('');
-      const models=data.policy.allowed_models || [];
-      const modelOptions=option('',`使用默认：${data.policy.default_model}`,state.model)+models.map(model=>option(model,model,state.model)).join('')+
-        (state.model&&!models.includes(state.model)?option(state.model,`${state.model}（已不可选，请重新选择）`,state.model):'');
+      const models=data.policy.allowed_models || [], providers=data.policy.providers;
+      const label=model=>providers?.[model]?`${model} · ${providers[model]}`:model;
+      const blockedDefault=!!providers&&!models.includes(data.policy.default_model);
+      const unavailable=!!providers&&!models.includes((data.model_overrides_enabled&&state.model)||data.policy.default_model);
+      const modelOptions=option('',`使用默认：${label(data.policy.default_model)}${blockedDefault?'（已不可选）':''}`,state.model,blockedDefault)+
+        models.map(model=>option(model,label(model),state.model)).join('')+
+        (state.model&&!models.includes(state.model)?option(state.model,`${state.model}（已不可选，请重新选择）`,state.model,true):'');
       let body=state.mode==='admin'?`<p class="micro">管理员设置影响后续新任务；移除模型会阻止该模型的新请求，原结果仍可读取。</p>
           <label>默认模型<input data-agent-field="defaultModel" maxlength="120" value="${esc(state.defaultModel)}"></label>
           <label>允许模型（每行一个，须已登记）<textarea data-agent-field="allowed" maxlength="8000">${esc(state.allowed)}</textarea></label>
@@ -77,10 +81,11 @@ const AgentSettingsUI = (() => {
           ${button('savePolicy','保存全局设置')}`:
         `<label>本会话模型<select data-agent-field="model" ${data.model_overrides_enabled?'':'disabled'}>${modelOptions}</select></label>
           ${!data.model_overrides_enabled?'<p class="micro">会话模型选择已关闭，新任务采用默认模型。</p>':''}
+          ${unavailable?`<p class="micro">${models.length&&data.model_overrides_enabled?'当前模型已不可用，请选择可用模型后再保存。':'当前没有可选的生成模型，请联系管理员。'}</p>`:''}
           ${promptRole(state.role)?`<label>创作偏好<select data-agent-field="profile" ${data.profiles_enabled?'':'disabled'}>${profileOptions}</select></label>
           <p class="micro">每页展示有限的个人版本，可翻页查找；历史版本不会自动改为最新版。</p>
           ${button('previous','上一页',!state.cursors.length)} ${button('next','下一页',!state.next)}`:''}
-          <p>${button('saveSelection','保存本会话设置',!data.model_overrides_enabled&&!data.profiles_enabled)}</p>
+          <p>${button('saveSelection','保存本会话设置',unavailable||(!data.model_overrides_enabled&&!data.profiles_enabled))}</p>
           ${promptRole(state.role)?`<hr><p><b>个人创作偏好</b></p>
           ${button('newProfile','新建偏好',!data.profiles_enabled)} ${button('editProfile',state.profile.startsWith('builtin:')?'预览内置并另存':'查看或编辑所选版本',!state.profile)}
           <label>名称<input data-agent-field="name" maxlength="80" value="${esc(state.name)}"></label>
@@ -103,13 +108,14 @@ const AgentSettingsUI = (() => {
         state.policyRevision=data.policy.revision;state.selectionRevision=data.selection.revision;
         state.model=data.selection.model||'';
         state.profile=profileKey(data.selection.profile);
-        state.defaultModel=data.policy.default_model;state.allowed=data.policy.allowed_models.join('\n');
+        state.defaultModel=data.policy.default_model;state.allowed=(data.policy.managed_models||data.policy.allowed_models).join('\n');
         state.profileName=data.policy.profile_name;state.mode='conversation';state.name='';state.text='';state.editing=null;
         state.personalEdit=null;state.pending=null;
         if (drafts?.cid!==cid || drafts.owner!==data.owner_id) drafts=null;
         const draft=restore?drafts?.drafts[state.role]:null;
         if (draft) {
           for(const key of ['model','profile','name','text','editing','personalEdit','allowed','defaultModel','profileName','pending','policyRevision','selectionRevision'])state[key]=draft[key]??state[key];
+          if(data.policy.managed_models&&draft.mode!=='admin')state.allowed=data.policy.managed_models.join('\n');
           if(draft.mode==='admin'&&data.can_manage)state.mode='admin';
           else if(draft.mode==='admin') {
             // Losing global permission must not turn a global prompt into a

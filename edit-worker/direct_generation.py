@@ -97,7 +97,14 @@ def _prepare(e, plan, authority, registry, deadline, finalize, transaction, reco
         raise _invalid()
 
     def authorize(cur, original):
+        from shared import direct_channel
         choice, current = authority(cur, original)
+        offers = direct_channel.current()
+        if offers is not None:
+            offer = offers.resolve(e.route.adapter.role, e.route.model)
+            if (offer.route != e.route or offer.ttl_seconds != plan.ttl_seconds
+                    or offer.policy_for(plan.intent, reference_images=int(plan.reference is not None)) != plan.policy):
+                raise _invalid()
         if current != compiled.quote:
             raise _invalid()
         return registry.authorize_submission(choice, approved=e.approved, scope_digest=current.scope_digest,

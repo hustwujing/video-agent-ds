@@ -5681,3 +5681,29 @@ body {background: #171717}
 .interaction-script {max-height: 52dvh;overflow:auto}
 .fullpreview .preview-media {min-height:0;overflow:auto}
 .fullpreview .preview-media :is(img,video) {max-height: 62dvh;object-fit:contain}
+
+/* Customer credit statement inside the existing Studio sheet. */
+.credit-panel {
+  color: #f2f2f3;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.credit-panel [role="status"]:not(:empty) { padding: 8px 0; color: #dedee3; }
+.credit-panel [role="alert"] { color: #ffb5aa; }
+.credit-panel article { border-top: 1px solid #ffffff20; padding: 12px 0; }
+.credit-panel h3 { margin: 8px 0; font-size: 15px; }
+.credit-panel p { margin: 5px 0 10px; color: #ceced3; }
+.credit-panel small { display: block; color: #aaaab2; font-size: 11px; margin-top: 5px; }
+.credit-panel strong { color: #a5e4cd; }
+.credit-panel .chip { min-height: 34px; padding-inline: 11px; }
+.credit-panel[aria-busy] .chip { opacity: .55; }
+.credit-toolbar, .credit-change { display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 6px; }
+.credit-change { font-size: 12px; }
+.credit-summary, .credit-figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.credit-summary { padding: 14px; border: 1px solid #ffffff18; border-radius: 13px; background: #242527; }
+.credit-summary strong { display: block; margin-top: 4px; font-size: 20px; }
+.credit-figures { grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 12px 0; }
+.credit-figures dt { color: #bdbdc3; font-size: 11px; }
+.credit-figures dd { margin: 0; font-size: 14px; font-weight: 600; }

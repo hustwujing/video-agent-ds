@@ -282,3 +282,7 @@ reference.pre_search 的阶段与命中数。发现错误保留现场，禁止�
 按[直连并发预算](providers/async-execution.md#直连并发预算)统一更新 runtime.env 并重启。核对两份配置、启动日志 media.direct.ready 中的路线数、已启用数和 direct_slots，以及各 PID 实际配置。缺原单绑定或需回退时先停新发，检查在途、原租约、冻结及账单，保留私有配置、归档与对账能力。禁止回退后将直连订单送往 CLI。
 
 [直连参考图](providers/direct-reference.md)沿用已有默认存储、BOS 和集群分池，无新环境变量。核对 HTTP 私网范围、签名、真实 ETag 和回读摘要。所有 Media Worker 采用同一份配置。部署代码不改变模型的定价和启用状态。
+
+## 直连报价和账户查询
+
+参照[配置文件](providers/direct-offers.md)、[计划与恢复](providers/direct-director.md)、[积分查询](providers/credit-views.md)。全 unpriced 目录仅探测。正式条款在 API、导演、媒体三类服务同步加载，同类实例完全一致。未定价、停发或未授权的规格禁止发起直连。无新 DDL 和 Redis 键，核验原账本迁移及索引。先发布 API 和后台，再发布不可变前端并重渲染入口。回滚前暂停新发与核查冻结原单，禁止撤销仍需恢复的配置。

@@ -14,7 +14,7 @@
 | api | GET | `/api/agent-settings/policies/{role}` | 200 | - | 全局策略及权限，编辑器通过会话设置读取策略摘要 |
 | api | GET | `/api/agent-settings/policies/{role}/prompt` | 200 | agent-settings.policies | 角色、策略版本和原文，过期版本禁止覆盖 |
 | api | PUT | `/api/agent-settings/policies/{role}` | 200 | agent-settings.write | 策略角色及预期版本加一 |
-| api | GET | `/api/conversations/{cid}/agent-settings/{role}` | 200 | agent-settings.load | 角色、所有者、个人与全局版本、模型范围、分页边界 |
+| api | GET | `/api/conversations/{cid}/agent-settings/{role}` | 200 | agent-settings.load | 角色、所有者、个人与全局版本、模型范围、分页边界。直连时 policy.allowed_models 取可售交集，policy.providers 标明各模型供应商。仅管理员可见 policy.managed_models 供全局编辑 |
 | api | GET | `/api/agent-settings/builtins/{role}/{name}` | 200 | agent-settings.builtins | 角色、内置名、摘要、文本匹配 |
 | api | PUT | `/api/conversations/{cid}/agent-settings/{role}` | 200 | agent-settings.settle | 角色及 selection_revision 为预期值加一 |
 | api | GET | `/api/agent-settings/profiles` | 200 | agent-settings.paginate | 个人版本列表及游标 |
@@ -28,6 +28,9 @@
 | api | POST | `/api/register` | 201 | login.register | 注册用户名等于提交去空白后的用户名 |
 | api | POST | `/api/login` | 200 | login.login | 登录用户名与提交值一致 |
 | api | POST | `/api/logout` | 200 | studio.logout | ok 为真才离开工作台 |
+| api | GET | `/api/credits/balance` | 200 | credits.balance | 登录账号标识、账户版本、开户标记、可用和冻结四位精确积分。失败不置零 |
+| api | GET | `/api/credits/transactions` | 200 | credits.transactions | 同一账号、游标与页界、入账顺序及余额变化，校验通过再替换当前页 |
+| api | GET | `/api/credits/orders/{order_key}` | 200 | credits.order | 原订单号、账号、账户版本、明细与合计、实际解冻和责任归属。过期响应不得覆盖已核实视图 |
 | api | GET | `/api/conversations` | 200 | backend.listConversations | 分页 items 或列表，逐项检查对话 ID |
 | api | GET | `/api/conversations/{cid}` | 200 | studio.requested | 深链返回相同对话 ID |
 | api | POST | `/api/conversations` | 201 | backend.createConversation | 新 ID、标题，复制不能返回源 ID，未知保留原请求 |
