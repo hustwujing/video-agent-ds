@@ -31,6 +31,6 @@ class DesignConfirmation(unittest.TestCase):
     def test_skip_is_explicit_and_inputs_are_bounded(self):
         self.assertEqual(parse('跳过验图，继续拍摄')['state'],'skipped')
         self.assertEqual(parse('继续拍摄')['state'],'confirmed')
-        for value in (None,{},'继续'+' '*65536,
+        for value in ('如果不满意可以跳过', '如果不满意可以跳过验图', '要是跳过验图就继续拍摄', None,{},'继续'+' '*65536,
                       '[引用素材：'+'、'.join('图（image_'+str(i)+'）' for i in range(101))+']确认图片'):
             self.assertIsNone(parse(value))

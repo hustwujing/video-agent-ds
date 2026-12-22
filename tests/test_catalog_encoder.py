@@ -34,6 +34,18 @@ class CatalogEncoder(unittest.TestCase):
         for doc in self.docs():spool.add(doc)
         return spool, spool.train()
 
+    def test_character_confidence_requires_specific_evidence(self):
+        _, encoder = self.train()
+        doc = dict(self.docs()[-1], summary='可爱动漫少女，蓝色长发')
+        for query, expected in [('', 'weak'), ('AI可爱动漫少女', 'weak'), ('蓝色长发', 'medium'),
+                                ('TEACHER', 'high'), ('HERO', 'high')]:
+            with self.subTest(query=query):
+                signals = encoder.rank(query, doc, {'dense': .99})
+                result = Results([doc], {('character', 'hero'): signals}).search(query)
+                self.assertEqual(result['results'][0]['match_confidence'], expected)
+                if expected == 'weak':
+                    self.assertEqual(result['character_hints'], [])
+
     def test_dense_thresholds_keep_original_semantic_gates(self):
         _,encoder=self.train()
         for kind,threshold in [('character',.62),('blueprint',.60),('style',.55),('editing_preset',.55)]:

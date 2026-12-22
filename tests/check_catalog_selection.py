@@ -49,7 +49,12 @@ class CatalogSelection(OwnedRedis, unittest.TestCase):
     def test_get_search_and_default_selection_are_not_consent(self):
         actor=self.actor(); self.material(actor)
         with db.tx() as cur:
-            catalog_selection.remember_search(cur,actor[0],{'results':[{'entity_type':'character','id':'actor_a'}]})
+            weak = {'results':[dict(entity_type='character', id='actor_a', match_confidence='weak')]}
+            catalog_selection.remember_search(cur, actor[0], weak)
+            self.assertFalse(catalog_selection.pending(cur, actor[0]))
+            catalog_selection.remember_search(cur,actor[0],{'results':[dict(weak['results'][0],match_confidence='high')]})
+            catalog_selection.remember_search(cur, actor[0], weak)
+            self.assertEqual(catalog_selection.pending(cur, actor[0]), [{'pack_id':'actor_a'}])
         self.card(actor)
         with self.assertRaisesRegex(ValueError,'确认'):
             self.require(actor,'char:actor_a')

@@ -143,6 +143,8 @@ class Results:
                 rrf_bonus += 0.35 * (rrf_k / (rrf_k + r_sem))
 
             total_score = lex["lex_total"] + sem_points + rrf_bonus + doc.get("popularity_prior", 0.5) * 0.3
+            if et == "character" and lex.get("match_confidence") == "weak":
+                total_score *= 0.5
             if total_score <= 0.15:
                 continue
 
@@ -151,6 +153,8 @@ class Results:
                 "match_reasons": reasons,
                 "matched_aliases": lex["matched_aliases"],
             }
+            if et == "character":
+                res["match_confidence"] = lex.get("match_confidence") or "weak"
             entry = self._format_search_entry(doc, res, include_slots=False)
             if in_allowed:
                 scored.append(entry)
@@ -159,7 +163,7 @@ class Results:
                 aux_styles.append({"id": did, "title": doc["title"], "score": res["score"]})
             elif et == "editing_preset" and res["score"] >= 1.5:
                 aux_presets.append({"id": did, "title": doc["title"], "score": res["score"]})
-            elif et == "character" and (res.get("matched_aliases") or res["score"] >= 2.0):
+            elif et == "character" and res["match_confidence"] != "weak" and (lex["alias_hit"] or res["score"] >= 2.0):
                 aux_chars.append({"id": did, "title": doc["title"], "score": res["score"]})
 
         scored.sort(key=lambda x: x["score"], reverse=True)
@@ -217,6 +221,7 @@ class Results:
     ) -> dict[str, Any]:
         entry: dict[str, Any] = {
             "entity_type": doc["entity_type"],
+            **({"match_confidence": "weak"} if doc["entity_type"] == "character" else {}),
             "id": doc["id"],
             "display_source": "联网搜索参考素材",
             "title": doc["title"],

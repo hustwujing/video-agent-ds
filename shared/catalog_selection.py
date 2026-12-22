@@ -74,7 +74,7 @@ def remember_search(cur,cid,result):
     if len(rows)>20:raise ValueError('导演目录搜索结果超过登记上限')
     packs=set()
     for row in rows:
-        if row.get('is_index_only'):continue
+        if row.get('is_index_only') or row.get('match_confidence') == 'weak':continue
         token=row.get('ref_token') or ('char:'+row['id'] if row.get('entity_type')=='character' else '')
         if token.startswith('char:'):packs.add(parse(token)[0])
     _pending(cur,cid,packs)

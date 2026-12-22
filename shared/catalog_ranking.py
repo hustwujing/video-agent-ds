@@ -908,6 +908,11 @@ def _alias_matches_with_boundary(alias_low: str, q_low: str, entity_type: str) -
     return False
 
 
+_CHARACTER_DESCRIPTORS = re.compile(
+    r"(?<![a-z0-9])ai(?![a-z0-9])|少女|二次元|动漫|女孩|人物|角色|可爱|萌娘|男生|女生|真人|卡通", re.I
+)
+
+
 def _character_work(query: str, doc: dict[str, Any]) -> str:
     """Require both an explicit work title and evidence linking it to this character."""
     if doc["entity_type"] != "character":
@@ -977,6 +982,10 @@ def lexical(
                 reasons.append(f"近似命中别名「{al}」")
 
     # 2. Structured-field BM25F scoring with maximal n-gram deduplication
+    if doc["entity_type"] == "character" and q_low == doc["id"].lower():
+        alias_hit = True
+        alias_score = 6.0
+        reasons.append(f"精确命中角色 ID「{doc['id']}」")
     dtf: dict[str, float] = doc.get("_bm25_tf") or {}
     dl = float(doc.get("_bm25_dl") or 1.0)
     norm_denom_factor = _BM25_K1 * (1.0 - _BM25_B + _BM25_B * (dl / max(1.0, avgdl)))
@@ -1009,10 +1018,16 @@ def lexical(
     # Saturating BM25 scaling into [0, 3.2)
     bm25_score = 3.2 * (bm25_raw / (bm25_raw + 3.6)) if bm25_raw > 0.0 else 0.0
 
+    confidence = None
+    if doc["entity_type"] == "character":
+        specific = _tokenize(_CHARACTER_DESCRIPTORS.sub(" ", query))
+        confidence = "high" if alias_hit else "medium" if any(len(t) >= 2 and t in dtf for t in specific) else "weak"
+
     # A short work name alone contributes only one rare token. Keep the
     # generic precision gate unchanged and rank below a direct name match.
     if not alias_hit and (work := _character_work(q_low, doc)):
         alias_score = 2.4
+        confidence = "medium"
         alias_hit = True
         reasons.append(f"命中角色所属作品《{work}》")
 
@@ -1041,6 +1056,7 @@ def lexical(
     )[:4]
 
     return {
+        "match_confidence": confidence,
         "alias_hit": alias_hit,
         "alias_score": alias_score,
         "bm25_raw": bm25_raw,
