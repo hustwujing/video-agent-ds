@@ -149,7 +149,14 @@ class MaterialExportLimit(ExportFixture):
                 rows, cursor = original_page(*args)
                 sizes.append(len(rows))
                 return rows, cursor
+            # Direct build has no supervisor. Renew the original lease at page
+            # boundaries with the same fenced heartbeat used by execute().
+            next_heartbeat = 0.
             def pause(seconds):
+                nonlocal next_heartbeat
+                if time.monotonic() >= next_heartbeat:
+                    self.assertTrue(exports.heartbeat(job))
+                    next_heartbeat = time.monotonic() + 5
                 self.assertEqual(connections, 0)
                 self.assertEqual(seconds, .5)
                 started = time.monotonic()
@@ -179,6 +186,7 @@ class MaterialExportLimit(ExportFixture):
                             self.assertEqual(hashlib.sha256(content).hexdigest(), entry['sha256'])
                             self.assertEqual(entry['version'], 1)
                         self.assertEqual(seen, set(originals))
+                    self.assertTrue(exports.heartbeat(job))
                     self.assertTrue(exports.finish(job, ref))
                 return ref
             ref = evidence.call('material_export.build', build_and_verify,
