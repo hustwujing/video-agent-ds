@@ -262,3 +262,5 @@ reference.pre_search 的阶段与命中数。发现错误保留现场，禁止�
 | `XIAOBAI_GATEWAY_CALIBRATED_ROUTES` | 空 | 逗号分隔的 harness/model 精确名称。空值不会启用调整。 |
 
 适用于所有同类网关实例。发布、回退和验收见[模型请求生命周期](MODEL_REQUEST_LIFECYCLE.md)。
+
+强杀恢复后核对服务 InvocationID、父子进程、原任务与供应商身份。监督脚本启动时按角色串行更新 PID 清单，仅回收本次启动同 PID 命名空间下已确认父子均退出的清单。历史无 scope 文件需核对来源并归档。作用于使用 service_runner.py 的服务下次启动，无数据库迁移。

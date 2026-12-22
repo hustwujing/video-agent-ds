@@ -55,6 +55,55 @@ def rotate_external(path, maximum, backups):
         source.seek(0);source.truncate()
 
 
+def local_scope():
+    # Never interpret another host's or PID namespace's process IDs locally.
+    return Path('/proc/sys/kernel/random/boot_id').read_text().strip() + ':' + os.readlink('/proc/self/ns/pid')
+
+
+def exited(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        return False
+    return False
+
+
+def publish_inventory(runtime, name, pidfile, child, logger):
+    scope = local_scope()
+    with (runtime / (name + '.inventory.lock')).open('a') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        with os.scandir(runtime) as entries:
+            for index, entry in enumerate(entries):
+                if index >= 512:
+                    logger.warning('Runtime inventory scan limit reached role=%s', name)
+                    break
+                match = re.fullmatch(re.escape(name) + r'-([1-9][0-9]{0,9})\.json', entry.name)
+                if not match or not entry.is_file(follow_symlinks=False):
+                    continue
+                try:
+                    with open(entry.path, 'rb') as stream:
+                        raw = stream.read(4097)
+                    if len(raw) > 4096:
+                        continue
+                    row = json.loads(raw)
+                    if (isinstance(row, dict) and row.get('scope') == scope and row.get('unit') == name
+                            and type(row.get('supervisor_pid')) is int and row['supervisor_pid'] == int(match[1])
+                            and type(row.get('pid')) is int and 0 < row['pid'] < 2**31
+                            and row['supervisor_pid'] < 2**31 and exited(row['supervisor_pid']) and exited(row['pid'])):
+                        os.unlink(entry.path)
+                        logger.info('Retired stale process inventory role=%s supervisor=%d child=%d',
+                                    name, row['supervisor_pid'], row['pid'])
+                except FileNotFoundError:
+                    continue
+                except (OSError, ValueError, RecursionError) as error:
+                    logger.warning('Runtime inventory unreadable role=%s error=%s', name, type(error).__name__)
+        temporary = pidfile.with_suffix('.tmp')
+        temporary.write_text(json.dumps(dict(supervisor_pid=os.getpid(), pid=child, unit=name, scope=scope)))
+        os.replace(temporary, pidfile)
+
+
 def main():
     data = Path(os.environ['XIAOBAI_DATA'])
     logs = data/'logs';logs.mkdir(parents=True,exist_ok=True)
@@ -76,7 +125,7 @@ def main():
     pidfile = runtime/(name+'-'+str(os.getpid())+'.json')
     try:
         child = subprocess.Popen(sys.argv[1:],stdout=subprocess.PIPE,stderr=subprocess.STDOUT,bufsize=-1)
-        pidfile.write_text(json.dumps({'supervisor_pid':os.getpid(),'pid':child.pid,'unit':name}))
+        publish_inventory(runtime, name, pidfile, child.pid, logger)
         if stopping is not None:forward(stopping,None)
         def collect():
             # readline has a hard cap even when a child emits no newline.
