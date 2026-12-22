@@ -117,98 +117,133 @@ class ExportJournal(unittest.TestCase):
             finally:
                 server.shutdown()
 
-    def test_public_archive_distinguishes_short_excess_corruption_and_partial_status(self):
-        from run_real_material_exports import verify_public_archive
-        seen = []
+    def test_private_archive_distinguishes_short_excess_corruption_and_partial_status(self):
+        from run_real_material_exports import verify_private_archive
         remote = {'size': 4, 'sha256': hashlib.sha256(b'good').hexdigest()}
+        key = 'a'*32
+        client = ExportClient()
+        def fixture(*_):
+            response = io.BytesIO(payload)
+            response.headers = {'Content-Length':str(max(4,len(payload)))}
+            response.status = status
+            return response
+        with patch('run_real_material_exports.open_archive', side_effect=fixture) as opened:
+            for size in (-2, True, 2**42):
+                with self.assertRaisesRegex(ValueError, 'before download'):
+                    verify_private_archive(client, key, dict(remote, size=size))
+            for status, payload, reason in (
+                (200, b'go', 'short read, expected_bytes=4 actual_bytes=2'),
+                (200, b'goodlong', 'excess bytes, expected_bytes=4 actual_bytes=5'),
+                (200, b'bad!', 'SHA-256 mismatch at equal length, bytes=4'),
+                (206, b'good', 'unexpected HTTP 206'),
+            ):
+                with self.assertRaisesRegex(AssertionError, reason) as caught:
+                    verify_private_archive(client, key, remote)
+                self.assertNotIn('private', str(caught.exception))
+                note, = caught.exception.__notes__
+                self.assertNotIn('private', note)
+                metrics = json.loads(note)
+                self.assertEqual(metrics['phase'], 'headers' if status == 206 else 'verify')
+                self.assertEqual(metrics['status'], status)
+                self.assertEqual(metrics['declared_bytes'], max(4, len(payload)))
+                self.assertEqual(metrics['received_bytes'], 0 if status == 206 else min(5, len(payload)))
+                if status == 200:
+                    self.assertLessEqual(metrics['headers_ms'], metrics['first_block_ms'])
+                    self.assertLessEqual(metrics['last_block_ms'], metrics['elapsed_ms'])
+                else:
+                    self.assertIsNone(metrics['first_block_ms'])
+            status, payload = 200, b'good'
+            self.assertEqual(verify_private_archive(client, key, remote), 4)
+            self.assertEqual(opened.call_count,5)
 
-        class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *args):
-                pass
+    @patch.dict(os.environ, {'XIAOBAI_BOS_BUCKET':'owned', 'XIAOBAI_BOS_PREFIX':'fixture',
+                             'XIAOBAI_BOS_PUBLIC_ENDPOINT':'https://boss.example.invalid'})
+    def test_private_archive_one_boss_hop_drops_session_preserves_verb_and_range(self):
+        from run_real_material_exports import open_archive
+        from check_live_export_contract import cookies
+        from shared.objects import ObjectStore
+        import urllib.error
+        import urllib.request
+        seen = []
+        key = 'a'*32
+        ref = {'prefix':'fixture/material-exports/v2/'+key, 'size':4, 'sha256':'b'*64}
+        origin = 'https://boss.example.invalid'
+        expected = (origin + '/owned/' + ObjectStore.key(ref)
+                    + '?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=fixture'
+                      '&X-Amz-SignedHeaders=host&X-Amz-Expires=10&X-Amz-Date=20241221T000000Z'
+                      '&X-Amz-Signature=' + 'a'*64)
+        from email.message import Message
+        from urllib.response import addinfourl
+        client = ExportClient()
+        client.cookies = cookies('private')
+        client.export_base = 'http://127.0.0.1/owned'
+        target = expected
+        repeat = False
+        def fixture(handler, request):
+            first = request.full_url == client.export_base + '/api/library/exports/' + key + '/download'
+            if not first:
+                self.assertTrue(request.full_url == expected)
+            method = request.get_method()
+            seen.append((method, request.get_header('Cookie'), request.get_header('Range')))
+            headers=Message()
+            status=200 if method=='HEAD' else 206
+            if first or repeat:
+                status=307
+                headers['Location']=target
+                headers['Cache-Control']='private, no-store'
+                headers['Referrer-Policy']='no-referrer'
+            result=addinfourl(io.BytesIO(),headers,request.full_url,code=status)
+            result.msg='fixture'
+            return result
+        with patch.object(urllib.request.HTTPSHandler,'https_open',fixture), patch.object(urllib.request.HTTPHandler,'http_open',fixture):
+            with open_archive(client, key, ref, method='HEAD') as result:
+                self.assertEqual(result.status, 200)
+            with open_archive(client, key, ref, partial=True) as result:
+                self.assertEqual(result.status, 206)
+            self.assertEqual(seen, [('HEAD','xiaobai_session=private',None),('HEAD',None,None),
+                                     ('GET','xiaobai_session=private','bytes=0-3'),('GET',None,'bytes=0-3')])
+            repeat = True
+            with self.assertRaises(urllib.error.HTTPError) as caught:
+                open_archive(client,key,ref)
+            caught.exception.close()
+            self.assertEqual(len(seen),6)
+            for target in (expected.replace(origin,'https://unexpected.invalid'), expected+'&X-Amz-Expires=20',
+                           expected.replace('/owned/', '/other/'), expected.replace(key,'b'*32),
+                           expected.replace('https:', 'http:'), expected+'x'*8192):
+                with self.assertRaises(AssertionError):
+                    open_archive(client,key,ref)
+            self.assertEqual(len(seen),12)
 
-            def do_GET(self):
-                seen.append(self.headers.get('Cookie'))
-                self.send_response(status)
-                self.send_header('Content-Length', str(max(4, len(payload))))
-                self.end_headers()
-                self.wfile.write(payload)
-
-        with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
-            thread = Thread(target=server.serve_forever, daemon=True)
-            thread.start()
-            try:
-                url = f'http://127.0.0.1:{server.server_port}/?secret=private'
-                for size in (-2, True, 2**42):
-                    with self.assertRaisesRegex(ValueError, 'before download'):
-                        verify_public_archive(url, dict(remote, size=size))
-                for status, payload, reason in (
-                    (200, b'go', 'short read, expected_bytes=4 actual_bytes=2'),
-                    (200, b'goodlong', 'excess bytes, expected_bytes=4 actual_bytes=5'),
-                    (200, b'bad!', 'SHA-256 mismatch at equal length, bytes=4'),
-                    (206, b'good', 'unexpected HTTP 206'),
-                ):
-                    with self.assertRaisesRegex(AssertionError, reason) as caught:
-                        verify_public_archive(url, remote)
-                    self.assertNotIn('private', str(caught.exception))
-                    note, = caught.exception.__notes__
-                    self.assertNotIn('private', note)
-                    metrics = json.loads(note)
-                    self.assertEqual(metrics['phase'], 'headers' if status == 206 else 'verify')
-                    self.assertEqual(metrics['status'], status)
-                    self.assertEqual(metrics['declared_bytes'], max(4, len(payload)))
-                    self.assertEqual(metrics['received_bytes'], 0 if status == 206 else min(5, len(payload)))
-                    if status == 200:
-                        self.assertLessEqual(metrics['headers_ms'], metrics['first_block_ms'])
-                        self.assertLessEqual(metrics['last_block_ms'], metrics['elapsed_ms'])
-                    else:
-                        self.assertIsNone(metrics['first_block_ms'])
-                status, payload = 200, b'good'
-                self.assertEqual(verify_public_archive(url, remote), 4)
-                self.assertEqual(seen, [None] * 5)
-            finally:
-                server.shutdown()
-                thread.join(2)
-
-    def test_public_archive_diagnostics_keep_http_and_stream_failures(self):
+    def test_private_archive_diagnostics_keep_http_and_stream_failures(self):
         import http.client
         import urllib.error
-        from run_real_material_exports import verify_public_archive
+        from run_real_material_exports import verify_private_archive
 
-        seen = []
-
-        class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *args):
-                pass
-
-            def do_GET(self):
-                seen.append(self.headers.get('Cookie'))
-                self.send_response(status)
-                self.send_header('Transfer-Encoding', 'chunked')
-                self.send_header('X-Private', 'private')
-                self.end_headers()
-                if status == 200:
-                    self.wfile.write(b'4\r\na')  # EOF inside a chunk.
-
-        with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
-            thread = Thread(target=server.serve_forever, daemon=True)
-            thread.start()
-            try:
-                url = f'http://127.0.0.1:{server.server_port}/?secret=private'
-                for status, phase, kind in ((403, 'headers', urllib.error.HTTPError),
-                                            (200, 'body', http.client.IncompleteRead)):
-                    with self.assertRaises(kind) as caught:
-                        verify_public_archive(url, {'size': 4, 'sha256': '0' * 64})
-                    if status == 403:
-                        caught.exception.close()
-                    note, = caught.exception.__notes__
-                    self.assertNotIn('private', note)
-                    metrics = json.loads(note)
-                    self.assertEqual((metrics['phase'], metrics['status']), (phase, status))
-                    self.assertIsNone(metrics['declared_bytes'])
-                self.assertEqual(seen, [None, None])
-            finally:
-                server.shutdown()
-                thread.join(2)
+        client=ExportClient()
+        key='a'*32
+        class Interrupted(io.BytesIO):
+            def read(self,*_):
+                raise http.client.IncompleteRead(b'a')
+        def fixture(*_):
+            if status == 403:
+                raise urllib.error.HTTPError('https://example.invalid',403,'Forbidden',{},io.BytesIO())
+            response=Interrupted()
+            response.status=200
+            response.headers={'X-Private':'private'}
+            return response
+        with patch('run_real_material_exports.open_archive',side_effect=fixture) as opened:
+            for status, phase, kind in ((403, 'headers', urllib.error.HTTPError),
+                                        (200, 'body', http.client.IncompleteRead)):
+                with self.assertRaises(kind) as caught:
+                    verify_private_archive(client, key, {'size': 4, 'sha256': '0' * 64})
+                if status == 403:
+                    caught.exception.close()
+                note, = caught.exception.__notes__
+                self.assertNotIn('private', note)
+                metrics = json.loads(note)
+                self.assertEqual((metrics['phase'], metrics['status']), (phase, status))
+                self.assertIsNone(metrics['declared_bytes'])
+            self.assertEqual(opened.call_count,2)
 
     def test_total_http_deadline_stops_trickled_headers_and_body_without_retry(self):
         for phase in ('headers','body'):
@@ -275,16 +310,14 @@ class ExportJournal(unittest.TestCase):
         with evidence:
             evidence.phase('submission', 1)
             with paths['media'].open('a') as stream:
-                for index, phase in enumerate(('pack','transfer','cleanup')):
+                for index, phase in enumerate(('pack',)):
                     for outcome in ('started','committed'):
                         event = dict(service='media-worker', event='material.export.stage', job_id=job, phase=phase,
                                      call_id=str(index)*32, outcome=outcome)
                         stream.write(json.dumps(event)+'\n')
             for check in REQUIRED_CHECKS:
                 evidence.assertion(check, lambda:{'result_count':1})
-            evidence._emit('object.access_failed', job_id=job, error_code='stored_file_missing',
-                           error_phase='storage_read', http_status=404, injection_point='original_host_copy_removed',
-                           reason='verified_transfer_host_copy_removed')
+            evidence.private_verified(job, 123)
             evidence.phase('delivery', 1)
             evidence.preserve_business_logs()
             journal.state['business_passed'] = True
@@ -311,7 +344,7 @@ class ExportJournal(unittest.TestCase):
             if mutation=='role': stages[0]['source_id'] = 'process_output'
             if mutation=='missing': bad['observations'].remove(stages[-1])
             if mutation=='wrong_object':
-                failed = next(r for r in bad['observations'] if r['event']=='object.access_failed')
+                failed = next(r for r in bad['observations'] if r['event']=='material.export.private_verified')
                 failed['identities']['job_id'] = 'd'*32
             self.assertNotEqual(evaluate_collected(case, claim, bad, single_selector=True)['status'],'passed', mutation)
 

@@ -68,8 +68,15 @@ function original(file,value){
   assert.match(await row.locator('[data-progress]').textContent(),/总耗时 \d+ 秒/);
   await page.reload(); // #exports restores the modal automatically.
   await row.locator('[data-download]:visible').waitFor();
+  const downloadPath='./api/library/exports/'+job.id+'/download';
+  assert((await row.locator('[data-download]').getAttribute('href'))===downloadPath,'unexpected download entry');
+  const redirected=page.waitForResponse(response=>response.url()===new URL(downloadPath,base+'/').href&&response.status()===307);
   const downloaded=page.waitForEvent('download',{timeout:120000});await row.locator('[data-download]').click();
-  const download=await downloaded;assert.equal(await download.failure(),null);
+  const [download,response]=await Promise.all([downloaded,redirected]);
+  assert((await download.failure())===null,'browser download failed');
+  const target=new URL(await response.headerValue('location'));
+  assert(target.protocol==='https:'&&target.origin===process.env.EXPORT_TEST_BOSS_ORIGIN&&
+         target.searchParams.has('X-Amz-Signature'),'unexpected private object handoff');
   const file=await download.path(),sha=crypto.createHash('sha256');let size=0;
   for await(const block of fs.createReadStream(file)){sha.update(block);size+=block.length;assert(size<=maxBytes,'browser download exceeds configured archive bound')}
   const digest=sha.digest('hex');await download.delete();

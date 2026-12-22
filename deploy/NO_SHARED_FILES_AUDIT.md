@@ -2,9 +2,9 @@
 
 ## 结论
 
-小白的跨机器协议不依赖共享配置文件、共享工作目录、共享 SQLite、共享素材缓存、共享锁或共享前端目录。同类型服务在每台节点部署内容相同的本地配置副本；MySQL、BOSS/S3、Milvus、Redis 是唯一允许的共享集群依赖。
+小白的跨机器协议不依赖共享配置文件、共享工作目录、共享 SQLite、共享素材缓存、共享锁或共享前端目录。同类型服务在每台节点部署内容相同的本地配置副本；MySQL、BOSS、Milvus、Redis 是唯一允许的共享集群依赖。
 
-`XIAOBAI_DATA` 启动检查现在同时拒绝系统分区和 NFS、CIFS、SMB、CephFS、GlusterFS、Lustre、9p、virtiofs、sshfs 等共享文件系统。API、DSH、生成和剪辑 Worker 缺少 `XIAOBAI_S3_BUCKET` 时拒绝启动，避免把本机 `objects/` 误当成跨 Worker 对象存储。
+`XIAOBAI_DATA` 启动检查现在同时拒绝系统分区和 NFS、CIFS、SMB、CephFS、GlusterFS、Lustre、9p、virtiofs、sshfs 等共享文件系统。API、DSH、生成和剪辑 Worker 缺少对象存储配置 时拒绝启动，避免把本机 `objects/` 误当成跨 Worker 对象存储。
 
 ## 文件与权威矩阵
 
@@ -17,7 +17,7 @@
 | 文件锁、space reservation、maintenance lock | 单节点本地 | 进程／操作级 | 只协调同节点；跨节点另由 MySQL 租约、计数和维护屏障裁决 |
 | API/Worker 日志、诊断、PID | 每节点本地 | 有界轮转 | 不参与业务恢复 |
 | 不可变前端目录 | 每个入口节点本地 | 版本化保留 | 各入口发布相同 hash 后独立切换，不挂 NFS |
-| 用户附件、素材包、checkpoint、workspace、产物 | BOSS/S3 | 持久不可变对象 | 任意 Worker 按对象引用、size、SHA-256 下载 |
+| 用户附件、素材包、checkpoint、workspace、产物 | BOSS | 持久不可变对象 | 任意 Worker 按对象引用、size、SHA-256 下载 |
 | 任务、租约、引用、revision、对象引用 | MySQL | 持久权威 | 任意实例按业务 ID、token、版本接管 |
 
 ## 代码路径复核

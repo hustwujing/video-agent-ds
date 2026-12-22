@@ -7,18 +7,20 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import time
 import sys
 import urllib.request
 import urllib.error
+from urllib.parse import parse_qsl, urlsplit
 import zipfile
 
-from shared import db, material_exports as exports, telemetry
+from shared import db, material_exports as exports
 from material_export_acceptance import (Journal, ExportEvidence, call_once, cleanup, preflight, log_argument, read_private, write_new, owned_snapshot, http_deadline)
 from shared.process import run as run_process
+from shared.material_export_delivery import private_export
 from shared.objects import ObjectStore, boss_public_origin
-from shared.errors import OperationError
 from shared.storage_budget import require_data_path
 from shared.runtime_config import value
 from run_real_user_chaos_matrix import Client
@@ -26,7 +28,6 @@ from run_real_user_chaos_matrix import Client
 
 def export_base():
     # Both clients use the same ingress prefix so CookieJar enforces the deployed cookie path.
-    from urllib.parse import urlsplit
     base = os.getenv('XIAOBAI_REAL_FRONTEND', 'http://127.0.0.1/updream-video-agent-ds').rstrip('/')
     parsed = urlsplit(base)
     if (parsed.scheme not in ('http', 'https') or not parsed.hostname or parsed.username is not None
@@ -47,24 +48,82 @@ def verify_bytes(stage, reference, count, sha256):
         raise AssertionError(f'{stage}: SHA-256 mismatch at equal length, bytes={count}')
 
 
-def verify_public_archive(url, remote):
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def validate_location(location, key, ref):
+    """Check the exact authority, bucket and immutable key before leaving the API."""
+    bucket = os.getenv('XIAOBAI_BOS_BUCKET')
+    if not bucket or not private_export(key, ref):
+        raise AssertionError('Missing private archive authority')
+    expected = boss_public_origin() + '/' + bucket + '/' + ObjectStore.key(ref)
+    if (len(location) > 8192 or '#' in location or not location.isascii()
+            or any(ord(c) < 33 or ord(c) > 126 for c in location)
+            or location.partition('?')[0] != expected):
+        raise AssertionError('Unexpected BOSS redirect destination')
+    try:
+        pairs = parse_qsl(location.partition('?')[2], keep_blank_values=True,
+                          strict_parsing=True, max_num_fields=16)
+    except ValueError:
+        raise AssertionError('Malformed BOSS signature parameters') from None
+    query = dict(pairs)
+    if (len(query) != len(pairs) or query.get('X-Amz-Algorithm') != 'AWS4-HMAC-SHA256'
+            or not query.get('X-Amz-Credential')
+            or query.get('X-Amz-SignedHeaders') != 'host'
+            or not re.fullmatch(r'[0-9]{8}T[0-9]{6}Z', query.get('X-Amz-Date', ''))
+            or not re.fullmatch(r'[a-f0-9]{64}', query.get('X-Amz-Signature', ''))
+            or not re.fullmatch(r'[1-9][0-9]{0,5}', query.get('X-Amz-Expires', ''))
+            or int(query['X-Amz-Expires']) > value('DOWNLOAD_URL_TTL_SECONDS')):
+        raise AssertionError('Invalid private BOSS signing contract')
+
+
+def open_archive(client, key, ref, *, method='GET', partial=False):
+    """Send the session only to the API, then read a single presigned BOSS object."""
+    if not re.fullmatch('[a-f0-9]{32}', key) or method not in ('GET', 'HEAD'):
+        raise ValueError('Invalid archive request')
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}),
+                                        urllib.request.HTTPCookieProcessor(client.cookies), NoRedirect())
+    headers = {'Range': 'bytes=0-3'} if partial else {}
+    url = client.export_base + '/api/library/exports/' + key + '/download'
+    try:
+        response = opener.open(urllib.request.Request(url, method=method, headers=headers), timeout=60)
+    except urllib.error.HTTPError as error:
+        if error.code != 307:
+            raise
+        with error:
+            locations = error.headers.get_all('Location') or []
+            if (len(locations) != 1 or 'no-store' not in error.headers.get('Cache-Control', '')
+                    or error.headers.get('Referrer-Policy') != 'no-referrer'):
+                raise AssertionError('Missing private BOSS redirect protections') from None
+            location = locations[0]
+    else:
+        response.close()
+        raise AssertionError('Expected private BOSS 307')
+    validate_location(location, key, ref)
+    remote = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+    return remote.open(urllib.request.Request(location, method=method, headers=headers), timeout=60)
+
+
+def verify_private_archive(client, key, remote):
     expected = remote['size']
     if type(expected) is not int or not 0 < expected <= value('LIBRARY_EXPORT_MAX_BYTES') + 512 * 1024**2:
-        raise ValueError('BOSS full GET: invalid archive size before download')
+        raise ValueError('Private full GET: invalid archive size before download')
     digest = hashlib.sha256()
     count = 0
     started = time.monotonic()
     phase, status, declared = 'headers', None, None
     headers_ms = first_block_ms = last_block_ms = None
     try:
-        with http_deadline(1800), urllib.request.urlopen(url, timeout=60) as response:
+        with http_deadline(1800), open_archive(client, key, remote) as response:
             headers_ms = int((time.monotonic() - started) * 1000)
             status = response.status
             length = response.headers.get('Content-Length')
             if length and len(length) <= 20 and length.isascii() and length.isdigit():
                 declared = int(length)
             if status != 200:
-                raise AssertionError(f'BOSS full GET: unexpected HTTP {status}')
+                raise AssertionError(f'Private full GET: unexpected HTTP {status}')
             phase = 'body'
             while block := response.read(min(1024**2, expected - count + 1)):
                 last_block_ms = int((time.monotonic() - started) * 1000)
@@ -75,13 +134,13 @@ def verify_public_archive(url, remote):
                     break  # One overflow sentinel, no unbounded reads.
                 digest.update(block)
         phase = 'verify'
-        verify_bytes('BOSS full GET', remote, count, digest.hexdigest())
+        verify_bytes('Private full GET', remote, count, digest.hexdigest())
     except Exception as error:
         elapsed_ms = int((time.monotonic() - started) * 1000)
         if isinstance(error, urllib.error.HTTPError):
             status = error.code
         error.add_note(json.dumps({
-            'stage': 'public_archive_get', 'phase': phase, 'status': status,
+            'stage': 'owned_archive_get', 'phase': phase, 'status': status,
             'declared_bytes': declared, 'expected_bytes': expected, 'received_bytes': count,
             'headers_ms': headers_ms, 'first_block_ms': first_block_ms, 'last_block_ms': last_block_ms,
             'elapsed_ms': elapsed_ms, 'average_bytes_per_second': count * 1000 // max(1, elapsed_ms),
@@ -90,51 +149,28 @@ def verify_public_archive(url, remote):
     return count
 
 
-def check_delivery(client,uid,key,probe):
-    deadline=time.monotonic()+3900
-    while time.monotonic()<deadline:
-        with db.tx() as cur:
-            cur.execute('SELECT state,verified,local_ref,boss_ref FROM material_export_transfers WHERE job_key=%s',(key,))
-            transfer=cur.fetchone()
-        if transfer['state']=='failed':raise AssertionError('Background delivery exhausted attempts')
-        if transfer['state']=='done':break
-        time.sleep(5)
-    else:raise TimeoutError('BOSS handoff did not finish')
-    assert transfer['verified']
-    local=db.decode(transfer['local_ref']);remote=db.decode(transfer['boss_ref'])
-    if (local.get('prefix') != 'material-exports/' + key or local.get('size') != remote.get('size')
-            or local.get('sha256') != remote.get('sha256')):
-        raise ValueError('Transfer identity changed before local removal probe')
-    with telemetry.bind(injection_point=probe, job_id=key, reason='verified_transfer_host_copy_removed'):
-        try:
-            ObjectStore().verify_size(local)
-        except OperationError as error:
-            if error.failure.code != 'stored_file_missing':
-                raise
-        else:
-            raise AssertionError('Host export object still exists after cleanup')
-    assert exports.download(uid,key)==remote
-    class NoRedirect(urllib.request.HTTPRedirectHandler):
-        def redirect_request(self,*args,**kwargs):return None
-    opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(client.cookies),NoRedirect())
-    for method in ('GET','HEAD'):
-        request=urllib.request.Request(client.export_base+'/api/library/exports/'+key+'/download',method=method)
-        try:
-            with http_deadline(30):opener.open(request,timeout=30)
-        except urllib.error.HTTPError as response:
-            assert response.code==302 and response.headers['Location'].startswith(boss_public_origin()+'/')
-            assert response.headers['Cache-Control']=='private, no-store'
-            target=response.headers['Location'];response.close()
-            if method=='HEAD':
-                with http_deadline(30),urllib.request.urlopen(urllib.request.Request(target,method='HEAD'),timeout=30) as head:
-                    assert head.status==200 and int(head.headers['Content-Length'])==remote['size']
-        else:raise AssertionError('Stable download entry did not redirect with 302')
+def check_delivery(client,uid,key,evidence):
+    with db.tx() as cur:
+        cur.execute('SELECT state,verified,local_ref,local_pending,discard,lease FROM material_export_transfers '
+                    'WHERE job_key=%s AND is_deleted=0',(key,))
+        transfer=cur.fetchone()
+    if (not transfer or transfer['state']!='done' or transfer['verified']!=1
+            or transfer['local_pending'] or transfer['discard'] or transfer['lease']):
+        raise AssertionError('Unconfirmed private archive publication')
+    ref=db.decode(transfer['local_ref'])
+    if not private_export(key,ref) or exports.download(uid,key)!=ref:
+        raise ValueError('Published private archive identity mismatch')
     _,detail=client.call('GET','/api/library/exports/'+key)
-    url=detail['download_url'];assert url.startswith(boss_public_origin()+'/')
-    # A fresh unauthenticated client independently reads every BOSS byte. Never
-    # forward the application session cookie or store signed URLs in reports.
-    count = verify_public_archive(url, remote)
-    return {'boss_full_sha256_verified':True,'host_copy_removed':True,'old_link_status':302,'head_redirect_verified':True,'new_link_direct':True,'bytes':count}
+    if detail.get('download_url')!='./api/library/exports/'+key+'/download':
+        raise AssertionError('Unexpected private archive URL')
+    with http_deadline(30),open_archive(client,key,ref,method='HEAD') as head:
+        assert head.status==200 and int(head.headers['Content-Length'])==ref['size']
+    with http_deadline(30),open_archive(client,key,ref,partial=True) as part:
+        assert part.status==206 and part.headers['Content-Range']==f"bytes 0-3/{ref['size']}"
+        assert part.read(5)==b'PK\x03\x04'
+    count=verify_private_archive(client,key,ref)
+    evidence.private_verified(key,count)
+    return {'boss_redirect_verified':True,'private_sha256_verified':True,'head_verified':True,'range_verified':True,'bytes':count}
 
 
 def browser_command(limit):
@@ -197,12 +233,13 @@ def _run(scope, output, journal, evidence):
         if job['status']!='completed':raise RuntimeError('Original export did not complete; original fixture retained')
         report.update(total=job['total'],processed=job['processed'],original_bytes=job['byte_count'],revision=job['revision']);save()
         initial=db.decode(exports.get(uid,job_key)['result_ref'])
-        report['initial_download_storage']=initial.get('storage','host_s3')
-        # CookieJar sends cookies only to their matching origin on redirects.
-        request=urllib.request.Request(client.export_base+'/api/library/exports/'+job_key+'/download')
+        if not private_export(job_key,initial):
+            raise AssertionError('Unexpected initial archive identity')
+        report['initial_download_storage']='private_boss'
         archive_path=output.with_suffix('.zip');sha=hashlib.sha256();size=0;limit=report['resource_bounds']['archive_limit']
         started=time.monotonic()
-        with http_deadline(1800),client.opener.open(request,timeout=60) as response,archive_path.open('xb') as file:
+        with http_deadline(1800),open_archive(client,job_key,initial) as response,archive_path.open('xb') as file:
+            if response.status!=200:raise AssertionError('Expected full archive response')
             while block:=response.read(1024**2):
                 size+=len(block)
                 if size>limit or time.monotonic()-started>1800:raise RuntimeError('Acceptance download budget exceeded')
@@ -246,13 +283,17 @@ def _run(scope, output, journal, evidence):
         _,history=client.call('GET','/api/library/exports?page_size=1');assert history['items'][0]['id']==job_key and history['items'][0]['status']=='completed'
         report.update(archive_size=size,archive_sha256=sha.hexdigest(),verified_packages=len(entries),kinds=sorted(expected_kinds),idempotency=True,history_restored=True)
         archive_path.unlink();report['download_scratch_removed']=True
-        report['delivery']=evidence.call('verify_original_boss_delivery', lambda:check_delivery(client,uid,job_key,'original_host_copy_removed'),
+        report['delivery']=evidence.call('verify_original_private_delivery', lambda:check_delivery(client,uid,job_key,evidence),
             lambda result:{'result_category':'immutable_bytes_verified','actual_bytes':result['bytes']});save()
         if scope=='selected':
             # Exercise the public static deployment and actual browser actions,
             # using only this owned account's short-lived session.
-            environment={**os.environ,'EXPORT_TEST_PRIVATE_DIR':str(journal.directory),
-                'EXPORT_TEST_MAX_BYTES':str(limit), 'XIAOBAI_REAL_FRONTEND':client.export_base,
+            browser_env=('HOME','PATH','LANG','LC_ALL','TMPDIR','NODE_PATH','CHROME_PATH',
+                         'PLAYWRIGHT_BROWSERS_PATH','EXPORT_TEST_REQUIRE_ORDINARY_HTTP',
+                         'SSL_CERT_FILE','NODE_EXTRA_CA_CERTS','LD_LIBRARY_PATH')
+            environment={**{k:os.environ[k] for k in browser_env if k in os.environ},
+                'EXPORT_TEST_PRIVATE_DIR':str(journal.directory),
+                'EXPORT_TEST_MAX_BYTES':str(limit), 'EXPORT_TEST_BOSS_ORIGIN':boss_public_origin(), 'XIAOBAI_REAL_FRONTEND':client.export_base,
                 'EXPORT_TEST_JOB':job_key,'EXPORT_TEST_SCREENSHOT':str(output.with_suffix('.png'))}
             result=evidence.call('browser_original_export_and_download',
                 lambda:run_process(browser_command(limit),
@@ -270,8 +311,8 @@ def _run(scope, output, journal, evidence):
             browser_ref=db.decode(browser_job['result_ref'])
             verify_bytes('Browser download', browser_ref, browser['size'], browser['sha256'])
             report['live_browser']=browser
-            report['browser_delivery']=evidence.call('verify_browser_boss_delivery',
-                lambda:check_delivery(client,uid,browser_key,'browser_host_copy_removed'),
+            report['browser_delivery']=evidence.call('verify_browser_private_delivery',
+                lambda:check_delivery(client,uid,browser_key,evidence),
                 lambda result:{'result_category':'immutable_bytes_verified','actual_bytes':result['bytes']})
         def assert_identity():
             with db.tx() as cur: jobs=owned_snapshot(journal,cur)
@@ -280,7 +321,7 @@ def _run(scope, output, journal, evidence):
         evidence.assertion('no_duplicate_side_effects',assert_identity)
         def assert_route():
             names=[call['name'] for call in evidence.calls]
-            required={'register_owned_export_account','submit_original_export','replay_confirmed_export_request','verify_original_boss_delivery'}
+            required={'register_owned_export_account','submit_original_export','replay_confirmed_export_request','verify_original_private_delivery'}
             assert required<=set(names)
             assert names.count('submit_original_export')==1
             assert names.count('replay_confirmed_export_request')==1

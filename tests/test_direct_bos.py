@@ -1,4 +1,4 @@
-"""Synthetic signed requests over loopback. No real bucket, credentials or DNS."""
+"""Signed requests over mocked streams. No real bucket, credentials or DNS."""
 import asyncio
 from datetime import datetime
 from hashlib import sha256
@@ -9,7 +9,7 @@ import tempfile
 from time import monotonic
 from urllib.parse import urlsplit
 import unittest
-from unittest.mock import patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from botocore.auth import S3SigV4Auth
 from botocore.awsrequest import AWSRequest
@@ -29,25 +29,17 @@ class BosFetch(unittest.IsolatedAsyncioTestCase):
         root = Path(__file__).resolve().parents[1] / '.data' / 'tmp'
         root.mkdir(parents=True, exist_ok=True)
         self.path = Path(self.enterContext(tempfile.TemporaryDirectory(dir=root))) / 'media'
-        self.server = await asyncio.start_server(self.serve, '127.0.0.1', 0)
-        self.addAsyncCleanup(self.close)
-        self.port = self.server.sockets[0].getsockname()[1]
-        self.origin = f'http://original.invalid:{self.port}'
+        self.port = 80
+        self.origin = 'http://shjd-boss.bilibili.co'
         self.enterContext(patch.dict(os.environ, {
             'XIAOBAI_BOS_ENDPOINT': self.origin, 'XIAOBAI_BOS_BUCKET': 'dummy',
             'XIAOBAI_BOS_REGION': 'test-region', 'XIAOBAI_BOS_ACCESS_KEY_ID': 'test-access',
             'XIAOBAI_BOS_SECRET_ACCESS_KEY': 'test-secret', 'HTTP_PROXY': 'http://127.0.0.1:1',
-            'HTTPS_PROXY': 'http://127.0.0.1:1', 'NO_PROXY': '', 'XIAOBAI_BOS_PUBLIC_ENDPOINT': 'invalid'}))
+            'HTTPS_PROXY': 'http://127.0.0.1:1', 'NO_PROXY': '', 'XIAOBAI_BOS_PREFIX': 'owned'}))
         self.resolve = self.enterContext(patch('socket.getaddrinfo', return_value=self.peers('10.0.0.7')))
         self.log = self.enterContext(patch.object(bos, 'report'))
         self.debug = self.enterContext(patch('botocore.auth.logger.debug'))
-        open_connection = asyncio.open_connection
-
-        async def loopback(host, port, **kw):
-            if host != '10.0.0.7' or port != self.port:
-                raise AssertionError('Unapproved origin')
-            return await open_connection('127.0.0.1', self.port, **kw)
-        self.connect = self.enterContext(patch('asyncio.open_connection', side_effect=loopback))
+        self.connect = self.enterContext(patch('asyncio.open_connection', side_effect=self.mock_connection))
         self.calls = []
         self.problem = None
         self.stalled = asyncio.Event()
@@ -57,50 +49,52 @@ class BosFetch(unittest.IsolatedAsyncioTestCase):
     def peers(*ips):
         return [(socket.AF_INET, socket.SOCK_STREAM, 0, '', (ip, 80)) for ip in ips]
 
-    async def close(self):
-        self.server.close()
-        await self.server.wait_closed()
-
     def tearDown(self):
         for secret in ('test-access', 'test-secret', 'etag-v1', DIRECT['object_id'], DIGEST,
                        'Authorization', 'Signature', self.origin, '10.0.0.7'):
             self.assertNotIn(secret, repr(self.log.call_args_list))
         self.debug.assert_not_called()
 
-    async def serve(self, reader, writer):
-        try:
-            request = await reader.readuntil(b'\r\n\r\n')
-            lines = request.decode('ascii').split('\r\n')
-            headers = dict(line.split(': ', 1) for line in lines[1:] if line)
-            self.calls.append((lines[0], {k.lower(): v for k, v in headers.items()}))
-            if self.problem == 'stall':
-                self.stalled.set()
-                await reader.read(1)
-                self.gone.set()
-                return
-            if self.problem == 'redirect':
-                writer.write(b'HTTP/1.1 307 Moved\r\nLocation: https://wrong.invalid\r\nContent-Length: 0\r\n\r\n')
-            elif self.problem == 'refused':
-                writer.write(b'HTTP/1.1 412 Changed\r\nContent-Length: 0\r\n\r\n')
-            else:
-                data = DATA[:-1] if self.problem == 'short' else DATA
-                size = len(DATA) + int(self.problem == 'long')
-                etag = 'etag-v2' if self.problem == 'changed' else 'etag-v1'
-                extra = 'Content-Encoding: gzip\r\n' if self.problem == 'encoding' else ''
-                if self.problem == 'bare':
-                    extra += f'ETag: {etag}\r\n'
-                elif self.problem == 'weak':
-                    extra += f'ETag: W/"{etag}"\r\n'
-                elif self.problem == 'duplicate':
-                    extra += f'ETag: "{etag}"\r\n' * 2
-                elif self.problem != 'missing':
-                    extra += f'ETag: "{etag}"\r\n'
-                writer.write(f'HTTP/1.1 200 OK\r\nContent-Length: {size}\r\n{extra}\r\n'.encode() + data)
-            await writer.drain()
-        except ConnectionError:
-            self.gone.set()
-        finally:
-            writer.close()
+    async def mock_connection(self, host, port, **options):
+        self.assertEqual((host, port), ('10.0.0.7', 80))
+        stream = asyncio.StreamReader()
+        writer = Mock(drain=AsyncMock())
+        writer.transport.abort.side_effect = self.gone.set
+        request = bytearray()
+        writer.write.side_effect = request.extend
+
+        async def read(size):
+            if request:
+                lines = request.decode('ascii').strip().split('\r\n')
+                request.clear()
+                headers = dict(line.split(': ', 1) for line in lines[1:] if line)
+                self.calls.append((lines[0], {k.lower(): v for k, v in headers.items()}))
+                if self.problem == 'stall':
+                    self.stalled.set()
+                    await asyncio.Future()
+                stream.feed_data(self.response())
+                stream.feed_eof()
+            return await stream.read(size)
+        return Mock(read=read), writer
+
+    def response(self):
+        if self.problem == 'redirect':
+            return b'HTTP/1.1 307 Moved\r\nLocation: https://wrong.invalid\r\nContent-Length: 0\r\n\r\n'
+        if self.problem == 'refused':
+            return b'HTTP/1.1 412 Changed\r\nContent-Length: 0\r\n\r\n'
+        data = DATA[:-1] if self.problem == 'short' else DATA
+        size = len(DATA) + int(self.problem == 'long')
+        etag = 'etag-v2' if self.problem == 'changed' else 'etag-v1'
+        extra = 'Content-Encoding: gzip\r\n' if self.problem == 'encoding' else ''
+        if self.problem == 'bare':
+            extra += f'ETag: {etag}\r\n'
+        elif self.problem == 'weak':
+            extra += f'ETag: W/"{etag}"\r\n'
+        elif self.problem == 'duplicate':
+            extra += f'ETag: "{etag}"\r\n' * 2
+        elif self.problem != 'missing':
+            extra += f'ETag: "{etag}"\r\n'
+        return f'HTTP/1.1 200 OK\r\nContent-Length: {size}\r\n{extra}\r\n'.encode() + data
 
     async def fetch(self, ref=DIRECT, seconds=3):
         return await bos.fetch_bos(ref, self.path, monotonic() + seconds)
@@ -175,9 +169,7 @@ class BosFetch(unittest.IsolatedAsyncioTestCase):
         self.resolve.return_value = self.peers('8.8.8.8')
         with patch.dict(os.environ, XIAOBAI_BOS_ENDPOINT='https://original.invalid'), self.assertRaises(OSError):
             await self.fetch()
-        self.assertEqual(self.connect.call_args.args, ('8.8.8.8', 443))
-        self.assertEqual(self.connect.call_args.kwargs['server_hostname'], 'original.invalid')
-        self.assertTrue(self.connect.call_args.kwargs['ssl'].check_hostname)
+        self.connect.assert_not_called()
 
     async def test_malformed_references_and_origins_before_network(self):
         for ref in (dict(DIRECT, storage='other'), dict(DIRECT, object_id='..'), dict(DIRECT, prefix='a/../b'),

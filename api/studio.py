@@ -1,13 +1,14 @@
 """Conversation-scoped backend for the Studio V2 interface."""
 import json
 import mimetypes
+import os
 import re
 import tempfile
 from pathlib import Path
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import FileResponse, Response, StreamingResponse
+from fastapi.responses import FileResponse, RedirectResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.background import BackgroundTask
 
@@ -190,6 +191,24 @@ def library(path: str, download: bool = False, conversation_id:str='', uid: str 
         raise
 
 
+class _ObjectResponse(StreamingResponse):
+    """Close even on failed header send, before the first body iteration."""
+
+    def __init__(self, first, stream, **options):
+        self.stream = stream
+        super().__init__(self._blocks(first), **options)
+
+    def _blocks(self, first):
+        yield first
+        yield from self.stream
+
+    async def __call__(self, scope, receive, send):
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self.stream.close()
+
+
 def media_response(request, name, media_type, ref, *, download=False):
     size = ref["size"]
     start, stop, status = 0, size - 1, 200
@@ -212,23 +231,30 @@ def media_response(request, name, media_type, ref, *, download=False):
                "Content-Disposition": ("inline" if inline else "attachment") + "; filename*=UTF-8''" + quote(name, safe="")}
     if status == 206:
         headers["Content-Range"] = f"bytes {start}-{stop}/{size}"
-    store = ObjectStore()
     kind = media_type if inline else "application/octet-stream"
+    if os.getenv("XIAOBAI_BOS_BUCKET"):
+        store = ObjectStore("bos", retry_attempts=0)
+        try:
+            params = {"Bucket": store.bucket, "Key": store.key(ref)}
+            if request.method != "HEAD":
+                params.update(ResponseContentDisposition=headers["Content-Disposition"],
+                              ResponseContentType=kind, ResponseCacheControl="private, no-store")
+            url = store.public_client.generate_presigned_url(
+                "head_object" if request.method == "HEAD" else "get_object",
+                Params=params, ExpiresIn=value("DOWNLOAD_URL_TTL_SECONDS"))
+        finally:
+            store.public_client.close()
+            store.client.close()
+        return RedirectResponse(url, status_code=307, headers={
+            "Cache-Control": "private, no-store", "Referrer-Policy": "no-referrer"})
+    store = ObjectStore()
     if request.method == "HEAD" or not size:
         store.verify_size(ref)
         return Response(status_code=status, headers=headers, media_type=kind)
     stream = store.iter_bytes(ref, start, stop)
     first = next(stream)
 
-    def content():
-        try:
-            yield first
-            yield from stream
-        finally:
-            stream.close()
-
-    return StreamingResponse(content(), status_code=status, headers=headers, media_type=kind,
-                             background=BackgroundTask(stream.close))
+    return _ObjectResponse(first, stream, status_code=status, headers=headers, media_type=kind)
 
 
 @router.api_route("/conversations/{cid}/workspace-media", methods=["GET", "HEAD"])

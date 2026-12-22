@@ -2,7 +2,6 @@
 import asyncio
 from contextlib import ExitStack
 from hashlib import sha256
-from ipaddress import IPv4Address
 from math import isfinite
 import os
 from pathlib import Path
@@ -17,11 +16,12 @@ import h11
 
 from .direct_local import run_local
 from .direct_media_http import _receive, _resolve, validate_gateway_ipv4
-from .direct_storage import _BLOCK, _TLS, _send, _signed_request
+from .direct_storage import _BLOCK, _send, _signed_request
 from .error_diagnostics import exception_details, report
 from .objects import ObjectStore
 from .runtime_config import value
-from .transfers import public_peer, remaining
+from .storage_budget import BOSS_ORIGIN, require_shared_object_store
+from .transfers import remaining
 
 
 class VersionChanged(OSError):
@@ -51,10 +51,8 @@ def _prepare(ref):
         _check("etag" not in ref and "sha256" in ref)
 
     # Never consult an SDK credential chain or derive the origin from the object.
-    origin = os.environ["XIAOBAI_BOS_ENDPOINT"].removesuffix("/")
-    _check(re.fullmatch(r"https?://[A-Za-z0-9.-]{1,253}(?::[1-9][0-9]{0,4})?", origin))
-    target = urlsplit(origin)
-    _check(target.hostname and (target.port is None or 1 <= target.port <= 65535))
+    require_shared_object_store()
+    target = urlsplit(BOSS_ORIGIN)
     bucket = os.environ["XIAOBAI_BOS_BUCKET"]
     region = os.getenv("XIAOBAI_BOS_REGION", "updream")
     _check(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,62}", bucket)
@@ -68,17 +66,13 @@ def _prepare(ref):
 
 async def _destination(target, port, deadline):
     # DNS does not select a backup origin. Validate the entire answer and
-    # connect to one numeric peer, keeping the configured Host and TLS name.
-    host = target.hostname
-    if re.fullmatch(r"[0-9.]+", host):
-        peers = [str(IPv4Address(host))]
-    else:
-        records = await _resolve(host, port, deadline)
-        _check(0 < len(records) <= 128)
-        peers = [record[4][0] for record in records]
-    if target.scheme != "https" or not all(public_peer(ip) for ip in peers):
-        for ip in peers:
-            validate_gateway_ipv4(ip)
+    # connect to one numeric peer, keeping the configured Host.
+    _check(target.geturl() == BOSS_ORIGIN and port == 80)
+    records = await _resolve(target.hostname, port, deadline)
+    _check(0 < len(records) <= 128)
+    peers = [record[4][0] for record in records]
+    for ip in peers:
+        validate_gateway_ipv4(ip)
     return peers[0]
 
 
@@ -138,16 +132,10 @@ async def fetch_bos(ref, path, deadline):
 
         file = await run_local(_stage, stack, path)
         stage = "dns"
-        tls = target.scheme == "https"
-        port = target.port or (443 if tls else 80)
-        ip = await _destination(target, port, deadline)
-        family = socket.AF_INET6 if ":" in ip else socket.AF_INET
-        socket.inet_pton(family, ip)
+        ip = await _destination(target, 80, deadline)
         stage = "connect"
         async with asyncio.timeout(min(remaining(deadline), value("BOS_CONNECT_TIMEOUT"))):
-            reader, writer = await asyncio.open_connection(
-                ip, port, family=family, ssl=_TLS if tls else None,
-                server_hostname=target.hostname if tls else None, limit=65536)
+            reader, writer = await asyncio.open_connection(ip, 80, family=socket.AF_INET, limit=65536)
         try:
             protocol = h11.Connection(h11.CLIENT, max_incomplete_event_size=65536)
             stage = "send"

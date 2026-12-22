@@ -44,13 +44,13 @@ identity = loaded.identity()
 
 ## Worker 异步读取设计与恢复矩阵
 
-审批和执行共享同一份输入绑定。新入口 `await scope.async_load(bound, max_bytes=remaining_bytes, deadline=deadline, expected_sha256=expected, store=runtime.store, check=check)` 返回 LoadedInput。数据库和队列授权由宿主负责，加载器限于事务外的一件只读输入。API、导演、Indexer、网关、沙箱不接触私有存储配置。旧的同步加载入口已移除。
+审批和执行共享同一份输入绑定。新入口 `await scope.async_load(bound, max_bytes=remaining_bytes, deadline=deadline, expected_sha256=expected, store=runtime.store, check=check)` 返回 LoadedInput。数据库和队列授权由宿主负责，加载器限于事务外的一件只读输入。只有受信业务宿主读取 BOSS 配置，模型和沙箱不得接触凭据。旧的同步加载入口已移除。
 
 | 阶段 | 正常路径 | 出错、取消和恢复 |
 | --- | --- | --- |
 | 准入和授权 | 原会话范围、对象、角色、版本、用途、字节预算和原审批摘要均匹配 | 过期、删除、失租、错版或容量不足时停止，接管必须重建范围。禁止以反序列化凭据或替换后的引用读取 |
 | 默认私有桶 | 持有一个 storage 名额，使用已校验的服务端 ObjectStore 和相同内容地址，以原生异步 GET 一次读取 | 不使用同步 SDK。超时、断流、重定向或错误凭证均停止，不换桶、不重试、不上传 |
-| 附件桶 | 根据服务端 BOS 原引用单次异步 GET。直传附件须匹配原 ETag，内容地址须匹配原 SHA-256，读取后再核定真实摘要、大小、类型 | 同一 storage 预算。直传缺少 ETag、版本错误、不可读、损坏或审批后内容改变时停止，不转到默认桶 |
+| 附件桶 | 根据服务端 BOS 原引用单次异步 GET。直传附件须匹配原 ETag，内容地址须匹配原 SHA-256，读取后再核定真实摘要、大小、类型 | 同一 storage 预算。直传缺少 ETag、版本错误、不可读、损坏或审批后内容改变时停止，不切换对象路径 |
 | 本机夹具或授权工作区 | 未配置桶的隔离夹具仅经有界 storage 池读取，授权目录以原相对键和版本取单个文件。文件读写、散列、私有暂存与清理放入 file 池 | 禁止将生产存储故障降级为本机读取。拒绝链接、目录逃逸或文件变化。断电残留按宿主维护规则清理 |
 | 完整校验和返回 | 对同一私有文件描述符依次运行 FFprobe 和 FFmpeg，异步等待并限制 verify 名额。复核授权后才返回字节 | 超时、取消、解码错误或临时文件变更均不交付。取消中止连接及校验进程，等待本地读写收尾，关闭文件并释放名额。原生成若已提交则只走原请求对账 |
 | 回滚与并发 | 输入只读，不更新版本、引用、积分和供应商状态。原请求前置复查继续由宿主在原围栏中进行 | 回滚须保留原件、原版本与所有已批准绑定，不通过旧上传或旧任务 ID 恢复 |
@@ -58,7 +58,7 @@ identity = loaded.identity()
 ## 异步接线及验收
 
 - 默认私有桶必须传入服务启动时预检通过的 `runtime.store`。与[异步归档](direct-archive.md)共享同一私有原点及签名方式。已授权资产以精确会话内记录生成 `scope.asset(row, kind='image')`，原 object_ref 至少含 size、sha256，绝不从调用参数拼装对象路径。归属和审批详见[引用加载](../../shared/direct_references.py)及[执行入口](../../edit-worker/direct_generation.py)。工作区的 reference 和 take 沿用同一身份规则。
-- 服务端读取 [BOS 原件](../../shared/direct_bos.py) 不依赖默认桶。直传以 object_id、prefix、etag 和 size 确认版本，按摘要归档的对象使用 sha256、size 和原 prefix。首次获得摘要后保存完整审批身份，执行时传入 expected_sha256，并在发单事务内重新核对输入授权。禁止将 ETag 当作 SHA-256。
+- 服务端读取 [BOS 原件](../../shared/direct_bos.py) 使用原对象键。直传以 object_id、prefix、etag 和 size 确认版本，按摘要归档的对象使用 sha256、size 和原 prefix。首次获得摘要后保存完整审批身份，执行时传入 expected_sha256，并在发单事务内重新核对输入授权。禁止将 ETag 当作 SHA-256。
 - 调用方必须在原任务准入下按件加载，传入剩余字节和单调时钟绝对期限。check 支持同步或异步检查，抛异常即失败。同步检查由本地池执行，不应持久阻塞或占用 SQL 连接等待媒体任务。宿主须在失租、取消时同步取消进行中的异步读取。文件、存储及校验分别复用 [direct_local](../../shared/direct_local.py) 的有界资源。原件最多一份文件大小的私有暂存及控制开销。校验两次串行使用[同一进程管理](../../shared/direct_outputs.py)，输入标准输出和错误输出合计最多 16 KiB，产物校验仍为 64 KiB。取消、超时和异常均终止本次校验进程并回收资源。
-- 在工作树运行 `PYTHONPATH=.:tests:edit-worker .venv/bin/python -B -m unittest test_direct_inputs test_direct_storage test_direct_bos test_direct_outputs test_direct_pool_limits`。19 项输入测试全部走异步加载器或其授权层，覆盖隔离无桶、本地原件、真实回环签名 S3 GET、BOS 读取替身、无同步回退、字节和摘要篡改、声明类型、存储等待与超时、进程取消及输出限额。BOS 协议和 S3 协议另有本地模拟服务测试。此组测试使用隔离环境。另见[真实读写验证](direct-reference.md)，尚待跨实例和十万用户压测。
+- 在工作树运行 `PYTHONPATH=.:tests:edit-worker .venv/bin/python -B -m unittest test_direct_inputs test_direct_storage test_direct_bos test_direct_outputs test_direct_pool_limits`。离线测试只证明授权、完整性和错误处理。真实对象权限与网络路径另行验证。
 - 按[发布清单](../../docs/checklists/deployment.md)保留原审批、对象、配置和未完成外部请求，检查同类 Worker 运行参数及原私有桶签名预检。部署后验证授权原件读取、接管、取消、存储故障和活动槽位释放。回滚保留已建立的引用与原请求身份，禁止因缺失原件再次发单。

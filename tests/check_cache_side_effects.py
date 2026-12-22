@@ -1,4 +1,4 @@
-"""Owned package bytes/SQL/SQLite/HTTP; fail only optional reporting writes."""
+"""Owned package bytes/SQL/SQLite/files; fail only optional reporting writes."""
 from contextlib import closing
 import os
 from pathlib import Path
@@ -9,7 +9,7 @@ import zipfile
 
 import pymysql
 import check_real_machine_expansion as lab
-from distributed_lab import HTTPServices
+from distributed_lab import owned_files
 from shared import db, material_cache, materials, material_search, material_sync, telemetry
 from shared.objects import ObjectStore
 from scripts.real_machine_hooks import DirectToolEvidence
@@ -20,12 +20,7 @@ class CacheSideEffects(lab.RealMySQL):
         temporary = tempfile.TemporaryDirectory(dir=lab.ROOT/'.data')
         self.addCleanup(temporary.cleanup); self.root = Path(temporary.name)
         self.cache = self.root/'cache'
-        self.http = HTTPServices(); self.addCleanup(self.http.close)
-        env = patch.dict(os.environ, {'XIAOBAI_S3_BUCKET': 'cache-owned', 'XIAOBAI_S3_ENDPOINT': self.http.url,
-            'AWS_ACCESS_KEY_ID': 'owned', 'AWS_SECRET_ACCESS_KEY': 'owned', 'AWS_DEFAULT_REGION': 'us-east-1',
-            'AWS_EC2_METADATA_DISABLED': 'true', 'AWS_REQUEST_CHECKSUM_CALCULATION': 'when_required',
-            'AWS_RESPONSE_CHECKSUM_VALIDATION': 'when_required'})
-        env.start(); self.addCleanup(env.stop)
+        self.enterContext(owned_files(self.root))
         paths = patch.multiple('shared.material_cache', cache_root=lambda: self.cache,
                                _node='owned-'+db.ident(), _service='cache-test', _pid=os.getpid())
         paths.start(); self.addCleanup(paths.stop)

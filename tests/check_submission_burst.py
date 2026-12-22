@@ -101,13 +101,12 @@ class SubmissionBurst(RealMySQL):
         self.assertEqual(previous.inflight, 0)
 
     def test_upload_batch_keeps_exact_bytes_in_private_storage(self):
-        from check_uploaded_sandbox_inputs import UploadHTTP
-        storage = UploadHTTP()
-        self.addCleanup(storage.close)
-        self.enterContext(patch.dict(os.environ, {
-            'XIAOBAI_S3_BUCKET':'owned', 'XIAOBAI_S3_ENDPOINT':storage.url,
-            'AWS_ACCESS_KEY_ID':'test', 'AWS_SECRET_ACCESS_KEY':'test',
-            'XIAOBAI_BOS_BUCKET':'forbidden', 'XIAOBAI_BOS_ENDPOINT':'http://127.0.0.1:1'}))
+        from concurrent.futures import ThreadPoolExecutor
+        from distributed_lab import owned_files
+        pool=self.enterContext(ThreadPoolExecutor(max_workers=1,thread_name_prefix='test-upload'))
+        self.enterContext(patch('api.private_upload._POOL',pool))
+        work=self.enterContext(tempfile.TemporaryDirectory(dir=Path(os.environ['XIAOBAI_DATA'])/'tmp'))
+        storage=self.enterContext(owned_files(work,api=True))
         cid = self.create()
         base = '/api/conversations/'+cid+'/assets'
         samples = [('opaque.bin',b'\x00\xffbinary'),('empty.dat',b''),
@@ -129,8 +128,9 @@ class SubmissionBurst(RealMySQL):
                 patch('api.main.request_gate', previous), \
                 patch('shared.db.connect',side_effect=AssertionError('exhausted write gate reached SQL')):
             self.assertEqual(self.client.post(base,content=b'rejected').status_code,503)
-        self.assertEqual(sorted(data for data,_ in storage.objects.values()), sorted([b'one']+[raw for _,raw in samples]))
-        self.assertEqual(storage.puts,9)
+        files=[path for path in storage.rglob('*') if path.is_file()]
+        self.assertEqual(len(files),9)
+        self.assertEqual(sorted(path.read_bytes() for path in files), sorted([b'one']+[raw for _,raw in samples]))
         with db.tx() as cur:
             cur.execute('SELECT id,object_ref FROM assets WHERE conversation_id=%s LIMIT 10',(cid,))
             rows = cur.fetchall()
@@ -143,7 +143,7 @@ class SubmissionBurst(RealMySQL):
 
     def test_cross_api_retry_does_not_duplicate_original_submission(self):
         processes = []
-        environment = {**os.environ, 'XIAOBAI_S3_BUCKET':'submission-owned-unused',
+        environment = {**os.environ,
                        'XIAOBAI_LIBRARY_SYNC_ENABLED':'0', 'XIAOBAI_COOKIE_PATH':'/',
                        'XIAOBAI_SECURE_COOKIE':'0'}
         with tempfile.TemporaryDirectory(dir=Path(os.environ['XIAOBAI_DATA'])/'tmp') as work:
@@ -152,7 +152,7 @@ class SubmissionBurst(RealMySQL):
                 for label in ('a','b'):
                     number = port(); bases.append(f'http://127.0.0.1:{number}')
                     with (Path(work)/(label+'.log')).open('w') as log:
-                        processes.append(subprocess.Popen([sys.executable,'-m','uvicorn','api.main:app',
+                        processes.append(subprocess.Popen([sys.executable,'-m','tests.owned_api','api.main:app',
                             '--host','127.0.0.1','--port',str(number),'--no-access-log'],
                             env=environment,stdout=log,stderr=log))
                 with httpx.Client(timeout=3, cookies={'xiaobai_session':self.token}) as client:

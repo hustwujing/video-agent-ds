@@ -15,7 +15,7 @@ from shared.errors import OperationError
 class GenerationInputs(unittest.TestCase):
     def setUp(self):
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(patch.dict(os.environ, {'XIAOBAI_S3_BUCKET': ''}))
+        self.enterContext(patch.dict(os.environ, {'XIAOBAI_BOS_BUCKET': ''}))
         self.store = ObjectStore()
         self.store.local = self.folder / 'objects'
         self.job = 'a' * 32

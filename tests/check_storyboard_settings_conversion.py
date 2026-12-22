@@ -17,7 +17,7 @@ class Conversion(unittest.TestCase):
 
     def setUp(self):
         fixtures.AgentSettings.setUp(self)
-        self.enterContext(patch.dict(os.environ, {'XIAOBAI_S3_BUCKET': ''}))
+        self.enterContext(patch.dict(os.environ, {'XIAOBAI_BOS_BUCKET': ''}))
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory(
             prefix='storyboard-migration-', dir=fixtures.ROOT / '.data')))
         store = ObjectStore()

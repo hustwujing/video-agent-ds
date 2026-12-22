@@ -1,6 +1,5 @@
 """Owned loopback services and child-process controls for fault integration tests."""
-from contextlib import contextmanager
-import hashlib
+from contextlib import contextmanager, ExitStack
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 import json
 import os
@@ -11,7 +10,39 @@ import socket
 import subprocess
 import threading
 import time
-from urllib.parse import urlsplit
+from unittest.mock import patch
+
+
+@contextmanager
+def owned_files(root, *, api=False):
+    """Exercise object reads and writes on an isolated file tree, never a service."""
+    from shared import objects, storage_budget
+    folder = Path(root).resolve(strict=True) / "objects"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    if folder.is_symlink() or not folder.is_dir():
+        raise ValueError("Expected an owned object directory")
+
+    def require_fixture():
+        if not folder.is_dir() or os.getenv("XIAOBAI_BOS_BUCKET"):
+            raise AssertionError("Object isolation lost")
+
+    def initialize(store, profile=None, *, retry_attempts=None):
+        require_fixture()
+        if profile not in (None, "bos"):
+            raise AssertionError("Unexpected storage profile")
+        store.profile, store.local, store.bucket = profile, folder, None
+        store.prefix = "fixture" if profile == "bos" else ""
+
+    with ExitStack() as stack:
+        stack.enter_context(patch.dict(os.environ, {}))
+        for name in list(os.environ):
+            if name.startswith("XIAOBAI_BOS_"):
+                del os.environ[name]
+        os.environ["XIAOBAI_BOS_PREFIX"] = "fixture"
+        stack.enter_context(patch.object(objects.ObjectStore, "__init__", initialize))
+        if api:
+            stack.enter_context(patch.object(storage_budget, "require_shared_object_store", require_fixture))
+        yield folder
 
 
 class TCPProxy:
@@ -66,9 +97,9 @@ class TCPProxy:
 
 
 class HTTPServices:
-    """Actual HTTP transport with a tiny S3 test backend and metered fake provider."""
+    """Metered provider fault fixture only."""
     def __init__(self):
-        self.blobs={};self.requests=[];self.posts=0;self.polls=0
+        self.requests=[];self.posts=0;self.polls=0
         self.pending_provider=False
         self.lock=threading.Lock();self.accepted=threading.Event();self.release=threading.Event();self.release.set()
         owner=self
@@ -86,26 +117,6 @@ class HTTPServices:
                 size=int(self.headers.get('Content-Length',0))
                 if size>8*1024**2:raise ValueError('Test request too large')
                 return self.rfile.read(size)
-            def do_PUT(self):
-                data=self.body();key=urlsplit(self.path).path
-                with owner.lock:owner.blobs[key]=data
-                self.reply(200,ETag='"'+hashlib.md5(data).hexdigest()+'"')
-            def do_HEAD(self):self.object()
-            def object(self):
-                key=urlsplit(self.path).path
-                with owner.lock:data=owner.blobs.get(key)
-                if data is None:self.reply(404);return
-                requested = self.headers.get('Range')
-                if requested and self.command == 'GET':
-                    import re
-                    match = re.fullmatch(r'bytes=(\d+)-(\d+)', requested)
-                    if not match:self.reply(416);return
-                    start, stop = map(int, match.groups()); size = len(data)
-                    if not 0 <= start <= stop < size:self.reply(416);return
-                    self.reply(206,data[start:stop+1],ETag='"'+hashlib.md5(data).hexdigest()+'"',
-                               **{'Content-Range':f'bytes {start}-{stop}/{size}'})
-                    return
-                self.reply(200,data,ETag='"'+hashlib.md5(data).hexdigest()+'"',**{'Content-Type':'application/octet-stream','Last-Modified':'Wed, 01 Jan 2025 00:00:00 GMT'})
             def do_POST(self):
                 if self.path!='/submit':self.reply(404);return
                 request=json.loads(self.body())
@@ -121,7 +132,7 @@ class HTTPServices:
                     task_id=self.path.rsplit('/',1)[-1] if owner.pending_provider else 'lab-original-task'
                     status='running' if owner.pending_provider else 'completed'
                     self.reply(200,json.dumps({'ok':True,'data':{'task_id':task_id,'task':{'id':task_id,'status':status}}}).encode(),**{'Content-Type':'application/json'})
-                else:self.object()
+                else:self.reply(404)
         self.server=ThreadingHTTPServer(('127.0.0.1',0),Handler);self.server.daemon_threads=True
         self.url='http://127.0.0.1:'+str(self.server.server_port)
         self.thread=threading.Thread(target=self.server.serve_forever,daemon=True);self.thread.start()

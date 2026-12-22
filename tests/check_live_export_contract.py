@@ -1,4 +1,4 @@
-"""Disposable MySQL and actual loopback HTTP; terminal transfer fixtures, no BOSS."""
+"""Disposable MySQL and actual loopback HTTP; terminal private archive fixtures."""
 from contextlib import contextmanager
 from http.cookiejar import Cookie, CookieJar
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -107,8 +107,9 @@ class LiveExportContract(ExportFixture):
     def terminal(self, key):
         # Explicit SQL fixture: only the cleanup contract is under test, not cloud delivery.
         with db.tx() as cur:
-            cur.execute("UPDATE material_export_jobs SET status='completed',phase='completed',lease=NULL WHERE job_key=%s", (key,))
-            cur.execute("INSERT INTO material_export_transfers(job_key,state,verified) VALUES(%s,'done',1)", (key,))
+            ref = db.encode({'prefix': 'material-exports/v2/' + key, 'size': 100, 'sha256': 'a'*64})
+            cur.execute("UPDATE material_export_jobs SET status='completed',phase='completed',lease=NULL,result_ref=%s WHERE job_key=%s", (ref,key))
+            cur.execute("INSERT INTO material_export_transfers(job_key,state,verified,local_ref) VALUES(%s,'done',1,%s)", (key,ref))
 
     def state(self, journal):
         with db.tx() as cur:

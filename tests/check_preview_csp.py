@@ -20,22 +20,18 @@ from scripts.publish_frontend import publish
 from scripts.real_machine_hooks import DirectToolEvidence
 from scripts.render_ingress import render
 import check_real_machine_expansion as lab
-from distributed_lab import HTTPServices
+from distributed_lab import owned_files
 from shared.settings import DATA
 
 
 class PreviewCSP(lab.RealMySQL):
     def setUp(self):
-        http = HTTPServices(); self.addCleanup(http.close)
-        storage = patch.dict(os.environ, {'XIAOBAI_LIBRARY_SYNC_ENABLED': '0',
-            'XIAOBAI_S3_BUCKET': 'owned-csp', 'XIAOBAI_S3_ENDPOINT': http.url,
-            'AWS_ACCESS_KEY_ID': 'test', 'AWS_SECRET_ACCESS_KEY': 'test',
-            'AWS_DEFAULT_REGION': 'us-east-1', 'AWS_EC2_METADATA_DISABLED': 'true'})
-        storage.start(); self.addCleanup(storage.stop)
+        self.enterContext(patch.dict(os.environ, {'XIAOBAI_LIBRARY_SYNC_ENABLED': '0'}))
         (DATA / 'tmp').mkdir(parents=True, exist_ok=True)
         temporary = tempfile.TemporaryDirectory(dir=DATA / 'tmp', prefix='preview-csp-redis-')
         self.addCleanup(temporary.cleanup)
         folder = Path(temporary.name)
+        self.enterContext(owned_files(folder, api=True))
         with socket.socket() as reserved:
             reserved.bind(('127.0.0.1', 0))
             redis_port = reserved.getsockname()[1]
@@ -78,7 +74,7 @@ class PreviewCSP(lab.RealMySQL):
     def test_preview_policy_in_real_nginx_and_chromium(self):
         trace = self.enterContext(DirectToolEvidence(self._testMethodName, {'execution_id': secrets.token_hex(16)}))
         launches, resources = [], []
-        for boss in ('https://boss-shjd.biliapi.net', 'https://objects.example.test'):
+        for boss in ('https://boss-shjd.biliapi.net',):
             with self.subTest(boss=boss), tempfile.TemporaryDirectory(dir=DATA / 'tmp', prefix='preview-csp-') as temp:
                 root = Path(temp)
                 publish(root / 'frontend')
@@ -88,7 +84,6 @@ class PreviewCSP(lab.RealMySQL):
                 with patch.dict(os.environ, {
                     'XIAOBAI_INGRESS_CACHE_ROOT': str(root / 'cache'),
                     'XIAOBAI_INGRESS_FRONTEND_ROOT': str(root / 'frontend'),
-                    'XIAOBAI_BOS_PUBLIC_ENDPOINT': boss,
                 }):
                     http, server = render()
                     with TestClient(app) as client:
@@ -142,11 +137,11 @@ class PreviewCSP(lab.RealMySQL):
                         process.wait(timeout=5)
 
         def route():
-            self.assertEqual(launches, [('https://boss-shjd.biliapi.net', 0), ('https://objects.example.test', 0)])
+            self.assertEqual(launches, [('https://boss-shjd.biliapi.net', 0)])
             return {'matched_count': len(launches)}
 
         def unique():
-            self.assertEqual(len(resources), 12)
+            self.assertEqual(len(resources), 6)
             self.assertEqual(len(set(resources)), len(resources))
             return {'resource_count': len(resources)}
 

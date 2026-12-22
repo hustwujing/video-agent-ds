@@ -21,7 +21,7 @@ class UploadRestoration(unittest.TestCase):
 
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory(prefix='plan-upload-test-')))
-        self.enterContext(patch.dict(os.environ,{'XIAOBAI_S3_BUCKET':'','XIAOBAI_BOS_BUCKET':''}))
+        self.enterContext(patch.dict(os.environ,{'XIAOBAI_BOS_BUCKET':''}))
         self.store = ObjectStore()
         self.store.local = self.root/'objects'
         self.source = self.root/'source'

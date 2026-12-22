@@ -38,7 +38,7 @@ class ArchiveTests(unittest.TestCase):
         cls.image = Result("succeeded", artifact=generated("png"), usage=(("total_tokens", 12),), elapsed_ms=10)
 
     def setUp(self):
-        self.enterContext(patch.dict(os.environ, {"XIAOBAI_S3_BUCKET": ""}))
+        self.enterContext(patch.dict(os.environ, {"XIAOBAI_BOS_BUCKET": ""}))
         root = Path(__file__).resolve().parents[1] / ".data" / "tmp"
         root.mkdir(parents=True, exist_ok=True)
         self.directory = Path(self.enterContext(tempfile.TemporaryDirectory(dir=root)))
@@ -186,5 +186,5 @@ if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
     parser.add_argument("--evidence-root", type=Path, required=True)
-    with patch.dict(os.environ, {"XIAOBAI_S3_BUCKET": ""}):
+    with patch.dict(os.environ, {"XIAOBAI_BOS_BUCKET": ""}):
         replay_local(parser.parse_args().evidence_root.resolve())

@@ -2,7 +2,6 @@
 from collections import Counter
 
 PACK = ('material.export.stage','pack_failed','pack',dict(phase='pack',outcome='failed'))
-TRANSFER = ('material.export.stage','transfer_failed','transfer',dict(phase='transfer',outcome='failed'))
 MISSING = ('object.access_failed','stored_file_missing','storage_read',
            dict(error_code='stored_file_missing',error_phase='storage_read',error_type='FileNotFoundError'))
 LOST = ('admission.audit.failed','executor_lost','connect',
@@ -265,13 +264,12 @@ CASES = {
                   reason='original_model_request_unknown',side_effect_state='unknown',model_completed=False))]},
     'check_material_exports': {
         'test_corrupt_missing_and_over_budget_sources_fail_without_download': [PACK]*3,
-        'test_real_remote_transfer_cancel_kills_child_and_releases_capacity': [PACK],
+        'test_blocked_read_cancel_kills_child_and_releases_capacity': [PACK],
         'test_revocation_blocks_packaging_and_previously_completed_download': [PACK]},
     'check_material_export_delivery': {
-        'test_cleanup_between_authorization_and_open_redirects_once': [MISSING],
-        'test_lost_create_receipt_never_replays_inside_sdk': [TRANSFER],
-        'test_remote_same_size_corruption_never_switches_or_deletes_local': [TRANSFER],
-        'test_unknown_completion_reconciles_without_second_upload': [TRANSFER]},
+        'test_private_multipart_attempts_have_no_sdk_replay': [
+            ('object.access_failed','storage_write_failed','storage_write',
+             dict(error_code='storage_write_failed',error_phase='storage_write',error_type='ClientError',http_status=500))]*2},
     'check_v4_migration': {'test_missing_historical_object_leaves_migration_closed': [MISSING]},
     'check_admission_audit': {
         'test_failure_backoff_grows_and_success_resets': [

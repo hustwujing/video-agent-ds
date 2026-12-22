@@ -109,7 +109,7 @@ class FinalProtocol(FinalProtocolEvidence,unittest.TestCase):
         return len(tables)
 
     def test_final_migration_preserves_deployed_rows_and_rebuilds_projections(self):
-        local=patch.dict(os.environ,{'XIAOBAI_S3_BUCKET':''});local.start();self.addCleanup(local.stop)
+        local=patch.dict(os.environ,{'XIAOBAI_BOS_BUCKET':''});local.start();self.addCleanup(local.stop)
         old=self.create_database();self.use(old);self.load_deployed()
         uid,cid,tid=(db.ident() for _ in range(3));approval,job,token=(db.ident() for _ in range(3))
         from shared.objects import ObjectStore

@@ -20,7 +20,7 @@ class EncoderCache(lab.RealMySQL):
     def setUp(self):
         self.root=Path(self.enterContext(tempfile.TemporaryDirectory(prefix='encoder-cache-')))
         (self.root/'tmp').mkdir()
-        self.enterContext(patch.dict(os.environ,{'XIAOBAI_S3_BUCKET':'',
+        self.enterContext(patch.dict(os.environ,{'XIAOBAI_BOS_BUCKET':'',
             'XIAOBAI_LIBRARY_SEARCH_STATE_CACHE_SECONDS':'.1'}))
         self.store=ObjectStore();self.store.local=self.root/'objects'
         self.enterContext(patch.object(cache,'DATA',self.root))

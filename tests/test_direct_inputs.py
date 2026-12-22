@@ -56,7 +56,7 @@ class DirectInputs(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.enterContext(patch.object(di, 'DATA', self.root / 'private'))
-        self.enterContext(patch.dict(os.environ, {'XIAOBAI_S3_BUCKET': '', 'XIAOBAI_BOS_BUCKET': ''}))
+        self.enterContext(patch.dict(os.environ, {'XIAOBAI_BOS_BUCKET': ''}))
         self.store = ObjectStore()
         self.store.local = self.root / 'objects'
         self.manifest = {name: ref(data) for name, data in self.data.items()}
@@ -298,54 +298,31 @@ class DirectInputs(unittest.TestCase):
             self.assertFalse(list(di.DATA.iterdir()))
         asyncio.run(scenario())
 
-    def test_async_private_s3_only_one_signed_get(self):
+    def test_async_runtime_one_get_and_integrity(self):
         async def scenario():
-            requests = []
             data = self.data[IMAGE]
-            expected = 'GET /isolated/' + ObjectStore.key(self.manifest[IMAGE]) + ' HTTP/1.1'
             payload = data
-
-            async def serve(reader, writer):
-                try:
-                    async with asyncio.timeout(2):
-                        head = await reader.readuntil(b'\r\n\r\n')
-                        requests.append((head.split(b'\r\n')[0].decode(), b'authorization: aws4-' in head.lower()))
-                        writer.write(f'HTTP/1.1 200 OK\r\nContent-Length: {len(payload)}\r\n\r\n'.encode() + payload)
-                        await writer.drain()
-                finally:
-                    writer.close()
-
-            async with await asyncio.start_server(serve, '127.0.0.1', 0) as server:
-                endpoint = 'http://127.0.0.1:' + str(server.sockets[0].getsockname()[1])
-                with patch.dict(os.environ, XIAOBAI_S3_BUCKET='isolated', XIAOBAI_S3_ENDPOINT=endpoint,
-                                AWS_ACCESS_KEY_ID='fixture', AWS_SECRET_ACCESS_KEY='fixture',
-                                AWS_CONFIG_FILE=os.devnull, AWS_SHARED_CREDENTIALS_FILE=os.devnull,
-                                AWS_DEFAULT_REGION='us-east-1', AWS_EC2_METADATA_DISABLED='true'), \
-                        patch('boto3.DEFAULT_SESSION', None), \
-                        patch.object(di, 'run_storage', side_effect=AssertionError('sync fallback')), \
-                        patch.object(di.storyboard_storage, 'run', side_effect=AssertionError('helper')):
-                    store = await di.run_local(ObjectStore, retry_attempts=0)
-                    self.addCleanup(store.client.close)
-                    with patch.object(store.client, '_make_api_call', side_effect=AssertionError('SDK')):
-                        item = await self.read_async(self.image(), store=store)
-                        self.assertEqual(item.data, data)
-                        self.assertEqual(requests, [(expected, True)])
-                        for invalid in (None, self.store):
-                            with self.assertRaises(OperationError):
-                                await self.read_async(self.image(), store=invalid)
-                        self.assertEqual(len(requests), 1)
-                        payload = bytes(len(data))
-                        with self.assertRaises(OperationError) as failed:
-                            await self.read_async(self.scope.asset(self.asset, kind='image'), store=store)
-                        self.assertEqual(failed.exception.failure.code, 'direct_input_changed')
-                        self.assertEqual(requests, [(expected, True)] * 2)
-                        with patch('asyncio.open_connection', side_effect=TimeoutError('private URL')) as dial, \
-                                patch('shared.direct_storage.report') as log, self.assertRaises(OperationError) as error:
-                            await self.read_async(self.image(), store=store)
-                        dial.assert_awaited_once()
-                        self.assertEqual(error.exception.failure.code, 'direct_input_timeout')
-                        self.assertNotIn('private URL', repr((log.call_args_list, error.exception.failure.public())))
-                        self.assertFalse(list(di.DATA.iterdir()))
+            async def read(store, method, ref, path, deadline):
+                self.assertEqual(method, 'GET')
+                path.write_bytes(payload)
+            with patch.dict(os.environ, XIAOBAI_BOS_BUCKET='isolated'), patch.object(di,'transfer',side_effect=read) as transfer:
+                store = ObjectStore.__new__(ObjectStore)
+                store.bucket,store.prefix,store.profile='isolated','',None
+                item = await self.read_async(self.image(), store=store)
+                self.assertEqual(item.data, data)
+                for invalid in (None, self.store):
+                    with self.assertRaises(OperationError):
+                        await self.read_async(self.image(), store=invalid)
+                transfer.assert_awaited_once()
+                payload = bytes(len(data))
+                with self.assertRaises(OperationError) as failed:
+                    await self.read_async(self.scope.asset(self.asset,kind='image'),store=store)
+                self.assertEqual(failed.exception.failure.code,'direct_input_changed')
+                transfer.side_effect=TimeoutError()
+                with self.assertRaises(OperationError) as error:
+                    await self.read_async(self.image(),store=store)
+                self.assertEqual(error.exception.failure.code,'direct_input_timeout')
+                self.assertFalse(list(di.DATA.iterdir()))
         asyncio.run(scenario())
 
     def test_async_bos_attachment_checks_actual_digest_size_and_mime(self):

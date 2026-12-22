@@ -1,6 +1,0 @@
-#!/usr/bin/env bash
-set -euo pipefail
-service=object-store
-source "$(dirname -- "$0")/../shared/configure.sh"
-mkdir -p "$XIAOBAI_DATA/s3-store"
-exec "$root/.venv/bin/python" "$root/scripts/service_runner.py" node "$root/scripts/s3-local.cjs"

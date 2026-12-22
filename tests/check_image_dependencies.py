@@ -120,7 +120,7 @@ class ImageDependencies(OwnedRedis, unittest.TestCase):
             # DS stages image-domain compiler consent as design even for a
             # repair job; the exact repair phase remains in the SQL scope.
             if resume:
-                with patch.dict(os.environ, {'XIAOBAI_S3_BUCKET':''}):
+                with patch.dict(os.environ, {'XIAOBAI_BOS_BUCKET':''}):
                     store = ObjectStore()
                 store.local = Path(folder)/'objects'
                 leases = set()
@@ -221,7 +221,7 @@ class ImageDependencies(OwnedRedis, unittest.TestCase):
                       'adapter_routes':{'primary':{'model':'seedream-5.0-pro','params':{}}}} for name in names],
                  'summary':{},'budget':{}}
         folder = Path(self.enterContext(tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'])))
-        self.enterContext(patch.dict(os.environ, XIAOBAI_S3_BUCKET='', XIAOBAI_BOS_BUCKET=''))
+        self.enterContext(patch.dict(os.environ, XIAOBAI_BOS_BUCKET=''))
         self.enterContext(patch.object(worker, 'DATA', folder))
         self.enterContext(patch.object(objects, 'DATA', folder))
         self.enterContext(patch.object(orchestrator, 'RUNS_ROOT', folder/'initial'/'runs'))
@@ -354,7 +354,7 @@ class ImageDependencies(OwnedRedis, unittest.TestCase):
         jid = owned['id']
         folder = Path(self.enterContext(tempfile.TemporaryDirectory(dir=os.environ['TMPDIR'])))
         (folder/'tmp').mkdir()
-        self.enterContext(patch.dict(os.environ,XIAOBAI_S3_BUCKET='',XIAOBAI_BOS_BUCKET=''))
+        self.enterContext(patch.dict(os.environ,XIAOBAI_BOS_BUCKET=''))
         self.enterContext(patch.object(worker,'DATA',folder))
         self.enterContext(patch.object(objects,'DATA',folder))
         self.enterContext(patch.object(orchestrator,'RUNS_ROOT',folder/'initial'/'runs'))

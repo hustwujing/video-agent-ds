@@ -45,7 +45,7 @@
 | 素材 Indexer | 从 MySQL 构建/切换 Milvus 派生索引，周期核对引用和索引 | `material-indexer/main.py`、`shared/material_indexer.py` |
 | MySQL | 对话、任务、事件、租约、幂等、素材版本与投影的持久权威 | `shared/schema.sql`、`shared/material_schema.sql` |
 | Redis | Worker/SSE 唤醒和可重建活动状态缓存 | `shared/*_ready.py`、`shared/live_state.py`、`shared/event_wakeup.py` |
-| BOSS/S3 | 不可变上传、任务输入和交付文件 | `shared/objects.py` |
+| BOSS | 不可变上传、任务输入和交付文件 | `shared/objects.py` |
 | Milvus | 可从 MySQL 重建的素材中文检索索引 | `shared/material_search.py` |
 | 每进程 SQLite | 已下载素材包的本地 cache-state，不参与业务搜索 | `shared/material_cache.py` |
 

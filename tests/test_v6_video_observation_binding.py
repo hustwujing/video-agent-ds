@@ -32,7 +32,7 @@ class ObservationMaterialBinding(unittest.TestCase):
         self.revoked = False; self.queries = []; self.fds = []
         self.descriptor = {'kind': 'character', 'slug': 'exact-character', 'package_ref': {'size': 10, 'sha256': self.sha}, 'size_bytes': 10}
         self.stack.enter_context(patch.dict(os.environ, {'XIAOBAI_LIBRARY_SYNC_ENABLED': '1',
-            'XIAOBAI_LIBRARY_CACHE_ROOT': str(self.root / 'cache'), 'XIAOBAI_S3_BUCKET': ''}))
+            'XIAOBAI_LIBRARY_CACHE_ROOT': str(self.root / 'cache'), 'XIAOBAI_BOS_BUCKET': ''}))
         self.stack.enter_context(patch.object(library_paths, 'cache_root', return_value=self.cache))
         self.stack.enter_context(patch.object(library_paths, 'cache_base', return_value=self.root / 'cache'))
         self.stack.enter_context(patch.object(material_cache, 'cache_root', return_value=self.cache))

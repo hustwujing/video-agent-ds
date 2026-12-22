@@ -1,4 +1,4 @@
-"""Real login/API/SQL/Redis/nginx/Chromium/CLI; controlled director and S3.
+"""Real login/API/SQL/Redis/nginx/Chromium/CLI; controlled director and owned files.
 
 All records, processes and object bytes belong to this disposable test. This
 is not evidence of live model decisions, cloud BOSS or paid generation.
@@ -16,7 +16,7 @@ from run_ultimate_100k import ROOT, atomic, port, request, server_process, until
 from check_catalog_selection import CatalogSelection
 from check_v4_preview_tools import PreviewTools
 from check_v4_script_tools import ScriptTools
-from distributed_lab import HTTPServices
+from distributed_lab import owned_files
 from shared import accounts, db, library_paths, materials, script_confirmation, turns
 from shared.objects import ObjectStore
 from shared.catalog_selection import require_tokens
@@ -108,30 +108,26 @@ def verify_traffic(work):
 
 
 def exercise(work, evidence):
-    work.mkdir(parents=True, mode=0o700)
-    for directory in ('tmp', 'objects'):
+    for directory in ('tmp',):
         (work/directory).mkdir(mode=0o700)
     report = {'status':'running', 'scope':__doc__, 'steps':[]}
     atomic(work / 'report.json', report)
     print(json.dumps({'event':'v4.browser.start','output':str(work)}), flush=True)
-    processes = []; storage = None; fixture = None; database = False
+    processes = []; fixture = None; database = False
     previous = dict(os.environ)
     try:
         PreviewTools.setUpClass(); database = True
         fixture = PreviewTools(); fixture.prepare_preview()
         ScriptTools.seed(fixture)
         replacement = seed_replacement(fixture)
-        storage = HTTPServices()
         environment = {key:value for key,value in os.environ.items()
                        if key in {'PATH','LANG','LC_ALL','TZ','CHROME_PATH','NODE_PATH'} or key.startswith('XIAOBAI_DB_')}
         redis_port, api_port, ingress_port = port(), port(), port()
         environment.update(PYTHONPATH=str(ROOT), XIAOBAI_DATA=str(work), XIAOBAI_LIBRARY_SYNC_ENABLED='0',
-            XIAOBAI_S3_BUCKET='v4-browser-owned', XIAOBAI_S3_ENDPOINT=storage.url,
-            AWS_ACCESS_KEY_ID='owned-test', AWS_SECRET_ACCESS_KEY='owned-test', AWS_DEFAULT_REGION='us-east-1',
             XIAOBAI_REDIS_URL=f'redis://127.0.0.1:{redis_port}/0', XIAOBAI_REDIS_PREFIX='v4-browser:'+work.name+':',
             XIAOBAI_SECURE_COOKIE='0', XIAOBAI_COOKIE_PATH='/', XIAOBAI_SERVICE='api',
             XIAOBAI_SANDBOX_MODEL_DEEPSEEK='controlled', XIAOBAI_SANDBOX_HARNESSES='deepseek',
-            V4_BROWSER_WORK=str(work))
+            V4_BROWSER_WORK=str(work), XIAOBAI_TEST_OBJECT_ROOT=str(work))
         environment.setdefault('NODE_PATH', str(ROOT / '.data/browser-test/node_modules'))
         environment.setdefault('CHROME_PATH', '/data3/wujing02/sandbox-harness-platform-parallel-ali/.data/playwright-browsers/chromium_headless_shell-1234/chrome-headless-shell-linux64/chrome-headless-shell')
         os.environ.update(environment)
@@ -172,7 +168,7 @@ def exercise(work, evidence):
         with db.tx() as cur:
             cur.execute("UPDATE turns SET status='completed' WHERE id=%s", (fixture.tid,))
             cur.execute('UPDATE conversations SET lease=NULL,lease_until=NULL WHERE id=%s', (fixture.cid,))
-        processes.append(server_process([sys.executable,'-m','uvicorn','api.main:app','--host','127.0.0.1',
+        processes.append(server_process([sys.executable,'-m','tests.owned_api','api.main:app','--host','127.0.0.1',
             '--port',str(api_port),'--no-access-log','--limit-concurrency','64'], environment, work/'api.log'))
         def ready():
             try: return json.loads(request(f'http://127.0.0.1:{api_port}','/healthz'))['status']=='ok'
@@ -255,9 +251,11 @@ http {{ include /etc/nginx/mime.types; access_log off;
             assert cur.fetchone() is None, 'Browser confirmation unexpectedly generated media'
             cur.execute('SELECT SUM(running_count) AS running_count FROM director_queue_usage WHERE is_deleted=0')
             assert cur.fetchone()['running_count'] == 0
+            cur.execute('SELECT pk_id FROM provider_attempts WHERE conversation_id=%s LIMIT 1', (fixture.cid,))
+            submissions = len(cur.fetchall())
+            assert submissions == 0
         report.update(status='checking', browser=json.loads((work/'browser-report.json').read_text()),
-                      external_paid_submissions=storage.posts)
-        assert storage.posts == 0
+                      external_paid_submissions=submissions)
     except BaseException as error:
         report.update(status='failed', error_type=type(error).__name__, error=str(error)[-3000:])
         raise
@@ -268,7 +266,6 @@ http {{ include /etc/nginx/mime.types; access_log off;
                 try: process.wait(timeout=5)
                 except __import__('subprocess').TimeoutExpired:
                     os.killpg(process.pid,signal.SIGKILL); process.wait(timeout=5)
-        if storage: storage.close()
         if fixture: fixture.doCleanups()
         if database: PreviewTools.tearDownClass()
         os.environ.clear(); os.environ.update(previous)
@@ -304,7 +301,9 @@ def run():
     work = ROOT / '.data/v4/browser-e2e' / secrets.token_hex(12)
     with DirectToolEvidence('login_preview_refresh_upload_script_confirmation_owner_isolation',
                             {'execution_id': work.name}) as evidence:
-        exercise(work, evidence)
+        work.mkdir(parents=True, mode=0o700)
+        with owned_files(work):
+            exercise(work, evidence)
 
 
 if __name__ == '__main__':

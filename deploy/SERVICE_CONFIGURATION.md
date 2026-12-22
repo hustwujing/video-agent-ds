@@ -28,7 +28,7 @@
 
 入口路径设置由 `scripts/render_ingress.py` 读取。变更后重新生成 Nginx 配置并复制 waiting.html、waiting.js 到等待页目录，执行 `nginx -t` 后重载；单独改环境文件不会自动重载 Nginx。
 
-前端发布先运行 `PYTHONPATH=. .venv/bin/python scripts/publish_frontend.py --output /绝对路径/新版本目录`，再把 XIAOBAI_INGRESS_FRONTEND_ROOT 指向该完整目录，重新生成并重载 Nginx。发布器拒绝覆盖已有目录，避免正在访问的页面读到半份 HTML、CSS 或脚本。静态文件保留 CSP、安全头和 no-cache 响应头；BOSS 公共 origin 由渲染器从同一环境配置生成。API 内置的静态文件路由也不占业务请求容量，便于本地运行。
+前端发布先运行 `PYTHONPATH=. .venv/bin/python scripts/publish_frontend.py --output /绝对路径/新版本目录`，再把 XIAOBAI_INGRESS_FRONTEND_ROOT 指向该完整目录，重新生成并重载 Nginx。发布器拒绝覆盖已有目录，避免正在访问的页面读到半份 HTML、CSS 或脚本。静态文件保留 CSP、安全头和 no-cache 响应头；BOSS 公共 origin 固定为 `https://boss-shjd.biliapi.net`。API 内置的静态文件路由也不占业务请求容量，便于本地运行。
 
 ## MySQL 与 Redis
 
@@ -114,21 +114,23 @@ V6 分镜子 Agent 由 DSH Worker 在原 turn 租约下调用，使用同一宿�
 
 ## 对象存储和上传
 
-建议放在 `.data/storage.env`，供 API、导演和媒体 Worker 读取。
+线上仅使用 BOSS，所有需要对象存储的实例在私有 `.data/storage.env` 中使用以下六项相同的配置。缺项、非法端点或签名配置错误须拒绝上线。受信内网传输使用 HTTP，依赖内网隔离。浏览器公网入口固定为 `https://boss-shjd.biliapi.net`，不可另配。CSP 和预签名必须使用此源。
 
-| 参数 | 默认值／要求 | 含义 |
+| 参数 | 要求 | 含义 |
 | --- | --- | --- |
-| `XIAOBAI_S3_BUCKET` | 在线服务必填 | 会话附件、checkpoint、workspace 和任务产物的共享私有桶。仅直接调用 `ObjectStore` 的隔离单测允许回退 `XIAOBAI_DATA/objects`；API、DSH、生成／剪辑 Worker 缺少此项会拒绝启动。 |
-| `XIAOBAI_S3_ENDPOINT` | boto3 默认解析 | 附件归档须显式设置兼容的 IPv4 原点，使用 path-style、SigV4 与固定凭证。禁止匿名访问。 |
-| `XIAOBAI_S3_LOCAL_STORE_TOKEN` | 本机开发回环服务必填，保密 | [私有配置和轮换](LOCAL_STORE_AUTH.md)。仅限指定回环地址，独立随机 32 字节，编码为 64 个小写十六进制字符。 |
-| `AWS_ACCESS_KEY_ID`、`AWS_SECRET_ACCESS_KEY` | 按存储要求，保密 | 常规 S3 客户端使用的 boto3 标准凭证。 |
-| `AWS_SESSION_TOKEN` | 使用临时凭证时配置，保密 | 常规 S3 临时凭证的会话令牌。 |
-| `XIAOBAI_BOS_BUCKET` | 未设 | 素材库及其导出的独立桶。启用时须核验匿名拒绝，其他 BOS 必填项必须齐全。配置后仍由[平台接收会话附件](ATTACHMENT_UPLOAD.md)。 |
-| `XIAOBAI_BOS_ENDPOINT` | BOSS 启用时必填 | 服务端访问 BOSS 的 S3 兼容地址。 |
-| `XIAOBAI_BOS_ACCESS_KEY_ID`、`XIAOBAI_BOS_SECRET_ACCESS_KEY` | BOSS 启用时必填，保密 | BOSS 访问凭证，不发送给浏览器。 |
-| `XIAOBAI_BOS_PUBLIC_ENDPOINT` | `https://boss-shjd.biliapi.net` | 素材库导出签名下载使用的 HTTPS origin；不带路径、查询参数或用户信息。 |
-| `XIAOBAI_BOS_REGION` | `updream` | BOSS 签名区域参数。 |
-| `XIAOBAI_BOS_PREFIX` | 空 | BOSS 业务对象键前缀；按实际桶内命名约定设置。 |
+| `XIAOBAI_BOS_ACCESS_KEY_ID` | 必填，保密 | 服务端访问身份 |
+| `XIAOBAI_BOS_SECRET_ACCESS_KEY` | 必填，保密 | 服务端签名密钥 |
+| `XIAOBAI_BOS_ENDPOINT` | 固定 `http://shjd-boss.bilibili.co` | 内部访问端点 |
+| `XIAOBAI_BOS_REGION` | 必填 | 签名区域 |
+| `XIAOBAI_BOS_BUCKET` | 必填 | 全部在线服务使用同一桶 |
+| `XIAOBAI_BOS_PREFIX` | 必填 | 平台对象键前缀 |
+
+工作区、检查点和任务产物使用 `<PREFIX>/runtime/sha256/`。素材原包、预览、示例与历史版本沿用原前缀和引用，禁止将默认运行前缀套到既有对象。浏览器按[附件协议](ATTACHMENT_UPLOAD.md)分片直传，登录后由同源下载 API 返回 307 到短时签名地址。签名与配置值不进日志。
+
+以下为外部文件导入设置，独立于 BOSS。
+
+| 参数 | 默认值 | 含义 |
+| --- | --- | --- |
 | `XIAOBAI_TRANSFER_TRUSTED_HOSTS` | 空 | 逗号分隔的外部文件传输可信主机名单；仅为明确允许的私网来源设置，不影响账号鉴权。 |
 
 ## 生成、剪辑和沙箱模型
@@ -188,7 +190,7 @@ SQL 继续遵守原连接及读写超时，存储传输使用剩余刷新预算�
 
 模型网关 GATEWAY_INSTANCE_COUNT/GATEWAY_ENTRY_LIMIT/GATEWAY_INFLIGHT_LIMIT 与各 Harness 未知期限必须同类实例一致。Uvicorn 入口连接和 ASGI gate 同份额，SQL 总量不随扩容增加；详见[模型生命周期](MODEL_REQUEST_LIFECYCLE.md)。
 
-素材导出两阶段交付要求 API 和全部媒体实例使用相同 storage.env 的 BOSS bucket/prefix/public endpoint；沿用已配置 BOSS 凭证，不写入示例或日志。新增转存参数和停写加表顺序见 [MATERIAL_EXPORT_DELIVERY.md](MATERIAL_EXPORT_DELIVERY.md)。
+素材导出使用同一 BOSS 桶的独立作业前缀。先全量回读校验，再发布可下载状态，见[导出交付](PRIVATE_EXPORT.md)。
 ### 共享素材编码器
 
 `LIBRARY_SEMANTIC_*` 控制 Indexer 的冻结词表、训练页、迭代、磁盘暂存、正文和总期限。
@@ -269,11 +271,11 @@ reference.pre_search 的阶段与命中数。发现错误保留现场，禁止�
 - 没有目录且没有报价和执行文件时，服务使用空可售集。只有目录、缺少售价或全 unpriced 时亦不产生售卖授权。配置已安装但内容非法、悬空绑定或版本冲突必须启动失败。媒体 Worker 有新发授权却无执行文件时拒绝启动。仍有直连原单时必须保留其完整执行资源。
 - 当前四条保留配置均为 unpriced 且 active 关闭。第五条 PixVerse 缺结果域名证据，未安装。执行文件含端点、精确结果域名、凭证、可选 gateway_ipv4 和完整性绑定。内网供应商网关仅允许精确绑定 RFC1918 IPv4、所有 DNS 结果一致且原域名 TLS 验证通过。结果下载仍只准核实的公网地址。
 
-直连私有归档仅使用默认共享 S3 桶，启动预检静态凭证、本地签名、数字 IPv4 端点和路径寻址。配置不得转发给外部模型。当前私有存储使用内网 HTTP，传输未加密，保护依赖内网隔离。变更端点前验证原桶、回读能力及 TLS 证书与地址匹配。禁止用公开上传桶替代。
+直连归档使用同一 BOSS 的运行前缀。预检服务端身份、端点、签名与路径，复验受控对象的读写摘要。不得向外部模型提供配置、凭据或签名。
 
 按[直连并发预算](providers/async-execution.md#直连并发预算)统一更新 runtime.env 并重启。核对各进程配置及启动日志 media.direct.ready 中的 routes、active 和 direct_slots。active 仅代表目录开关数量，另以 API 和导演实际可售集及未授权拒绝验证售卖状态。缺原单绑定或需回退时先停新发，检查在途、原租约、冻结及账单，保留私有配置、归档与对账能力。禁止回退后将直连订单送往 CLI。
 
-[直连参考图](providers/direct-reference.md)沿用已有默认存储、BOS 和集群分池，无新环境变量。核对 HTTP 私网范围、签名、真实 ETag 和回读摘要。所有 Media Worker 采用同一份配置。部署代码不改变模型的定价和启用状态。
+[直连参考图](providers/direct-reference.md)沿用统一 BOSS 和集群分池，无新环境变量。核对 HTTP 私网范围、签名、真实 ETag 和回读摘要。所有 Media Worker 采用同一份配置。部署代码不改变模型的定价和启用状态。
 
 ## 直连报价和账户查询
 

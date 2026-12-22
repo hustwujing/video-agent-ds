@@ -71,7 +71,7 @@ def main():
     # Apply isolation before importing modules whose settings are captured at import.
     require(os.getenv('XIAOBAI_DB_HOST', '127.0.0.1') in {'127.0.0.1', 'localhost'}, 'Loopback SQL only')
     require(os.getenv('XIAOBAI_DB_PORT') == '13307', 'Dedicated isolated SQL port 13307 required')
-    require(not os.getenv('XIAOBAI_BOS_BUCKET') and not os.getenv('XIAOBAI_S3_BUCKET'), 'Remote object stores forbidden')
+    require(not os.getenv('XIAOBAI_BOS_BUCKET'), 'Remote object stores forbidden')
     os.environ.update(XIAOBAI_DATA=str(output), XIAOBAI_REDIS_URL='',
                       XIAOBAI_LIBRARY_SYNC_ENABLED='0', XIAOBAI_LOG_LEVEL='INFO')
     (output / 'tmp').mkdir(exist_ok=True)

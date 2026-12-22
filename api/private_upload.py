@@ -1,4 +1,4 @@
-"""One admitted attachment, a private spool and one bounded private S3 PUT."""
+"""One admitted attachment, a bounded spool and one asynchronous BOSS PUT."""
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
@@ -77,10 +77,10 @@ def _write(file, digest, block):
 
 def _store(stack):
     # Do not allow boto3 credential discovery to contact an instance metadata service.
-    if os.getenv('XIAOBAI_S3_BUCKET') and not (os.getenv('AWS_ACCESS_KEY_ID') and os.getenv('AWS_SECRET_ACCESS_KEY')):
+    if os.getenv('XIAOBAI_BOS_BUCKET') and not (os.getenv('XIAOBAI_BOS_ACCESS_KEY_ID') and os.getenv('XIAOBAI_BOS_SECRET_ACCESS_KEY')):
         raise ValueError('fixed private storage credentials required')
     store = ObjectStore.attachments()
-    if store.profile is not None or store.prefix or store.bucket != os.getenv('XIAOBAI_S3_BUCKET'):
+    if store.profile is not None or store.prefix or store.bucket != os.getenv('XIAOBAI_BOS_BUCKET'):
         raise ValueError('attachment store mismatch')
     if store.bucket:
         stack.callback(store.client.close)

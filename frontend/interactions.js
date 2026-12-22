@@ -23,7 +23,7 @@ function interactionDraft(tab, card) {
   }
   const current = tab.interactions?.get(card.id);
   if (draft.uploadQueue?.length && current && (current.revision !== draft.uploadRevision || current.status !== 'pending')) {
-    draft.uploadQueue[0].controller?.abort();
+    cancelAttachment(draft.uploadQueue[0]);
     draft.uploadQueue = [];
   }
   if (draft.revision !== card.revision && !draft.pending && !draft.uploadQueue?.length) {
@@ -386,6 +386,7 @@ async function interactionAction(action, value, tab) {
   if (action === 'interactionScriptPage' && card.script_pages) return loadWriterPage(tab,card,Number(indexText));
   card = writerCardView(tab,card);
   const draft = interactionDraft(tab, card), index = Number(indexText);
+  if (action === 'interactionUploadRetry') return retryQueuedUpload(tab, draft, indexText);
   if (action === 'interactionUploadRemove') return removeQueuedUpload(tab, draft, indexText);
   if (action === 'interactionRetryMedia') {
     if (!card.options[index]?.media?.[Number(mediaText)]) return;

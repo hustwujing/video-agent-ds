@@ -34,7 +34,7 @@
 | 付费 Case 超时清理绕过产品删除保护 | accepted task_id 仍在上游时本地 job 被软删除 | 精确恢复原测试 job/引用/usage，继续查原 task_id；清理器现在对 running/accepted 必须 deferred |
 | 付费 Case 20 分钟上限低于当日上游实际耗时 | 已受理任务被测试误判超时 | `XIAOBAI_REAL_PROVIDER_TIMEOUT`，默认 2400 秒；超时也保留权威状态 |
 | 付费 Case 并行冻结额度 | Trouble Maker 第三镜返回 `INSUFFICIENT_CREDIT` | 付费 Case 之间 exclusive；批量额度边界与逐镜正常链路分开验证 |
-| 十万隔离 API 遗漏 S3 环境 | API 启动门禁拒绝节点本地对象存储 | 显式传递 `XIAOBAI_S3_*` 和 `AWS_*` |
+| 十万隔离 API 遗漏存储环境 | API 启动门禁拒绝 | 隔离测试补齐专用对象夹具 |
 | 十万脚本全局替换 URL 前缀 | 同时破坏 Nginx 文件路径 | 保留正式前缀，base URL、readiness、raw socket、日志解析和产物 URL 全部按前缀契约修正 |
 | 十万 Chromium 依赖终端偶然注入 NODE_PATH/CHROME_PATH | 等待页和结果页无法启动 | Case 自带可覆盖的默认路径 |
 

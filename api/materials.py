@@ -351,10 +351,17 @@ def upload_records(cursor:str|None=None,page_size:int=10,q:str='',status:str='',
     return result
 
 
-@router.get('/items/{ident}/download')
+def _original(ref, *, preview=False):
+    try:
+        return materials.private_preview(ref) if preview else materials.private_ref(ref)
+    except materials.MaterialError as error:
+        raise HTTPException(409, str(error)) from None
+
+
+@router.api_route('/items/{ident}/download', methods=['GET', 'HEAD'])
 def download(ident:str,request:Request,uid:str=Depends(owner)):
     with db.tx() as cur:row=item(cur,ident)
-    return media_response(request,row['slug']+'.zip','application/zip',row['package_ref'],download=True)
+    return media_response(request,row['slug']+'.zip','application/zip',_original(row['package_ref']),download=True)
 
 
 @router.get('/examples')
@@ -373,20 +380,21 @@ def examples(cursor:str|None=None,page_size:int=0,uid:str=Depends(owner)):
     return result
 
 
-@router.get('/examples/{kind}/download')
+@router.api_route('/examples/{kind}/download', methods=['GET', 'HEAD'])
 def example_download(kind:str,request:Request,uid:str=Depends(owner)):
     with db.tx() as cur:
         cur.execute('SELECT filename,object_ref FROM material_examples WHERE kind=%s AND is_deleted=0',(kind,));row=cur.fetchone()
     if not row:raise HTTPException(404,'该类示例包尚未发布')
-    return media_response(request,row['filename'],'application/zip',db.decode(row['object_ref']),download=True)
+    return media_response(request,row['filename'],'application/zip',_original(db.decode(row['object_ref'])),download=True)
 
 
-@router.get('/items/{ident}/preview')
+@router.api_route('/items/{ident}/preview', methods=['GET', 'HEAD'])
 def preview(ident:str,request:Request,uid:str=Depends(owner)):
     with db.tx() as cur:row=item(cur,ident)
     if not row['preview_ref']:raise HTTPException(404,'暂无预览图')
     p=row['preview_ref']
-    return media_response(request,'preview',p['media_type'],p['ref'])
+    ref = _original(p, preview=True)
+    return media_response(request,'preview',p['media_type'],ref)
 
 
 @router.delete('/items/{ident}')

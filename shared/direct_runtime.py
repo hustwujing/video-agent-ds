@@ -232,5 +232,5 @@ def load_runtime(*, access=()):
         validate_storage(store)
     except Exception as error:
         raise RuntimeError(f'direct media storage rejected ({type(error).__name__})') from None
-    _check(store.profile is None and not store.prefix and store.bucket == os.getenv('XIAOBAI_S3_BUCKET'))
+    _check(store.profile is None and not store.prefix and store.bucket == os.getenv('XIAOBAI_BOS_BUCKET'))
     return Runtime(catalog.routes, catalog.active_refs, catalog.registry, MappingProxyType(bindings), store, root)

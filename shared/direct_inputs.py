@@ -315,7 +315,7 @@ async def _fetch_input(store, ref, path, deadline):
         if ref.get('storage') == 'bos':
             await direct_bos.fetch_bos(ref, path, end)
             return
-        bucket = os.getenv('XIAOBAI_S3_BUCKET')
+        bucket = os.getenv('XIAOBAI_BOS_BUCKET')
         if store is None and not bucket:
             store = await run_local(ObjectStore)
         _require(type(store) is ObjectStore and store.profile is None and not store.prefix
@@ -335,7 +335,7 @@ async def _fetch_input(store, ref, path, deadline):
 
 
 def _fixture_get(store, ref, path, deadline):
-    _require(not store.bucket and not os.getenv('XIAOBAI_S3_BUCKET') and ref.get('storage') is None)
+    _require(not store.bucket and not os.getenv('XIAOBAI_BOS_BUCKET') and ref.get('storage') is None)
     return storyboard_storage.run(store, 'get', path, ref=ref, deadline=deadline, purpose='plan_upload')
 
 

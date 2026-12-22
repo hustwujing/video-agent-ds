@@ -24,7 +24,7 @@ class WorkingMemoryRestore(lab.RealMySQL):
     def setUp(self):
         directory = self.enterContext(tempfile.TemporaryDirectory(prefix='memory-restore-'))
         self.root = Path(directory)
-        self.enterContext(patch.dict(os.environ, {'XIAOBAI_S3_BUCKET':'', 'XIAOBAI_BOS_BUCKET':''}))
+        self.enterContext(patch.dict(os.environ, {'XIAOBAI_BOS_BUCKET':''}))
         self.store = ObjectStore()
         self.store.local = self.root / 'objects'
         self.uid, self.cid, self.tid, self.lease = self.conversation(lease=True)

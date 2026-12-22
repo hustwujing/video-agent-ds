@@ -1,9 +1,8 @@
-"""Real subprocess/storage boundary; slow HTTP server replaces BOSS explicitly."""
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+"""Real subprocess/storage boundary; slow file reads in the isolated child."""
+from blocked_child import stall
 import os
 from pathlib import Path
 import tempfile
-import threading
 import time
 import unittest
 from unittest.mock import patch
@@ -19,7 +18,7 @@ class StorageBoundary(unittest.TestCase):
         folder = tempfile.TemporaryDirectory(prefix='storyboard-storage-')
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
-        self.environment = patch.dict(os.environ, {'XIAOBAI_S3_BUCKET': '', 'XIAOBAI_BOS_BUCKET': '',
+        self.environment = patch.dict(os.environ, {'XIAOBAI_BOS_BUCKET': '',
                                                    'XIAOBAI_STORYBOARD_STORAGE_SECONDS': '2'})
         self.environment.start(); self.addCleanup(self.environment.stop)
         self.store = ObjectStore()
@@ -77,67 +76,34 @@ class StorageBoundary(unittest.TestCase):
         self.assertIn('存储中找不到文件', event['reason'])
         self.assertNotIn(str(self.root), caught.exception.failure.message)
 
-    def slow_server(self):
-        requested = threading.Event()
-        disconnected = threading.Event()
-        calls = []
-
-        class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *args):
-                pass
-
-            def do_GET(self):
-                calls.append(self.path)
-                requested.set()
-                self.send_response(206)
-                self.send_header('Content-Length', '100000')
-                self.end_headers()
-                try:
-                    for _ in range(1000):
-                        self.wfile.write(b'x')
-                        self.wfile.flush()
-                        if disconnected.wait(.02):
-                            break
-                except (BrokenPipeError, ConnectionResetError):
-                    disconnected.set()
-
-        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
-        thread = threading.Thread(target=server.serve_forever, daemon=True)
-        thread.start()
-        self.addCleanup(server.server_close)
-        self.addCleanup(server.shutdown)
-        self.addCleanup(disconnected.set)
-        patcher = patch.dict(os.environ, {
-            'XIAOBAI_S3_BUCKET': 'owned-test', 'XIAOBAI_S3_ENDPOINT': f'http://127.0.0.1:{server.server_port}',
-            'AWS_ACCESS_KEY_ID': 'owned-test', 'AWS_SECRET_ACCESS_KEY': 'owned-test',
-            'AWS_EC2_METADATA_DISABLED': 'true'})
-        patcher.start(); self.addCleanup(patcher.stop)
-        return requested, disconnected, calls
+    def slow_read(self):
+        marker = self.root / 'read-started'
+        return marker, stall(self, marker, 'iter_bytes')
 
     @storage_evidence(actions=['get'])
     def test_slow_trickle_has_total_deadline_and_no_retry(self):
-        requested, disconnected, calls = self.slow_server()
+        requested, calls = self.slow_read()
         started = time.monotonic()
         with self.assertRaises(OperationError) as error:
             self.transfer('get', self.root / 'slow', ref={'sha256': 'a' * 64, 'size': 100000})
         self.assertEqual(error.exception.failure.code, 'storyboard_storage_timeout')
-        self.assertTrue(requested.is_set())
+        self.assertTrue(requested.exists())
         self.assertLess(time.monotonic() - started, 4)
-        self.assertTrue(disconnected.wait(1), 'transport must die with its process')
+        self.assertIsNotNone(calls[0].poll())
         self.assertEqual(len(calls), 1)
 
     @storage_evidence(actions=['get'])
     def test_cancellation_reaps_inflight_transfer(self):
-        requested, disconnected, calls = self.slow_server()
+        requested, calls = self.slow_read()
 
         def check():
-            if requested.is_set():
+            if requested.exists():
                 raise RuntimeError('owned cancellation')
 
         with self.assertRaisesRegex(RuntimeError, 'owned cancellation'):
             self.transfer('get', self.root / 'cancelled', check=check,
                           ref={'sha256': 'b' * 64, 'size': 100000})
-        self.assertTrue(disconnected.wait(1))
+        self.assertIsNotNone(calls[0].poll())
         self.assertEqual(len(calls), 1)
 
     @storage_evidence(actions=['put', 'put', 'get', 'get'])

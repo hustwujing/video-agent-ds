@@ -205,7 +205,7 @@ class VideoAcceptanceContract(unittest.TestCase):
         state = {'run_id': 'original-run', 'video_shots': [{'shot_id': 'parent', 'status': 'completed',
                   'takes': [{'task_id': 'paid', 'local_path': str(video)}], 'active_take_index': 0}]}
         state_path = run / 'run_state.json'; state_path.write_text(json.dumps(state))
-        with patch.dict(os.environ, {'XIAOBAI_S3_BUCKET': ''}), patch.object(objects, 'DATA', self.root / 'objects-data'):
+        with patch.dict(os.environ, {'XIAOBAI_BOS_BUCKET': ''}), patch.object(objects, 'DATA', self.root / 'objects-data'):
             flow.store = objects.ObjectStore()
             previous = flow.store.snapshot(root, portable=True)
             video.unlink()  # The real workspace() deliberately hydrates only JSON metadata.
@@ -311,7 +311,7 @@ class VideoAcceptanceContract(unittest.TestCase):
         workspace.write_text(json.dumps(params, ensure_ascii=False, indent=2))
         command = ['updream', 'generate', 'video', '--model', 'owned', '--prompt', '花瓶',
                    '--params-json', str(workspace)]
-        self.enterContext(patch.dict(os.environ, {'XIAOBAI_S3_BUCKET': ''}))
+        self.enterContext(patch.dict(os.environ, {'XIAOBAI_BOS_BUCKET': ''}))
         store = ObjectStore()
         store.local = self.root / 'objects'
         with generation_inputs.prepared(command, job, key, 'video', shot, 'primary',

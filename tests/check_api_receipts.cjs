@@ -12,7 +12,7 @@ const assert=require('node:assert/strict');
     page.on('pageerror',e=>errors.push(e.message));
     const jobs=[
       {id:'original',status:'running',total:1,processed:0,scope:'all'},
-      {id:'done',status:'completed',total:1,processed:1,scope:'all',download_expires_at:1,download_url:'./expired'},
+      {id:'done',status:'completed',total:1,processed:1,scope:'all',download_url:'https://unexpected.invalid/foreign'},
     ];
     await page.route('**/*',route=>{
       const req=route.request(), url=new URL(req.url());
@@ -36,7 +36,7 @@ const assert=require('node:assert/strict');
     await page.evaluate(()=>document.querySelector('#toast').textContent='');
     await page.click('[data-job-id="done"] [data-download]');
     await page.waitForFunction(()=>document.querySelector('#toast').textContent.includes('owned-trace'));
-    assert.equal(await page.getAttribute('[data-job-id="done"] [data-download]','href'),'./expired');
+    assert.equal(await page.getAttribute('[data-job-id="done"] [data-download]','href'),'./api/library/exports/done/download');
     assert.equal(requests.filter(([,path])=>path.endsWith('/cancel')).length,1);
     assert.equal(requests.filter(([,path])=>path.endsWith('/done')).length,1);
     const result=await page.evaluate(async()=>{

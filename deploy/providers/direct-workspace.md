@@ -24,6 +24,6 @@
 
 ## 验证与回滚
 
-使用项目虚拟环境运行 `PYTHONPATH=.:tests:edit-worker .venv/bin/python -B -m unittest test_direct_workspace test_direct_inputs test_direct_storage test_direct_archive`。[方案专项测试](../../tests/test_direct_workspace.py)使用真实本地存储子进程和模拟 S3，检查 portable 还原、历史恢复、读写往返、不可用对象、错误摘要与格式、身份选择、等待超时、取消、并发和迟到修改。原传输测试使用本机回环地址校验真实签名路径。未访问生产桶、生产账本或收费模型，未验证生产权限、十万并发和跨机抢占。
+使用项目虚拟环境运行 `PYTHONPATH=.:tests:edit-worker .venv/bin/python -B -m unittest test_direct_workspace test_direct_inputs test_direct_storage test_direct_archive`。[方案专项测试](../../tests/test_direct_workspace.py)使用真实本地存储子进程和受控对象夹具，检查 portable 还原、历史恢复、读写往返、不可用对象、错误摘要与格式、身份选择、等待超时、取消、并发和迟到修改。原传输测试使用本机回环地址校验真实签名路径。未访问生产桶、生产账本或收费模型，未验证生产权限、十万并发和跨机抢占。
 
 接线前按[部署清单](../../docs/checklists/deployment.md)确认全部媒体实例的私有存储、数据盘与预算一致，验证原工作区版本冲突、重启和已交付去重。回滚保留原桶、旧引用和已生成回执，按原请求接管。不得删除共享对象、修改用户授权或重投付费请求。

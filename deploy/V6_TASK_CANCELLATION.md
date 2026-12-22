@@ -11,8 +11,8 @@
 | 沙箱剪辑师 | media job、sandbox revision/execution、allocation 与 cleanup | 原沙箱、执行／模型请求、未决清理 | 既有取消结果、沙箱生命周期集合；V6 三 Harness 取消竞争需复核 |
 | 预处理、抽帧、技术检查、合片 | media job 与受限 CLI 进程组，结果发布 fence | 已提交本地结果和原引用 | 覆盖 media_preprocess/extract_qc/extract_style_frame/post_assemble；各命令阻塞取消与迟到发布待逐项核查 |
 | 审片、素材检索、参考检索／理解 | media job 与各原模型／检索请求账本 | 已受理模型调用、部分候选、原结果引用 | 覆盖 video_read/image_search/reference_discover/reference_analyze；源并行搜索迁入时补扇出停止与 sibling 回收 |
-| 素材导出 | export job 的 cancel_requested、lease、打包子进程 | 打包原身份、已完成包及转存引用 | 既有所选／全库与交付故障集合；运行中取消不能发布新下载，已完成包不因新取消删除 |
-| 导出后台转存 | 独立 transfer 与原 multipart | 原 complete 对账、校验、宿主副本 | 不把导出已完成后的上传回收等同可撤销导出；原 complete 未知仍核查，不丢唯一包 |
+| 素材导出 | export job 的 cancel_requested、lease、打包子进程 | 打包原身份、已完成包及原对象引用 | 既有所选／全库与交付故障集合；运行中取消不能发布新下载，已完成包不因新取消删除 |
+| 导出写入与校验 | 原作业、写入意图和已知分片 | 核验原 complete 与回读摘要 | 仅未发布的失败派生包和已知分片可回收，已发布结果不得删除 |
 | Indexer、巡检、对账和清理 | leader／各控制租约、维护停止及原游标 | 原候选、对象引用、未决资源清理 | 无用户任务取消入口的服务明确不适用；进程停止／失租仍须 fencing、接管与有界退出，不借取消中断必要回收 |
 
 ## DAG 线性化与查询预算

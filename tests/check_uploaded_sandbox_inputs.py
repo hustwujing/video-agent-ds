@@ -1,18 +1,18 @@
-"""Owned SQL and HTTP storage; sandbox file operations use a local fault fixture.
+"""Owned SQL and isolated file bytes with botocore stubs for BOSS ETag conditions.
 
 This proves input transfer contracts, not cloud sandbox/model availability.
 """
 import hashlib
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import os
 from pathlib import Path
 import shutil
 import tempfile
-import threading
 import types
 import unittest
-from urllib.parse import urlsplit
+from unittest.mock import patch
+from botocore.stub import Stubber
+from shared.storage_budget import BOSS_ORIGIN, BOSS_PUBLIC
 import zipfile
 
 from check_real_machine_expansion import RealMySQL
@@ -22,54 +22,6 @@ from shared import db, task_contract, telemetry
 from shared.errors import OperationError
 from shared.objects import ObjectStore
 from shared.settings import DATA
-
-
-class UploadHTTP:
-    """Tiny bounded S3 endpoint enforcing the direct-upload ETag contract."""
-    def __init__(self):
-        self.objects = {}; self.gets = self.puts = self.pinned_empty = 0
-        owner = self
-
-        class Handler(BaseHTTPRequestHandler):
-            def log_message(self, *args): pass
-
-            def do_PUT(self):
-                owner.puts += 1
-                size = int(self.headers['Content-Length'])
-                if not 0 <= size <= 1024**2:
-                    self.send_error(413); return
-                data = self.rfile.read(size)
-                owner.objects[urlsplit(self.path).path] = (data, self.headers['Content-Type'])
-                self.send_response(200); self.send_header('Content-Length', '0'); self.end_headers()
-
-            def do_HEAD(self): self.get(head=True)
-            def do_GET(self): self.get(head=False)
-
-            def get(self, *, head):
-                item = owner.objects.get(urlsplit(self.path).path)
-                if item is None:
-                    self.send_error(404); return
-                data, media_type = item
-                etag = '"' + hashlib.md5(data).hexdigest() + '"'
-                if self.headers.get('If-Match', etag) != etag:
-                    self.send_error(412); return
-                if head and not data and self.headers.get('If-Match') == etag:
-                    owner.pinned_empty += 1
-                if not head: owner.gets += 1
-                self.send_response(200)
-                self.send_header('Content-Length', str(len(data)))
-                self.send_header('Content-Type', media_type)
-                self.send_header('ETag', etag); self.end_headers()
-                if not head: self.wfile.write(data)
-
-        self.server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
-        self.server.daemon_threads = True
-        self.url = 'http://127.0.0.1:' + str(self.server.server_port)
-        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
-        self.thread.start()
-
-    def close(self):
-        self.server.shutdown(); self.server.server_close(); self.thread.join(timeout=2)
 
 
 class LocalSandboxFiles:
@@ -91,11 +43,16 @@ class UploadedInputs(RealMySQL):
     def setUp(self):
         self.environment = dict(os.environ)
         self.addCleanup(self.restore_environment)
-        self.http = UploadHTTP(); self.addCleanup(self.http.close)
-        os.environ.update(XIAOBAI_BOS_BUCKET='owned', XIAOBAI_BOS_ENDPOINT=self.http.url,
+        os.environ.update(XIAOBAI_BOS_BUCKET='owned', XIAOBAI_BOS_ENDPOINT=BOSS_ORIGIN,
                           XIAOBAI_BOS_ACCESS_KEY_ID='test', XIAOBAI_BOS_SECRET_ACCESS_KEY='test',
-                          XIAOBAI_BOS_PREFIX='uploads', XIAOBAI_BOS_RETRIES='0')
+                          XIAOBAI_BOS_PUBLIC_ENDPOINT=BOSS_PUBLIC,XIAOBAI_BOS_REGION='updream',
+                          XIAOBAI_BOS_PREFIX='uploads')
+        self.wire=self.enterContext(patch('botocore.httpsession.URLLib3Session.send',side_effect=AssertionError))
         self.store = ObjectStore('bos')
+        self.addCleanup(self.store.client.close)
+        self.addCleanup(self.store.public_client.close)
+        self.stub=self.enterContext(Stubber(self.store.client))
+        self.puts=self.gets=self.pinned_empty=0
         self.temp = tempfile.TemporaryDirectory(dir=DATA/'tmp', prefix='uploaded-inputs-')
         self.addCleanup(self.temp.cleanup)
         self.files = LocalSandboxFiles(Path(self.temp.name))
@@ -136,10 +93,12 @@ class UploadedInputs(RealMySQL):
         def unique():
             # Empty uploads verify size by HEAD only, before writing a zero-byte file.
             empty = sum(ref['size']==0 for ref,_ in self.uploads.values())
-            self.assertEqual(self.http.pinned_empty,empty)
-            self.assertEqual((self.http.puts,self.http.gets,self.files.writes),(puts,writes-empty,writes))
+            self.stub.assert_no_pending_responses()
+            self.wire.assert_not_called()
+            self.assertEqual(self.pinned_empty,empty)
+            self.assertEqual((self.puts,self.gets,self.files.writes),(puts,writes-empty,writes))
             self.assertFalse(list(Path(self.temp.name).rglob('*.pending')))
-            return dict(submit_count=self.http.puts,resource_count=self.files.writes,expected_count=writes)
+            return dict(submit_count=self.puts,resource_count=self.files.writes,expected_count=writes)
 
         self.trace.assertion('original_identity_preserved',identity)
         self.trace.assertion('dedicated_tools_first',route)
@@ -157,10 +116,16 @@ class UploadedInputs(RealMySQL):
     def _upload(self, name, raw, media_type):
         aid = db.ident()
         ref = dict(storage='bos', prefix=self.store.prefix, object_id=db.ident(), size=len(raw))
+        body=Path(self.temp.name)/aid
+        body.write_bytes(raw)
+        params={'Bucket':self.store.bucket,'Key':self.store.key(ref)}
+        self.stub.add_response('put_object',{},dict(params,Body=raw,ContentType=media_type))
+        self.stub.add_response('head_object',{'ContentLength':len(raw),'ContentType':media_type,'ETag':'"'+db.ident()+'"'},params)
         self.store.client.put_object(Bucket=self.store.bucket, Key=self.store.key(ref),
                                      Body=raw, ContentType=media_type)
         head = self.store.client.head_object(Bucket=self.store.bucket, Key=self.store.key(ref))
         self.assertEqual((head['ContentLength'], head['ContentType']), (len(raw), media_type))
+        self.puts+=1
         ref['etag'] = head['ETag']
         self.assertNotIn('sha256', ref)
         with db.tx() as cur:
@@ -177,6 +142,20 @@ class UploadedInputs(RealMySQL):
                 return {}
             return dict(error_code=exc.failure.code,error_phase=exc.failure.phase,reason=exc.failure.code,
                         data=dict(resource_count=self.files.writes))
+        if not previous and cid in (None,self.cid):
+            ref,digest=self.uploads[aid]
+            params={'Bucket':self.store.bucket,'Key':self.store.key(ref),'IfMatch':ref['etag']}
+            raw=(Path(self.temp.name)/aid).read_bytes()
+            if not ref['size']:
+                self.stub.add_response('head_object',{'ContentLength':0},params)
+                self.pinned_empty+=1
+            elif hashlib.sha256(raw).hexdigest()!=digest:
+                self.stub.add_client_error('get_object','PreconditionFailed',http_status_code=412,
+                                           expected_params=dict(params,Range='bytes=0-'+str(ref['size']-1)))
+            else:
+                self.stub.add_response('get_object',{'ETag':ref['etag'],'Body':io.BytesIO(raw),'ContentLength':len(raw)},
+                                       dict(params,Range='bytes=0-'+str(ref['size']-1)))
+                self.gets+=1
         items = self.trace.call('sandbox.prepare_inputs',
             lambda:agent_job.prepare_inputs(self.sandbox, {'conversation_id':cid or self.cid}, spec,
                                             self.store, {}, previous=previous),
@@ -209,10 +188,10 @@ class UploadedInputs(RealMySQL):
 
     def test_revision_reuses_frozen_bytes_and_recovery_rebuilds_missing_manifest(self):
         raw = b'change-independent-payload'; aid, _ = self.upload('parcel.dat', raw)
-        first = self.stage(aid); reads, writes = self.http.gets, self.files.writes
+        first = self.stage(aid); reads, writes = self.gets, self.files.writes
         revised = self.stage(aid, previous=first, role='comparison')
         self.assertEqual(revised[0]['roles'], ['comparison', 'source'])
-        self.assertEqual((self.http.gets, self.files.writes), (reads, writes))
+        self.assertEqual((self.gets, self.files.writes), (reads, writes))
         # A process can exit after upload but before its input manifest is saved.
         recovered = self.stage(aid)
         self.assertEqual(recovered[0]['sha256'], first[0]['sha256'])
@@ -221,8 +200,7 @@ class UploadedInputs(RealMySQL):
 
     def test_changed_upload_etag_fails_before_sandbox_file_delivery(self):
         aid, ref = self.upload('measurements.csv', b'one,two\n')
-        key = '/' + self.store.bucket + '/' + self.store.key(ref)
-        self.http.objects[key] = (b'two,one\n', 'application/octet-stream')
+        (Path(self.temp.name)/aid).write_bytes(b'two,one\n')
         with telemetry.bind(reason='storage_read_failed'), self.assertRaises(OperationError) as caught:
             self.stage(aid)
         self.assertEqual(caught.exception.failure.code, 'storage_read_failed')
@@ -233,7 +211,7 @@ class UploadedInputs(RealMySQL):
         _, other, _, _ = self.conversation()
         with self.assertRaises(OperationError) as caught: self.stage(aid, cid=other)
         self.assertEqual(caught.exception.failure.code, 'sandbox_input_missing')
-        self.assertEqual((self.http.gets, self.files.writes), (0, 0))
+        self.assertEqual((self.gets, self.files.writes), (0, 0))
 
 
 if __name__ == '__main__': unittest.main(verbosity=2)

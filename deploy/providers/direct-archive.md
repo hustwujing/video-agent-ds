@@ -1,6 +1,6 @@
 # 直连产物私有归档
 
-本层供受信媒体 Worker 使用，生产入口未开启。[原始回执](direct-adapters.md)、[收集与复验](direct-outputs.md)、交付、核销是独立步骤。生产桶使用[异步 S3 传输](../../shared/direct_storage.py)及默认私有对象存储。仅离线同步接口和无桶夹具使用[不可变传输子进程](../../shared/storyboard_storage.py)。沿用现有凭证和数据结构，无用户可访问的新下载入口。不得使用公开附件桶。
+本层供受信媒体 Worker 使用，生产入口未开启。[原始回执](direct-adapters.md)、[收集与复验](direct-outputs.md)、交付、核销是独立步骤。生产桶使用[异步 BOSS 传输](../../shared/direct_storage.py)及BOSS 默认运行前缀。仅离线同步接口和无桶夹具使用[不可变传输子进程](../../shared/storyboard_storage.py)。沿用现有凭证和数据结构，无用户可访问的新下载入口。不得使用公开附件桶。
 
 | 事实 | 宿主恢复动作 |
 | --- | --- |
@@ -25,12 +25,12 @@
 
 - 截止时间为单调时钟绝对时刻，操作总时限受 TRANSFER_SECONDS 和上层剩余时间共同限制。每次归档只发一次内容寻址 PUT 和一次 GET 读回，恢复只发 GET。禁止自动重试。进程内归档槽位沿用 PROVIDER_INFLIGHT_LIMIT 除以 MEDIA_WORKER_COUNT 向下取整。生产异步归档另受 CLUSTER_DIRECT_STORAGE_SLOTS 除以 MEDIA_WORKER_COUNT 向下取整约束，由已授予执行名额的任务按绝对期限等待。宿主仍须执行集群准入、租约校验、截止与退避策略。
 - 原始头最多 4096 字节，原图最多 18,000,000 字节，URL 最多 8192 字节。最终媒体不超过 50,000,000 字节，同时受 MAX_UPLOAD_BYTES 限制。按两份副本和控制文件预检磁盘，128 KiB 分块计算散列。正常退出清理本次私有临时目录。异常断电留下的私有文件必须通过宿主维护权限清理。无 SQL、Redis 或对象路径变更。
-- 使用项目虚拟环境运行 `python3 -m unittest discover -s tests -p 'test_direct_archive.py'`。[隔离测试](../../tests/test_direct_archive.py)清空子进程继承的 S3 桶配置，使用独立临时本地目录进行真实传输子进程往返，检查伪造身份、损坏对象、签名 URL 隐私、超时、重入和归档前文件变更。未访问线上桶，未实际验证真实云端权限、对象保留策略、对象清理、跨实例恢复和十万用户并发。
+- 使用项目虚拟环境运行 `python3 -m unittest discover -s tests -p 'test_direct_archive.py'`。[隔离测试](../../tests/test_direct_archive.py)清空子进程继承的桶配置，使用独立临时本地目录进行真实传输子进程往返，检查伪造身份、损坏对象、签名 URL 隐私、超时、重入和归档前文件变更。未访问线上桶，未实际验证真实云端权限、对象保留策略、对象清理、跨实例恢复和十万用户并发。
 - 在受控探测目录可用时执行 `PYTHONPATH=. python3 -B tests/test_direct_archive.py --evidence-root "$PRIVATE_PROBE_DIR"`。11 份既有实物均通过原始回执归档、恢复、收集、最终文件归档及原 SHA-256 比对。签名地址、任务号、网络下载用替身，存储使用真实本地子进程，没有对外请求。
 
 ## 原生异步对象传输设计和恢复矩阵
 
-Worker 的 `async_archive_result`、`async_restore_result`、`async_archive_output` 与相应同步函数同参同返回。生产桶的原始身份取自受控 ObjectStore 及其服务环境，使用原 path-style S3 内容地址和既有 SigV4 凭证。每次操作持有一个 storage 名额，等待与传输共享原期限。限于已核验的单个数字 IPv4 原点，不解析用户域名、不经过代理或跳转。HTTP 限于 RFC 1918，隔离测试使用本机回环地址。签名不加密内容，生产 HTTP 只允许使用受控内网。同步接口仅用于离线和无桶夹具。无桶启动仍由生产入口拒绝。
+Worker 的 `async_archive_result`、`async_restore_result` 和 `async_archive_output` 与相应同步函数同参同返回。生产归档使用统一 BOSS 的 `<PREFIX>/runtime/sha256/`。每次操作持有一个 storage 名额，排队和传输共享原期限。仅使用指定内网端点，禁止代理、跳转和配置降级。签名不加密内容，必须保证内网隔离。
 
 | 边界 | 持久事实与处理 |
 | --- | --- |
@@ -42,10 +42,10 @@ Worker 的 `async_archive_result`、`async_restore_result`、`async_archive_outp
 
 ## 发布与验证
 
-- 预检调用 `shared.direct_storage.validate_storage(store)`。本机使用虚拟内容摘要构造 GET 和 PUT 请求头，不发包，不记录原点、对象键、请求头或签名。要求平台默认私有桶与服务环境一致，XIAOBAI_S3_ENDPOINT 与客户端同一数字 IPv4 原点且无路径前缀。使用 path-style 寻址、s3v4 和本地静态 Credentials。启动失败时阻止新发，保留原环境与绑定，禁止切换公开桶、同步 SDK 或本机存储。
-- [媒体 Worker](../../edit-worker/direct_generation.py)使用三个异步入口。归档每次持有一个存储名额，单次只有一个连接。既有 botocore 本地签名函数按原 SHA-256 和精确字节数签名，不调用会打印敏感调试文本的签名入口。h11 解析响应，连接只向配置中的数字地址建立，HTTPS 仍校验证书。禁止代理、重定向、连接复用或备用目的地。响应头和帧沿用[异步 HTTP 限制](../../shared/direct_media_http.py)。只接受完整 HTTP 200 和精确字节，拒绝重编码和额外数据。
+- 预检调用 `shared.direct_storage.validate_storage(store)`。验证[六项 BOSS 配置](../SERVICE_CONFIGURATION.md#对象存储和上传)、端点与签名。只校验请求构造，不记录对象键、请求头或签名。失败时保留原环境、原引用与待接管请求。
+- [媒体 Worker](../../edit-worker/direct_generation.py)使用三个异步入口。归档每次持有一个存储名额，单次只有一个连接。既有 botocore 本地签名函数按原 SHA-256 和精确字节数签名，不调用会打印敏感调试文本的签名入口。h11 解析响应，仅连接指定 BOSS 内部端点。禁止代理、重定向、连接复用或备用目的地。响应头和帧沿用[异步 HTTP 限制](../../shared/direct_media_http.py)。只接受完整 HTTP 200 和精确字节，拒绝重编码和额外数据。
 - 磁盘暂存、签名、分块读写、散列与清理由既有有界 file 池完成。每次上传最多读取 128 KiB，下载块按 128 KiB 聚合并加最多一个接收块。每次连接和读写受 TRANSFER_SOCKET_SECONDS 及剩余总期限限制。网络超时中断该连接并回收本地资源，已进入本地池的文件操作等待收尾。宿主对已接收供应商事实的保护与归档自身取消分开处理。任何存储故障均不授权重新生成。
 - 发布前先以相同代码、桶和凭证验证全部实例启动，保留线上旧对象及待接管请求。按[部署清单](../../docs/checklists/deployment.md)停发并排空或保留在途状态，升级 Worker，验证受控归档和原引用恢复。预检只证明配置与签名可构造，真实桶权限、隔离网络、可读性和跨实例恢复须单独核实。
-- 离线命令 `PYTHONPATH=.:tests:edit-worker .venv/bin/python -B -m unittest test_direct_archive test_direct_storage`。[本地模拟 S3](../../tests/test_direct_storage.py)只在回环地址监听，以合成临时凭证和标准 SDK 签名比对请求。覆盖启动预检零连接、代理隔离、大于单块的上传下载、跨请求身份拒绝、重定向、丢失回执、截断、损坏、超长、取消、排队和传输超时、日志脱敏及名额回收。[无桶测试](../../tests/test_direct_archive.py)核对三个同步夹具的调用路径。两组测试合计 15 项，无需真实对象存储或数据库。
+- 离线命令 `PYTHONPATH=.:tests:edit-worker .venv/bin/python -B -m unittest test_direct_archive test_direct_storage`。[本地受控对象夹具](../../tests/test_direct_storage.py)只在回环地址监听，以合成临时凭证和标准 SDK 签名比对请求。覆盖启动预检零连接、代理隔离、大于单块的上传下载、跨请求身份拒绝、重定向、丢失回执、截断、损坏、超长、取消、排队和传输超时、日志脱敏及名额回收。[无桶测试](../../tests/test_direct_archive.py)核对三个同步夹具的调用路径。两组测试合计 15 项，无需真实对象存储或数据库。
 
 独立私有存储验证使用随机测试回执，先确认测试键不存在，再通过实际默认桶异步 PUT、验证 GET 和恢复 GET。530199 字节内容一致，清理仅限本次键，随后核实不存在。没有读写用户订单或供应商计费记录。

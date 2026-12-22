@@ -50,10 +50,24 @@ def require_data_disk():
     DATA.mkdir(parents=True, exist_ok=True)
 
 
+BOSS_ORIGIN = 'http://shjd-boss.bilibili.co'
+BOSS_PUBLIC = 'https://boss-shjd.biliapi.net'
+
+
 def require_shared_object_store():
-    """Online distributed services may not use the node-local object fallback."""
-    if not os.getenv('XIAOBAI_S3_BUCKET'):
-        raise RuntimeError('Distributed services require XIAOBAI_S3_BUCKET; node-local objects cannot cross workers')
+    """Every online data path uses the managed BOSS service and explicit credentials."""
+    import re
+    env = os.environ
+    if not env.get('XIAOBAI_BOS_BUCKET'):
+        raise RuntimeError('Distributed services require XIAOBAI_BOS_BUCKET')
+    if (env.get('XIAOBAI_BOS_ENDPOINT', '').rstrip('/') != BOSS_ORIGIN
+            or env.get('XIAOBAI_BOS_PUBLIC_ENDPOINT', BOSS_PUBLIC).rstrip('/') != BOSS_PUBLIC
+            or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,62}', env['XIAOBAI_BOS_BUCKET'])
+            or not re.fullmatch(r'[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*', env.get('XIAOBAI_BOS_PREFIX', ''))
+            or not re.fullmatch(r'[A-Za-z0-9_-]{1,64}', env.get('XIAOBAI_BOS_REGION', ''))
+            or not all(env.get('XIAOBAI_BOS_'+key, '').strip() for key in ('ACCESS_KEY_ID','SECRET_ACCESS_KEY'))
+            or any(key.startswith(('XIAOBAI_S3_', 'AWS_ENDPOINT_URL')) for key in env)):
+        raise RuntimeError('Managed BOSS configuration required')
 
 
 def require_space(path, needed=0):

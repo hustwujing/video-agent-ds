@@ -75,9 +75,15 @@ def preserve_case_ids(cases):
     previous=json.loads((ROOT/'tests/real_machine_cases.json').read_text())['cases']
     def identity(case):
         args=tuple(case.get('suite_args') or [])
+        if (case['suite_command']=='tests/check_material_exports.py'
+                and case['selector']=='test_real_remote_transfer_cancel_kills_child_and_releases_capacity'):
+            return (case['suite_command'],'test_blocked_read_cancel_kills_child_and_releases_capacity',args)
         if (case['suite_command']=='tests/check_submission_burst.py'
                 and case['selector']=='test_upload_batch_recovers_original_ticket_and_keeps_exact_bytes'):
             return (case['suite_command'],'test_upload_batch_keeps_exact_bytes_in_private_storage',args)
+        if (case['suite_command']=='tests/check_material_exports_client.cjs'
+                and case['selector']=='boss_direct_link_and_expired_signature_refresh'):
+            return (case['suite_command'],'same_origin_private_download',args)
         # This V6 socket case always meant the real socket class. Its initial
         # catalog accidentally ran the six mocked transport tests as well.
         # Narrow execution without changing its business identity or old reports.
@@ -105,11 +111,18 @@ def preserve_case_ids(cases):
     old={identity(case):case for case in previous}
     current={identity(case):case for case in cases}
     if len(old)!=len(previous) or len(current)!=len(cases):raise RuntimeError('Duplicate case execution identity')
-    missing=set(old)-set(current)
+    # Retired BOS handoff/redirect assertions have no equivalent network hop in
+    # the private archive design. Preserve their historical IDs, never reuse them.
+    retired = {'RM-EXPORT-DELIVERY-' + suffix for suffix in (
+        '002','004','006','007','008','009','010','011','013','014','015','017','018','019')}
+    retired_keys = {key for key,case in old.items() if case['id'] in retired
+                    and case['suite_command']=='tests/check_material_export_delivery.py'}
+    missing=set(old)-set(current)-retired_keys
     if missing:raise RuntimeError('Historical cases need an explicit replacement, not silent removal: '+repr(sorted(missing)))
-    used={case['id'] for case in previous}
+    used={case['id'] for case in previous} | retired
     merged=[]
     for prior in previous:
+        if identity(prior) in retired_keys:continue
         updated=current[identity(prior)]
         # Some reviewed fault policies are curated in the catalog. An empty
         # generator default cannot silently erase their original assertions.
@@ -534,7 +547,7 @@ def build():
         'tests/check_priority_dispatch.py','owned MySQL/Redis/HTTP and real process priority contracts',
         ['priority','admission','mysql','redis','director_scheduler','lease','user_visible'],'new')
     add(cases,'RM-UPLOAD-INPUT',methods('tests/check_uploaded_sandbox_inputs.py','UploadedInputs'),
-        'tests/check_uploaded_sandbox_inputs.py','owned SQL/HTTP storage and local sandbox file fixture',
+        'tests/check_uploaded_sandbox_inputs.py','owned SQL, isolated files and sandbox file fixture',
         ['upload','storage','sandbox','input_contract'],'new')
     for case in cases:
         if case['id'].startswith('RM-UPLOAD-INPUT-'):
@@ -620,7 +633,7 @@ def build():
         if case['id'].startswith('RM-SUBMIT-BURST-'):
             case.update(fidelity='real_dependency_with_fault_injection',
                 asserts=['first_action_pair','bounded_burst','persistent_idempotency','no_paid_execution'],
-                evidence_scope='real MySQL/auth/API; pair/baseline use injected clock, cross-API runs two network processes; uploads use owned private HTTP storage; Redis unavailable and no worker')
+                evidence_scope='real MySQL/auth/API; pair/baseline use injected clock, cross-API runs two network processes; uploads use isolated files; Redis unavailable and no worker')
     add(cases,'RM-SSE-REJECTION',methods('tests/check_sse_rejections.py','SSERejections'),
         'tests/check_sse_rejections.py','owned MySQL quotas and actual API rejection middleware',
         ['mysql','api','sse','diagnostics'],'new')
@@ -636,7 +649,7 @@ def build():
         'tests/check_activity_refresh.py','owned MySQL/Redis snapshot races, HTTP/SSE and native Redis Cluster',
         ['mysql','redis','api','sse','user_visible'],'new')
     add(cases,'RM-CACHE-SIDE-EFFECTS',methods('tests/check_cache_side_effects.py','CacheSideEffects'),
-        'tests/check_cache_side_effects.py','owned SQL/SQLite/HTTP immutable packages with failed optional reports',
+        'tests/check_cache_side_effects.py','owned SQL/SQLite/file-backed immutable packages with failed optional reports',
         ['mysql','materials','cache','user_visible'],'new')
     add(cases,'RM-VIDEO-MODERATION',methods('tests/check_video_moderation.py','VideoModeration'),
         'tests/check_video_moderation.py','owned SQL and frozen wire inputs with controlled video moderation replies',
@@ -846,11 +859,11 @@ def build():
     add(cases,'RM-TEMPLATE-ORIGINAL',methods('tests/check_template_original.py','OriginalDelivery'),
         'tests/check_template_original.py','OriginalDelivery',['materials','mysql','storage','lease','user_visible'],'new')
     add(cases,'RM-V4-BROWSER',['login_preview_refresh_upload_script_confirmation_owner_isolation'],
-        'tests/run_v4_browser_e2e.py','real nginx/API/login/SQL/Redis/Chromium and compiler with controlled director and owned HTTP object store',
+        'tests/run_v4_browser_e2e.py','real nginx/API/login/SQL/Redis/Chromium and compiler with controlled director and isolated test files',
         ['v4','browser','api','mysql','sse','plan','storage','permissions'],'new')
     cases[-1].update(fidelity='real_dependency_with_fault_injection',
         asserts=['real_login','immutable_preview_bytes','actual_sse','arbitrary_upload','compiled_script_version','persisted_confirmation','owner_isolation','no_paid_submissions'],
-        evidence_scope='one complete browser workflow with six paths; no mocked browser transport, controlled director and HTTP S3 backend')
+        evidence_scope='one complete browser workflow with six paths; no mocked browser transport, controlled director and isolated test files')
     for name in ('discovery', 'script'):
         add(cases, 'RM-V4-LIVE-' + name.upper(), ['live_v4_' + name],
             'tests/run_real_v4_workflows.py', 'deployed API, real director/model, discovery and object storage',
@@ -957,20 +970,20 @@ def build():
             evidence_scope='actual compiled targets, independent paid consent, queue, provider and decoded artifacts; artificial owned director session; does not certify LLM direction or semantic audio quality')
     export_names=methods('tests/check_material_exports.py','ExportSQL')
     add(cases,'RM-EXPORT',export_names,'tests/check_material_exports.py',
-        'owned MySQL, real export subprocess and controlled HTTP storage faults',
+        'owned MySQL, real export subprocess and controlled file and SDK faults',
         ['material_exports','materials','api','mysql','storage','media_scheduler','permissions'],'new')
     for case in cases[-len(export_names):]:
         case.update(fidelity='real_dependency_with_fault_injection',
                     evidence_scope='real SQL/processes/files/HTTP, owned fixtures and injected cancellation/crash/corruption; no cloud availability claim')
     delivery_names=methods('tests/check_material_export_delivery.py','DeliverySQL')
     add(cases,'RM-EXPORT-DELIVERY',delivery_names,'tests/check_material_export_delivery.py',
-        'owned MySQL, real export and upload subprocesses, local files and bounded loopback S3 faults',
+        'owned MySQL, export subprocesses, isolated files and SDK Stubber faults',
         ['material_exports','export_delivery','mysql','storage','api','media_scheduler','permissions'],'new')
     for case in cases[-len(delivery_names):]:
         case.update(fidelity='real_dependency_with_fault_injection',
-                    evidence_scope='real SQL/process/HTTP, controlled corruption/lost receipt/process death; actual BOSS acceptance recorded separately')
+                    evidence_scope='real SQL/processes, controlled corruption/lost receipt/process death; managed BOSS acceptance recorded separately')
     export_browser_names=['cross_page_selection_idempotent_waiting',
-        'task_center_progress_reload_download_and_stable_dom','all_library_cancel_failure_pagination_and_mobile','boss_direct_link_and_expired_signature_refresh','ordinary_http_submit_and_visible_local_failure','one_second_polling_pauses_and_failure_backoff','mobile_confirmation_visible_actions_and_scroll']
+        'task_center_progress_reload_download_and_stable_dom','all_library_cancel_failure_pagination_and_mobile','same_origin_private_download','ordinary_http_submit_and_visible_local_failure','one_second_polling_pauses_and_failure_backoff','mobile_confirmation_visible_actions_and_scroll']
     add(cases,'RM-EXPORT-BROWSER',export_browser_names,
         'tests/check_material_exports_client.cjs','Chromium material export task center with controlled API',
         ['material_exports','browser','materials','user_visible'],'new')
@@ -1425,13 +1438,6 @@ def build():
             case['acceptance_policy']['expected_errors']=[dict(code='session_not_found',
                 phase='authorization', injection_point='revoked_export_session',
                 min_count=1, max_count=1, expected_data={'status':401})]
-            probes = ['original_host_copy_removed']
-            if case['selector']=='live_material_export_selected':
-                probes.append('browser_host_copy_removed')
-            for probe in probes:
-                case['acceptance_policy']['expected_errors'].append(dict(code='stored_file_missing',
-                    phase='storage_read', injection_point=probe, min_count=1, max_count=1,
-                    expected_data={'http_status':404}))
         if case['suite_command'] in {'tests/check_v4_discovery_queue.py','tests/check_v4_discovery_models.py',
                                      'tests/test_v4_discovery_staging.py'} and case['selector'] in DISCOVERY_FAULTS:
             for code, phase, count, result in DISCOVERY_FAULTS[case['selector']]:

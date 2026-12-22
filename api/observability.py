@@ -36,7 +36,7 @@ class TraceMiddleware:
         response_type = ""
         api = path.startswith("/api/")
         credits = path.startswith('/api/credits/')
-        attachment = method == 'POST' and re.fullmatch(r'/api/conversations/[^/]+/assets/?', path)
+        attachment = method == 'POST' and re.fullmatch(r'/api/conversations/[^/]+/assets(?:/prepare|/status|/commit|/abort)?/?', path)
         capture = api and not credits and not attachment and obs.debug_enabled() and not (
             path.endswith(("/assets/import", "/export", "/workspace-export"))
         )

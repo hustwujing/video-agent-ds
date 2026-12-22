@@ -58,7 +58,7 @@ SUPERVISORS = {
 }
 WORKERS = {'shared.material_export_worker': 'pack', 'shared.material_export_delivery_worker': 'deliver'}
 HTTP = {
-    'test_owner_isolation_pagination_head_range_and_http_idempotency': [202,202,200,206,416,404,404,404,200],
+    'test_owner_isolation_pagination_head_range_and_http_idempotency': [202,202,307,307,416,404,404,404,200],
     'test_real_http_multipart_verify_cleanup_and_direct_links': [200,302,302,200,200,404,404],
     'test_cleanup_between_authorization_and_open_redirects_once': [302],
     'test_http_progress_race_returns_200_and_sse_delivers_terminal': [200,200],
@@ -77,7 +77,7 @@ NATIVE = 'test_native_cluster_and_existing_live_lifecycle'
 
 
 def native_child(args, ports):
-    if (len(args) == 9 and args[:7] == [sys.executable,'-m','uvicorn','api.main:app','--host','127.0.0.1','--port']
+    if (len(args) == 9 and args[:7] == [sys.executable,'-m','tests.owned_api','api.main:app','--host','127.0.0.1','--port']
             and args[7].isdigit() and args[-1] == '--no-access-log'):
         return 'api'
     if (len(args) == 19 and args[:4] == ['/usr/bin/redis-server','--bind','127.0.0.1','--port']
@@ -374,7 +374,7 @@ class BackgroundProfile(Profile):
             return False
         children = Counter(role for role, _ in self.children)
         wanted = Counter({role: self.operations[role] for role in ('pack','deliver')})
-        if self.selector == 'test_real_remote_transfer_cancel_kills_child_and_releases_capacity':
+        if self.selector == 'test_blocked_read_cancel_kills_child_and_releases_capacity':
             if children != Counter(pack=1):
                 return False
         if self.selector in SUPERVISORS:
@@ -387,7 +387,7 @@ class BackgroundProfile(Profile):
             return False
         for role, child in self.children:
             expected_exit = -9 if role == 'supervisor' else 0
-            if self.selector == 'test_real_remote_transfer_cancel_kills_child_and_releases_capacity':
+            if self.selector == 'test_blocked_read_cancel_kills_child_and_releases_capacity':
                 if self.terminated != {child.pid}:
                     return False
                 expected_exit = -15

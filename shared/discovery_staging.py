@@ -66,7 +66,7 @@ def stage(job, args, workspace, store, manifest, check=None):
         raise ValueError('检索素材准备清单超过字节上限')
     env = {key: val for key, val in os.environ.items()
            if key in {'PATH','LANG','LC_ALL','TZ','SSL_CERT_FILE','SSL_CERT_DIR','XIAOBAI_DATA'}
-           or key.startswith(('XIAOBAI_S3_', 'XIAOBAI_BOS_', 'XIAOBAI_OBJECT_', 'AWS_'))}
+           or key.startswith(('XIAOBAI_BOS_', 'XIAOBAI_OBJECT_', 'AWS_'))}
     env['PYTHONPATH'] = str(ROOT)
     try:
         with document.open('xb') as output:

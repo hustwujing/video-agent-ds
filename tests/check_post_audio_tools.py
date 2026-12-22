@@ -84,13 +84,13 @@ class PostAudioTools(lab.RealMySQL):
         if isinstance(self, PostAudioTools):
             self.trace = self.enterContext(DirectToolEvidence(self._testMethodName,
                 {'conversation_id':self.cid, 'turn_id':self.tid}))
-        previous = {key: os.environ.get(key) for key in ('XIAOBAI_S3_BUCKET', 'XIAOBAI_LIBRARY_SYNC_ENABLED')}
+        previous = {key: os.environ.get(key) for key in ('XIAOBAI_BOS_BUCKET', 'XIAOBAI_LIBRARY_SYNC_ENABLED')}
         def restore():
             for key, value in previous.items():
                 if value is None: os.environ.pop(key, None)
                 else: os.environ[key] = value
         self.addCleanup(restore)
-        os.environ.update(XIAOBAI_S3_BUCKET='', XIAOBAI_LIBRARY_SYNC_ENABLED='0')
+        os.environ.update(XIAOBAI_BOS_BUCKET='', XIAOBAI_LIBRARY_SYNC_ENABLED='0')
         self.store = ObjectStore(); self.store.local = self.folder / 'objects'
         manifest = self.store.snapshot(self.media_fixture.run_root.parent.parent, portable=True)
         with db.tx() as cur:

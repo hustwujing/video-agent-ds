@@ -528,23 +528,22 @@ def export_lifecycle(observations, jobs):
         return []
     rows = [row for row in observations if row['event'] == 'material.export.stage'
             and row['identities'].get('job_id') in jobs]
-    if len(rows) != 6 * len(jobs):
+    if len(rows) != 2 * len(jobs):
         return []
     refs, attempts = [], set()
     for job in jobs:
-        for phase in ('pack', 'transfer', 'cleanup'):
-            pair = [row for row in rows if row['identities']['job_id'] == job and row.get('phase') == phase]
-            if [row.get('outcome') for row in pair] != ['started', 'committed']:
-                return []
-            attempt = pair[0]['identities'].get('call_id')
-            if (not attempt or not re.fullmatch('[a-f0-9]{32}', attempt) or attempt in attempts
-                    or pair[0]['source_id'] != pair[1]['source_id']
-                    or any(row['signals'] or not row.get('export_worker')
-                           or not row['source_id'].startswith('service_log_')
-                           or row['identities'].get('call_id') != attempt for row in pair)):
-                return []
-            refs.extend(row['sha256'] for row in pair)
-            attempts.add(attempt)
+        pair = [row for row in rows if row['identities']['job_id'] == job and row.get('phase') == 'pack']
+        if [row.get('outcome') for row in pair] != ['started', 'committed']:
+            return []
+        attempt = pair[0]['identities'].get('call_id')
+        if (not attempt or not re.fullmatch('[a-f0-9]{32}', attempt) or attempt in attempts
+                or pair[0]['source_id'] != pair[1]['source_id']
+                or any(row['signals'] or not row.get('export_worker')
+                       or not row['source_id'].startswith('service_log_')
+                       or row['identities'].get('call_id') != attempt for row in pair)):
+            return []
+        refs.extend(row['sha256'] for row in pair)
+        attempts.add(attempt)
     return refs
 
 
@@ -589,16 +588,15 @@ def evaluate_collected(case, evidence, collection, *, single_selector=False, for
                 or worker_refs != proof.get('export_stage_refs') or proof.get('collection_scope') != 'distributed'):
             missing.append('missing_original_export_stages')
         else:
-            for key, point in zip(jobs, ('original_host_copy_removed', 'browser_host_copy_removed')):
-                probes = [row for row in collection['observations'] if row.get('injection_point') == point
-                          and row['event'] == 'object.access_failed' and row['source_id'] == 'process_output'
-                          and row['identities'].get('job_id') == key
-                          and row['identities'].get('execution_id') == owned.get('execution_id')
-                          and row.get('reason') == 'verified_transfer_host_copy_removed'
-                          and row.get('error_code') == 'stored_file_missing'
-                          and row['data'].get('http_status') == 404]
-                if len(probes) != 1:
-                    missing.append('missing_original_host_cleanup_probe')
+            probes = [row for row in collection['observations']
+                      if row['event'] == 'material.export.private_verified'
+                      and row['identities'].get('execution_id') == owned.get('execution_id')]
+            if (len(probes) != len(jobs) or {row['identities'].get('job_id') for row in probes} != set(jobs)
+                    or any(row['source_id'] != 'process_output' or row['signals']
+                           or row.get('result_category') != 'boss_307_head_range_sha256' or row.get('outcome') != 'verified'
+                           or row['data'].get('http_status') != 206 or type(row['data'].get('actual_bytes')) is not int
+                           or not 0 < row['data']['actual_bytes'] <= 2**40 + 512 * 1024**2 for row in probes)):
+                missing.append('missing_private_archive_verification')
     rejections = {}
     if case.get('suite_command')=='tests/run_real_v4_workflows.py' and isinstance(evidence,dict):
         rejections = v4_live_denials.bind(case.get('selector'),owned.get('conversation_id'),

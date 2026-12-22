@@ -208,7 +208,7 @@ class Remediation(lab.RealMySQL):
         async def receive():
             return {'type':'http.request','body':b'BM'+bytes(121),'more_body':False}
         request = web.Request({'type':'http','method':'POST','path':'/'},receive)
-        with patch.dict(os.environ,XIAOBAI_S3_BUCKET=''), TemporaryDirectory(dir=web.DATA/'tmp') as local:
+        with patch.dict(os.environ,XIAOBAI_BOS_BUCKET=''), TemporaryDirectory(dir=web.DATA/'tmp') as local:
             private = web.ObjectStore()
             private.local = Path(local)
             with patch.object(web.ObjectStore,'attachments',return_value=private):

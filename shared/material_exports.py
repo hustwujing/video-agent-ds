@@ -34,27 +34,36 @@ def selection(scope, ids):
     return sorted(set(ids))
 
 
-def public(row, *, revoked_id=None, signer=None):
+def public(row, *, revoked_id=None):
     result = {key: row[key] for key in ('scope', 'status', 'phase', 'total', 'processed', 'byte_count', 'revision')}
     result['id'] = row['job_key']
     result['created_at'] = row['ctime'].isoformat()+'Z' if row['ctime'] else None
     result['completed_at'] = row['completed_at'].isoformat()+'Z' if row['completed_at'] else None
     result['error'] = db.decode(row['error']) if row['error'] else None
     result['cancel_requested'] = bool(row.get('cancel_requested'))
-    result['download_url'] = './api/library/exports/'+row['job_key']+'/download' if row['status'] == 'completed' else None
-    result['download_expires_at'] = None
-    ref = db.decode(row.get('result_ref')) if result['download_url'] and row.get('result_ref') else None
-    if result['download_url'] and ref and ref.get('storage') == 'bos':
+    result['download_url'] = None
+    if row['status'] == 'completed':
+        try:
+            result_ref(row)
+        except ExportError as error:
+            result['download_error'] = str(error)
+            return result
         if revoked_id is None:
             with db.tx() as cur:
                 revoked_id = latest_revocation(cur)
         if revoked_id > row['revocation_id']:
-            result['download_url'] = None
             result['download_error'] = '素材库存在新下架记录，请重新创建导出任务'
         else:
-            from .material_export_delivery import signed_download
-            result['download_url'],result['download_expires_at'] = signed_download(row['job_key'],ref,store=signer)
+            result['download_url'] = './api/library/exports/'+row['job_key']+'/download'
     return result
+
+
+def result_ref(row):
+    from .material_export_delivery import private_export
+    ref = db.decode(row['result_ref'])
+    if not private_export(row['job_key'], ref):
+        raise ExportError('原导出已失效，请重新创建导出任务', 'export_archived', 410)
+    return ref
 
 
 def latest_revocation(cur):
@@ -142,10 +151,7 @@ def listing(uid, after=0, size=20):
                     (' AND id<%s' if after else '')+' ORDER BY id DESC LIMIT %s', (uid, *([after] if after else []), size+1))
         rows = cur.fetchall()
         revoked_id = latest_revocation(cur)
-    from .objects import ObjectStore
-    has_remote = any((db.decode(row['result_ref']) or {}).get('storage')=='bos' for row in rows[:size])
-    signer = ObjectStore('bos') if has_remote else None
-    return {'owner_id': uid, 'items': [public(row,revoked_id=revoked_id,signer=signer) for row in rows[:size]], 'has_more': len(rows)>size,
+    return {'owner_id': uid, 'items': [public(row,revoked_id=revoked_id) for row in rows[:size]], 'has_more': len(rows)>size,
             'next_cursor': str(rows[size-1]['id']) if len(rows)>size else None,
             'poll_seconds': value('LIBRARY_EXPORT_POLL_SECONDS'), 'selection_limit': SELECT_LIMIT}
 
@@ -241,10 +247,12 @@ def finish(job, ref=None, error=None):
         if not row['timely'] and not error:
             error = failure('export_timeout', '导出超时，请缩小范围后重新创建任务')
         status = 'cancelled' if row['cancel_requested'] else 'failed' if error else 'completed'
+        if status == 'completed' and ref is None:
+            raise ValueError('Missing private export identity')
         cur.execute('UPDATE material_export_jobs SET status=%s,phase=%s,result_ref=%s,error=%s,completed_at=NOW(6),lease=NULL,lease_until=NULL WHERE id=%s AND lease=%s',
                     (status, status, db.encode(ref) if status=='completed' else None, db.encode(error) if status=='failed' else None, job['id'], job['lease']))
         from .material_export_delivery import packed
-        packed(cur,row['job_key'],status=='completed')
+        packed(cur,row['job_key'],ref if status=='completed' else None)
         return True
 
 
@@ -307,9 +315,10 @@ def download(uid, key):
     job = get(uid, key)
     if job['status'] != 'completed' or not job['result_ref']:
         raise ExportError('导出尚未完成，完成后即可下载', 'export_not_ready', 409)
+    ref = result_ref(job)
     with db.tx() as cur:
         check_revocations(cur, job)
-    return db.decode(job['result_ref'])
+    return ref
 
 
 def require_ready():

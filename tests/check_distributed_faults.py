@@ -20,7 +20,7 @@ import unittest
 import zipfile
 
 import pymysql
-from distributed_lab import Child,HTTPServices,TCPProxy
+from distributed_lab import Child,HTTPServices,TCPProxy,owned_files
 
 ROOT=Path(__file__).resolve().parents[1]
 REPORTS=[]
@@ -423,11 +423,10 @@ class DistributedFaults(unittest.TestCase):
         from shared.objects import ObjectStore
         _,cid=self.conversation();content=b'exact immutable version one';archive=self.root/'package.zip'
         with zipfile.ZipFile(archive,'w') as package:package.writestr('files/ref.txt',content)
-        storage={'XIAOBAI_S3_BUCKET':'fault-lab','XIAOBAI_S3_ENDPOINT':self.http.url,'AWS_ACCESS_KEY_ID':'lab-only',
-            'AWS_SECRET_ACCESS_KEY':'lab-only','AWS_DEFAULT_REGION':'us-east-1','AWS_EC2_METADATA_DISABLED':'true',
-            'AWS_REQUEST_CHECKSUM_CALCULATION':'when_required','AWS_RESPONSE_CHECKSUM_VALIDATION':'when_required'}
-        from unittest.mock import patch
-        with patch.dict(os.environ,storage):ref=ObjectStore().put(archive)
+        # Keep the manifest's original case identifier. Only the immutable bytes
+        # travel between disposable test roots, without an object service.
+        files = self.enterContext(owned_files(self.root))
+        ref = ObjectStore().put(archive)
         # Runtime views now pin the two shared foundations as exact packages.
         # Publish real owned fixture archives rather than relying on a live
         # deployment's catalog or bypassing the runtime dependency check.
@@ -435,7 +434,7 @@ class DistributedFaults(unittest.TestCase):
         for slug in materials.RUNTIME_SHARED_SLUGS:
             shared_archive=self.root/(slug+'.zip')
             shared=materials.package_folder(ROOT/'templates'/slug,shared_archive,kind='shared',slug=slug)
-            with patch.dict(os.environ,storage):shared['package_ref']=ObjectStore().put(shared_archive)
+            shared['package_ref']=ObjectStore().put(shared_archive)
             materials.publish_item(shared,None,bootstrap=True)
         descriptor={'kind':'character','slug':'lab','package_ref':ref,'size_bytes':len(content)}
         with db.tx() as cur:
@@ -444,11 +443,15 @@ class DistributedFaults(unittest.TestCase):
             cur.execute('INSERT INTO material_item_versions(item_id,item_version,release_revision,descriptor,content_sha256) VALUES(%s,1,1,%s,%s)',(item,db.encode(descriptor),ref['sha256']))
             cur.execute('INSERT INTO conversation_material_refs(conversation_id,item_id,item_version) VALUES(%s,%s,1)',(cid,item))
             cur.execute('INSERT INTO material_version_usage(item_id,item_version,retained_count) VALUES(%s,1,1)',(item,))
-        a=self.node('node-a','material_write',cid,XIAOBAI_LIBRARY_SYNC_ENABLED='1',**storage);stored=a.receive('stored')
-        self.assertIn('process-',stored['physical']);a.kill();shutil.rmtree(self.root/'node-a')
-        b=self.node('node-b','material_read',cid,XIAOBAI_LIBRARY_SYNC_ENABLED='1',**storage);restored=b.receive('material_read')
+        shutil.copytree(files, self.root/'node-a'/'objects')
+        a=self.node('node-a','material_write',cid,XIAOBAI_LIBRARY_SYNC_ENABLED='1');stored=a.receive('stored')
+        self.assertIn('process-',stored['physical'])
+        a.kill()
+        shutil.copytree(self.root/'node-a'/'objects', self.root/'node-b'/'objects')
+        shutil.rmtree(self.root/'node-a')
+        b=self.node('node-b','material_read',cid,XIAOBAI_LIBRARY_SYNC_ENABLED='1');restored=b.receive('material_read')
         self.assertEqual(restored['sha256'],hashlib.sha256(content).hexdigest());self.assertNotIn('/node-a/',restored['path'])
-        self.report(origin_sigkilled_and_deleted=True,independent_data_roots=True,real_http_object_transfer=True,restored_bytes_exact=True)
+        self.report(origin_sigkilled_and_deleted=True,independent_data_roots=True,owned_file_transfer=True,restored_bytes_exact=True)
 
     def test_lost_redis_notification_still_discovers_sql_task(self):
         from shared import db

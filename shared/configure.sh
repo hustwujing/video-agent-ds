@@ -32,6 +32,11 @@ if [[ -r "$XIAOBAI_DATA/storage.env" ]]; then
 fi
 export PYTHONPATH="$root"
 "$root/.venv/bin/python" -c "from shared.storage_budget import require_data_disk; require_data_disk()"
+case "$service" in
+    api|dsh-worker|media-worker|edit-worker|material-indexer)
+        "$root/.venv/bin/python" -c "from shared.storage_budget import require_shared_object_store; require_shared_object_store()" || exit 1
+        ;;
+esac
 mkdir -p "$XIAOBAI_DATA"/{tmp,logs}
 export TMPDIR="$XIAOBAI_DATA/tmp"
 export XDG_CACHE_HOME="$XIAOBAI_DATA/cache"

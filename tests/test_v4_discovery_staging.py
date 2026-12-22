@@ -1,10 +1,9 @@
-"""Owned storage/process tests, including a real stalled HTTP dependency."""
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+"""Owned storage/process tests, including a blocked storage child."""
+from blocked_child import stall
 from functools import wraps
 import os
 from pathlib import Path
 import tempfile
-from threading import Event, Thread
 import time
 import unittest
 from unittest.mock import patch
@@ -69,7 +68,7 @@ class DiscoveryStaging(unittest.TestCase):
 
     @tracked_stage
     def test_only_index_and_explicit_exclusion_are_restored_by_real_process(self):
-        with patch.dict(os.environ, {'XIAOBAI_S3_BUCKET':'', 'XIAOBAI_BOS_BUCKET':''}):
+        with patch.dict(os.environ, {'XIAOBAI_BOS_BUCKET':''}):
             store = ObjectStore(); store.local = self.root/'objects'
             index = self.root/'index.json'; index.write_text('{}')
             image = self.root/'image.bin'; image.write_bytes(b'owned-image-bytes')
@@ -86,7 +85,7 @@ class DiscoveryStaging(unittest.TestCase):
 
     @tracked_stage
     def test_expired_job_and_oversize_index_fail_before_storage(self):
-        with patch.dict(os.environ, {'XIAOBAI_S3_BUCKET':''}): store = ObjectStore()
+        with patch.dict(os.environ, {'XIAOBAI_BOS_BUCKET':''}): store = ObjectStore()
         with self.assertRaises(OperationError) as caught:
             self.stage({'processing_started_at':0},{},self.workspace,store,{})
         self.assertEqual(caught.exception.failure.code,'discovery_timeout')
@@ -98,38 +97,25 @@ class DiscoveryStaging(unittest.TestCase):
         self.assertFalse(list(self.workspace.iterdir()))
 
     def stalled(self, *, cancelled):
-        entered, release = Event(), Event()
-        paths = self.head_paths
-        class Handler(BaseHTTPRequestHandler):
-            def log_message(self,*args): pass
-            def do_HEAD(self):
-                if len(paths) < 2:
-                    paths.append(self.path)
-                entered.set()
-                release.wait(5)
-                try: self.send_response(503); self.end_headers()
-                except (BrokenPipeError,ConnectionResetError): pass
-        server = ThreadingHTTPServer(('127.0.0.1',0),Handler); server.daemon_threads=True
-        thread = Thread(target=server.serve_forever,daemon=True);thread.start()
-        env = {'XIAOBAI_S3_BUCKET':'owned', 'XIAOBAI_S3_ENDPOINT':f'http://127.0.0.1:{server.server_port}',
-               'AWS_ACCESS_KEY_ID':'owned','AWS_SECRET_ACCESS_KEY':'owned','AWS_DEFAULT_REGION':'us-east-1'}
-        try:
-            with patch.dict(os.environ,env):
-                store=ObjectStore()
-                # Both normal execution and a recovered job share the first start.
-                self.job['processing_started_at']=(time.time()-value('DISCOVERY_TIMEOUT_SECONDS')+(4 if cancelled else 1))*1000
-                def check():
-                    if cancelled and entered.is_set(): raise Cancelled()
-                started=time.monotonic()
-                with self.assertRaises(Cancelled if cancelled else OperationError) as caught:
-                    self.stage(self.job,{},self.workspace,store,
-                                  {staging.INDEX:{'sha256':'a'*64,'size':2}},check=check)
-                self.assertTrue(entered.is_set(), 'Test did not reach actual stalled HTTP')
-                self.assertLess(time.monotonic()-started,2.5)
-                if not cancelled:self.assertEqual(caught.exception.failure.code,'discovery_timeout')
-                self.assertFalse((self.workspace/'.discovery-stage.json').exists())
-        finally:
-            release.set();server.shutdown();server.server_close();thread.join(timeout=2)
+        entered = self.root / 'staged'
+        children = stall(self, entered, 'get')
+        with patch.dict(os.environ, {'XIAOBAI_BOS_BUCKET':''}):
+            store=ObjectStore()
+            # Both normal execution and a recovered job share the first start.
+            self.job['processing_started_at']=(time.time()-value('DISCOVERY_TIMEOUT_SECONDS')+(4 if cancelled else 1))*1000
+            def check():
+                if cancelled and entered.exists(): raise Cancelled()
+            started=time.monotonic()
+            with self.assertRaises(Cancelled if cancelled else OperationError) as caught:
+                self.stage(self.job,{},self.workspace,store,
+                              {staging.INDEX:{'sha256':'a'*64,'size':2}},check=check)
+            self.assertTrue(entered.exists(), 'Test did not reach stalled read')
+            self.assertLess(time.monotonic()-started,2.5)
+            if not cancelled:self.assertEqual(caught.exception.failure.code,'discovery_timeout')
+            self.assertFalse((self.workspace/'.discovery-stage.json').exists())
+        self.assertEqual(len(children),1)
+        self.assertIsNotNone(children[0].poll())
+        self.head_paths.extend(entered.read_text().splitlines())
 
     @tracked_stage
     def test_stalled_object_request_cannot_outlive_job_deadline(self): self.stalled(cancelled=False)

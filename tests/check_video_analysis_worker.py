@@ -28,7 +28,7 @@ class VideoAnalysisWorker(OwnedRedis,unittest.TestCase):
     def setUp(self):
         fixtures.DirectorModelLifecycle.setUp(self)
         os.environ.update(XIAOBAI_REDIS_URL=self.redis_url,XIAOBAI_REDIS_PREFIX='analysis-worker-test:'+db.ident()+':')
-        environment = patch.dict(os.environ,{'XIAOBAI_S3_BUCKET':'','XIAOBAI_BOS_BUCKET':''})
+        environment = patch.dict(os.environ,{'XIAOBAI_BOS_BUCKET':''})
         environment.start();self.addCleanup(environment.stop)
         base = ROOT/'.data/source-review/analysis-worker-tests'
         base.mkdir(parents=True,exist_ok=True)

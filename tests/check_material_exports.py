@@ -1,8 +1,7 @@
-"""Owned real MySQL, subprocess, object-byte and HTTP export failure cases."""
+"""Owned real MySQL, subprocess, file-byte and blocked export failure cases."""
 from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import io
 import json
 import os
@@ -11,7 +10,7 @@ import signal
 import subprocess
 import sys
 import tempfile
-from threading import Barrier, Event, Thread
+from threading import Barrier, Event
 import time
 import unittest
 from unittest.mock import patch
@@ -35,8 +34,9 @@ class ExportFixture(lab.RealMySQL):
                           XIAOBAI_LIBRARY_EXPORT_MAX_BYTES=str(64*1024**2), XIAOBAI_CLUSTER_LIBRARY_EXPORT_SLOTS='2',
                           XIAOBAI_LIBRARY_EXPORT_QUEUE_LIMIT='4', XIAOBAI_LIBRARY_EXPORT_TIMEOUT_SECONDS='30',
                           XIAOBAI_LIBRARY_MAX_ITEMS='100000')
-        os.environ.pop('XIAOBAI_S3_BUCKET', None)
-        os.environ.pop('XIAOBAI_S3_ENDPOINT', None)
+        for name in ('XIAOBAI_BOS_BUCKET','XIAOBAI_BOS_PREFIX','XIAOBAI_BOS_ENDPOINT',
+                     'XIAOBAI_BOS_ACCESS_KEY_ID','XIAOBAI_BOS_SECRET_ACCESS_KEY'):
+            os.environ.pop(name,None)
 
     @classmethod
     def tearDownClass(cls):
@@ -203,9 +203,25 @@ class ExportSQL(ExportFixture):
             created=client.post('/api/library/exports',json=body);self.assertEqual(created.status_code,202)
             key=created.json()['id'];self.assertEqual(client.post('/api/library/exports',json=body).json()['id'],key)
             job=exports.claim();worker.execute(job,Event())
-            head=client.head('/api/library/exports/'+key+'/download');self.assertEqual(head.status_code,200);self.assertFalse(head.content)
-            part=client.get('/api/library/exports/'+key+'/download',headers={'Range':'bytes=0-31'});self.assertEqual(part.status_code,206);self.assertEqual(len(part.content),32)
-            self.assertEqual(client.get('/api/library/exports/'+key+'/download',headers={'Range':'bytes=99999999-'}).status_code,416)
+            from run_real_material_exports import validate_location
+            from test_private_export import SIGNING
+            ref=exports.download(self.uid,key)
+            # The real ZIP above used the offline file fixture. Bind its digest
+            # into a test-only prefixed job for independent signing without I/O.
+            bound={**ref,'prefix':'owned/fixture/'+ref['prefix']}
+            with db.tx() as cur:
+                cur.execute('UPDATE material_export_jobs SET result_ref=%s WHERE job_key=%s',(db.encode(bound),key))
+                cur.execute('UPDATE material_export_transfers SET local_ref=%s WHERE job_key=%s',(db.encode(bound),key))
+            with patch.dict(os.environ,SIGNING), patch('botocore.httpsession.URLLib3Session.send',side_effect=AssertionError):
+                for method,headers in [('HEAD',{}),('GET',{'Range':'bytes=0-31'})]:
+                    result=client.request(method,'/api/library/exports/'+key+'/download',headers=headers,follow_redirects=False)
+                    self.assertEqual(result.status_code,307)
+                    self.assertFalse(result.content)
+                    validate_location(result.headers['location'],key,bound)
+                invalid=client.get('/api/library/exports/'+key+'/download',headers={'Range':'bytes=99999999-'},follow_redirects=False)
+                self.assertEqual(invalid.status_code,416)
+                self.assertNotIn('location',invalid.headers)
+            self.assertEqual(len(b''.join(objects.ObjectStore().iter_bytes(ref,0,31))),32)
             app.dependency_overrides[owner]=lambda:self.other
             for suffix in ('','/download'):
                 self.assertEqual(client.get('/api/library/exports/'+key+suffix).status_code,404)
@@ -275,36 +291,29 @@ class ExportSQL(ExportFixture):
 
     @contextmanager
     def slow_store(self):
-        started=Event();release=Event();content=os.urandom(8*1024**2)
-        class Handler(BaseHTTPRequestHandler):
-            def log_message(self,*args):pass
-            def do_GET(self):
-                self.send_response(206);self.send_header('Content-Length',str(len(content)));self.end_headers();started.set()
-                # Keep the real socket blocked until the supervisor reaps the child.
-                # A normal progress update can otherwise see cancellation first.
-                if release.wait(12):
-                    return
-                try:
-                    for offset in range(0,len(content),65536):
-                        self.wfile.write(content[offset:offset+65536]);self.wfile.flush();time.sleep(.15)
-                except (BrokenPipeError,ConnectionResetError):pass
-        server=ThreadingHTTPServer(('127.0.0.1',0),Handler);server.daemon_threads=True
-        thread=Thread(target=server.serve_forever,daemon=True);thread.start()
-        item=self.items[0];ref={'sha256':hashlib.sha256(content).hexdigest(),'size':len(content)}
-        with db.tx() as cur:
-            cur.execute('UPDATE material_item_versions SET descriptor=%s WHERE item_id=%s',
-                        (db.encode({**item['descriptor'],'package_ref':ref}),item['row_id']))
+        # A worker opening this owned FIFO cannot finish before its supervisor
+        # interrupts it. The child still uses the normal process and lease path.
+        ref=self.items[0]['ref']
+        store=objects.ObjectStore()
+        path=store.local/store.key(ref)
+        path.unlink()
+        os.mkfifo(path,0o600)
+        class Started:
+            @staticmethod
+            def wait(timeout):
+                deadline=time.monotonic()+timeout
+                while time.monotonic()<deadline:
+                    if next(worker.ROOT.glob('export-*/materials.zip'),None):
+                        time.sleep(.2)
+                        return True
+                    time.sleep(.05)
+                return False
         try:
-            with patch.dict(os.environ,{'XIAOBAI_S3_BUCKET':'owned-export-test','XIAOBAI_S3_ENDPOINT':f'http://127.0.0.1:{server.server_port}',
-                                        'AWS_ACCESS_KEY_ID':'owned-test','AWS_SECRET_ACCESS_KEY':'owned-test','AWS_EC2_METADATA_DISABLED':'true'}):
-                yield started
+            yield Started()
         finally:
-            release.set()
-            server.shutdown()
-            server.server_close()
-            thread.join(timeout=3)
+            path.unlink(missing_ok=True)
 
-    def test_real_remote_transfer_cancel_kills_child_and_releases_capacity(self):
+    def test_blocked_read_cancel_kills_child_and_releases_capacity(self):
         submitted=self.submit(scope='selected',ids=[self.items[0]['id']]);job=exports.claim()
         with self.slow_store() as started,ThreadPoolExecutor(1) as pool:
             future=pool.submit(worker.execute,job,Event());self.assertTrue(started.wait(10))

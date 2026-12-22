@@ -81,26 +81,20 @@ class ObjectStore:
         self.local = DATA / "objects"
         self.prefix = ""
         options = {}
-        if profile == "bos":
-            self.bucket = os.getenv("XIAOBAI_BOS_BUCKET")
-            endpoint = os.getenv("XIAOBAI_BOS_ENDPOINT")
-            access_key = os.getenv("XIAOBAI_BOS_ACCESS_KEY_ID")
-            secret_key = os.getenv("XIAOBAI_BOS_SECRET_ACCESS_KEY")
-            if not all((self.bucket, endpoint, access_key, secret_key)):
-                raise OperationError(Failure("bos_unconfigured", "附件对象存储尚未配置", "storage_access",
-                                             "联系管理员配置 BOS 后重试"))
-            credentials = {"aws_access_key_id": access_key, "aws_secret_access_key": secret_key}
-            self.prefix = os.getenv("XIAOBAI_BOS_PREFIX", "").strip("/")
-            options = {"signature_version": "s3v4", "connect_timeout": value("BOS_CONNECT_TIMEOUT"), "read_timeout": value("BOS_READ_TIMEOUT"),
-                       "retries": {"max_attempts": value("BOS_RETRIES") if retry_attempts is None else retry_attempts}, "request_checksum_calculation": "when_required",
+        self.bucket = os.getenv("XIAOBAI_BOS_BUCKET")
+        if self.bucket or profile == "bos" or os.getenv("XIAOBAI_SERVICE") in {
+                "api", "media-worker", "edit-worker", "dsh-worker", "material-indexer"}:
+            from .storage_budget import BOSS_ORIGIN, require_shared_object_store
+            require_shared_object_store()
+            endpoint = BOSS_ORIGIN
+            credentials = {"aws_access_key_id": os.environ["XIAOBAI_BOS_ACCESS_KEY_ID"],
+                           "aws_secret_access_key": os.environ["XIAOBAI_BOS_SECRET_ACCESS_KEY"]}
+            if profile == "bos":
+                self.prefix = os.environ["XIAOBAI_BOS_PREFIX"]
+            options = {"signature_version": "s3v4", "proxies": {},
+                       "connect_timeout": value("BOS_CONNECT_TIMEOUT"), "read_timeout": value("BOS_READ_TIMEOUT"),
+                       "retries": {"max_attempts": value("BOS_RETRIES") if profile == "bos" else 0}, "request_checksum_calculation": "when_required",
                        "response_checksum_validation": "when_required"}
-        else:
-            from . import local_store_auth
-            self.bucket = os.getenv("XIAOBAI_S3_BUCKET")
-            endpoint = os.getenv("XIAOBAI_S3_ENDPOINT")
-            if local_store_auth.is_local(endpoint):
-                options["proxies"] = {}
-            credentials = {}
         if retry_attempts is not None:
             options['retries'] = {'max_attempts':retry_attempts}
         if self.bucket:
@@ -109,11 +103,9 @@ class ObjectStore:
 
             self.client = boto3.client(
                 "s3", endpoint_url=endpoint,
-                region_name=os.getenv("XIAOBAI_BOS_REGION", "updream") if profile == "bos" else None,
+                region_name=os.environ["XIAOBAI_BOS_REGION"],
                 **credentials, config=Config(s3={"addressing_style": "path"}, **options),
             )
-            if profile != "bos":
-                local_store_auth.configure_client(self.client)
             if profile == "bos":
                 self.public_client = boto3.client(
                     "s3", endpoint_url=boss_public_origin(), region_name=os.getenv("XIAOBAI_BOS_REGION", "updream"),
@@ -122,7 +114,7 @@ class ObjectStore:
 
     @classmethod
     def attachments(cls):
-        # A separately configured material library must not select user upload storage.
+        # Internal imports share the runtime namespace.
         return cls()
 
     @staticmethod
@@ -142,7 +134,10 @@ class ObjectStore:
             if not re.fullmatch(r"[\w/-]+", prefix) or "" in prefix.split("/"):
                 raise ValueError("Invalid object prefix")
             return f"{prefix}/objects/{sha[:2]}/{sha[2:]}"
-        return f"sha256/{sha[:2]}/{sha}"
+        key = f"sha256/{sha[:2]}/{sha}"
+        if os.getenv("XIAOBAI_BOS_BUCKET") and ref.get("storage") != "bos":
+            return f"{os.environ['XIAOBAI_BOS_PREFIX']}/runtime/{key}"
+        return key
 
     def _publication_ref(self, path, previous):
         ref = digest(path)

@@ -123,7 +123,7 @@ class Runtime:
                 "DSH_SYSTEM_PROMPT": director_policy() + "\n" + template_original.policy() + "\n" + (ROOT / "dsh-worker/director.md").read_text(),
                 "TMPDIR": str(temp), "TEMP": str(temp), "TMP": str(temp),
                 "XIAOBAI_DB_PASSWORD": "", "AWS_ACCESS_KEY_ID": "", "AWS_SECRET_ACCESS_KEY": "",
-                "AWS_SESSION_TOKEN": "", "XIAOBAI_S3_LOCAL_STORE_TOKEN": "", "UPDREAM_API_KEY": "",
+                "AWS_SESSION_TOKEN": "", "XIAOBAI_BOS_ACCESS_KEY_ID": "", "XIAOBAI_BOS_SECRET_ACCESS_KEY": "", "UPDREAM_API_KEY": "",
                 "BILIBILI_LLM_GATEWAY_API_KEY": "",
             },
         )

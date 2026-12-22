@@ -19,7 +19,7 @@ class RealMachineFidelity(unittest.TestCase):
         from scripts.build_real_machine_manifest import isolated_extension
         isolated = [c for c in group if isolated_extension(c)]
         limits = [case for case in cases if case['suite_command']=='tests/check_v6_material_export_limit.py']
-        self.assertEqual(len(limits), 2)
+        self.assertEqual(len(limits), 4)
         for case in limits:
             self.assertEqual(case['suite_args'], ['MaterialExportLimit.' + case['selector'], '-v'])
         self.assertEqual(len(isolated), 11)
@@ -84,9 +84,10 @@ class RealMachineFidelity(unittest.TestCase):
         self.assertIn("state IN ('submitting','accepted','unknown','collecting')",cleanup)
         self.assertIn('real_case.cleanup_deferred',cleanup)
         ultimate=(ROOT/'tests/run_ultimate_100k.py').read_text()
-        self.assertIn('XIAOBAI_S3_ENDPOINT=storage_http.url',ultimate)
-        self.assertIn("XIAOBAI_S3_BUCKET='ultimate-owned'",ultimate)
-        self.assertNotIn("key.startswith(('XIAOBAI_DB_','XIAOBAI_S3_'",ultimate)
+        self.assertIn("with owned_files(os.environ['ULTIMATE_WORK'], api=True)",ultimate)
+        self.assertIn("with owned_files(os.environ['ULTIMATE_WORK']):",ultimate)
+        self.assertNotIn("XIAOBAI_BOS_ENDPOINT=",ultimate)
+        self.assertNotIn("key.startswith(('XIAOBAI_DB_','XIAOBAI_BOS_'",ultimate)
         self.assertNotIn("server.replace('/updream-video-agent-ds/','/')",ultimate)
         self.assertIn("127.0.0.1:{ingress}/updream-video-agent-ds'",ultimate)
         self.assertIn("request(base,'/healthz')",ultimate)

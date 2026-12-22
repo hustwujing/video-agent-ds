@@ -21,7 +21,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from api import private_upload
+from api import private_upload, transfer
 from api.auth import COOKIE, conversation, owner, live_owner
 from api.state_errors import unavailable as state_unavailable
 from api.interactions import router as interactions_router
@@ -55,6 +55,7 @@ app.include_router(interactions_router)
 app.include_router(agent_settings_router)
 app.include_router(media_models_router)
 app.include_router(credits_router)
+app.include_router(transfer.router)
 WEB = ROOT / "frontend"
 MAX_UPLOAD = configured("MAX_UPLOAD_BYTES")
 request_gate = Gate()
@@ -314,7 +315,7 @@ def health():
 @app.get("/api/limits")
 def limits():
     fixed_model=os.getenv('XIAOBAI_DSH_MODEL','').strip()
-    return {"pagination":{"default_page_size":configured("LIST_PAGE_SIZE"),"max_page_size":configured("LIST_MAX_PAGE_SIZE")}, "max_input_files": MAX_INPUT_FILES, "direct_upload": False, "sandbox_harnesses": sandbox_agents.choices(),
+    return {"pagination":{"default_page_size":configured("LIST_PAGE_SIZE"),"max_page_size":configured("LIST_MAX_PAGE_SIZE")}, "max_input_files": MAX_INPUT_FILES, "direct_upload": bool(os.getenv("XIAOBAI_BOS_BUCKET")), "boss_origin": boss_public_origin(), "sandbox_harnesses": sandbox_agents.choices(),
             "director_model":fixed_model,
             "capacity": {"api_instances": configured("API_INSTANCE_COUNT"),
                          "local_api_request_limit": request_gate.capacity,

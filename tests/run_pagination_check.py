@@ -26,17 +26,12 @@ ROOT=Path(__file__).resolve().parents[1]
 def isolated_storage():
     """Keep real API startup, but forbid every SDK storage request in this SQL fixture."""
     import boto3
+    from tests.distributed_lab import owned_files
     from botocore.endpoint import Endpoint
     from botocore.httpsession import URLLib3Session
 
     environment={
-        'XIAOBAI_S3_BUCKET':'pagination-owned', 'XIAOBAI_S3_ENDPOINT':'http://127.0.0.1:9',
-        'XIAOBAI_BOS_BUCKET':'pagination-owned', 'XIAOBAI_BOS_ENDPOINT':'http://127.0.0.1:9',
-        'XIAOBAI_BOS_PUBLIC_ENDPOINT':'https://127.0.0.1:9', 'XIAOBAI_BOS_PREFIX':'pagination-owned',
-        'XIAOBAI_BOS_REGION':'us-east-1', 'XIAOBAI_BOS_ACCESS_KEY_ID':'pagination-test-access',
-        'XIAOBAI_BOS_SECRET_ACCESS_KEY':'pagination-test-secret',
-        'AWS_ACCESS_KEY_ID':'pagination-test-access', 'AWS_SECRET_ACCESS_KEY':'pagination-test-secret',
-        'AWS_DEFAULT_REGION':'us-east-1', 'AWS_EC2_METADATA_DISABLED':'true',
+        'AWS_EC2_METADATA_DISABLED':'true',
         'AWS_CONFIG_FILE':os.devnull, 'AWS_SHARED_CREDENTIALS_FILE':os.devnull,
         'BOTO_CONFIG':os.devnull,
     }
@@ -49,12 +44,12 @@ def isolated_storage():
             raise RuntimeError('Pagination SQL fixture forbids storage requests')
         return blocked
 
-    with patch.dict(os.environ,environment), \
+    with tempfile.TemporaryDirectory(dir=ROOT/'.data') as root, owned_files(root,api=True), patch.dict(os.environ,environment), \
          patch.object(boto3,'DEFAULT_SESSION',None), \
          patch.object(Endpoint,'make_request',reject('sdk_requests')), \
          patch.object(URLLib3Session,'send',reject('transport_requests')):
         for key in tuple(os.environ):
-            if key.startswith(('AWS_', 'XIAOBAI_S3_', 'XIAOBAI_BOS_')) and key not in environment:
+            if key.startswith(('AWS_', 'XIAOBAI_BOS_')) and key not in environment:
                 del os.environ[key]
         try:
             yield counts

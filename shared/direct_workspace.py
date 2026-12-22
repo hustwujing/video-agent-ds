@@ -69,7 +69,7 @@ def _prepare(path, state):
 
 def _private(store):
     _require(type(store) is ObjectStore and store.profile is None and not store.prefix
-             and store.bucket == os.getenv('XIAOBAI_S3_BUCKET'))
+             and store.bucket == os.getenv('XIAOBAI_BOS_BUCKET'))
 
 
 def _fixture(store, method, ref, path, end):

@@ -97,7 +97,7 @@ class RequestProfile(Profile):
         if module == 'subprocess' and name == '_execute_child':
             args = frame.f_locals.get('args')
             if (not isinstance(args,list) or len(args)!=9 or args[:7] !=
-                    [sys.executable,'-m','uvicorn','api.main:app','--host','127.0.0.1','--port']
+                    [sys.executable,'-m','tests.owned_api','api.main:app','--host','127.0.0.1','--port']
                     or not isinstance(args[7], str) or not args[7].isdigit() or args[-1]!='--no-access-log' or len(self.children) >= 2):
                 self.unknown_child = True
             else:

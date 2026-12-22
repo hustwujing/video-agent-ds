@@ -7,6 +7,7 @@
  let pollSeconds=15,timer=null,retryTimer=null,refreshDue=0,retryDue=0,failures=0,scope='selected',active=false;
  const labels={queued:'已受理',running:'打包中',completed:'已完成',failed:'导出失败',cancelled:'已取消'};
  const ready=()=>!document.hidden&&navigator.onLine;
+ const downloadPath=id=>'./api/library/exports/'+encodeURIComponent(id)+'/download';
  const storageKey=()=>`updream-export-draft:${ownerId}`;
  function persist(){
   if(!ownerId)return;
@@ -29,7 +30,7 @@
    if(!response.ok)throw await responseError(response);
    const creating=path===''&&options.method==='POST';
    return await readReceipt(response,body=>{
-    const validJob=job=>receiptKey(job?.id)&&typeof job.status==='string'&&Object.hasOwn(labels,job.status);
+    const validJob=job=>receiptKey(job?.id)&&/^[A-Za-z0-9_-]{1,80}$/.test(job.id)&&typeof job.status==='string'&&Object.hasOwn(labels,job.status);
     if(response.status!==(creating?202:200))return false;
     if(path.startsWith('?'))return Array.isArray(body?.items)&&receiptKey(body.owner_id)&&
       (!ownerId||body.owner_id===ownerId)&&body.items.every(validJob)&&
@@ -148,16 +149,15 @@
    }catch(error){button.disabled=false;toast(error.message)}
   };
   row.querySelector('[data-download]').onclick=async event=>{
-   const link=event.currentTarget,expiry=Number(link.dataset.expires||0);
-   if(!expiry||Date.now()<expiry*1000-30000)return;
+   const link=event.currentTarget;
    event.preventDefault();if(link.dataset.loading==='1')return;
    link.dataset.loading='1';
    try{
     const current=await request('/'+encodeURIComponent(job.id),{},job.id);
     if(!row.isConnected||row.dataset.jobId!==current.id||!center.open)return;
     updateJob(row,current);
-    if(current.status!=='completed'||current.download_error||!current.download_url)throw Error(current.download_error||describeFailure(current.error,'下载暂不可用，请刷新任务中心'));
-    location.assign(link.href);
+    if(current.status!=='completed'||current.download_error||current.download_url!==downloadPath(job.id))throw Error(current.download_error||describeFailure(current.error,'下载暂不可用，请刷新任务中心'));
+    location.assign(downloadPath(job.id));
    }catch(error){toast(error.message)}finally{delete link.dataset.loading}
   };
   return row;
@@ -176,7 +176,7 @@
   query('[data-progress]').textContent=job.status==='completed'?`已完成 ${job.total} 份素材 · 原包合计 ${bytes(job.byte_count)}${elapsed(job)}`:job.status==='queued'?'任务已受理，等待开始打包':job.status==='running'?`已打包 ${job.processed} / ${job.total} 份 · ${job.byte_count?bytes(job.byte_count):'准备读取素材'}`:job.status==='cancelled'?'任务已取消，素材原件保持完整':'';
   query('[data-error]').hidden=!job.error;query('[data-error]').textContent=describeFailure(job.error,'');
   const link=query('[data-download]');link.hidden=job.status!=='completed'||!!job.download_error;
-  if(job.status==='completed'){link.href=job.download_url||'./api/library/exports/'+encodeURIComponent(job.id)+'/download';link.dataset.expires=job.download_expires_at||''}
+  if(link.hidden)link.removeAttribute('href');else link.href=downloadPath(job.id);
   if(job.download_error){query('[data-error]').hidden=false;query('[data-error]').textContent=job.download_error}
   query('[data-cancel]').hidden=!['queued','running'].includes(job.status);query('[data-cancel]').disabled=job.cancel_requested;
  }

@@ -61,7 +61,7 @@ const {begin}=require('./browser_contract_trace.cjs');
     if(delayList){delayList=false;await new Promise(resolve=>setTimeout(resolve,800))}
     return route.fulfill({json:{owner_id:owner,items,poll_seconds:1,selection_limit:500,has_more:items.length>0,next_cursor:items.length?'1':null}});
    }
-   if(/^\/api\/library\/exports\/[a-f0-9]{32}$/.test(pathname)&&request.method()==='GET'){detailReads++;const job=jobs.find(job=>job.id===pathname.split('/').at(-1));return route.fulfill({json:{...job,download_url:'https://boss.example.test/owned.zip?fresh=1',download_expires_at:Math.floor(Date.now()/1000)+300}})}
+   if(/^\/api\/library\/exports\/[a-f0-9]{32}$/.test(pathname)&&request.method()==='GET'){detailReads++;const job=jobs.find(job=>job.id===pathname.split('/').at(-1));return route.fulfill({json:{...job,download_url:'.'+pathname+'/download'}})}
    if(pathname.endsWith('/cancel')){cancellations++;const id=pathname.split('/').at(-2),job=jobs.find(job=>job.id===id);job.status='cancelled';job.phase='cancelled';return route.fulfill({json:job})}
    return route.fulfill({status:404,json:{detail:'not found'}});
   });
@@ -111,14 +111,20 @@ const {begin}=require('./browser_contract_trace.cjs');
   await page.reload();await page.locator('#open-export-center').click();await page.locator('#export-center [data-download]:visible').waitFor();
   const before=reads;await page.locator('[data-close="export-center"]').click();await page.waitForTimeout(1000);assert.equal(reads,before);
   verify(finish2,2,1,0,0);
-  const finish3=begin('boss_direct_link_and_expired_signature_refresh','chromium.material_exports');
-  jobs[0]={...jobs[0],download_url:'https://boss.example.test/owned.zip?expired=1',download_expires_at:Math.floor(Date.now()/1000)-1};
-  await page.route('https://boss.example.test/**',route=>route.fulfill({status:200,headers:{'Content-Disposition':'attachment; filename="owned.zip"'},contentType:'application/zip',body:Buffer.from('PK-owned-test')}));
+  const finish3=begin('same_origin_private_download','chromium.material_exports');
+  jobs[0]={...jobs[0],download_url:'https://unexpected.invalid/foreign'};
+  const ownedPath='/api/library/exports/'+jobs[0].id+'/download';
+  let downloads=0;
+  await page.route(base+ownedPath,route=>{
+   downloads++;
+   return route.fulfill({status:200,headers:{'Content-Disposition':'attachment; filename="owned.zip"'},contentType:'application/zip',body:Buffer.from('PK-owned-test')});
+  });
   await page.locator('#open-export-center').click();
-  await page.waitForFunction(()=>document.querySelector('#export-center [data-download]').href.includes('expired=1'));
+  await page.locator('#export-center [data-download]:visible').waitFor();
+  assert.equal(await page.locator('#export-center [data-download]').getAttribute('href'),'.'+ownedPath);
   const downloadEvent=page.waitForEvent('download');await page.locator('#export-center [data-download]').click();
-  const download=await downloadEvent;assert.match(download.url(),/fresh=1/);assert.equal(detailReads,1);
-  assert.match(await page.locator('#export-center [data-download]').getAttribute('href'),/^https:\/\/boss[.]example[.]test/);
+  const download=await downloadEvent;assert.equal(download.url(),base+ownedPath);assert.equal(detailReads,1);
+  assert.equal(downloads,1);assert.equal(download.suggestedFilename(),'owned.zip');
   verify(finish3,2,1,0,1);
   await page.locator('[data-close="export-center"]').click();
   const finish4=begin('all_library_cancel_failure_pagination_and_mobile','chromium.material_exports');

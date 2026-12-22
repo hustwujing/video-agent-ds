@@ -97,7 +97,7 @@ def package_source(source: Path, temporary: Path, rows):
 
 def upgrade_legacy_blueprint(row, descriptor, source: Path, temporary: Path):
     archive = temporary / ("legacy-" + row["slug"] + ".zip")
-    materials.store().get(descriptor["package_ref"], archive)
+    materials.store().get(materials.private_ref(descriptor["package_ref"]), archive)
     unpacked = temporary / ("legacy-" + row["slug"])
     unpacked.mkdir()
     materials.unpack(archive, unpacked)

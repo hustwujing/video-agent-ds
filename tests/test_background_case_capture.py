@@ -112,7 +112,7 @@ class BackgroundObservation(unittest.TestCase):
 
     def test_transfer_cancel_must_actually_terminate_and_reap_the_original_child(self):
         proof = self.profile()
-        proof.selector = 'test_real_remote_transfer_cancel_kills_child_and_releases_capacity'
+        proof.selector = 'test_blocked_read_cancel_kills_child_and_releases_capacity'
         self.assertFalse(proof.complete())
         child = SimpleNamespace(pid=9, returncode=0)
         proof.external = proof.operations['pack'] = 1

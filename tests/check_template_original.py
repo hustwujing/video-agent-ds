@@ -22,7 +22,7 @@ class OriginalDelivery(lab.PriorityQueueCases):
         objects.DATA = self.folder
         os.environ.update(XIAOBAI_LIBRARY_CACHE_ROOT=str(self.folder/'materials'),
                           XIAOBAI_TEMPLATE_ORIGINAL_ENABLED='1', XIAOBAI_LIBRARY_SYNC_ENABLED='1',
-                          XIAOBAI_S3_BUCKET='')
+                          XIAOBAI_BOS_BUCKET='')
         self.uid, self.cid, _, _ = self.conversation()
         with db.tx() as cur:
             db.enqueue(cur, self.cid, db.ident(), 'user', {'text':'请看海浪'})

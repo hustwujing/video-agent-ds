@@ -30,7 +30,7 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory(dir=root)))
         self.temp = self.root / 'private'
         self.enterContext(patch.object(direct_inputs, 'DATA', self.temp))
-        self.enterContext(patch.dict(os.environ, XIAOBAI_S3_BUCKET=''))
+        self.enterContext(patch.dict(os.environ, XIAOBAI_BOS_BUCKET=''))
         self.store = ObjectStore()
         self.store.local = self.root / 'objects'
         self.slots = BoundedSemaphore(1)
@@ -45,7 +45,7 @@ class WorkspaceTests(unittest.IsolatedAsyncioTestCase):
         self.assertNotIn('private-content', repr(self.logs.call_args_list))
 
     def remote(self):
-        os.environ['XIAOBAI_S3_BUCKET'] = self.store.bucket = 'isolated'
+        os.environ['XIAOBAI_BOS_BUCKET'] = self.store.bucket = 'isolated'
         self.enterContext(patch.object(workspace, 'run_storage', side_effect=AssertionError('sync network')))
         return self.enterContext(patch.object(workspace, 'transfer'))
 

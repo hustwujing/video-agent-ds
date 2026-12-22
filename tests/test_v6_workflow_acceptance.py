@@ -505,7 +505,7 @@ class WorkflowReceiptSQL(RealMySQL):
         from shared import objects
         from live_generation_workflow import artifact, job_for
         with tempfile.TemporaryDirectory() as folder, patch.object(objects,'DATA',Path(folder)), \
-                patch.dict(os.environ, {'XIAOBAI_BOS_BUCKET':'','XIAOBAI_S3_BUCKET':''}):
+                patch.dict(os.environ, {'XIAOBAI_BOS_BUCKET':''}):
             flow = SimpleNamespace(cid=cid, directory=Path(folder), report={'run_id':'fixture'})
             path = Path(folder)/'robot.png'
             subprocess.run(['ffmpeg','-v','error','-nostdin','-f','lavfi','-i','color=cyan:s=64x64',

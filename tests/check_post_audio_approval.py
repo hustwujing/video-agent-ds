@@ -80,13 +80,13 @@ class PostAudioApproval(lab.RealMySQL):
         if isinstance(self, PostAudioApproval):
             self.trace = self.enterContext(DirectToolEvidence(self._testMethodName,
                 {'conversation_id':self.cid, 'turn_id':self.tid}))
-        previous = {k: os.environ.get(k) for k in ('XIAOBAI_S3_BUCKET', 'XIAOBAI_LIBRARY_SYNC_ENABLED')}
+        previous = {k: os.environ.get(k) for k in ('XIAOBAI_BOS_BUCKET', 'XIAOBAI_LIBRARY_SYNC_ENABLED')}
         def restore():
             for key, value in previous.items():
                 if value is None: os.environ.pop(key, None)
                 else: os.environ[key] = value
         self.addCleanup(restore)
-        os.environ.update(XIAOBAI_S3_BUCKET='', XIAOBAI_LIBRARY_SYNC_ENABLED='0')
+        os.environ.update(XIAOBAI_BOS_BUCKET='', XIAOBAI_LIBRARY_SYNC_ENABLED='0')
         self.store = ObjectStore(); self.store.local = self.folder / 'objects'
         self.fixture.execute('''
 from core.orchestrator import load_run_state, save_run_state, build_default_script_doc

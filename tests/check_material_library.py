@@ -24,7 +24,7 @@ def main():
             cur.execute("INSERT INTO accounts(id,username,password_hash) VALUES(%s,%s,'unused')",(other,'other-'+other[:8]))
             descriptor={'id':item_key,'kind':'character','slug':slug,'entity_id':slug,'title':'素材馆回归角色','description':'分页、权限与检索',
                         'tags':['回归'],'readiness':'ready','metadata':{'pack_id':slug,'canonical_name':'素材馆回归角色','entry_type':'单角色','aliases':['回归角色'],
-                        'visual_domain':'测试','retrieval':{'trigger_scenarios':['测试'],'tags':['回归']}},'package_ref':{'storage':'bos','key':'test.zip','sha256':'0'*64,'size':1},
+                        'visual_domain':'测试','retrieval':{'trigger_scenarios':['测试'],'tags':['回归']}},'package_ref':{'storage':'bos','prefix':materials.library_prefix(),'sha256':'0'*64,'size':1},
                         'preview_ref':None,'file_index':[{'path':f'file-{i:03d}.txt','size':i} for i in range(30)],'file_count':30,'size_bytes':435,'owner_id':uid,'revision':1}
             documents=materials.search_documents(descriptor);descriptor['search_documents']=documents
             cur.execute('INSERT INTO material_items(item_key,kind,slug,entity_id,title,description,tags,readiness,metadata,package_ref,preview_ref,file_index,file_count,size_bytes,owner_id,revision,created_by_name,last_uploaded_by) '

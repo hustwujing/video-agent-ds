@@ -23,7 +23,7 @@
 
 ## 隔离执行与结果
 
-使用固定 `127.0.0.1:13307` 本机测试 MySQL、随机 `xiaobai_claim_check_provider_delete_*` 数据库与单元私有 DATA/TMPDIR。凭据只从既有测试管理员配置读取；不继承云/生产 provider/S3 key。运行前检查未创建的 sentinel 数据库，测试结束沿原 cleanup 删除准确自有数据库。供应商是测试原 Python callable，没有云请求，也没有线上业务写入。
+使用固定 `127.0.0.1:13307` 本机测试 MySQL、随机 `xiaobai_claim_check_provider_delete_*` 数据库与单元私有 DATA/TMPDIR。凭据只从既有测试管理员配置读取；不继承云/生产 provider/BOSS key。运行前检查未创建的 sentinel 数据库，测试结束沿原 cleanup 删除准确自有数据库。供应商是测试原 Python callable，没有云请求，也没有线上业务写入。
 
 实际外层入口：
 

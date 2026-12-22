@@ -66,7 +66,7 @@ class Gate:
             return False
         if method in {'GET','HEAD'} and path == '/api/studio/library':return True
         if path.startswith('/api/library/exports') and (method in {'GET','HEAD'} or path.endswith('/cancel')):return True
-        if method in {'GET','HEAD'} and path.startswith('/api/library/items/') and path.endswith('/download'):return True
+        if method in {'GET','HEAD'} and path.startswith(('/api/library/items/', '/api/library/examples/')) and path.endswith('/download'):return True
         return ('/cancel' in path or '/turns/' in path or '/events' in path
                 or (method in {'GET', 'HEAD'} and any(part in path for part in ('/assets/', '/files', '/runs/'))))
 

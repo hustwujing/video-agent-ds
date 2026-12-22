@@ -42,7 +42,9 @@ function validRead(path, status, row) {
   if (row.error && !(/^conversations\/[^/]+\/turns\/[^/]+$/.test(key) &&
       ["failed","cancelled","interrupted"].includes(row.status))) return false;
   if (key === "conversations") return Array.isArray(page) && page.every(item => receiptKey(item?.id));
-  if (key === "limits") return !!row.browser && typeof row.browser === "object";
+  if (key === "limits") return !!row.browser && typeof row.browser === "object" &&
+    (row.direct_upload === undefined || row.direct_upload === false ||
+      (row.direct_upload === true && validBossOrigin(row.boss_origin)));
   if (key === "studio/catalog") return Array.isArray(row.results);
   if (key === "agent-settings/profiles") return Array.isArray(row.items);
   if (key === "studio/presets" || key.endsWith("/runs")) return Array.isArray(page);
@@ -399,21 +401,136 @@ const BackendAdapter = {
     return Array.isArray(result) ? {items: result, page, has_more: false} : result;
   },
 
-  async uploadFile(file, cid, signal, progress) {
-    // The conversation endpoint has no idempotency key. Never replay a lost response.
-    const url = "./api/" + this.conversation(cid) + "/assets?name=" + encodeURIComponent(file.name);
-    const res = await transferAttachment(url, file, progress, signal);
+  async uploadFile(file, cid, signal, progress, item) {
+    const path = "./api/" + this.conversation(cid) + "/assets";
+    if (item.bossOrigin) {
+      const deadline = AbortSignal.any([signal, AbortSignal.timeout(15 * 60 * 1000)]);
+      const asset = await uploadAttachmentParts(path, file, item, deadline, progress);
+      return attachmentView(asset, cid, file.name, file.type);
+    }
+    // Standalone test servers have no BOSS configuration or idempotent POST.
+    const res = await transferAttachment(path + "?name=" + encodeURIComponent(file.name), file, progress, signal);
     if (!res.ok) throw await responseError(res);
     const asset = await readMutationReceipt(res, {
-      status: 201,
-      valid: row => typeof row.id === "string" && /^[a-f0-9]{32}$/.test(row.id) &&
-        typeof row.name === "string" && row.name.startsWith(row.id + "-") &&
-        /^[^/\\\x00-\x1f]{1,140}$/u.test(row.name.slice(33)),
-      message: "文件上传结果尚未确认",
+      status: 201, valid: validAttachment, message: "文件上传结果尚未确认",
     });
     return attachmentView(asset, cid, file.name, file.type);
   },
 };
+
+function validAttachment(row) {
+  return typeof row.id === "string" && /^[a-f0-9]{32}$/.test(row.id) &&
+    typeof row.name === "string" && row.name.startsWith(row.id + "-") &&
+    /^[^/\\\x00-\x1f]{1,140}$/u.test(row.name.slice(33));
+}
+
+// Signed URLs never enter a serializable draft, request error or storage key.
+const attachmentSessions = new WeakMap();
+const attachmentPartSize = 8 * 1024 * 1024;
+
+function validBossOrigin(value) {
+  if (typeof value !== "string" || !value.startsWith("https://")) return false;
+  try { return new URL(value).origin === value; } catch { return false; }
+}
+
+function validAttachmentPlan(row, origin, size) {
+  const count = Math.ceil(size / attachmentPartSize);
+  if (typeof row.id !== "string" || !/^[a-f0-9]{32}$/.test(row.id) ||
+      row.part_size !== attachmentPartSize || !Number.isSafeInteger(row.expires_at) ||
+      row.expires_at <= Date.now() / 1000 || count > 128 ||
+      !Array.isArray(row.parts) || row.parts.length !== count) return false;
+  const urls = new Set();
+  return row.parts.every((part, index) => {
+    if (part?.part_number !== index + 1 || part.size !== Math.min(attachmentPartSize, size - index * attachmentPartSize) ||
+        !part.headers || typeof part.headers !== "object" || Array.isArray(part.headers) || Object.keys(part.headers).length ||
+        typeof part.url !== "string" || part.url.length > 8192 || !part.url.startsWith(origin + "/") ||
+        /[\s\\#]/.test(part.url) || urls.has(part.url)) return false;
+    urls.add(part.url);
+    try {
+      const url = new URL(part.url);
+      return url.origin === origin && !url.username && !url.password && !!url.search;
+    } catch { return false; }
+  });
+}
+
+async function attachmentControl(path, operation, body, signal, valid) {
+  signal.throwIfAborted();
+  const timeout = operation === "commit" ? 130000 : 30000;
+  const res = await request(path + "/" + operation, {
+    method: "POST", body: JSON.stringify(body), headers: {"Content-Type": "application/json"},
+    credentials: "same-origin", mode: "same-origin", redirect: "error", cache: "no-store",
+    signal: AbortSignal.any([signal, AbortSignal.timeout(timeout)]),
+  });
+  let row;
+  try { row = await res.json(); } catch { /* Never forward fragments of a signing response. */ }
+  signal.throwIfAborted();
+  const status = operation === "prepare" || operation === "commit" ? 201 : 200;
+  if (res.status === status && row && !row.error && valid(row)) return row;
+  const ref = res.headers.get("X-Trace-Id") || row?.error?.reference;
+  const reference = typeof ref === "string" && /^[0-9a-f]{32}$/.test(ref) ? ref : null;
+  if (res.status === 401) loginPage({code: row?.error?.code || res.headers.get("X-Auth-Reason"), reference});
+  const reason = {
+    401: "登录已过期", 403: "无权上传文件", 409: "文件状态已变化", 410: "上传授权已过期",
+    413: "文件超过大小限制", 422: "请检查文件名和大小", 429: "请求过于频繁", 503: "服务繁忙，请稍后继续",
+  }[res.status] || (res.ok ? "文件上传回执不完整" : "文件上传失败");
+  throw Object.assign(new Error(describeFailure({reference}, reason)), {status: res.status});
+}
+
+async function uploadAttachmentParts(path, file, item, signal, progress) {
+  let session = attachmentSessions.get(item);
+  let received = new Set();
+  if (!session) {
+    progress("准备上传");
+    const plan = await attachmentControl(path, "prepare", {name: file.name, size: file.size}, signal,
+      row => validAttachmentPlan(row, item.bossOrigin, file.size));
+    session = {file, path, plan};
+    attachmentSessions.set(item, session);
+  } else {
+    if (session.path !== path || session.file !== file) throw new Error("上传文件或对话已变化");
+    progress("核对已上传分片");
+    const {id, parts} = session.plan;
+    const status = await attachmentControl(path, "status", {id}, signal, row => row.id === id &&
+      Array.isArray(row.received) && row.received.length <= parts.length &&
+      row.received.every(n => Number.isInteger(n) && n >= 1 && n <= parts.length) &&
+      new Set(row.received).size === row.received.length);
+    received = new Set(status.received);
+  }
+  const {parts, expires_at, id} = session.plan;
+  let bytes = parts.reduce((sum, part) => sum + (received.has(part.part_number) ? part.size : 0), 0);
+  const report = () => progress("上传中", file.size ? Math.floor(100 * bytes / file.size) : 100);
+  report();
+  for (const part of parts) {
+    if (received.has(part.part_number)) continue;
+    signal.throwIfAborted();
+    if (expires_at <= Date.now() / 1000) throw Object.assign(new Error("上传授权已过期"), {status: 410});
+    const start = (part.part_number - 1) * attachmentPartSize;
+    const res = await request(part.url, {
+      method: "PUT", body: file.slice(start, start + part.size), headers: part.headers,
+      credentials: "omit", mode: "cors", redirect: "error", referrerPolicy: "no-referrer",
+      cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(130000)]),
+    });
+    await res.body?.cancel();
+    if (res.status !== 200) throw new Error("文件分片传输未确认");
+    bytes += part.size;
+    report();
+  }
+  progress("等待上传回执");
+  const asset = await attachmentControl(path, "commit", {id}, signal, row => row.id === id && validAttachment(row));
+  attachmentSessions.delete(item);
+  return asset;
+}
+
+function cancelAttachment(item) {
+  item.controller?.abort();
+  const session = attachmentSessions.get(item);
+  if (!session) return;
+  attachmentSessions.delete(item);
+  const {id} = session.plan;
+  void attachmentControl(session.path, "abort", {id}, AbortSignal.timeout(30000),
+    row => row.id === id && row.cancelled === true).catch(() => {
+    showToast("已停止本页上传，服务端取消结果未确认，请核对原对话文件");
+  });
+}
 
 function transferAttachment(url, file, progress, signal) {
   return new Promise((resolve, reject) => {

@@ -195,7 +195,7 @@ def owned_snapshot(journal, cur, *, lock=False, archived=False):
     owner = cur.fetchone()
     if not owner or (archived is not None and owner['is_deleted'] != int(archived)):
         raise ValueError('Original fixture account is unavailable')
-    cur.execute('SELECT id,job_key,request_key,request_hash,status,lease,is_deleted FROM material_export_jobs '
+    cur.execute('SELECT id,job_key,request_key,request_hash,status,lease,is_deleted,result_ref FROM material_export_jobs '
                 'FORCE INDEX(idx_export_owner) WHERE owner_id=%s ORDER BY is_deleted,id LIMIT 3' + suffix, (uid,))
     jobs = list(cur.fetchall())
     if len(jobs) != len(keys) or {x['job_key'] for x in jobs} != set(keys):
@@ -209,12 +209,16 @@ def owned_snapshot(journal, cur, *, lock=False, archived=False):
                 or row['status'] != 'completed' or row['lease'] or row['is_deleted'] != owner['is_deleted']):
             raise ValueError('Original export request is not positively completed')
     marks = ','.join(['%s'] * len(keys))
-    cur.execute('SELECT job_key,state,verified,local_pending,lease FROM material_export_transfers '
+    cur.execute('SELECT job_key,state,verified,local_pending,lease,discard,local_ref,is_deleted FROM material_export_transfers '
                 'WHERE job_key IN (' + marks + ') LIMIT 3' + suffix, keys)
     transfers = list(cur.fetchall())
+    from shared.material_export_delivery import private_export
+    outputs = {row['job_key']: db.decode(row['result_ref']) for row in jobs}
     if (len(transfers) != len(keys) or {x['job_key'] for x in transfers} != set(keys)
-            or any(x['state'] != 'done' or not x['verified'] or x['local_pending'] or x['lease'] for x in transfers)):
-        raise ValueError('Original export delivery is not positively cleaned')
+            or any(x['state'] != 'done' or not x['verified'] or x['local_pending'] or x['lease']
+                   or x['discard'] or x['is_deleted'] or not private_export(x['job_key'], outputs[x['job_key']])
+                   or db.decode(x['local_ref']) != outputs[x['job_key']] for x in transfers)):
+        raise ValueError('Original private export delivery is not verified')
     return jobs
 
 
@@ -307,7 +311,7 @@ def preflight(scope, output):
         raise ValueError('Current material count exceeds configured all-export limit; no submission')
     archive_limit = value('LIBRARY_EXPORT_MAX_BYTES') + 512 * 1024**2
     # Conservative six-copy bound covers worker reservation, local verification,
-    # host delivery and the independent browser download; no package-size scan.
+    # temporary buffers and the independent browser download; no package-size scan.
     required = 6 * archive_limit + value('LIBRARY_MAX_ITEMS') * 2048 + 16 * 1024**2
     free = shutil.disk_usage(output.parent).free
     if free < required:
@@ -341,6 +345,12 @@ class ExportEvidence(DirectToolEvidence):
         if self.remote.missing:
             self.remote_capture.finish()
             raise ValueError('Service capture unavailable before registration')
+
+    def private_verified(self, job, count):
+        if job not in [row['job_id'] for row in self.journal.state['requests']] or type(count) is not int or count <= 0:
+            raise ValueError('Unbound private export verification')
+        self._emit('material.export.private_verified', job_id=job, actual_bytes=count,
+                   outcome='verified', http_status=206, result_category='boss_307_head_range_sha256')
 
     def preserve_business_logs(self):
         if self.capture_finished:

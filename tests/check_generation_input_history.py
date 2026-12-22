@@ -97,7 +97,7 @@ class GenerationInputHistory(unittest.TestCase):
     def setUp(self):
         fixture.ProviderDeletion.setUp(self)
         self.folder = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.enterContext(patch.dict(os.environ, {'XIAOBAI_S3_BUCKET': ''}))
+        self.enterContext(patch.dict(os.environ, {'XIAOBAI_BOS_BUCKET': ''}))
         self.enterContext(patch.object(objects, 'DATA', self.folder))
         self.enterContext(patch.object(generation_inputs, 'DATA', self.folder))
         self.job, _ = self.fixture(state=None, running=True)

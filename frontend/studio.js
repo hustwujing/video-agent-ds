@@ -4120,6 +4120,7 @@ function uploadRows(owner, cardId = "") {
     return `<div class="upload-item" data-render-key="${item.key}">
       <span class="upload-name" title="${esc(item.file.name)}">${esc(item.file.name)}</span>
       <span id="upload-${item.key}" class="upload-phase">${esc(item.phase)}</span>
+      ${item.failed && item.canRetry ? B(action+"Retry", "继续上传", "chip", value) : ""}
       ${B(action+"Remove", item === owner.uploadQueue[0] && owner.uploading ? "取消" : "移除", "chip", value)}
       ${item.failed ? `<span role="alert">${esc(item.failed)}</span>` : ""}
     </div>`;
@@ -4146,7 +4147,8 @@ function queueUploads(tab, owner, files) {
     showToast("请先发送或移除其他对话中待发送的文件");
     return;
   }
-  owner.uploadQueue = Array.from(files, file => ({file, key:uid(), phase:"等待上传"}));
+  owner.uploadQueue = Array.from(files, file => ({file, key:uid(), phase:"等待上传",
+    bossOrigin: S.bootstrapLimits?.direct_upload === true ? S.bootstrapLimits.boss_origin : null}));
   if (owner !== tab) owner.uploadRevision = owner.revision;
   return runUploads(tab, owner);
 }
@@ -4162,6 +4164,10 @@ async function runUploads(tab, owner) {
       item.controller = new AbortController();
       renderUploads(tab, owner);
       const progress = (phase, percent) => {
+        if (!uploadCurrent(tab, owner) || owner.uploadQueue[0] !== item) {
+          cancelAttachment(item);
+          return;
+        }
         const label = percent == null ? phase : phase + " " + percent + "%";
         if (item.phase === label) return;
         item.phase = label;
@@ -4170,8 +4176,8 @@ async function runUploads(tab, owner) {
         if (status) status.textContent = label;
       };
       try {
-        const asset = await BackendAdapter.uploadFile(item.file, tab.id, item.controller.signal, progress);
-        if (item.controller.signal.aborted || !uploadCurrent(tab, owner)) continue;
+        const asset = await BackendAdapter.uploadFile(item.file, tab.id, item.controller.signal, progress, item);
+        if (item.controller.signal.aborted || !uploadCurrent(tab, owner) || owner.uploadQueue[0] !== item) continue;
         if (owner === tab) tab.stagedUploads.push(asset);
         else {
           owner.assets.push(asset);
@@ -4181,20 +4187,30 @@ async function runUploads(tab, owner) {
         owner.uploadQueue.shift();
       } catch (error) {
         if (item.controller.signal.aborted) continue;
-        item.phase = "上传未完成";
+        item.phase = item.phase.replace(/ \d+%$/, "") + "未完成";
         const reason = error.name === "TimeoutError" ? "请求超时" :
           error instanceof SyntaxError ? "未收到有效回执" :
           error instanceof DOMException || error instanceof TypeError ? "浏览器无法完成文件上传" : error.message;
-        const guidance = error.sideEffectState === "none" ? "请移除后重新选择文件" : "请先到对话文件核对，再移除本项";
+        item.canRetry = attachmentSessions.has(item) && ![401,403,404,409,410,413,422].includes(error.status);
+        const guidance = item.canRetry ? "可在本页继续上传" : error.sideEffectState === "none" ? "请移除后重新选择文件" : "请先到对话文件核对，再移除本项";
         item.failed = reason + "。" + guidance;
         break;
       }
     }
   } finally {
     owner.uploading = false;
-    if (!uploadCurrent(tab, owner)) owner.uploadQueue = [];
+    if (!uploadCurrent(tab, owner)) {
+      if (owner.uploadQueue.length) cancelAttachment(owner.uploadQueue[0]);
+      owner.uploadQueue = [];
+    }
     renderUploads(tab, owner);
   }
+}
+
+function retryQueuedUpload(tab, owner, key) {
+  const item = owner.uploadQueue?.[0];
+  if (!item?.failed || !item.canRetry || owner.uploading || item.key !== key || !uploadCurrent(tab, owner)) return;
+  return runUploads(tab, owner);
 }
 
 function removeQueuedUpload(tab, owner, key) {
@@ -4202,7 +4218,7 @@ function removeQueuedUpload(tab, owner, key) {
   if (!item) return;
   const first = item === owner.uploadQueue[0];
   owner.uploadQueue.splice(owner.uploadQueue.indexOf(item), 1);
-  item.controller?.abort();
+  cancelAttachment(item);
   if (first && !owner.uploading && owner.uploadQueue.length) return runUploads(tab, owner);
   renderUploads(tab, owner);
 }
@@ -4978,6 +4994,9 @@ case "newChat": {
     case "triggerUpload":
       $("#file-picker")?.click();
       return;
+
+    case "uploadRetry":
+      return retryQueuedUpload(tab, tab, v);
 
     case "uploadRemove":
       return removeQueuedUpload(tab, tab, v);

@@ -120,7 +120,7 @@ class V4Migration(unittest.TestCase):
             'run_id': run_id, 'plan_version': 3, 'topic': title, 'video_shots': [], 'bound_characters': [],
             'script_confirmed': True, 'historical_task_id': 'original-paid-task', 'post_outputs': [{'output_video':'original.mp4'}]}))
         # This fixture injects missing local objects and verifies original bytes.
-        # Do not inherit the runner's HTTP/S3 backend for these filesystem checks.
+        # Do not inherit the runner's BOSS configuration for these filesystem checks.
         store = ObjectStore()
         store.bucket = None
         store.local = root / 'objects'

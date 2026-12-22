@@ -154,8 +154,7 @@ class Loss(unittest.TestCase):
                         '-keyout', str(key), '-out', str(cert)], timeout=10, check=True, stderr=subprocess.PIPE)
         cls.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         cls.tls.load_cert_chain(cert, key)
-        cls.enterClassContext(patch.dict(os.environ, SSL_CERT_FILE=str(cert), XIAOBAI_S3_BUCKET='',
-                                         XIAOBAI_BOS_BUCKET=''))
+        cls.enterClassContext(patch.dict(os.environ, SSL_CERT_FILE=str(cert), XIAOBAI_BOS_BUCKET=''))
 
     def start(self, e, plan, relay, *, recovering=False, seconds=6):
         child = multiprocessing.get_context('spawn').Process(

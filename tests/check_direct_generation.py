@@ -73,7 +73,7 @@ class Generation(unittest.TestCase):
 
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory(dir=ROOT / '.data'))).resolve()
-        self.enterContext(patch.dict(os.environ, XIAOBAI_S3_BUCKET='', XIAOBAI_BOS_BUCKET=''))
+        self.enterContext(patch.dict(os.environ, XIAOBAI_BOS_BUCKET=''))
         self.enterContext(patch('shared.direct_inputs.DATA', self.root))
         self.store = ObjectStore()
         self.store.local = self.root / 'objects'

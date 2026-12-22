@@ -29,7 +29,7 @@ L0 投影只公开 `tech_ok: bool|null`、固定 `semantic_reviewed:false` 和�
 
 23 套源包已逐文件大小/SHA 校验、严格加载，并通过实际 `init_run_plan(_persist=False)` 编译。默认变体原 43 镜展开 39 镜；所有计划在 HOST 100 镜上限内，未改小上限规避长蓝图。多数未换角包编译为 reuse，因此报价为 0 是原片复用语义，不作为免费生成证明。私有报告 `v6-blueprint-candidates/migration-report.json` 与 `v6-blueprint-compile.json` 保存逐包结果。
 
-新测试使用真实编译器、估价、scope 摘要以及本地对象存储／CLI；不调用付费供应商。45 秒结构化 beats 保留到 prompt、主路 duration=45、报价按45秒；改变时长、prompt、prefer_route 或路由模型均使冻结 scope 失效。历史回填验证重复、缺失／歧义／归属冲突、原授权保存、取消保持与无 paid 身份的本地 Take。此证据不等于线上恢复、真实供应商可用性或十万并发认证。
+新测试使用真实编译器、估价、scope 摘要以及离线文件夹具／CLI；不调用付费供应商。45 秒结构化 beats 保留到 prompt、主路 duration=45、报价按45秒；改变时长、prompt、prefer_route 或路由模型均使冻结 scope 失效。历史回填验证重复、缺失／歧义／归属冲突、原授权保存、取消保持与无 paid 身份的本地 Take。此证据不等于线上恢复、真实供应商可用性或十万并发认证。
 
 ## 离线发布接线门槛
 

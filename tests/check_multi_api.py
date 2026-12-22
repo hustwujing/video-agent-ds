@@ -90,7 +90,7 @@ def main():
                 number=port();bases.append(f'http://127.0.0.1:{number}')
                 log=Path(os.environ['XIAOBAI_DATA'])/'tmp'/f'multi-api-{cid}-{label}.log'
                 with log.open('w') as out:
-                    processes.append(subprocess.Popen([sys.executable,'-m','uvicorn','api.main:app',
+                    processes.append(subprocess.Popen([sys.executable,'-m','tests.owned_api','api.main:app',
                         '--host','127.0.0.1','--port',str(number),'--no-access-log'],stdout=out,stderr=out))
             asyncio.run(check(*bases,cid,account))
     finally:

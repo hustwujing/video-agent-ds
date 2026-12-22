@@ -119,7 +119,7 @@ class RestartDuringCollection(unittest.TestCase):
         cls.jpeg = generated('mjpeg', '2048x2048')
 
     def setUp(self):
-        self.enterContext(patch.dict(os.environ, XIAOBAI_S3_BUCKET=''))
+        self.enterContext(patch.dict(os.environ, XIAOBAI_BOS_BUCKET=''))
         root = Path(__file__).resolve().parents[1] / '.data' / 'tmp'
         root.mkdir(parents=True, exist_ok=True)
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory(dir=root)))

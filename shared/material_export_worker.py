@@ -18,6 +18,7 @@ from zipfile import ZipFile, ZipInfo, ZIP_STORED
 
 from . import db, material_exports as exports
 from .errors import OperationError
+from .materials import MaterialError, private_ref, store as material_store
 from .objects import ObjectStore, digest
 from .runtime_config import allocation, value
 from .settings import DATA
@@ -36,8 +37,8 @@ def workspace(*, reservation=None):
     their exclusive file lock; neither another export nor original objects move.
     """
     ROOT.mkdir(parents=True, exist_ok=True)
-    # Local S3 may temporarily hold multipart parts and the assembled object
-    # alongside the source ZIP. Reserve all three copies, then release scratch.
+    # Keep a conservative scratch reservation for ZIP, source metadata and
+    # temporary files, including the optional local fixture used by tests.
     needed = reservation if reservation is not None else 3*(value('LIBRARY_EXPORT_MAX_BYTES') + value('LIBRARY_MAX_ITEMS')*2048 + 1024**2)
     with (ROOT / '.gate').open('a') as gate:
         fcntl.flock(gate, fcntl.LOCK_EX)
@@ -76,6 +77,8 @@ def workspace(*, reservation=None):
 
 def build(job, folder):
     store = ObjectStore()
+    # Reuse one bounded client for the immutable library across every batch.
+    originals = material_store() if store.bucket else store
     archive = folder / 'materials.zip'
     manifest = folder / 'manifest.jsonl'
     after, count, byte_count = 0, 0, 0
@@ -92,9 +95,10 @@ def build(job, folder):
                 break
             after = cursor
             for row in rows:
-                ref = db.decode(row['package_ref'])
-                if not ref or not isinstance(ref.get('size'), int) or ref['size']<0 or not re_sha(ref.get('sha256')):
-                    raise exports.ExportError('素材原包的校验信息不完整，导出未完成', 'export_source_invalid', 409)
+                try:
+                    ref = private_ref(db.decode(row['package_ref']))
+                except MaterialError as error:
+                    raise exports.ExportError('素材原包的校验信息不完整，导出未完成', 'export_source_invalid', 409) from error
                 if byte_count + ref['size'] > value('LIBRARY_EXPORT_MAX_BYTES'):
                     raise exports.ExportError('素材总大小超过单次导出容量，请分批选择素材', 'export_too_large', 413)
                 name = exports.archive_name(row)
@@ -103,18 +107,15 @@ def build(job, folder):
                 info = ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
                 info.compress_type = ZIP_STORED
                 with output.open(info, 'w', force_zip64=True) as target:
-                    if ref['size'] == 0:
-                        store.verify_size(ref)
-                    else:
-                        for block in store.iter_bytes(ref, 0, ref['size']-1):
-                            read += len(block)
-                            if read > ref['size']:
-                                raise exports.ExportError('素材原包大小不匹配', 'export_source_corrupt', 409)
-                            sha.update(block)
-                            target.write(block)
-                            if time.monotonic() >= next_progress:
-                                exports.progress(job, count, byte_count+read)
-                                next_progress = time.monotonic()+5
+                    for block in originals.iter_bytes(ref, 0, ref['size']-1):
+                        read += len(block)
+                        if read > ref['size']:
+                            raise exports.ExportError('素材原包大小不匹配', 'export_source_corrupt', 409)
+                        sha.update(block)
+                        target.write(block)
+                        if time.monotonic() >= next_progress:
+                            exports.progress(job, count, byte_count+read)
+                            next_progress = time.monotonic()+5
                 if read != ref['size'] or sha.hexdigest() != ref['sha256']:
                     raise exports.ExportError('素材原包校验失败，未生成可下载导出包', 'export_source_corrupt', 409)
                 count += 1
@@ -138,16 +139,25 @@ def build(job, folder):
     with db.tx() as cur:
         exports.check_revocations(cur, job)
     from .material_export_delivery import local_prefix, stage_local
-    store.prefix = local_prefix(job['job_key'])
-    ref = {**digest(archive), 'prefix':store.prefix}
+    ref = {**digest(archive), 'prefix':local_prefix(job['job_key'])}
     stage_local(job,ref)
     publish_local(job,archive,ref)
+    # The private object is the only delivered copy. A successful PUT and
+    # matching HEAD alone cannot prove those bytes survived publication.
+    store.verify_size(ref)
+    sha = hashlib.sha256()
+    received = 0
+    for block in store.iter_bytes(ref, 0, ref['size'] - 1):
+        received += len(block)
+        sha.update(block)
+    if received != ref['size'] or sha.hexdigest() != ref['sha256']:
+        raise exports.ExportError('导出包校验失败，未发布下载', 'export_result_corrupt', 409)
     exports.progress(job, count, byte_count, 'publishing')
     (folder / 'result.json').write_text(json.dumps({'ref': ref}), encoding='utf-8')
 
 
 def publish_local(job,archive,ref):
-    """Record local multipart identity; a killed SDK cannot strand unowned parts."""
+    """Persist the multipart identity before sending any part of the archive."""
     from .material_export_delivery import local_upload
     from .objects import storage_access
     store=ObjectStore(retry_attempts=0)
@@ -168,13 +178,7 @@ def publish_local(job,archive,ref):
                 part=store.client.upload_part(Bucket=store.bucket,Key=key,UploadId=upload_id,PartNumber=len(parts)+1,Body=block)
                 parts.append({'PartNumber':len(parts)+1,'ETag':part['ETag']})
             store.client.complete_multipart_upload(Bucket=store.bucket,Key=key,UploadId=upload_id,MultipartUpload={'Parts':parts})
-    store.verify_size(ref)
     local_upload(job,pending=False)
-
-
-def re_sha(sha):
-    import re
-    return isinstance(sha, str) and bool(re.fullmatch('[a-f0-9]{64}', sha))
 
 
 def child(folder, parent):

@@ -16,6 +16,7 @@ import redis
 
 from shared import accounts, db, lease, live_state, media, priority_cache, turns
 from scripts.set_user_priority import set_priority
+from distributed_lab import owned_files
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -80,13 +81,9 @@ class PriorityDispatch(unittest.TestCase):
             'XIAOBAI_LIBRARY_SYNC_ENABLED':'0','XIAOBAI_DSH_WORKER_COUNT':'1',
             'XIAOBAI_CLUSTER_DIRECTOR_CONCURRENCY':'2','XIAOBAI_CLUSTER_DSH_HARNESS_COUNT':'1',
             'XIAOBAI_QUEUE_OWNER_LIMIT':'10','XIAOBAI_SANDBOX_HARNESSES':'deepseek',
-            'XIAOBAI_SANDBOX_MODEL_DEEPSEEK':'controlled',
-            # API startup requires shared-storage configuration; these cases
-            # never read/write objects and must not inherit deployed credentials.
-            'XIAOBAI_S3_BUCKET':'owned-priority-unused','XIAOBAI_S3_ENDPOINT':'http://127.0.0.1:1',
-            'AWS_ACCESS_KEY_ID':'owned-fixture','AWS_SECRET_ACCESS_KEY':'owned-fixture',
-            'AWS_SESSION_TOKEN':'','AWS_EC2_METADATA_DISABLED':'true'})
+            'XIAOBAI_SANDBOX_MODEL_DEEPSEEK':'controlled'})
         self.env.start();self.addCleanup(self.env.stop)
+        self.enterContext(owned_files(self.temp.name,api=True))
         storage = patch('botocore.endpoint.Endpoint.make_request',
                         side_effect=AssertionError('Priority fixture must not call object storage'))
         blocked_storage = storage.start()

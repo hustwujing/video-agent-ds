@@ -182,7 +182,7 @@ def run(store, action, path, *, ref=None, check=None, deadline, purpose='storybo
             raise failure('storyboard_object_size_invalid','分镜对象大小超过传输上限')
         env = {key: val for key, val in os.environ.items()
                if key in {'PATH', 'LANG', 'LC_ALL', 'TZ', 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'XIAOBAI_DATA'}
-               or key.startswith(('XIAOBAI_BOS_', 'XIAOBAI_S3_', 'AWS_'))}
+               or key.startswith(('XIAOBAI_BOS_', 'AWS_'))}
         env['PYTHONPATH'] = str(ROOT)
         result = process.run([sys.executable, '-m', 'shared.storyboard_storage',
                               str(request_path), str(response_path)], cwd=ROOT, timeout=timeout,

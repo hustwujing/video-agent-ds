@@ -322,7 +322,7 @@ class StoryboardRevision(unittest.TestCase):
 
     def test_portable_snapshot_keeps_archive_bytes_and_lazy_original_media_manifest_refs(self):
         from shared.objects import ObjectStore, portable_json
-        with tempfile.TemporaryDirectory() as objects,patch.dict(os.environ,{'XIAOBAI_S3_BUCKET':''}):
+        with tempfile.TemporaryDirectory() as objects,patch.dict(os.environ,{'XIAOBAI_BOS_BUCKET':''}):
             store = ObjectStore()
             store.local = Path(objects)
             original_manifest = store.snapshot(self.root,portable=True)

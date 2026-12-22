@@ -4,7 +4,7 @@
 
 ## 边界与执行方式
 
-新增 `tests/run_real_v6_storyboard.py` 使用当前宿主 `shared.storyboard_transport`、`hy4-flash`、HTTPS 模型网关及只读原凭证；不注入模型响应，不覆盖 transport、SQL、CLI 或对象实现。隔离 MySQL 仅允许 loopback:13307、随机专属数据库；对象只允许新建工作树 `.data/source-migration/` 子目录，拒绝 BOSS/S3 bucket。实际执行 `mcp.call_tool → Tools → Runtime → 原请求账本 → HTTPS transport → 原响应 checkpoint → owner_exec CLI`。
+新增 `tests/run_real_v6_storyboard.py` 使用当前宿主 `shared.storyboard_transport`、`hy4-flash`、HTTPS 模型网关及只读原凭证；不注入模型响应，不覆盖 transport、SQL、CLI 或对象实现。隔离 MySQL 仅允许 loopback:13307、随机专属数据库；对象只允许新建工作树 `.data/source-migration/` 子目录，拒绝 BOSS bucket。实际执行 `mcp.call_tool → Tools → Runtime → 原请求账本 → HTTPS transport → 原响应 checkpoint → owner_exec CLI`。
 
 这是 **direct_tools + 真实远端模型**，不是主导演自主选工具、完整 DSH 调度、生产 BOSS 或多实例恢复验收。复用 `scripts/real_machine_hooks.py::DirectToolEvidence` 收集真实调用与执行断言，并独立用 `ProcessCollector` 检查结构化错误、退出码和日志来源。hook 的 `isolated_process` 结论仅覆盖宿主；远端网关内部日志没有获取，不能扩写为分布式全链路通过。
 

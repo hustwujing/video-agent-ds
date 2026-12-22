@@ -14,6 +14,7 @@ from fastapi import Request
 from fastapi.testclient import TestClient
 from pymysql.err import OperationalError
 import check_real_machine_expansion as lab
+from distributed_lab import owned_files
 from shared import accounts, db, live_state
 
 
@@ -70,11 +71,8 @@ class AuthReasons(lab.RealMySQL):
         cls.addClassCleanup(cls.redis.close)
         wait_owned_redis(cls.process, cls.redis)
         os.environ.update(XIAOBAI_REDIS_URL=cls.url, XIAOBAI_REDIS_PREFIX='auth-check:'+db.ident()+':',
-                          XIAOBAI_REDIS_CLUSTER_MODE='0', XIAOBAI_LIBRARY_SYNC_ENABLED='0',
-                          XIAOBAI_S3_BUCKET='auth-owned-unused',
-                          XIAOBAI_S3_ENDPOINT='http://127.0.0.1:1',
-                          AWS_ACCESS_KEY_ID='owned-fixture', AWS_SECRET_ACCESS_KEY='owned-fixture',
-                          AWS_SESSION_TOKEN='', AWS_EC2_METADATA_DISABLED='true')
+                          XIAOBAI_REDIS_CLUSTER_MODE='0', XIAOBAI_LIBRARY_SYNC_ENABLED='0')
+        cls.enterClassContext(owned_files(cls.temp.name,api=True))
         # These state/auth cases never use object storage. Reject any accidental
         # SDK request instead of inheriting deployed storage credentials.
         storage = patch('botocore.endpoint.Endpoint.make_request',

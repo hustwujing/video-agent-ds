@@ -14,11 +14,11 @@ def storage_evidence(*, actions):
     def decorate(method):
         @wraps(method)
         def run(case):
-            transfer,server=case.transfer,case.slow_server
+            transfer,server=case.transfer,case.slow_read
             requests=[]; observed=[];references=[]
             with DirectToolEvidence(case._testMethodName,{'execution_id':case.root.name}) as evidence:
-                def slow_server():
-                    result=server();requests.append(result[2]);return result
+                def slow_read():
+                    result=server();requests.append(result[1]);return result
                 def call(action,path,**kwargs):
                     case.assertTrue(path.is_relative_to(case.root))
                     observed.append(action)
@@ -35,7 +35,7 @@ def storage_evidence(*, actions):
                             'data':{'actual_bytes':(supplied or {}).get('size',0)}}
                     return evidence.call('storyboard_storage.'+action,lambda:transfer(action,path,**kwargs),summary,
                                          failure=failure,injection_point=case._testMethodName)
-                case.transfer,case.slow_server=call,slow_server
+                case.transfer,case.slow_read=call,slow_read
                 try:
                     method(case)
                     def route():
@@ -57,7 +57,7 @@ def storage_evidence(*, actions):
                         case.assertEqual(len({ref['sha256'] for ref in references}),1)
                         return {'matched_count':len(references),'resource_count':1}
                     evidence.assertion('original_identity_preserved',identities)
-                finally:case.transfer,case.slow_server=transfer,server
+                finally:case.transfer,case.slow_read=transfer,server
         return run
     return decorate
 

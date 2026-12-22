@@ -225,7 +225,7 @@ class TodosMigration(unittest.TestCase):
                 return {row['Trigger']: (row['Event'], row['Table'], row['Statement'], row['Timing']) for row in rows}
 
         with tempfile.TemporaryDirectory(dir=fixtures.ROOT/'.data') as tmp, patch.dict(os.environ,
-                XIAOBAI_S3_BUCKET='', XIAOBAI_BOS_BUCKET=''):
+                XIAOBAI_BOS_BUCKET=''):
             backup = Path(tmp)/'before'
             with maintenance.offline(test_database=True):
                 with db.connect(autocommit=True) as connection, connection.cursor() as cur:

@@ -290,8 +290,8 @@ def _execute_canary(conversation,turn,kind,directory,evidence):
                             "AND slug IN ('platform','shared_assets') AND is_deleted=0 LIMIT 3")
                 runtime=cur.fetchall()
             if not runtime:
-                assert urlsplit(os.environ['XIAOBAI_BOS_ENDPOINT']).hostname=='127.0.0.1'
-                assert materials.store().bucket=='ultimate-owned'
+                store = materials.store()
+                assert store.bucket is None and store.local == Path(os.environ['ULTIMATE_WORK'])/'objects'
                 for slug in ('platform','shared_assets'):
                     archive=directory/(slug+'.zip')
                     archive.parent.mkdir(parents=True,exist_ok=True)
@@ -488,7 +488,9 @@ async def one_actor(index,nonce,base,deadline,start,local_ip):
             assert code in (202,429,503),(code,data[:100])
             if code==202:
                 assert isinstance(parsed.get('turn_id'),str),parsed
-            return {'index':index,'status':code,'sent':submitted,'done':time.time(),'turn_id':parsed.get('turn_id'),'retry_after':30}
+            retry=re.search(br'(?im)^retry-after: *(\d+)',headers)
+            return {'index':index,'status':code,'sent':submitted,'done':time.time(),'turn_id':parsed.get('turn_id'),
+                    'retry_after':int(retry[1]) if retry else 30, 'retry_header':bool(retry)}
     except Exception as error:
         return {'index':index,'status':0,'sent':sent,'done':time.time(),'error':type(error).__name__}
     finally:
@@ -640,7 +642,6 @@ def run(preflight=False, *, mixed=None):
     previous=dict(os.environ)
     processes=[]
     provider_http=None
-    storage_http=None
     admin=None
     created=False
     monitor=None
@@ -651,15 +652,8 @@ def run(preflight=False, *, mixed=None):
     try:
         environment={key:val for key,val in os.environ.items() if key in {'PATH','LANG','LC_ALL','TZ','CHROME_PATH','NODE_PATH'}
                      or key.startswith('XIAOBAI_DB_')}
-        from distributed_lab import HTTPServices
-        storage_http = HTTPServices()
         environment.update(PYTHONPATH=str(ROOT),XIAOBAI_DATA=str(work),XIAOBAI_DB_NAME=name,
             XIAOBAI_DB_USER='root',XIAOBAI_DB_PASSWORD=os.environ['MYSQL_ROOT_PASSWORD'],
-            XIAOBAI_S3_BUCKET='ultimate-owned', XIAOBAI_S3_ENDPOINT=storage_http.url,
-            AWS_ACCESS_KEY_ID='owned-test', AWS_SECRET_ACCESS_KEY='owned-test', AWS_DEFAULT_REGION='us-east-1',
-            XIAOBAI_BOS_BUCKET='ultimate-owned',XIAOBAI_BOS_ENDPOINT=storage_http.url,
-            XIAOBAI_BOS_PUBLIC_ENDPOINT=storage_http.url.replace('http://','https://'),
-            XIAOBAI_BOS_ACCESS_KEY_ID='owned-test',XIAOBAI_BOS_SECRET_ACCESS_KEY='owned-test',
             XIAOBAI_LIBRARY_SYNC_ENABLED='0',XIAOBAI_API_INSTANCE_COUNT='2',XIAOBAI_API_DEPLOYMENT_COUNT='1',
             XIAOBAI_REDIS_PREFIX='ultimate:'+nonce+':',XIAOBAI_DSH_WORKER_COUNT='3',
             XIAOBAI_REDIS_CLUSTER_MODE='0',
@@ -694,7 +688,7 @@ def run(preflight=False, *, mixed=None):
         report['test_profile']={'api_processes':2,'director_slots':3,'admitted_dialogue_limit':3,'same_role_configuration':'identical','ingress_workers':4,'ingress_connections_per_worker':65536,'external_calls':'controlled HTTP/local subprocess only'}
         report['fixture_seconds']=round(time.monotonic()-started,3)
         print(json.dumps({'event':'ultimate.fixture','seconds':report['fixture_seconds']},ensure_ascii=False),flush=True)
-        redis_process=server_process(['redis-server','--bind','127.0.0.1','--port',str(redis_port),'--save','','--appendonly','no','--maxmemory','128mb','--maxmemory-policy','noeviction'],environment,work/'redis.log')
+        redis_process=server_process(['redis-server','--dir',str(work),'--bind','127.0.0.1','--port',str(redis_port),'--save','','--appendonly','no','--maxmemory','128mb','--maxmemory-policy','noeviction'],environment,work/'redis.log')
         processes.append(redis_process)
         import redis
         redis_client=redis.Redis.from_url(environment['XIAOBAI_REDIS_URL'],
@@ -735,6 +729,9 @@ def run(preflight=False, *, mixed=None):
         # bind the two owned API endpoints and the isolated public URL prefix.
         http=re.sub(r'server 127\.0\.0\.1:3458 max_conns=(\d+);',
             lambda match:' '.join(f'server 127.0.0.1:{number} max_conns={int(match[1])//2};' for number in api_ports),http)
+        endpoints=re.findall(r'(?m)\bserver 127\.0\.0\.1:(\d+) max_conns=\d+;',http)
+        if endpoints!=[str(number) for number in api_ports] or '127.0.0.1:3458 ' in http:
+            raise RuntimeError('Ingress must point exclusively to the owned APIs')
         server=server.replace('access_log off;',f'access_log {nginx}/access.log ultimate;')
         config=(f'user root;\nworker_processes 4;\npid {nginx}/nginx.pid;\nerror_log {nginx}/error.log warn;\n'
                 'events { worker_connections 65536; }\nhttp { include /etc/nginx/mime.types;\n'
@@ -963,8 +960,6 @@ def run(preflight=False, *, mixed=None):
                               'release_ready':report.get('release_ready',False),'output':str(work)}),flush=True)
         if provider_http:
             provider_http.close()
-        if storage_http:
-            storage_http.close()
         if redis_client:
             redis_client.close()
         if created:
@@ -984,12 +979,16 @@ if __name__=='__main__':
         import uvicorn
         from shared import telemetry
         # A real common test execution identity, inherited by API request contexts.
-        with telemetry.bind(execution_id=os.environ['ULTIMATE_EXECUTION_ID']):
+        from distributed_lab import owned_files
+        assert os.environ['XIAOBAI_DB_NAME'].startswith('xiaobai_claim_check_ultimate_')
+        with owned_files(os.environ['ULTIMATE_WORK'], api=True), telemetry.bind(execution_id=os.environ['ULTIMATE_EXECUTION_ID']):
             uvicorn.run('api.main:app',host='127.0.0.1',port=int(sys.argv[2]),
                         access_log=False,limit_concurrency=128,backlog=8192)
     elif len(sys.argv)>1 and sys.argv[1]=='--executor':
         try:
-            executor_child(sys.argv[2])
+            from distributed_lab import owned_files
+            with owned_files(os.environ['ULTIMATE_WORK']):
+                executor_child(sys.argv[2])
         except Exception as error:
             atomic(Path(sys.argv[2])/('executor-error-'+str(os.getpid())+'.json'),{'type':type(error).__name__,'message':str(error)[:1000]})
             raise

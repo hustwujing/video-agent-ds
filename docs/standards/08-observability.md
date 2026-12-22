@@ -186,7 +186,7 @@ SSE 名额拒绝在已有 `http.server.end` 中记录固定词表 `sse_rejection
 
 导演模型代理 `model.http.stream_error` 与失败的 `model.http.end` 必须保留 `error_code/error_phase=model_request`、固定原因、原请求身份、真实 `request_sent/response_bytes` 和副作用状态。原因区分发送前连接失败、发送后断连/超时、缺少终止结果、HTTP 明确拒绝/结果未确认，以及结果已完成后的交付失败；后者不能把原 completed 改为 unknown。`request_sent` 只表示已开始尝试发送，不证明供应商受理。成功 end 不生成错误分类，未知请求不因此重试；诊断不记录异常正文、提示词或凭证，不新增 SQL、网络或日志事件。见[导演传输诊断](../../deploy/V6_DIRECTOR_TRANSPORT_DIAGNOSTICS.md)。
 
-素材导出打包进度独立于后台转存：completed 即可下载，不以等待 BOSS 为由虚增百分比或撤回完成状态。后台以 material_export_transfers.state/attempts/verified/next_at/error 观测重试及清理；记录原身份和摘要，不记录 BOSS 签名 URL。
+素材导出实际推进打包、上传和全量回读校验后才可报告完成。拒绝用估算进度代替验收。记录原身份、阶段、字节数、摘要与受控错误，未发布派生包的回收单独观测，不记录 BOSS 签名 URL。
 
 导演原生 turn/end 失败在 INFO 保留实际 inputTurnId、native_reason、native_error_code 和 evidence_saved；不再只记录 finish_reason=error。只将选取的错误码及脱敏、最多 280 字符的错误消息写入私有 director-failures.jsonl，复用 16 KiB 单条、4 MiB×3 轮换及 50ms 锁预算；不保存整个通知、工具参数或模型正文。诊断失败不能更改原业务终态、重复模型请求或阻断会话释放。
 

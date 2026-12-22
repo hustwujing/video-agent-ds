@@ -34,7 +34,7 @@
 
 `.w/`、`.data/`、正式环境配置（`.env`、`.env.*`、`*.env`）、本地配置和凭证不提交；`*.env.example` 示例保留在版本管理中。
 
-BOSS 公网签名地址 `XIAOBAI_BOS_PUBLIC_ENDPOINT` 未设置时使用 `https://boss-shjd.biliapi.net`；内部存储地址独立配置。显式配置的公网地址必须为 HTTPS origin，不含路径、查询参数或用户信息。
+线上对象存储仅使用 BOSS。服务端固定访问 `http://shjd-boss.bilibili.co`，公网固定使用 `https://boss-shjd.biliapi.net`。工作区及运行产物在 `<PREFIX>/runtime/sha256/`，素材库保留原引用。浏览器[分片直传](deploy/ATTACHMENT_UPLOAD.md)，登录下载经同源 API 鉴权后以 307 直达 BOSS。
 
 相邻的导演消息按连续发言展示，只在第一条显示头像和名称；后续消息与正文对齐并保留段落间距，用户插话后重新显示头像。此规则同时适用于实时消息和历史恢复。
 
@@ -162,7 +162,7 @@ DEEPSEEK_BASE_URL=http://127.0.0.1:9900 DEEPSEEK_API_KEY=local-demo ./dsh-worker
 | --- | --- |
 | 宿主机导演模型 | 在 `.data/dsh-worker.env` 配置 `DEEPSEEK_BASE_URL`、`DEEPSEEK_API_KEY` 和 `XIAOBAI_DSH_MODEL` |
 | Redis 唤醒 | 用 `XIAOBAI_REDIS_URL` 指向各服务共用的 Redis，用 `XIAOBAI_REDIS_PREFIX` 设置键前缀 |
-| 对象存储 | 在 `.data/storage.env` 配置 `XIAOBAI_S3_*`。使用 BOSS 直传时另外配置 `XIAOBAI_BOS_*` 和公共 HTTPS 入口 |
+| 对象存储 | 在 `.data/storage.env` 设置[六项 BOSS 配置](deploy/SERVICE_CONFIGURATION.md#对象存储和上传)，所有用到存储的实例保持一致 |
 | 剪辑沙箱 | 配置 `VIDEO_AGENT_EDIT_SANDBOX_*`、`XIAOBAI_MEDIA_TEMPLATE_*` 和 `XIAOBAI_SANDBOX_HARNESSES`，启动 `edit-worker/start` |
 | 沙箱模型网关 | 配置 `XIAOBAI_GATEWAY_BIND`、`XIAOBAI_GATEWAY_*_UPSTREAM`、对应的 `*_KEY` 和沙箱可访问的 `XIAOBAI_GATEWAY_LOCAL`，启动 `model-gateway/start` |
 | 图片、视频与素材发现 | 由 `edit-worker/start` 启动 Media Worker。生成只用[直连目录与授权报价](deploy/providers/direct-cutover.md)，探测路线不可售。素材发现独立限流 |

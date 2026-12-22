@@ -61,7 +61,7 @@ def _workspace(store, directory, deadline, size):
         _time(deadline)
         # v1 references intentionally carry no storage selector. Never allow a
         # public profile or a mismatch with the child process environment.
-        _check(store.profile is None and not store.prefix and store.bucket == os.getenv("XIAOBAI_S3_BUCKET"))
+        _check(store.profile is None and not store.prefix and store.bucket == os.getenv("XIAOBAI_BOS_BUCKET"))
         _check(isinstance(directory, Path) and directory.resolve(strict=True) == directory)
         info = directory.stat()
         _check(stat.S_ISDIR(info.st_mode) and info.st_uid == os.geteuid() and not info.st_mode & 0o077)

@@ -76,7 +76,8 @@ async function finished(phase, page) {
     const custom=await submit('select',card(fixture.first.id).locator('[data-a="interactionConfirm"]'));
     await card(custom.id).waitFor();
     checks.push('single refresh, new revision and selected continuation through real HTTP');
-    const uploadResult=page.waitForResponse(response=>response.url().includes('/assets?name=')&&response.request().method()==='POST');
+    const directUpload=await page.evaluate(()=>S.bootstrapLimits?.direct_upload===true);
+    const uploadResult=page.waitForResponse(response=>response.url().includes(directUpload?'/assets/commit':'/assets?name=')&&response.request().method()==='POST');
     await card(custom.id).locator('[data-interaction-upload]').setInputFiles({name:'configuration.bin',mimeType:'application/octet-stream',buffer:Buffer.from([0,255,1,42])});
     const uploaded=await uploadResult; assert.equal(uploaded.status(),201,await uploaded.text());
     await page.waitForFunction(id=>{const draft=activeTab()?.interactionDrafts.get(id);return draft?.assets.length===1&&!draft.uploading;},custom.id);

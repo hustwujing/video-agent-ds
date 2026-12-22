@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1394,
-  "total_cases": 1455,
+  "new_cases": 1387,
+  "total_cases": 1448,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -8938,7 +8938,7 @@
       "id": "RM-UPLOAD-INPUT-001",
       "title": "changed upload etag fails before sandbox file delivery",
       "origin": "new",
-      "source": "owned SQL/HTTP storage and local sandbox file fixture",
+      "source": "owned SQL, isolated files and sandbox file fixture",
       "selector": "test_changed_upload_etag_fails_before_sandbox_file_delivery",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_uploaded_sandbox_inputs.py",
@@ -8993,7 +8993,7 @@
       "id": "RM-UPLOAD-INPUT-002",
       "title": "direct uploads of arbitrary file types get exact digests",
       "origin": "new",
-      "source": "owned SQL/HTTP storage and local sandbox file fixture",
+      "source": "owned SQL, isolated files and sandbox file fixture",
       "selector": "test_direct_uploads_of_arbitrary_file_types_get_exact_digests",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_uploaded_sandbox_inputs.py",
@@ -9032,7 +9032,7 @@
       "id": "RM-UPLOAD-INPUT-003",
       "title": "foreign conversation cannot stage uploaded bytes",
       "origin": "new",
-      "source": "owned SQL/HTTP storage and local sandbox file fixture",
+      "source": "owned SQL, isolated files and sandbox file fixture",
       "selector": "test_foreign_conversation_cannot_stage_uploaded_bytes",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_uploaded_sandbox_inputs.py",
@@ -9082,7 +9082,7 @@
       "id": "RM-UPLOAD-INPUT-004",
       "title": "revision reuses frozen bytes and recovery rebuilds missing manifest",
       "origin": "new",
-      "source": "owned SQL/HTTP storage and local sandbox file fixture",
+      "source": "owned SQL, isolated files and sandbox file fixture",
       "selector": "test_revision_reuses_frozen_bytes_and_recovery_rebuilds_missing_manifest",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_uploaded_sandbox_inputs.py",
@@ -10928,7 +10928,7 @@
       "id": "RM-CACHE-SIDE-EFFECTS-001",
       "title": "cold package survives downloading and ready report failures",
       "origin": "new",
-      "source": "owned SQL/SQLite/HTTP immutable packages with failed optional reports",
+      "source": "owned SQL/SQLite/file-backed immutable packages with failed optional reports",
       "selector": "test_cold_package_survives_downloading_and_ready_report_failures",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_cache_side_effects.py",
@@ -10981,7 +10981,7 @@
       "id": "RM-CACHE-SIDE-EFFECTS-002",
       "title": "integrity error is preserved when error reporting also fails",
       "origin": "new",
-      "source": "owned SQL/SQLite/HTTP immutable packages with failed optional reports",
+      "source": "owned SQL/SQLite/file-backed immutable packages with failed optional reports",
       "selector": "test_integrity_error_is_preserved_when_error_reporting_also_fails",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_cache_side_effects.py",
@@ -11034,7 +11034,7 @@
       "id": "RM-CACHE-SIDE-EFFECTS-003",
       "title": "revocation still blocks an existing package",
       "origin": "new",
-      "source": "owned SQL/SQLite/HTTP immutable packages with failed optional reports",
+      "source": "owned SQL/SQLite/file-backed immutable packages with failed optional reports",
       "selector": "test_revocation_still_blocks_an_existing_package",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_cache_side_effects.py",
@@ -11076,7 +11076,7 @@
       "id": "RM-CACHE-SIDE-EFFECTS-004",
       "title": "warm package survives access report failure",
       "origin": "new",
-      "source": "owned SQL/SQLite/HTTP immutable packages with failed optional reports",
+      "source": "owned SQL/SQLite/file-backed immutable packages with failed optional reports",
       "selector": "test_warm_package_survives_access_report_failure",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_cache_side_effects.py",
@@ -19731,7 +19731,7 @@
       "id": "RM-V4-BROWSER-001",
       "title": "login preview refresh upload script confirmation owner isolation",
       "origin": "new",
-      "source": "real nginx/API/login/SQL/Redis/Chromium and compiler with controlled director and owned HTTP object store",
+      "source": "real nginx/API/login/SQL/Redis/Chromium and compiler with controlled director and isolated test files",
       "selector": "login_preview_refresh_upload_script_confirmation_owner_isolation",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/run_v4_browser_e2e.py",
@@ -19759,7 +19759,7 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "one complete browser workflow with six paths; no mocked browser transport, controlled director and HTTP S3 backend",
+      "evidence_scope": "one complete browser workflow with six paths; no mocked browser transport, controlled director and isolated test files",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -24873,7 +24873,7 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "real MySQL/auth/API; pair/baseline use injected clock, cross-API runs two network processes; uploads use owned private HTTP storage; Redis unavailable and no worker",
+      "evidence_scope": "real MySQL/auth/API; pair/baseline use injected clock, cross-API runs two network processes; uploads use isolated files; Redis unavailable and no worker",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -24912,7 +24912,7 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "real MySQL/auth/API; pair/baseline use injected clock, cross-API runs two network processes; uploads use owned private HTTP storage; Redis unavailable and no worker",
+      "evidence_scope": "real MySQL/auth/API; pair/baseline use injected clock, cross-API runs two network processes; uploads use isolated files; Redis unavailable and no worker",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -24951,7 +24951,7 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "real MySQL/auth/API; pair/baseline use injected clock, cross-API runs two network processes; uploads use owned private HTTP storage; Redis unavailable and no worker",
+      "evidence_scope": "real MySQL/auth/API; pair/baseline use injected clock, cross-API runs two network processes; uploads use isolated files; Redis unavailable and no worker",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -24990,7 +24990,7 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "real MySQL/auth/API; pair/baseline use injected clock, cross-API runs two network processes; uploads use owned private HTTP storage; Redis unavailable and no worker",
+      "evidence_scope": "real MySQL/auth/API; pair/baseline use injected clock, cross-API runs two network processes; uploads use isolated files; Redis unavailable and no worker",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -26141,7 +26141,7 @@
       "id": "RM-EXPORT-001",
       "title": "all types real subprocess archive preserves every original byte",
       "origin": "new",
-      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "source": "owned MySQL, real export subprocess and controlled file and SDK faults",
       "selector": "test_all_types_real_subprocess_archive_preserves_every_original_byte",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_material_exports.py",
@@ -26183,7 +26183,7 @@
       "id": "RM-EXPORT-002",
       "title": "cancel and late completion never publish or release twice",
       "origin": "new",
-      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "source": "owned MySQL, real export subprocess and controlled file and SDK faults",
       "selector": "test_cancel_and_late_completion_never_publish_or_release_twice",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_material_exports.py",
@@ -26225,7 +26225,7 @@
       "id": "RM-EXPORT-003",
       "title": "concurrent admission and worker claims release for next batch",
       "origin": "new",
-      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "source": "owned MySQL, real export subprocess and controlled file and SDK faults",
       "selector": "test_concurrent_admission_and_worker_claims_release_for_next_batch",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_material_exports.py",
@@ -26267,7 +26267,7 @@
       "id": "RM-EXPORT-004",
       "title": "concurrent duplicate request and conflict preserve one job",
       "origin": "new",
-      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "source": "owned MySQL, real export subprocess and controlled file and SDK faults",
       "selector": "test_concurrent_duplicate_request_and_conflict_preserve_one_job",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_material_exports.py",
@@ -26309,7 +26309,7 @@
       "id": "RM-EXPORT-005",
       "title": "corrupt missing and over budget sources fail without download",
       "origin": "new",
-      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "source": "owned MySQL, real export subprocess and controlled file and SDK faults",
       "selector": "test_corrupt_missing_and_over_budget_sources_fail_without_download",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_material_exports.py",
@@ -26362,7 +26362,7 @@
       "id": "RM-EXPORT-006",
       "title": "expired lease fences progress and late result",
       "origin": "new",
-      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "source": "owned MySQL, real export subprocess and controlled file and SDK faults",
       "selector": "test_expired_lease_fences_progress_and_late_result",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_material_exports.py",
@@ -26404,7 +26404,7 @@
       "id": "RM-EXPORT-007",
       "title": "hard deadline and failed publish do not make download available",
       "origin": "new",
-      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "source": "owned MySQL, real export subprocess and controlled file and SDK faults",
       "selector": "test_hard_deadline_and_failed_publish_do_not_make_download_available",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_material_exports.py",
@@ -26446,7 +26446,7 @@
       "id": "RM-EXPORT-008",
       "title": "migration reentry and backup restore keep original rows",
       "origin": "new",
-      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "source": "owned MySQL, real export subprocess and controlled file and SDK faults",
       "selector": "test_migration_reentry_and_backup_restore_keep_original_rows",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_material_exports.py",
@@ -26488,7 +26488,7 @@
       "id": "RM-EXPORT-009",
       "title": "owner isolation pagination head range and http idempotency",
       "origin": "new",
-      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "source": "owned MySQL, real export subprocess and controlled file and SDK faults",
       "selector": "test_owner_isolation_pagination_head_range_and_http_idempotency",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_material_exports.py",
@@ -26530,7 +26530,7 @@
       "id": "RM-EXPORT-010",
       "title": "pagination and snapshot probe use bounded indexes",
       "origin": "new",
-      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "source": "owned MySQL, real export subprocess and controlled file and SDK faults",
       "selector": "test_pagination_and_snapshot_probe_use_bounded_indexes",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_material_exports.py",
@@ -26570,10 +26570,10 @@
     },
     {
       "id": "RM-EXPORT-011",
-      "title": "real remote transfer cancel kills child and releases capacity",
+      "title": "blocked read cancel kills child and releases capacity",
       "origin": "new",
-      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
-      "selector": "test_real_remote_transfer_cancel_kills_child_and_releases_capacity",
+      "source": "owned MySQL, real export subprocess and controlled file and SDK faults",
+      "selector": "test_blocked_read_cancel_kills_child_and_releases_capacity",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_material_exports.py",
       "impacts": [
@@ -26605,7 +26605,7 @@
           {
             "code": "pack_failed",
             "phase": "pack",
-            "injection_point": "test_real_remote_transfer_cancel_kills_child_and_releases_capacity",
+            "injection_point": "test_blocked_read_cancel_kills_child_and_releases_capacity",
             "min_count": 1,
             "max_count": 1,
             "expected_data": {
@@ -26625,7 +26625,7 @@
       "id": "RM-EXPORT-012",
       "title": "revocation blocks packaging and previously completed download",
       "origin": "new",
-      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "source": "owned MySQL, real export subprocess and controlled file and SDK faults",
       "selector": "test_revocation_blocks_packaging_and_previously_completed_download",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_material_exports.py",
@@ -26678,7 +26678,7 @@
       "id": "RM-EXPORT-013",
       "title": "selected export freezes versions across updates and soft delete",
       "origin": "new",
-      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "source": "owned MySQL, real export subprocess and controlled file and SDK faults",
       "selector": "test_selected_export_freezes_versions_across_updates_and_soft_delete",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_material_exports.py",
@@ -26720,7 +26720,7 @@
       "id": "RM-EXPORT-014",
       "title": "supervisor crash stops child then expiry allows next owner",
       "origin": "new",
-      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "source": "owned MySQL, real export subprocess and controlled file and SDK faults",
       "selector": "test_supervisor_crash_stops_child_then_expiry_allows_next_owner",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_material_exports.py",
@@ -26762,7 +26762,7 @@
       "id": "RM-EXPORT-015",
       "title": "transaction rollback preserves authoritative admission",
       "origin": "new",
-      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "source": "owned MySQL, real export subprocess and controlled file and SDK faults",
       "selector": "test_transaction_rollback_preserves_authoritative_admission",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_material_exports.py",
@@ -26978,26 +26978,6 @@
             "expected_data": {
               "status": 401
             }
-          },
-          {
-            "code": "stored_file_missing",
-            "phase": "storage_read",
-            "injection_point": "original_host_copy_removed",
-            "min_count": 1,
-            "max_count": 1,
-            "expected_data": {
-              "http_status": 404
-            }
-          },
-          {
-            "code": "stored_file_missing",
-            "phase": "storage_read",
-            "injection_point": "browser_host_copy_removed",
-            "min_count": 1,
-            "max_count": 1,
-            "expected_data": {
-              "http_status": 404
-            }
           }
         ],
         "agent_required": false,
@@ -27069,16 +27049,6 @@
             "expected_data": {
               "status": 401
             }
-          },
-          {
-            "code": "stored_file_missing",
-            "phase": "storage_read",
-            "injection_point": "original_host_copy_removed",
-            "min_count": 1,
-            "max_count": 1,
-            "expected_data": {
-              "http_status": 404
-            }
           }
         ],
         "agent_required": false,
@@ -27093,7 +27063,7 @@
       "id": "RM-EXPORT-016",
       "title": "configured batches pause without holding database connections",
       "origin": "new",
-      "source": "owned MySQL, real export subprocess and controlled HTTP storage faults",
+      "source": "owned MySQL, real export subprocess and controlled file and SDK faults",
       "selector": "test_configured_batches_pause_without_holding_database_connections",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_material_exports.py",
@@ -29241,7 +29211,7 @@
       "id": "RM-EXPORT-DELIVERY-001",
       "title": "cancelled pack only removes its private staging object",
       "origin": "new",
-      "source": "owned MySQL, real export and upload subprocesses, local files and bounded loopback S3 faults",
+      "source": "owned MySQL, export subprocesses, isolated files and SDK Stubber faults",
       "selector": "test_cancelled_pack_only_removes_its_private_staging_object",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_material_export_delivery.py",
@@ -29264,7 +29234,7 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "real SQL/process/HTTP, controlled corruption/lost receipt/process death; actual BOSS acceptance recorded separately",
+      "evidence_scope": "real SQL/processes, controlled corruption/lost receipt/process death; managed BOSS acceptance recorded separately",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -29280,63 +29250,10 @@
       }
     },
     {
-      "id": "RM-EXPORT-DELIVERY-002",
-      "title": "cleanup between authorization and open redirects once",
-      "origin": "new",
-      "source": "owned MySQL, real export and upload subprocesses, local files and bounded loopback S3 faults",
-      "selector": "test_cleanup_between_authorization_and_open_redirects_once",
-      "fidelity": "real_dependency_with_fault_injection",
-      "suite_command": "tests/check_material_export_delivery.py",
-      "impacts": [
-        "material_exports",
-        "export_delivery",
-        "mysql",
-        "storage",
-        "api",
-        "media_scheduler",
-        "permissions"
-      ],
-      "asserts": [
-        "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
-        "diagnostic_trace",
-        "process_log_review",
-        "tool_path_review",
-        "no_unexplained_errors",
-        "no_duplicate_side_effects"
-      ],
-      "evidence_scope": "real SQL/process/HTTP, controlled corruption/lost receipt/process death; actual BOSS acceptance recorded separately",
-      "acceptance_policy": {
-        "schema_version": 1,
-        "log_phases": [
-          "execution"
-        ],
-        "expected_errors": [
-          {
-            "code": "stored_file_missing",
-            "phase": "storage_read",
-            "injection_point": "test_cleanup_between_authorization_and_open_redirects_once",
-            "min_count": 1,
-            "max_count": 1,
-            "expected_data": {
-              "failed_count": 1
-            }
-          }
-        ],
-        "agent_required": false,
-        "required_reviews": [
-          "process_logs",
-          "tool_routing"
-        ],
-        "missing_evidence": "needs_review"
-      }
-    },
-    {
       "id": "RM-EXPORT-DELIVERY-003",
       "title": "delivery migration and generated index drift",
       "origin": "new",
-      "source": "owned MySQL, real export and upload subprocesses, local files and bounded loopback S3 faults",
+      "source": "owned MySQL, export subprocesses, isolated files and SDK Stubber faults",
       "selector": "test_delivery_migration_and_generated_index_drift",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_material_export_delivery.py",
@@ -29359,49 +29276,7 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "real SQL/process/HTTP, controlled corruption/lost receipt/process death; actual BOSS acceptance recorded separately",
-      "acceptance_policy": {
-        "schema_version": 1,
-        "log_phases": [
-          "execution"
-        ],
-        "expected_errors": [],
-        "agent_required": false,
-        "required_reviews": [
-          "process_logs",
-          "tool_routing"
-        ],
-        "missing_evidence": "needs_review"
-      }
-    },
-    {
-      "id": "RM-EXPORT-DELIVERY-004",
-      "title": "download ready before transfer and failed upload keeps local",
-      "origin": "new",
-      "source": "owned MySQL, real export and upload subprocesses, local files and bounded loopback S3 faults",
-      "selector": "test_download_ready_before_transfer_and_failed_upload_keeps_local",
-      "fidelity": "real_dependency_with_fault_injection",
-      "suite_command": "tests/check_material_export_delivery.py",
-      "impacts": [
-        "material_exports",
-        "export_delivery",
-        "mysql",
-        "storage",
-        "api",
-        "media_scheduler",
-        "permissions"
-      ],
-      "asserts": [
-        "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
-        "diagnostic_trace",
-        "process_log_review",
-        "tool_path_review",
-        "no_unexplained_errors",
-        "no_duplicate_side_effects"
-      ],
-      "evidence_scope": "real SQL/process/HTTP, controlled corruption/lost receipt/process death; actual BOSS acceptance recorded separately",
+      "evidence_scope": "real SQL/processes, controlled corruption/lost receipt/process death; managed BOSS acceptance recorded separately",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -29420,7 +29295,7 @@
       "id": "RM-EXPORT-DELIVERY-005",
       "title": "interrupted local multipart aborts known identity and retains unknown",
       "origin": "new",
-      "source": "owned MySQL, real export and upload subprocesses, local files and bounded loopback S3 faults",
+      "source": "owned MySQL, export subprocesses, isolated files and SDK Stubber faults",
       "selector": "test_interrupted_local_multipart_aborts_known_identity_and_retains_unknown",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_material_export_delivery.py",
@@ -29443,287 +29318,13 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "real SQL/process/HTTP, controlled corruption/lost receipt/process death; actual BOSS acceptance recorded separately",
+      "evidence_scope": "real SQL/processes, controlled corruption/lost receipt/process death; managed BOSS acceptance recorded separately",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
           "execution"
         ],
         "expected_errors": [],
-        "agent_required": false,
-        "required_reviews": [
-          "process_logs",
-          "tool_routing"
-        ],
-        "missing_evidence": "needs_review"
-      }
-    },
-    {
-      "id": "RM-EXPORT-DELIVERY-006",
-      "title": "late upload cannot switch reference or delete local",
-      "origin": "new",
-      "source": "owned MySQL, real export and upload subprocesses, local files and bounded loopback S3 faults",
-      "selector": "test_late_upload_cannot_switch_reference_or_delete_local",
-      "fidelity": "real_dependency_with_fault_injection",
-      "suite_command": "tests/check_material_export_delivery.py",
-      "impacts": [
-        "material_exports",
-        "export_delivery",
-        "mysql",
-        "storage",
-        "api",
-        "media_scheduler",
-        "permissions"
-      ],
-      "asserts": [
-        "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
-        "diagnostic_trace",
-        "process_log_review",
-        "tool_path_review",
-        "no_unexplained_errors",
-        "no_duplicate_side_effects"
-      ],
-      "evidence_scope": "real SQL/process/HTTP, controlled corruption/lost receipt/process death; actual BOSS acceptance recorded separately",
-      "acceptance_policy": {
-        "schema_version": 1,
-        "log_phases": [
-          "execution"
-        ],
-        "expected_errors": [],
-        "agent_required": false,
-        "required_reviews": [
-          "process_logs",
-          "tool_routing"
-        ],
-        "missing_evidence": "needs_review"
-      }
-    },
-    {
-      "id": "RM-EXPORT-DELIVERY-007",
-      "title": "lost create receipt never replays inside sdk",
-      "origin": "new",
-      "source": "owned MySQL, real export and upload subprocesses, local files and bounded loopback S3 faults",
-      "selector": "test_lost_create_receipt_never_replays_inside_sdk",
-      "fidelity": "real_dependency_with_fault_injection",
-      "suite_command": "tests/check_material_export_delivery.py",
-      "impacts": [
-        "material_exports",
-        "export_delivery",
-        "mysql",
-        "storage",
-        "api",
-        "media_scheduler",
-        "permissions"
-      ],
-      "asserts": [
-        "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
-        "diagnostic_trace",
-        "process_log_review",
-        "tool_path_review",
-        "no_unexplained_errors",
-        "no_duplicate_side_effects"
-      ],
-      "evidence_scope": "real SQL/process/HTTP, controlled corruption/lost receipt/process death; actual BOSS acceptance recorded separately",
-      "acceptance_policy": {
-        "schema_version": 1,
-        "log_phases": [
-          "execution"
-        ],
-        "expected_errors": [
-          {
-            "code": "transfer_failed",
-            "phase": "transfer",
-            "injection_point": "test_lost_create_receipt_never_replays_inside_sdk",
-            "min_count": 1,
-            "max_count": 1,
-            "expected_data": {
-              "failed_count": 1
-            }
-          }
-        ],
-        "agent_required": false,
-        "required_reviews": [
-          "process_logs",
-          "tool_routing"
-        ],
-        "missing_evidence": "needs_review"
-      }
-    },
-    {
-      "id": "RM-EXPORT-DELIVERY-008",
-      "title": "original deadline and cleanup failure remain recoverable",
-      "origin": "new",
-      "source": "owned MySQL, real export and upload subprocesses, local files and bounded loopback S3 faults",
-      "selector": "test_original_deadline_and_cleanup_failure_remain_recoverable",
-      "fidelity": "real_dependency_with_fault_injection",
-      "suite_command": "tests/check_material_export_delivery.py",
-      "impacts": [
-        "material_exports",
-        "export_delivery",
-        "mysql",
-        "storage",
-        "api",
-        "media_scheduler",
-        "permissions"
-      ],
-      "asserts": [
-        "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
-        "diagnostic_trace",
-        "process_log_review",
-        "tool_path_review",
-        "no_unexplained_errors",
-        "no_duplicate_side_effects"
-      ],
-      "evidence_scope": "real SQL/process/HTTP, controlled corruption/lost receipt/process death; actual BOSS acceptance recorded separately",
-      "acceptance_policy": {
-        "schema_version": 1,
-        "log_phases": [
-          "execution"
-        ],
-        "expected_errors": [],
-        "agent_required": false,
-        "required_reviews": [
-          "process_logs",
-          "tool_routing"
-        ],
-        "missing_evidence": "needs_review"
-      }
-    },
-    {
-      "id": "RM-EXPORT-DELIVERY-009",
-      "title": "parent exit kills upload child and reconciles original multipart",
-      "origin": "new",
-      "source": "owned MySQL, real export and upload subprocesses, local files and bounded loopback S3 faults",
-      "selector": "test_parent_exit_kills_upload_child_and_reconciles_original_multipart",
-      "fidelity": "real_dependency_with_fault_injection",
-      "suite_command": "tests/check_material_export_delivery.py",
-      "impacts": [
-        "material_exports",
-        "export_delivery",
-        "mysql",
-        "storage",
-        "api",
-        "media_scheduler",
-        "permissions"
-      ],
-      "asserts": [
-        "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
-        "diagnostic_trace",
-        "process_log_review",
-        "tool_path_review",
-        "no_unexplained_errors",
-        "no_duplicate_side_effects"
-      ],
-      "evidence_scope": "real SQL/process/HTTP, controlled corruption/lost receipt/process death; actual BOSS acceptance recorded separately",
-      "acceptance_policy": {
-        "schema_version": 1,
-        "log_phases": [
-          "execution"
-        ],
-        "expected_errors": [],
-        "agent_required": false,
-        "required_reviews": [
-          "process_logs",
-          "tool_routing"
-        ],
-        "missing_evidence": "needs_review"
-      }
-    },
-    {
-      "id": "RM-EXPORT-DELIVERY-010",
-      "title": "real http multipart verify cleanup and direct links",
-      "origin": "new",
-      "source": "owned MySQL, real export and upload subprocesses, local files and bounded loopback S3 faults",
-      "selector": "test_real_http_multipart_verify_cleanup_and_direct_links",
-      "fidelity": "real_dependency_with_fault_injection",
-      "suite_command": "tests/check_material_export_delivery.py",
-      "impacts": [
-        "material_exports",
-        "export_delivery",
-        "mysql",
-        "storage",
-        "api",
-        "media_scheduler",
-        "permissions"
-      ],
-      "asserts": [
-        "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
-        "diagnostic_trace",
-        "process_log_review",
-        "tool_path_review",
-        "no_unexplained_errors",
-        "no_duplicate_side_effects"
-      ],
-      "evidence_scope": "real SQL/process/HTTP, controlled corruption/lost receipt/process death; actual BOSS acceptance recorded separately",
-      "acceptance_policy": {
-        "schema_version": 1,
-        "log_phases": [
-          "execution"
-        ],
-        "expected_errors": [],
-        "agent_required": false,
-        "required_reviews": [
-          "process_logs",
-          "tool_routing"
-        ],
-        "missing_evidence": "needs_review"
-      }
-    },
-    {
-      "id": "RM-EXPORT-DELIVERY-011",
-      "title": "remote same size corruption never switches or deletes local",
-      "origin": "new",
-      "source": "owned MySQL, real export and upload subprocesses, local files and bounded loopback S3 faults",
-      "selector": "test_remote_same_size_corruption_never_switches_or_deletes_local",
-      "fidelity": "real_dependency_with_fault_injection",
-      "suite_command": "tests/check_material_export_delivery.py",
-      "impacts": [
-        "material_exports",
-        "export_delivery",
-        "mysql",
-        "storage",
-        "api",
-        "media_scheduler",
-        "permissions"
-      ],
-      "asserts": [
-        "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
-        "diagnostic_trace",
-        "process_log_review",
-        "tool_path_review",
-        "no_unexplained_errors",
-        "no_duplicate_side_effects"
-      ],
-      "evidence_scope": "real SQL/process/HTTP, controlled corruption/lost receipt/process death; actual BOSS acceptance recorded separately",
-      "acceptance_policy": {
-        "schema_version": 1,
-        "log_phases": [
-          "execution"
-        ],
-        "expected_errors": [
-          {
-            "code": "transfer_failed",
-            "phase": "transfer",
-            "injection_point": "test_remote_same_size_corruption_never_switches_or_deletes_local",
-            "min_count": 1,
-            "max_count": 1,
-            "expected_data": {
-              "failed_count": 1
-            }
-          }
-        ],
         "agent_required": false,
         "required_reviews": [
           "process_logs",
@@ -29736,7 +29337,7 @@
       "id": "RM-EXPORT-DELIVERY-012",
       "title": "retry exhaustion manual recovery and indexed queries",
       "origin": "new",
-      "source": "owned MySQL, real export and upload subprocesses, local files and bounded loopback S3 faults",
+      "source": "owned MySQL, export subprocesses, isolated files and SDK Stubber faults",
       "selector": "test_retry_exhaustion_manual_recovery_and_indexed_queries",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_material_export_delivery.py",
@@ -29759,133 +29360,7 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "real SQL/process/HTTP, controlled corruption/lost receipt/process death; actual BOSS acceptance recorded separately",
-      "acceptance_policy": {
-        "schema_version": 1,
-        "log_phases": [
-          "execution"
-        ],
-        "expected_errors": [],
-        "agent_required": false,
-        "required_reviews": [
-          "process_logs",
-          "tool_routing"
-        ],
-        "missing_evidence": "needs_review"
-      }
-    },
-    {
-      "id": "RM-EXPORT-DELIVERY-013",
-      "title": "revocation blocks new signatures and old api link",
-      "origin": "new",
-      "source": "owned MySQL, real export and upload subprocesses, local files and bounded loopback S3 faults",
-      "selector": "test_revocation_blocks_new_signatures_and_old_api_link",
-      "fidelity": "real_dependency_with_fault_injection",
-      "suite_command": "tests/check_material_export_delivery.py",
-      "impacts": [
-        "material_exports",
-        "export_delivery",
-        "mysql",
-        "storage",
-        "api",
-        "media_scheduler",
-        "permissions"
-      ],
-      "asserts": [
-        "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
-        "diagnostic_trace",
-        "process_log_review",
-        "tool_path_review",
-        "no_unexplained_errors",
-        "no_duplicate_side_effects"
-      ],
-      "evidence_scope": "real SQL/process/HTTP, controlled corruption/lost receipt/process death; actual BOSS acceptance recorded separately",
-      "acceptance_policy": {
-        "schema_version": 1,
-        "log_phases": [
-          "execution"
-        ],
-        "expected_errors": [],
-        "agent_required": false,
-        "required_reviews": [
-          "process_logs",
-          "tool_routing"
-        ],
-        "missing_evidence": "needs_review"
-      }
-    },
-    {
-      "id": "RM-EXPORT-DELIVERY-014",
-      "title": "same archive different jobs have independent cleanup",
-      "origin": "new",
-      "source": "owned MySQL, real export and upload subprocesses, local files and bounded loopback S3 faults",
-      "selector": "test_same_archive_different_jobs_have_independent_cleanup",
-      "fidelity": "real_dependency_with_fault_injection",
-      "suite_command": "tests/check_material_export_delivery.py",
-      "impacts": [
-        "material_exports",
-        "export_delivery",
-        "mysql",
-        "storage",
-        "api",
-        "media_scheduler",
-        "permissions"
-      ],
-      "asserts": [
-        "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
-        "diagnostic_trace",
-        "process_log_review",
-        "tool_path_review",
-        "no_unexplained_errors",
-        "no_duplicate_side_effects"
-      ],
-      "evidence_scope": "real SQL/process/HTTP, controlled corruption/lost receipt/process death; actual BOSS acceptance recorded separately",
-      "acceptance_policy": {
-        "schema_version": 1,
-        "log_phases": [
-          "execution"
-        ],
-        "expected_errors": [],
-        "agent_required": false,
-        "required_reviews": [
-          "process_logs",
-          "tool_routing"
-        ],
-        "missing_evidence": "needs_review"
-      }
-    },
-    {
-      "id": "RM-EXPORT-DELIVERY-015",
-      "title": "switch rollback preserves both authorities and local copy",
-      "origin": "new",
-      "source": "owned MySQL, real export and upload subprocesses, local files and bounded loopback S3 faults",
-      "selector": "test_switch_rollback_preserves_both_authorities_and_local_copy",
-      "fidelity": "real_dependency_with_fault_injection",
-      "suite_command": "tests/check_material_export_delivery.py",
-      "impacts": [
-        "material_exports",
-        "export_delivery",
-        "mysql",
-        "storage",
-        "api",
-        "media_scheduler",
-        "permissions"
-      ],
-      "asserts": [
-        "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
-        "diagnostic_trace",
-        "process_log_review",
-        "tool_path_review",
-        "no_unexplained_errors",
-        "no_duplicate_side_effects"
-      ],
-      "evidence_scope": "real SQL/process/HTTP, controlled corruption/lost receipt/process death; actual BOSS acceptance recorded separately",
+      "evidence_scope": "real SQL/processes, controlled corruption/lost receipt/process death; managed BOSS acceptance recorded separately",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -29904,7 +29379,7 @@
       "id": "RM-EXPORT-DELIVERY-016",
       "title": "transfer capacity concurrent claims and retention admission",
       "origin": "new",
-      "source": "owned MySQL, real export and upload subprocesses, local files and bounded loopback S3 faults",
+      "source": "owned MySQL, export subprocesses, isolated files and SDK Stubber faults",
       "selector": "test_transfer_capacity_concurrent_claims_and_retention_admission",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_material_export_delivery.py",
@@ -29927,144 +29402,7 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
-      "evidence_scope": "real SQL/process/HTTP, controlled corruption/lost receipt/process death; actual BOSS acceptance recorded separately",
-      "acceptance_policy": {
-        "schema_version": 1,
-        "log_phases": [
-          "execution"
-        ],
-        "expected_errors": [],
-        "agent_required": false,
-        "required_reviews": [
-          "process_logs",
-          "tool_routing"
-        ],
-        "missing_evidence": "needs_review"
-      }
-    },
-    {
-      "id": "RM-EXPORT-DELIVERY-017",
-      "title": "unknown completion reconciles without second upload",
-      "origin": "new",
-      "source": "owned MySQL, real export and upload subprocesses, local files and bounded loopback S3 faults",
-      "selector": "test_unknown_completion_reconciles_without_second_upload",
-      "fidelity": "real_dependency_with_fault_injection",
-      "suite_command": "tests/check_material_export_delivery.py",
-      "impacts": [
-        "material_exports",
-        "export_delivery",
-        "mysql",
-        "storage",
-        "api",
-        "media_scheduler",
-        "permissions"
-      ],
-      "asserts": [
-        "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
-        "diagnostic_trace",
-        "process_log_review",
-        "tool_path_review",
-        "no_unexplained_errors",
-        "no_duplicate_side_effects"
-      ],
-      "evidence_scope": "real SQL/process/HTTP, controlled corruption/lost receipt/process death; actual BOSS acceptance recorded separately",
-      "acceptance_policy": {
-        "schema_version": 1,
-        "log_phases": [
-          "execution"
-        ],
-        "expected_errors": [
-          {
-            "code": "transfer_failed",
-            "phase": "transfer",
-            "injection_point": "test_unknown_completion_reconciles_without_second_upload",
-            "min_count": 1,
-            "max_count": 1,
-            "expected_data": {
-              "failed_count": 1
-            }
-          }
-        ],
-        "agent_required": false,
-        "required_reviews": [
-          "process_logs",
-          "tool_routing"
-        ],
-        "missing_evidence": "needs_review"
-      }
-    },
-    {
-      "id": "RM-EXPORT-DELIVERY-018",
-      "title": "unknown multipart creation reconciles only owned identity",
-      "origin": "new",
-      "source": "owned MySQL, real export and upload subprocesses, local files and bounded loopback S3 faults",
-      "selector": "test_unknown_multipart_creation_reconciles_only_owned_identity",
-      "fidelity": "real_dependency_with_fault_injection",
-      "suite_command": "tests/check_material_export_delivery.py",
-      "impacts": [
-        "material_exports",
-        "export_delivery",
-        "mysql",
-        "storage",
-        "api",
-        "media_scheduler",
-        "permissions"
-      ],
-      "asserts": [
-        "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
-        "diagnostic_trace",
-        "process_log_review",
-        "tool_path_review",
-        "no_unexplained_errors",
-        "no_duplicate_side_effects"
-      ],
-      "evidence_scope": "real SQL/process/HTTP, controlled corruption/lost receipt/process death; actual BOSS acceptance recorded separately",
-      "acceptance_policy": {
-        "schema_version": 1,
-        "log_phases": [
-          "execution"
-        ],
-        "expected_errors": [],
-        "agent_required": false,
-        "required_reviews": [
-          "process_logs",
-          "tool_routing"
-        ],
-        "missing_evidence": "needs_review"
-      }
-    },
-    {
-      "id": "RM-EXPORT-DELIVERY-019",
-      "title": "verified switch precedes cleanup and open reader survives",
-      "origin": "new",
-      "source": "owned MySQL, real export and upload subprocesses, local files and bounded loopback S3 faults",
-      "selector": "test_verified_switch_precedes_cleanup_and_open_reader_survives",
-      "fidelity": "real_dependency_with_fault_injection",
-      "suite_command": "tests/check_material_export_delivery.py",
-      "impacts": [
-        "material_exports",
-        "export_delivery",
-        "mysql",
-        "storage",
-        "api",
-        "media_scheduler",
-        "permissions"
-      ],
-      "asserts": [
-        "user_visible",
-        "mysql_authority",
-        "projection_or_external_state",
-        "diagnostic_trace",
-        "process_log_review",
-        "tool_path_review",
-        "no_unexplained_errors",
-        "no_duplicate_side_effects"
-      ],
-      "evidence_scope": "real SQL/process/HTTP, controlled corruption/lost receipt/process death; actual BOSS acceptance recorded separately",
+      "evidence_scope": "real SQL/processes, controlled corruption/lost receipt/process death; managed BOSS acceptance recorded separately",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [
@@ -30081,10 +29419,10 @@
     },
     {
       "id": "RM-EXPORT-BROWSER-004",
-      "title": "boss direct link and expired signature refresh",
+      "title": "same origin private download",
       "origin": "new",
       "source": "Chromium material export task center with controlled API",
-      "selector": "boss_direct_link_and_expired_signature_refresh",
+      "selector": "same_origin_private_download",
       "fidelity": "browser_contract",
       "suite_command": "tests/check_material_exports_client.cjs",
       "impacts": [
@@ -37543,7 +36881,7 @@
       "id": "RM-CACHE-SIDE-EFFECTS-005",
       "title": "sync catchup uses real revision and reports pending until ready",
       "origin": "new",
-      "source": "owned SQL/SQLite/HTTP immutable packages with failed optional reports",
+      "source": "owned SQL/SQLite/file-backed immutable packages with failed optional reports",
       "selector": "test_sync_catchup_uses_real_revision_and_reports_pending_until_ready",
       "fidelity": "real_dependency_with_fault_injection",
       "suite_command": "tests/check_cache_side_effects.py",
@@ -71188,6 +70526,322 @@
         "no_unexplained_errors",
         "no_duplicate_side_effects"
       ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-EXPORT-DELIVERY-020",
+      "title": "cleanup lease expiry cannot remove or publish",
+      "origin": "new",
+      "source": "owned MySQL, export subprocesses, isolated files and SDK Stubber faults",
+      "selector": "test_cleanup_lease_expiry_cannot_remove_or_publish",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_material_export_delivery.py",
+      "impacts": [
+        "material_exports",
+        "export_delivery",
+        "mysql",
+        "storage",
+        "api",
+        "media_scheduler",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "real SQL/processes, controlled corruption/lost receipt/process death; managed BOSS acceptance recorded separately",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-EXPORT-DELIVERY-021",
+      "title": "corrupt private readback only cleans failed archive",
+      "origin": "new",
+      "source": "owned MySQL, export subprocesses, isolated files and SDK Stubber faults",
+      "selector": "test_corrupt_private_readback_only_cleans_failed_archive",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_material_export_delivery.py",
+      "impacts": [
+        "material_exports",
+        "export_delivery",
+        "mysql",
+        "storage",
+        "api",
+        "media_scheduler",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "real SQL/processes, controlled corruption/lost receipt/process death; managed BOSS acceptance recorded separately",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "pack_failed",
+            "phase": "pack",
+            "injection_point": "test_corrupt_private_readback_only_cleans_failed_archive",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-EXPORT-DELIVERY-022",
+      "title": "private multipart attempts have no sdk replay",
+      "origin": "new",
+      "source": "owned MySQL, export subprocesses, isolated files and SDK Stubber faults",
+      "selector": "test_private_multipart_attempts_have_no_sdk_replay",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_material_export_delivery.py",
+      "impacts": [
+        "material_exports",
+        "export_delivery",
+        "mysql",
+        "storage",
+        "api",
+        "media_scheduler",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "real SQL/processes, controlled corruption/lost receipt/process death; managed BOSS acceptance recorded separately",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "storage_write_failed",
+            "phase": "storage_write",
+            "injection_point": "test_private_multipart_attempts_have_no_sdk_replay",
+            "min_count": 2,
+            "max_count": 2,
+            "expected_data": {
+              "failed_count": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-EXPORT-DELIVERY-023",
+      "title": "publish requires committed exact staging identity",
+      "origin": "new",
+      "source": "owned MySQL, export subprocesses, isolated files and SDK Stubber faults",
+      "selector": "test_publish_requires_committed_exact_staging_identity",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_material_export_delivery.py",
+      "impacts": [
+        "material_exports",
+        "export_delivery",
+        "mysql",
+        "storage",
+        "api",
+        "media_scheduler",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "real SQL/processes, controlled corruption/lost receipt/process death; managed BOSS acceptance recorded separately",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-EXPORT-DELIVERY-024",
+      "title": "revocation blocks public history and download",
+      "origin": "new",
+      "source": "owned MySQL, export subprocesses, isolated files and SDK Stubber faults",
+      "selector": "test_revocation_blocks_public_history_and_download",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_material_export_delivery.py",
+      "impacts": [
+        "material_exports",
+        "export_delivery",
+        "mysql",
+        "storage",
+        "api",
+        "media_scheduler",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "real SQL/processes, controlled corruption/lost receipt/process death; managed BOSS acceptance recorded separately",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-EXPORT-DELIVERY-025",
+      "title": "same archive different jobs have independent keys",
+      "origin": "new",
+      "source": "owned MySQL, export subprocesses, isolated files and SDK Stubber faults",
+      "selector": "test_same_archive_different_jobs_have_independent_keys",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_material_export_delivery.py",
+      "impacts": [
+        "material_exports",
+        "export_delivery",
+        "mysql",
+        "storage",
+        "api",
+        "media_scheduler",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "real SQL/processes, controlled corruption/lost receipt/process death; managed BOSS acceptance recorded separately",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-EXPORT-DELIVERY-026",
+      "title": "verified private archive has no further handoff",
+      "origin": "new",
+      "source": "owned MySQL, export subprocesses, isolated files and SDK Stubber faults",
+      "selector": "test_verified_private_archive_has_no_further_handoff",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_material_export_delivery.py",
+      "impacts": [
+        "material_exports",
+        "export_delivery",
+        "mysql",
+        "storage",
+        "api",
+        "media_scheduler",
+        "permissions"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "real SQL/processes, controlled corruption/lost receipt/process death; managed BOSS acceptance recorded separately",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [

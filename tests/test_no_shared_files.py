@@ -26,10 +26,18 @@ class NoSharedFiles(unittest.TestCase):
 
     def test_online_workers_require_object_storage(self):
         with patch.dict(os.environ,{},clear=True):
-            with self.assertRaisesRegex(RuntimeError,'S3_BUCKET'):
+            with self.assertRaisesRegex(RuntimeError,'BOS_BUCKET'):
                 storage_budget.require_shared_object_store()
-        with patch.dict(os.environ,{'XIAOBAI_S3_BUCKET':'cluster-bucket'},clear=True):
+        with patch.dict(os.environ,clear=True,XIAOBAI_BOS_BUCKET='isolated', XIAOBAI_BOS_ENDPOINT='http://shjd-boss.bilibili.co',
+                XIAOBAI_BOS_ACCESS_KEY_ID='test', XIAOBAI_BOS_SECRET_ACCESS_KEY='test',
+                XIAOBAI_BOS_REGION='test', XIAOBAI_BOS_PREFIX='fixture'):
             storage_budget.require_shared_object_store()
+            for key in tuple(os.environ):
+                with patch.dict(os.environ,{key:''}), self.assertRaises(RuntimeError):
+                    storage_budget.require_shared_object_store()
+            for key in ('XIAOBAI_BOS_ENDPOINT','XIAOBAI_BOS_PUBLIC_ENDPOINT','AWS_ENDPOINT_URL'):
+                with patch.dict(os.environ,{key:'https://untrusted.invalid'}), self.assertRaises(RuntimeError):
+                    storage_budget.require_shared_object_store()
 
     def test_persistent_schema_has_no_physical_cache_path(self):
         schema=(ROOT/'shared/schema.sql').read_text()+(ROOT/'shared/material_schema.sql').read_text()

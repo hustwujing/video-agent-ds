@@ -12,7 +12,7 @@ def descriptor(slug,title):
     return {'kind':'character','slug':slug,'entity_id':slug,'title':title,'description':'protocol test','tags':['测试'],
             'readiness':'ready','metadata':{'pack_id':slug,'canonical_name':title,'entry_type':'单角色','aliases':[title],
                                            'visual_domain':'测试','retrieval':{'trigger_scenarios':['测试角色'],'tags':['测试']}},
-            'package_ref':{'storage':'bos','key':'test/'+slug+'.zip','sha256':'0'*64,'size':1},'preview_ref':None,
+            'package_ref':{'storage':'bos','prefix':materials.library_prefix(),'sha256':'0'*64,'size':1},'preview_ref':None,
             'file_index':[],'file_count':0,'size_bytes':0}
 
 

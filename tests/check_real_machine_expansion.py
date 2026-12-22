@@ -34,7 +34,7 @@ sys.path.insert(0,str(ROOT/'dsh-worker'))
 sys.path.insert(0,str(ROOT/'edit-worker'))
 sys.path.insert(0,str(ROOT/'experiments'/'video-agent'))
 import aliyun
-from distributed_lab import HTTPServices
+from distributed_lab import owned_files
 from v6_milvus_hooks import owned_milvus_evidence
 from scripts.real_machine_hooks import DirectToolEvidence
 
@@ -339,7 +339,7 @@ class MaterialVersionCases(RealMySQL):
         shared_ids=[]
         for slug in materials.RUNTIME_SHARED_SLUGS:
             shared={'kind':'shared','slug':slug,'entity_id':slug,'title':slug,'description':'','tags':[],'readiness':'ready',
-                    'metadata':{},'package_ref':{'sha256':slug[0]*64,'size':1},'preview_ref':None,'file_index':[],'file_count':0,'size_bytes':0}
+                    'metadata':{},'package_ref':{'sha256':db.fingerprint(slug),'size':1},'preview_ref':None,'file_index':[],'file_count':0,'size_bytes':0}
             shared_ids.append(self.item_id(materials.publish_item(shared,None,bootstrap=True)))
         with db.tx() as cur:
             self.assertEqual(materials.pin_runtime_dependencies(cur,cid,'turn',tid),[1,1])
@@ -450,7 +450,7 @@ class ReferenceWorkflowCases(RealMySQL):
         from run_pagination_check import owned_redis
         self.enterContext(owned_redis())
         folder = Path(self.enterContext(tempfile.TemporaryDirectory(dir=ROOT / '.data')))
-        self.enterContext(patch.dict(os.environ, {'XIAOBAI_S3_BUCKET': ''}))
+        self.enterContext(owned_files(folder))
         store = ObjectStore()
         store.local = folder / 'objects'
         record = folder / 'ref_bv_BVTEST.json'
@@ -527,36 +527,17 @@ class ReferenceWorkflowCases(RealMySQL):
 
 
 class BossMediaCases(RealMySQL):
-    def storage_client(self, factory):
-        store = factory()
-        self.addCleanup(store.client.close)
-        if hasattr(store, 'public_client'):
-            self.addCleanup(store.public_client.close)
-        return store
-
     def setUp(self):
-        self.http = HTTPServices()
-        self.addCleanup(self.http.close)
-        # A retained exception can keep a 404 connection alive after cleanup.
-        # Explicitly close this fixture's HTTP/1.1 responses.
-        class Handler(self.http.server.RequestHandlerClass):
-            def end_headers(self):
-                self.send_header('Connection', 'close')
-                super().end_headers()
-
-        self.http.server.RequestHandlerClass = Handler
-        self.storage=patch.dict(os.environ,{'XIAOBAI_S3_BUCKET':'expand','XIAOBAI_S3_ENDPOINT':self.http.url,'AWS_ACCESS_KEY_ID':'test','AWS_SECRET_ACCESS_KEY':'test',
-                                            'AWS_DEFAULT_REGION':'us-east-1','AWS_EC2_METADATA_DISABLED':'true','AWS_REQUEST_CHECKSUM_CALCULATION':'when_required',
-                                            'AWS_RESPONSE_CHECKSUM_VALIDATION':'when_required','XIAOBAI_BOS_BUCKET':'expand','XIAOBAI_BOS_ENDPOINT':self.http.url,
-                                            'XIAOBAI_BOS_ACCESS_KEY_ID':'test','XIAOBAI_BOS_SECRET_ACCESS_KEY':'test','XIAOBAI_BOS_PREFIX':'bos'});self.storage.start();self.addCleanup(self.storage.stop)
+        root = self.enterContext(tempfile.TemporaryDirectory(dir=ROOT / '.data'))
+        self.files = self.enterContext(owned_files(root))
 
     def test_object_round_trip_preserves_bytes(self):
         from shared.objects import ObjectStore
         with tempfile.TemporaryDirectory(dir=ROOT/'.data') as folder:
             source, target = Path(folder, 'x'), Path(folder, 'y')
             source.write_bytes(b'round-trip')
-            ref = self.storage_client(ObjectStore).put(source)
-            self.storage_client(ObjectStore).get(ref, target)
+            ref = ObjectStore().put(source)
+            ObjectStore().get(ref, target)
             self.assertEqual(target.read_bytes(), b'round-trip')
 
     def test_same_content_uses_same_immutable_object_key(self):
@@ -565,7 +546,7 @@ class BossMediaCases(RealMySQL):
             a, b = Path(folder, 'a'), Path(folder, 'b')
             a.write_bytes(b'same')
             b.write_bytes(b'same')
-            store = self.storage_client(ObjectStore)
+            store = ObjectStore()
             self.assertEqual(store.key(store.put(a)), store.key(store.put(b)))
 
     def test_missing_object_does_not_create_partial_target(self):
@@ -574,10 +555,10 @@ class BossMediaCases(RealMySQL):
             target=Path(folder,'missing')
             with telemetry.bind(injection_point=self._testMethodName, reason='stored_file_missing'):
                 with self.assertRaises(OperationError) as raised:
-                    self.storage_client(ObjectStore).get({'sha256': '0'*64, 'size': 1}, target)
+                    ObjectStore().get({'sha256': '0'*64, 'size': 1}, target)
             self.assertEqual(raised.exception.failure.code, 'stored_file_missing')
             self.assertEqual(raised.exception.failure.phase, 'storage_read')
-            self.assertEqual(self.http.blobs, {})
+            self.assertEqual(list(self.files.iterdir()), [])
             self.assertFalse(target.exists())
 
     def test_download_digest_mismatch_is_rejected(self):
@@ -585,19 +566,17 @@ class BossMediaCases(RealMySQL):
         with tempfile.TemporaryDirectory(dir=ROOT/'.data') as folder:
             source, target = Path(folder, 'x'), Path(folder, 'y')
             source.write_bytes(b'actual')
-            store = self.storage_client(ObjectStore)
+            store = ObjectStore()
             ref = store.put(source)
-            key = '/' + store.bucket + '/' + store.key(ref)
-            with self.http.lock:
-                self.assertEqual(self.http.blobs[key], b'actual')
-                self.http.blobs[key] = b'broken'
+            key = self.files / store.key(ref)
+            self.assertEqual(key.read_bytes(), b'actual')
+            key.write_bytes(b'broken')
             with self.assertRaises(OperationError) as raised:
                 store.get(ref, target)
             self.assertEqual(raised.exception.failure.code, 'stored_file_corrupt')
             self.assertEqual(raised.exception.failure.phase, 'storage_read')
             self.assertFalse(target.exists())
-            with self.http.lock:
-                self.http.blobs[key] = source.read_bytes()
+            key.write_bytes(source.read_bytes())
             store.get(ref, target)
             self.assertEqual(target.read_bytes(), source.read_bytes())
 
@@ -606,10 +585,12 @@ class BossMediaCases(RealMySQL):
         with tempfile.TemporaryDirectory(dir=ROOT/'.data') as folder:
             source = Path(folder, 'x')
             source.write_bytes(b'bytes')
-            default_store = self.storage_client(ObjectStore)
-            library_store = self.storage_client(materials.store)
+            default_store = ObjectStore()
+            library_store = materials.store()
             default = default_store.put(source)
             library = library_store.put(source)
+            self.assertEqual((library_store.bucket, library_store.profile), (default_store.bucket, 'bos'))
+            self.assertEqual(library, dict(default, storage='bos', prefix=materials.library_prefix()))
             self.assertNotEqual(default_store.key(default), library_store.key(library))
 
 

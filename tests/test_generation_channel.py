@@ -17,7 +17,7 @@ class GenerationChannel(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         (self.root / 'tmp').mkdir()
-        self.enterContext(patch.dict(os.environ, {'XIAOBAI_S3_BUCKET': ''}))
+        self.enterContext(patch.dict(os.environ, {'XIAOBAI_BOS_BUCKET': ''}))
         self.store = channel.ObjectStore()
         self.store.local = self.root / 'objects'
         self.enterContext(patch.object(channel, 'DATA', self.root))

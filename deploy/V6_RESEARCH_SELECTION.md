@@ -63,7 +63,7 @@
 
 研究运行围栏原 **23项**曾通过业务与过程验收（selection15、migration5、plan_tools3）；迁移专项现扩展为 **16项**，另增历史阶段 **6项**，实际最新报告与旧回归见 [历史迁移修复](V6_HISTORICAL_MIGRATION.md)。旧 `check_v4_interactions/check_v4_preview_tools/check_source_plan_tools` **34项通过**。规范链接检查与Python语法检查通过。新增三份独立过程report分别为私有 `.data/source-migration/check_v6_research_{selection,migration,plan_tools}-hooks.json`，各selector均有实际工具start/end、明确故障与断言引用；旧业务回归日志为 `research-legacy-regression.log`，不冒充旧套件全部已有过程hook。
 
-新增真实隔离 MySQL/Redis、实际CLI与本地对象存储用例覆盖原任务完成、精确选择、重复/越权/旧revision、并发点击、预算竞争、刷新、回滚、取消、删除、角色来源和无副作用非法batch；离线用例覆盖重复运行、完整结构漂移、旧卡失效、连续明确跳过、歧义和空库快照恢复。每例由统一 DirectToolEvidence 观察真实调用与 SQL 原身份，故障分类按实际 ValueError/LeaseLost/注入回滚预声明；无新增模型/供应商调用的结论来自真实账本查询。报告使用相应 `check_v6_research_*-hooks.json`；过程缺项不算通过。
+新增真实隔离 MySQL/Redis、实际CLI与离线文件夹具用例覆盖原任务完成、精确选择、重复/越权/旧revision、并发点击、预算竞争、刷新、回滚、取消、删除、角色来源和无副作用非法batch；离线用例覆盖重复运行、完整结构漂移、旧卡失效、连续明确跳过、歧义和空库快照恢复。每例由统一 DirectToolEvidence 观察真实调用与 SQL 原身份，故障分类按实际 ValueError/LeaseLost/注入回滚预声明；无新增模型/供应商调用的结论来自真实账本查询。报告使用相应 `check_v6_research_*-hooks.json`；过程缺项不算通过。
 
 这组回归不调用线上BOSS/LLM，不是生产迁移结果或十万用户到达认证。容量主验收另见 V6_CAPACITY；本变更不新增网络或后台请求，新增SQL仍需纳入全库最终审查和实际部署资源核对。
 

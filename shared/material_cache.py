@@ -168,13 +168,17 @@ def reserve_space(needed):
 def ensure(item_id,item_version):
     """Return an extracted immutable package, downloading exactly once per process."""
     from . import db,materials
-    from .objects import ObjectStore,digest
+    from .objects import ObjectStore, digest
     with db.tx() as cur:
         cur.execute('SELECT descriptor,content_sha256 FROM material_item_versions WHERE item_id=%s AND item_version=%s AND is_deleted=0',(item_id,item_version));row=cur.fetchone()
         if not row:raise materials.MaterialError('素材版本不存在')
         cur.execute('SELECT 1 FROM material_revocations WHERE item_id=%s AND (item_version IS NULL OR item_version=%s) AND is_deleted=0 LIMIT 1',(item_id,item_version))
         if cur.fetchone():raise materials.MaterialError('该素材版本已被强制下架，请更换素材')
-    descriptor=db.decode(row['descriptor']);ref=descriptor['package_ref'];sha=row['content_sha256'] or ref['sha256'];now=int(time.time())
+    descriptor = db.decode(row['descriptor'])
+    ref = materials.private_ref(descriptor.get('package_ref'))
+    sha = ref['sha256']
+    matches = row['content_sha256'] in (None, sha)
+    now = int(time.time())
     needed=int(ref.get('size',0))+int(descriptor.get('size_bytes',0))+value('LIBRARY_ZIP_DIRECTORY_BYTES')+1024**2
     destination=cache_root()/'packages'/str(item_id)/(str(item_version)+'-'+sha)
     locks=cache_root()/'package-locks';locks.mkdir(exist_ok=True)
@@ -183,6 +187,8 @@ def ensure(item_id,item_version):
         with closing(connect()) as state:
             cached=state.execute('SELECT state,package_path,last_access_at,content_sha256 FROM package_cache WHERE item_id=? AND item_version=?',(item_id,item_version)).fetchone()
             if cached and cached['state']=='ready' and cached['content_sha256']==sha and Path(cached['package_path'])==destination and Path(cached['package_path']).is_dir() and (Path(cached['package_path'])/'.package.json').is_file():
+                if not matches:
+                    raise materials.MaterialError('素材包校验值不一致')
                 if now-cached['last_access_at']>=60:
                     with state:state.execute('UPDATE package_cache SET last_access_at=? WHERE item_id=? AND item_version=?',(now,item_id,item_version))
                     report(item_id,item_version,'ready',now)
@@ -194,7 +200,10 @@ def ensure(item_id,item_version):
         staging=cache_root()/'package-staging'/(str(item_id)+'-'+str(item_version)+'-'+str(os.getpid()))
         shutil.rmtree(staging,ignore_errors=True);staging.mkdir(parents=True)
         try:
-            archive=staging/'package.zip';ObjectStore().get(ref,archive)
+            if not matches:
+                raise materials.MaterialError('素材包校验值不一致')
+            archive = staging / 'package.zip'
+            ObjectStore(ref.get("storage")).get(ref, archive)
             if digest(archive)!={'sha256':sha,'size':ref['size']}:raise materials.MaterialError('素材包校验值不一致')
             from zipfile import ZipFile
             with ZipFile(archive) as package:

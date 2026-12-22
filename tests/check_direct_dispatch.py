@@ -25,7 +25,7 @@ class Dispatch(unittest.TestCase):
     def setup_job(self, count=1, role='image', *, edit=False):
         self.start(count=count,role=role)
         self.root = Path(self.enterContext(TemporaryDirectory(dir=Path(__file__).resolve().parents[1]/'.data')))
-        self.enterContext(patch.dict(os.environ,XIAOBAI_S3_BUCKET='',XIAOBAI_BOS_BUCKET=''))
+        self.enterContext(patch.dict(os.environ,XIAOBAI_BOS_BUCKET=''))
         self.store = ObjectStore()
         self.store.local = self.root/'objects'
         if edit:

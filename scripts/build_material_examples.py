@@ -1,4 +1,4 @@
-"""Publish small editable example packs, derived from known-good BOSS packages."""
+"""Publish small editable example packs, derived from verified private packages."""
 import json
 from pathlib import Path
 import tempfile
@@ -7,10 +7,12 @@ from shared import db,materials
 from shared.settings import DATA
 
 
+EXAMPLES = (('blueprint','dafeiyu_pet_comedy','视频模板包示例'),('character','char_doubao','角色素材包示例'),
+            ('squad','squad_dounai_duo','角色小队包示例'),('shared','shared_assets','共享素材包示例'),('platform','platform','模型适配规则示例'))
+
+
 def main():
-    wanted=[('blueprint','dafeiyu_pet_comedy','视频模板包示例'),('character','char_doubao','角色素材包示例'),
-            ('squad','squad_dounai_duo','角色小队包示例'),('shared','shared_assets','共享素材包示例'),('platform','platform','模型适配规则示例')]
-    for kind,slug,title in wanted:
+    for kind,slug,title in EXAMPLES:
         with db.tx() as cur:
             source_kind = 'shared' if kind == 'platform' else kind
             cur.execute('SELECT * FROM material_items WHERE kind=%s AND slug=%s AND is_deleted=0',(source_kind,slug))
@@ -18,7 +20,7 @@ def main():
         if not raw:raise RuntimeError('Missing example source '+slug)
         row=materials.decode(raw)
         with tempfile.TemporaryDirectory(dir=DATA/'tmp') as t:
-            root=Path(t);source=root/'source.zip';materials.store().get(row['package_ref'],source)
+            root=Path(t);source=root/'source.zip';materials.store().get(materials.private_ref(row['package_ref']),source)
             materials.unpack(source,root/'unpacked');folder=root/'unpacked/files'
             if row['kind']!='shared':
                 metadata=json.loads((folder/'manifest.json').read_text())
@@ -46,7 +48,7 @@ def main():
             packed=materials.package_folder(folder,output,kind='shared' if row['kind']=='shared' else None,slug=package_slug)
             if packed['kind'] != source_kind:
                 raise RuntimeError('Example manifest kind mismatch: '+slug)
-            ref=materials.store().put(output)
+            ref=materials.private_ref(materials.store().put(output))
             with db.tx() as cur:
                 cur.execute('INSERT INTO material_examples(kind,title,description,filename,object_ref) VALUES(%s,%s,%s,%s,%s) '
                             'ON DUPLICATE KEY UPDATE title=VALUES(title),description=VALUES(description),filename=VALUES(filename),object_ref=VALUES(object_ref),is_deleted=0,mtime=NOW(6)',

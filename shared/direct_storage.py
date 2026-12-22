@@ -1,13 +1,11 @@
-"""One signed, bounded exchange with the host's path-style private S3 origin."""
+"""One signed, bounded exchange with the fixed BOSS origin."""
 
 import asyncio
 from contextlib import ExitStack
 from datetime import datetime, timezone
-from ipaddress import IPv4Address
 import os
 import re
 import socket
-import ssl
 from time import monotonic
 from urllib.parse import urlsplit
 
@@ -16,17 +14,16 @@ from botocore.awsrequest import AWSRequest
 from botocore.credentials import Credentials
 import h11
 
-from . import local_store_auth
 from .runtime_config import value
+from .storage_budget import BOSS_ORIGIN
 from .direct_local import run_local
-from .direct_media_http import _receive, validate_gateway_ipv4
+from .direct_media_http import _receive
 from .error_diagnostics import exception_details, report
 from .objects import ObjectStore
 from .transfers import remaining
 
 
 _BLOCK = 128 * 1024
-_TLS = ssl.create_default_context()
 
 
 def _check(condition):
@@ -42,27 +39,21 @@ def _signed(store, method, ref, *, attachment=False):
         _check(method == "PUT" and 0 <= ref["size"] <= value("MAX_UPLOAD_BYTES"))
     else:
         _check(0 < ref["size"] <= 50_000_000)
-    _check(store.bucket == os.environ["XIAOBAI_S3_BUCKET"]
+    _check(store.bucket == os.environ["XIAOBAI_BOS_BUCKET"]
            and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,62}", store.bucket))
     meta = store.client.meta
-    origin = os.environ["XIAOBAI_S3_ENDPOINT"].removesuffix("/")
+    origin = os.environ["XIAOBAI_BOS_ENDPOINT"].removesuffix("/")
     _check(meta.endpoint_url.removesuffix("/") == origin and meta.config.signature_version == "s3v4"
            and meta.config.s3["addressing_style"] == "path")
-    _check(re.fullmatch(r"https?://[0-9.]{7,15}(?::[1-9][0-9]{0,4})?", origin))
+    _check(origin == BOSS_ORIGIN)
     target = urlsplit(origin)
-    address = IPv4Address(target.hostname)
-    _check(not (address.is_link_local or address.is_multicast or address.is_unspecified or address.is_reserved))
-    if target.scheme == "http" and not address.is_loopback:
-        validate_gateway_ipv4(target.hostname)
-    _check(target.port is None or 1 <= target.port <= 65535)
     credentials = store.client._request_signer._credentials
     _check(type(credentials) is Credentials)
     path = "/" + store.bucket + "/" + ObjectStore.key(ref)
-    return target, _signed_request(target, path, method, ref, credentials, meta.region_name,
-                                   extra_headers=local_store_auth.headers(target))
+    return target, _signed_request(target, path, method, ref, credentials, meta.region_name)
 
 
-def _signed_request(target, path, method, ref, credentials, region, *, if_match=None, extra_headers=()):
+def _signed_request(target, path, method, ref, credentials, region, *, if_match=None):
     """Sign one host-selected path on the already validated storage origin."""
     auth = S3SigV4Auth(credentials.get_frozen_credentials(), "s3", region)
     req = AWSRequest(method=method, url=target.geturl() + path, headers={"Host": target.netloc})
@@ -80,7 +71,6 @@ def _signed_request(target, path, method, ref, credentials, region, *, if_match=
     signature = auth.signature(auth.string_to_sign(req, auth.canonical_request(req)), req)
     auth._inject_signature_to_request(req, signature)
     headers = list(req.headers.items()) + [("Connection", "close"), ("Accept-Encoding", "identity")]
-    headers.extend(extra_headers)
     return h11.Request(method=method, target=path, headers=headers)
 
 
@@ -149,11 +139,10 @@ async def transfer(store, method, ref, path, deadline, *, attachment=False, loca
         file = await local(_open, stack, path, put)
         protocol = h11.Connection(h11.CLIENT, max_incomplete_event_size=65536)
         stage = "connect"
-        tls = target.scheme == "https"
-        async with asyncio.timeout(remaining(deadline)):
-            reader, writer = await asyncio.open_connection(
-                target.hostname, target.port or (443 if tls else 80), family=socket.AF_INET,
-                ssl=_TLS if tls else None, server_hostname=target.hostname if tls else None, limit=65536)
+        from .direct_bos import _destination
+        async with asyncio.timeout(min(remaining(deadline), value("BOS_CONNECT_TIMEOUT"))):
+            address = await _destination(target, 80, deadline)
+            reader, writer = await asyncio.open_connection(address, 80, family=socket.AF_INET, limit=65536)
         try:
             stage = "send"
             await _send(protocol, writer, request, file, ref["size"] if put else 0, deadline, local=local)

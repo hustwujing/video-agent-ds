@@ -30,7 +30,7 @@ class AgentSettingsAPI(unittest.TestCase):
         directory = self.enterContext(tempfile.TemporaryDirectory(prefix='agent-settings-http-', dir=base))
         self.folder = Path(directory)
         self.enterContext(patch.dict(os.environ, {'XIAOBAI_DATA': directory,
-            'XIAOBAI_S3_BUCKET': '', 'XIAOBAI_BOS_BUCKET': '',
+            'XIAOBAI_BOS_BUCKET':'',
             'XIAOBAI_AGENT_PROFILE_TRANSFER_SECONDS': '3'}))
         self.enterContext(patch.object(storage, 'DATA', self.folder))
         self.enterContext(patch.object(objects, 'DATA', self.folder))

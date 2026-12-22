@@ -1,6 +1,6 @@
 [Unit]
 Description=UpDream Xiaobai DS api
-After=network-online.target docker.service updream-video-ds-objects.service
+After=network-online.target docker.service
 Wants=network-online.target
 
 [Service]

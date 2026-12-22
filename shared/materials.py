@@ -66,10 +66,40 @@ def search_documents(descriptor):
     return documents
 
 
+def library_prefix():
+    base = os.getenv('XIAOBAI_BOS_PREFIX', '').strip('/')
+    prefix = os.getenv('XIAOBAI_LIBRARY_BOS_PREFIX', base + '/library').strip('/')
+    if not re.fullmatch(r'[\w-]+(?:/[\w-]+)*', prefix):
+        raise MaterialError('素材存储位置配置无效')
+    return prefix
+
+
 def store():
-    result=ObjectStore('bos')
-    result.prefix=os.getenv('XIAOBAI_LIBRARY_BOS_PREFIX',result.prefix.rstrip('/')+'/library').strip('/')
+    result = ObjectStore('bos')
+    result.prefix = library_prefix()
     return result
+
+
+def private_ref(ref):
+    """Library originals stay in their published BOSS namespace."""
+    expected = {'sha256', 'size', 'storage', 'prefix'}
+    if type(ref) is dict and ref.keys() == expected:
+        valid = ref['storage'] == 'bos' and ref['prefix'] == library_prefix()
+    else:
+        # Standalone test databases use local content digests without a BOSS account.
+        valid = not os.getenv('XIAOBAI_BOS_BUCKET') and type(ref) is dict and ref.keys() == {'sha256', 'size'}
+    if (not valid
+            or type(ref['sha256']) is not str or not re.fullmatch('[0-9a-f]{64}', ref['sha256'])
+            or type(ref['size']) is not int or not 0 < ref['size'] < 2**63):
+        raise MaterialError('素材文件引用无效，请联系管理员核对已发布的原件')
+    return ref
+
+
+def private_preview(preview):
+    if (type(preview) is not dict or preview.keys() != {'media_type', 'ref'}
+            or preview['media_type'] not in ('image/jpeg', 'image/png', 'image/webp')):
+        raise MaterialError('素材预览引用无效，请联系管理员核对已发布的预览图')
+    return private_ref(preview['ref'])
 
 
 def decode(row):
@@ -247,11 +277,13 @@ def prepare_upload(source,work,uid=None):
 
 
 def upload_files(descriptor,archive,folder):
-    boss=store();descriptor['package_ref']=boss.put(archive);descriptor['preview_ref']=None
+    objects = store()
+    descriptor['package_ref'] = private_ref(objects.put(archive))
+    descriptor['preview_ref'] = None
     covers=sorted(p for p in folder.rglob('*') if p.is_file() and p.suffix.lower() in {'.jpg','.jpeg','.png','.webp'})
     covers.sort(key=lambda p:('cover' not in p.name and 'three_view' not in p.name,len(p.parts)))
-    if covers and covers[0].stat().st_size<=value('LIBRARY_PREVIEW_BYTES'):
-        descriptor['preview_ref']={'ref':boss.put(covers[0]),'media_type':{'.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png','.webp':'image/webp'}[covers[0].suffix.lower()]}
+    if covers and 0 < covers[0].stat().st_size <= value('LIBRARY_PREVIEW_BYTES'):
+        descriptor['preview_ref']={'ref':private_ref(objects.put(covers[0])),'media_type':{'.jpg':'image/jpeg','.jpeg':'image/jpeg','.png':'image/png','.webp':'image/webp'}[covers[0].suffix.lower()]}
     descriptor['search_documents']=search_documents(descriptor)
     return descriptor
 
@@ -380,6 +412,9 @@ def publish_item(descriptor,uid, *, bootstrap=False,cur=None,revision=None):
             result=publish_item(descriptor,uid,bootstrap=bootstrap,cur=cursor,revision=version)
             record_release(cursor,version)
             return result
+    private_ref(descriptor.get('package_ref'))
+    if descriptor.get('preview_ref') is not None:
+        private_preview(descriptor['preview_ref'])
     state=locked_state(cur);validate_references(cur,descriptor)
     descriptor={**descriptor,'search_documents':search_documents(descriptor)}
     cur.execute('SELECT * FROM material_items WHERE kind=%s AND slug=%s FOR UPDATE',(descriptor['kind'],descriptor['slug']));by_slug=cur.fetchone()
@@ -426,6 +461,7 @@ def remove(ident,uid):
         if not row:raise FileNotFoundError('素材不存在或已删除')
         if not can_manage(cur,row,uid):raise PermissionError(permission_message(row,'删除'))
         if row['kind']=='shared':raise MaterialError('共享基础资源需要替换更新，不能直接删除')
+        private_ref(db.decode(row['package_ref']))
         cur.execute("SELECT item_id FROM material_field_values WHERE field_id IN ('member_pack_id','referenced_character_id') AND is_deleted=0 AND value_text=%s LIMIT 1",(row['entity_id'],));reference=cur.fetchone()
         if reference:
             cur.execute('SELECT title FROM material_items WHERE id=%s AND is_deleted=0',(reference['item_id'],));other=cur.fetchone()

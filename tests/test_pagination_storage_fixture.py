@@ -20,7 +20,7 @@ class PaginationStorageFixture(unittest.TestCase):
                    'AWS_ENDPOINT_URL':'https://not-a-fixture.invalid',
                    'AWS_WEB_IDENTITY_TOKEN_FILE':'/no-such-production-token',
                    'AWS_CONTAINER_CREDENTIALS_FULL_URI':'http://not-a-fixture.invalid',
-                   'XIAOBAI_S3_ENDPOINT':'https://not-a-fixture.invalid',
+                   'XIAOBAI_BOS_ENDPOINT':'https://not-a-fixture.invalid',
                    'XIAOBAI_BOS_PUBLIC_ENDPOINT':'https://not-a-fixture.invalid',
                    'XIAOBAI_BOS_SECRET_ACCESS_KEY':'test-inherited-secret',
                    'XIAOBAI_DB_NAME':'original-db','XIAOBAI_REDIS_URL':'original-redis',
@@ -39,13 +39,14 @@ class PaginationStorageFixture(unittest.TestCase):
                 self.assertEqual(os.environ['AWS_EC2_METADATA_DISABLED'],'true')
                 for key in ('AWS_CONFIG_FILE','AWS_SHARED_CREDENTIALS_FILE','BOTO_CONFIG'):
                     self.assertEqual(os.environ[key],os.devnull)
-                s3,bos=ObjectStore(),ObjectStore('bos')
-                for client in (s3.client,bos.client):
-                    self.assertEqual(client.meta.endpoint_url,'http://127.0.0.1:9')
-                    self.assertEqual(client._request_signer._credentials.access_key,'pagination-test-access')
-                self.assertEqual(bos.public_client.meta.endpoint_url,'https://127.0.0.1:9')
+                stores = ObjectStore(), ObjectStore('bos')
+                for store in stores:
+                    self.assertIsNone(store.bucket)
+                    self.assertTrue(store.local.is_dir())
+                    self.assertFalse(hasattr(store,'client'))
+                self.assertEqual(stores[0].local,stores[1].local)
                 self.assertEqual(counts,{'sdk_requests':0,'transport_requests':0})
-                for client in (s3.client,bos.client,bos.public_client):client.close()
+            self.assertFalse(stores[0].local.exists())
             self.assertEqual(dict(os.environ),before)
             self.assertIs(boto3.DEFAULT_SESSION,original_session)
 
@@ -56,12 +57,9 @@ class PaginationStorageFixture(unittest.TestCase):
                 with runner.isolated_storage() as counts:
                     for profile in (None,'bos'):
                         store=ObjectStore(profile)
-                        try:
-                            with self.assertRaisesRegex(RuntimeError,'forbids storage'):
-                                store.client.head_object(Bucket=store.bucket,Key='owned')
-                        finally:
-                            store.client.close()
-                            if profile:store.public_client.close()
+                        self.assertIsNone(store.bucket)
+                        with self.assertRaisesRegex(RuntimeError,'forbids storage'):
+                            Endpoint.make_request(None, None, None)
                     self.assertEqual(counts,{'sdk_requests':2,'transport_requests':0})
             wire.assert_not_called()
 
@@ -71,7 +69,7 @@ class PaginationStorageFixture(unittest.TestCase):
             with runner.isolated_storage() as counts:
                 session=URLLib3Session()
                 try:
-                    request=AWSPreparedRequest(method='GET',url='http://127.0.0.1:9/owned',
+                    request=AWSPreparedRequest(method='GET',url='https://owned.invalid/owned',
                                                headers={},body=None,stream_output=False)
                     with self.assertRaisesRegex(RuntimeError,'forbids storage'):session.send(request)
                     self.assertEqual(counts,{'sdk_requests':0,'transport_requests':1})
@@ -94,7 +92,7 @@ class PaginationStorageFixture(unittest.TestCase):
         steps=[]
         @contextmanager
         def redis():
-            self.assertEqual(os.environ['XIAOBAI_S3_ENDPOINT'],'http://127.0.0.1:9')
+            self.assertNotIn('XIAOBAI_BOS_ENDPOINT',os.environ)
             steps.append('redis_enter');yield;steps.append('redis_exit')
         def database():
             self.assertEqual(os.environ['AWS_EC2_METADATA_DISABLED'],'true');steps.append('database')

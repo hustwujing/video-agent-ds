@@ -17,6 +17,10 @@ _cached = None
 _failed_until = 0.
 
 
+def _digest(value):
+    return type(value) is str and re.fullmatch('[0-9a-f]{64}', value)
+
+
 def get(collection, *, deadline):
     global _cached, _failed_until
     cached = _cached
@@ -37,12 +41,15 @@ def get(collection, *, deadline):
                             'WHERE collection_name=%s AND is_deleted=0 LIMIT 1', (collection,))
                 row = cur.fetchone()
             ref = db.decode(row['encoder_ref']) if row else None
-            if (not isinstance(ref, dict) or not re.fullmatch('[0-9a-f]{64}', str(ref.get('sha256','')))
+            if (type(ref) is not dict or ref.keys() - {'sha256', 'size', 'dense_profile'}
+                    or not _digest(ref.get('sha256'))
+                    or ('dense_profile' in ref and not _digest(ref['dense_profile']))
                     or type(ref.get('size')) is not int or not 0 < ref['size'] <= value('LIBRARY_SEMANTIC_MODEL_BYTES')):
                 raise RuntimeError('Material index lacks its frozen encoder')
             with tempfile.TemporaryDirectory(prefix='catalog-encoder-', dir=DATA/'tmp') as folder:
                 path = Path(folder) / 'model.json'
-                transfer(ObjectStore(ref.get('storage')), 'get', path, ref=ref, deadline=deadline, purpose='catalog_encoder')
+                identity = {'sha256': ref['sha256'], 'size': ref['size']}
+                transfer(ObjectStore(), 'get', path, ref=identity, deadline=deadline, purpose='catalog_encoder')
                 with path.open('rb') as stream:
                     raw = stream.read(value('LIBRARY_SEMANTIC_MODEL_BYTES')+1)
                 encoder = Encoder.from_bytes(raw)

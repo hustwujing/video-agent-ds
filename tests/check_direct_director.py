@@ -34,7 +34,7 @@ class Director(unittest.TestCase):
         locals()[method] = getattr(dispatch.Dispatch, method)
 
     def arrange(self, role='image'):
-        self.enterContext(patch.dict(os.environ, XIAOBAI_S3_BUCKET='', XIAOBAI_BOS_BUCKET='', XIAOBAI_LIBRARY_SYNC_ENABLED='0',
+        self.enterContext(patch.dict(os.environ, XIAOBAI_BOS_BUCKET='', XIAOBAI_LIBRARY_SYNC_ENABLED='0',
                                      XIAOBAI_IMAGE_MODEL='seedream-5.0-pro', XIAOBAI_VIDEO_MODEL='sed2',
                                      XIAOBAI_IMAGE_ALLOWED_MODELS='seedream-5.0-pro', XIAOBAI_VIDEO_ALLOWED_MODELS='sed2'))
         self.root = Path(self.enterContext(TemporaryDirectory(dir=ROOT/'.data')))

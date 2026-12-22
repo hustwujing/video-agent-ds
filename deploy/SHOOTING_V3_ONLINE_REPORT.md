@@ -36,7 +36,7 @@ ai-tool `experiment/video-agent-20261211@744439a9693f28f090b7d88bc9bbdfa88a6d4bc
 - 3 个 DSH Worker 各 4 个 Harness，共 12 个；固定模型配置位于各节点本地配置副本。
 - 素材详情线上显示 9/9 业务进程同步、2/2 Indexer 在线。
 - 前端通过不可变目录发布，Nginx `-t` 和 reload 通过；静态资源不依赖 API 生命周期。
-- `XIAOBAI_DATA` 现在拒绝系统盘和已知共享文件系统；API/DSH/媒体 Worker 缺少对象桶时拒绝启动。配置、SQLite、缓存、锁、日志、workspace 和前端目录均节点本地，跨机只共享 MySQL、BOSS/S3、Milvus、Redis。
+- `XIAOBAI_DATA` 现在拒绝系统盘和已知共享文件系统；API/DSH/媒体 Worker 缺少对象桶时拒绝启动。配置、SQLite、缓存、锁、日志、workspace 和前端目录均节点本地，跨机只共享 MySQL、BOSS、Milvus、Redis。
 
 ## 源项目适配决策
 

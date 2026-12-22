@@ -49,7 +49,9 @@ class RuntimeTests(unittest.TestCase):
         root.mkdir(parents=True, exist_ok=True)
         self.data = Path(self.enterContext(tempfile.TemporaryDirectory(dir=root)))
         self.enterContext(patch.object(rt, 'DATA', self.data))
-        self.enterContext(patch.dict(os.environ, XIAOBAI_S3_BUCKET='isolated', XIAOBAI_S3_ENDPOINT='https://s3.invalid'))
+        self.enterContext(patch.dict(os.environ, XIAOBAI_BOS_BUCKET='isolated', XIAOBAI_BOS_ENDPOINT='http://shjd-boss.bilibili.co',
+                XIAOBAI_BOS_ACCESS_KEY_ID='test', XIAOBAI_BOS_SECRET_ACCESS_KEY='test',
+                XIAOBAI_BOS_REGION='test', XIAOBAI_BOS_PREFIX='fixture'))
         self.boto = self.enterContext(patch('boto3.client'))
         self.storage = self.enterContext(patch.object(rt, 'validate_storage'))
         self.enterContext(patch('socket.socket.connect', side_effect=AssertionError('network forbidden')))
@@ -240,7 +242,7 @@ class RuntimeTests(unittest.TestCase):
             rt.load_runtime()
         self.worker.unlink()
         self.write(sample())
-        with patch.dict(os.environ, XIAOBAI_S3_BUCKET=''):
+        with patch.dict(os.environ, XIAOBAI_BOS_BUCKET=''):
             with self.assertRaises(RuntimeError):
                 rt.load_runtime()
         (self.data / 'direct-work').symlink_to(self.directory)
