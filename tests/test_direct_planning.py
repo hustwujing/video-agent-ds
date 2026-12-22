@@ -94,7 +94,7 @@ class DirectPlanning(unittest.TestCase):
     def test_economy_budget_explicit_selection_and_provider(self):
         offers = make_offers('happywan', 'ark-video', 'pixverse-v7')
         catalog = self.read(offers)
-        query = dict(requirements=dict(resolution='480p', enable_audio=False), preference='economy', count=2)
+        query = dict(requirements=dict(mode='text_to_video', resolution='480p', enable_audio=False), preference='economy', count=2)
         result = self.query(catalog, 'recommend_models', **query, budget='7.9999')
         self.assertEqual(result['ranking'][0], 'estimated_credits')
         self.assertEqual([(x['model'], x['provider'], x['estimate']['estimated_credits'])
@@ -103,13 +103,37 @@ class DirectPlanning(unittest.TestCase):
         self.assertEqual(result['excluded'][0]['issue']['code'], 'over_budget')
         fixed = self.read(offers, selected='sed2')
         self.assertEqual(self.query(fixed, 'recommend_models', **query, budget='7.9999')['match_count'], 0)
-        estimate = self.query(fixed, 'estimate_cost', model='happywan', requirements=dict(duration_sec=2))
+        estimate = self.query(fixed, 'estimate_cost', model='happywan', requirements=dict(mode='text_to_video', duration_sec=2))
         self.assertEqual(estimate['provider'], 'dashscope')
         self.assertEqual(estimate['estimate']['per_item_credits'], '2.0000')
         self.assertTrue(estimate['requires_selection'])
-        self.assertFalse(self.query(fixed, 'validate', requirements=dict(enable_audio=True))['valid'])
+        self.assertFalse(self.query(fixed, 'validate', requirements=dict(mode='text_to_video', enable_audio=True))['valid'])
         self.assertEqual(self.query(fixed, 'validate', requirements=dict(prompt_length=4096))['unverified'],
                          ['prompt_length'])
+
+    def test_video_reference_prices_and_input_profiles_are_limited_to_offers(self):
+        for route, model, mode, kind, rate, silent in (
+                ('ark-video', 'sed2', 'image_to_video', 'image', 24000, 'A2-I'),
+                ('happywan', 'happywan', 'reference_to_video', 'video', 48000, 'H1-D2')):
+            catalog = self.read(make_offers(route), selected=model)
+            caps = self.query(catalog, 'get_capabilities')['capabilities']
+            profile = caps['reference_profiles'][mode]
+            self.assertEqual(profile['visual']['kind'], kind)
+            self.assertEqual(profile['audio']['sample_rate_hz'], rate)
+            self.assertFalse(profile['audio']['preserve_original'])
+            unclear = self.query(catalog, 'estimate_cost', requirements={'enable_audio': False})['estimate']
+            self.assertFalse(unclear['available'])
+            self.assertIn('mode', unclear['required'])
+            for sound in (False, True):
+                fields = dict(mode=mode, enable_audio=sound, reference_audios=int(sound))
+                estimate = self.query(catalog, 'estimate_cost', requirements=fields)['estimate']
+                self.assertEqual(estimate['estimated_credits'], '4.0000' if kind == 'image' else '2.0000')
+                invalid = dict(fields, reference_audios=int(not sound))
+                self.assertFalse(self.query(catalog, 'validate', requirements=invalid)['valid'])
+            limited = self.read(make_offers(route, cases=[silent]), selected=model)
+            available = self.query(limited, 'get_capabilities')['capabilities']
+            self.assertNotIn('audio', available['reference_profiles'][mode])
+            self.assertFalse(self.query(limited, 'validate', requirements=fields)['valid'])
 
     def test_settings_preserve_admin_policy_and_unavailable_selection(self):
         offers = make_offers()

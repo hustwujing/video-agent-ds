@@ -114,8 +114,8 @@ def _failure(cur, job, args, batch, released, releases):
             continue
         if diagnostic is None:
             diagnostic = dict(phase='input_validation',code=code,target=target)
-        failure = Failure('direct_input_unavailable','参考图无法使用，未交付项已解冻',
-                          'input_validation','请重新选择当前对话中的原图并确认生成方案')
+        failure = Failure('direct_input_unavailable','参考素材无法使用，未交付项已解冻',
+                          'input_validation','请重新选择当前对话中的原件并确认生成方案')
         return failure.public(job['id']), diagnostic
     failure = Failure('direct_delivery_unavailable','部分生成结果未能交付，未交付项已解冻',
                       'delivery','请查看原任务的交付与积分记录，避免重复提交',False,'unknown')

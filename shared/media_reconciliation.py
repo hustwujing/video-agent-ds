@@ -69,7 +69,7 @@ def _original(e, prior):
     return Original(e.route, e.request, prior.submission_trace, prior.accepted)
 
 
-async def reconcile(registry, e, prior, *, operation, transport, deadline, prompt=''):
+async def reconcile(registry, e, prior, *, operation, transport, deadline, prompt='', enable_audio=False):
     """Run at most one configured lookup, outside locks, with no fallback.
 
     The trusted reader must verify evidence in the original account. A miss,
@@ -94,7 +94,8 @@ async def reconcile(registry, e, prior, *, operation, transport, deadline, promp
     try:
         async with asyncio.timeout(deadline - started):
             evidence = await handler(original, scope=prior.scope, transport=transport, deadline=deadline,
-                                     prompt=prompt if operation == 'query_task' else '')
+                                     prompt=prompt if operation == 'query_task' else '',
+                                     **({'enable_audio': True} if operation == 'query_task' and enable_audio else {}))
     except TimeoutError:
         if operation != 'query_task':
             raise
@@ -134,10 +135,10 @@ def record_bill(cur, e, prior, bill, *, fence):
                             kind=bill.kind, unit=bill.unit, amount=bill.amount)
 
 
-async def _task(original, *, scope, transport, deadline, prompt):
+async def _task(original, *, scope, transport, deadline, prompt, enable_audio=False):
     remaining(deadline)
     adapter = DirectMediaAdapter(original.route, scope)
-    return await adapter.query(original.accepted, transport, prompt=prompt)
+    return await adapter.query(original.accepted, transport, prompt=prompt, enable_audio=enable_audio)
 
 
 def direct_reader(route):

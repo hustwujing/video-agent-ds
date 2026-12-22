@@ -190,6 +190,25 @@ class OutputTests(unittest.TestCase):
                 mock.assert_awaited_once()
         self.assertEqual(list(self.directory.iterdir()), [])
 
+    def test_reference_audio_delivery_requires_audible_stereo_at_the_expected_rate(self):
+        self.api = adapter("happywan")
+        self.intent = replace(next(intents("happywan")), mode="reference_to_video", enable_audio=True)
+        item = Result("succeeded", accepted=AcceptedRequest(self.api.route, "request", "original"), artifact=URL)
+        for i, source in enumerate((None, "anullsrc=r=48000", "sine=sample_rate=32000", "sine=sample_rate=48000")):
+            path = self.directory / f"generated{i}.mp4"
+            args = ["ffmpeg", "-nostdin", "-v", "error", "-f", "lavfi", "-i", "color=s=854x480:r=24"]
+            if source:
+                args.extend(["-f", "lavfi", "-i", source, "-c:a", "aac", "-ac", "2"])
+            subprocess.run([*args, "-t", "2", "-c:v", "libx264", "-threads", "1", str(path)],
+                           timeout=10, check=True)
+            with self.subTest(source=source), patch("shared.direct_outputs.download") as mock:
+                response(mock, path.read_bytes(), "video/mp4")
+                if i == 3:
+                    self.assertTrue(self.collect(item).has_audio)
+                else:
+                    with self.assertRaises(CollectionError):
+                        self.collect(item)
+
     def test_full_video_duration_dimensions_frames_and_no_sound(self):
         self.api = adapter("happywan")
         self.intent = next(intents("happywan"))

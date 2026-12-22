@@ -4,7 +4,7 @@ from dataclasses import replace
 from threading import BoundedSemaphore
 from time import monotonic
 
-from shared import (db, direct_admission, direct_channel, direct_references,
+from shared import (db, direct_clips, direct_admission, direct_channel, direct_references,
                     direct_story, direct_takes, direct_workspace, generation_scope, turns)
 from shared.business import checked_id, run_id
 from shared.direct_local import CapacityBusy, admitted_step, run_local, run_sql
@@ -49,7 +49,8 @@ def _sources(host, owner, story):
         if parent['owner_id'] != owner:
             raise direct_references.changed()
         generation_scope.require_current(cur, host.cid, story.plans[0].run_id, story.frozen)
-        return direct_references.sources(cur, owner, host.cid, sorted(set(story.asset_ids.values())))
+        return direct_references.sources(cur, owner, host.cid, sorted({aid for ids in story.asset_ids.values()
+                                                                           for aid in direct_references.parts(ids)}))
 
 
 def _sale(plans, registry, choice, manifest, frozen):
@@ -85,12 +86,22 @@ async def _compile(host, parent, selected, args, offers, deadline):
         limit = min(value('MAX_UPLOAD_BYTES'), max(direct_references.MAX_REFERENCE_BYTES,
                                                    value('STORYBOARD_REVISION_STATE_BYTES')))
         if sum(source.identity()['size'] for source in bound.values()) > limit:
-            raise ValueError('本批参考图超过读取上限，请分批确认')
+            raise ValueError('本批参考素材超过读取上限，请分批确认')
         loaded = {}
         for aid, source in bound.items():
-            loaded[aid] = await scope.async_load(source, store=host.store, deadline=deadline,
-                                                max_bytes=direct_references.MAX_REFERENCE_BYTES)
-        plans = tuple(replace(p, reference=loaded.get(story.asset_ids.get(p.target))) for p in plans)
+            loaded[aid] = await scope.async_load(
+                source, store=host.store, deadline=deadline,
+                max_bytes=direct_clips.LIMITS[source.identity()['kind']],
+                clip_route=offer.route.ref.route_id if role == 'video' else None)
+
+        def attach(plan):
+            selected = story.asset_ids.get(plan.target)
+            if not selected:
+                return plan
+            if type(selected) is tuple:
+                return replace(plan, reference=tuple(loaded[aid] for aid in selected))
+            return replace(plan, reference=loaded[selected])
+        plans = tuple(attach(plan) for plan in plans)
     choice = RouteChoice(role=role, selection_revision=settings['selection_revision'], explicit=offer.route.ref)
     sale = await run_local(_sale, plans, offers.registry, choice, manifest, story.frozen)
     return sale, offer.valid_seconds

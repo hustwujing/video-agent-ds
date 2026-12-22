@@ -268,6 +268,10 @@ API 速率拒绝沿用 503、waiting、Retry-After 与原追踪编号，并返�
 
 确认卡仅显示服务器报价，展示模型、供应商、逐项规格、冻结、取消限制和有效期。改规格须重新确认。账户流水校验主体及版本，禁止把失败响应解释成零余额或已退。见[回执](../API_RECEIPTS.md)和[积分查询](../../deploy/providers/credit-views.md)。
 
+直连确认卡逐项读取服务器冻结报价。图片编辑沿用 reference_asset_id 的“含参考图”。视频项的 references 按服务端顺序含一项 image 或 video 画面参考，有声参考组合再跟一项 audio。每项仅有 kind 和 asset_id。分别展示“画面参考（图片）”“画面参考（原片）”及“声音参考（不保留原声）”。有声输出本身不代表输入了声音参考。
+
+引用信息缺失、超出两项、角色顺序与模式或声音设置冲突时提示重新报价，停用该卡确认，保留暂缓。卡片更新只读当前项，不补查附件，不输出引用编号、路径、链接或未知字段，不预加载预览。确认仍只提交原审批决定，服务器负责归属、版本和计价复核。历史已处理卡不能重新授权。浏览器回归见 [check_media_scope_client.cjs](../../tests/check_media_scope_client.cjs)。
+
 ## 直连生成的方案写回
 
 结果按 phase 和每项 asset_id 关联已交付附件，部分失败时不显示未交付项。plan_update 为 unavailable 时须说明附件已保留、方案未同步、避免重复生成。严禁把内部对象引用发给用户。 恢复与验收见[交付写回](../../deploy/providers/direct-publication.md)。

@@ -103,7 +103,7 @@ def _prepare(e, plan, authority, registry, deadline, finalize, transaction, reco
         if offers is not None:
             offer = offers.resolve(e.route.adapter.role, e.route.model)
             if (offer.route != e.route or offer.ttl_seconds != plan.ttl_seconds
-                    or offer.policy_for(plan.intent, reference_images=int(plan.reference is not None)) != plan.policy):
+                    or offer.policy_for(plan.intent, reference_images=int(plan.intent.mode in ('edit_image', 'image_to_video'))) != plan.policy):
                 raise _invalid()
         if current != compiled.quote:
             raise _invalid()
@@ -174,7 +174,10 @@ async def _advance(e, plan: Plan, *, authority, registry, transport, store, root
             raise _invalid()
         if isinstance(transport, HTTPS):
             transport = replace(transport, submission_trace=prior.submission_trace)
-        result = await adapter.submit(compiled.intent, transport)
+        if type(plan.reference) is tuple:
+            result = await adapter.submit(compiled.intent, transport, clips=tuple(clip.data for clip in plan.reference))
+        else:
+            result = await adapter.submit(compiled.intent, transport)
     elif prior.state == 'completed' and prior.result_ref:
         # Keep ownership outside the cancellable await. run_local drains its
         # worker before propagating cancellation, including during creation.
@@ -197,7 +200,8 @@ async def _advance(e, plan: Plan, *, authority, registry, transport, store, root
     elif prior.state == 'unknown' or prior.accepted and prior.state in ('accepted', 'completed'):
         finding = await reconcile(registry, e, prior,
                                   operation='query_task' if prior.accepted else 'lookup_submission',
-                                  transport=transport, deadline=deadline, prompt=compiled.intent.prompt)
+                                  transport=transport, deadline=deadline, prompt=compiled.intent.prompt,
+                                  enable_audio=compiled.intent.enable_audio)
         if finding.result is None:
             return Step(prior, None, finding.status)
         result = finding.result
@@ -223,7 +227,7 @@ def _input_source(e, selector):
         item = execution._hold(cur,e,terms)
         if item['state'] != 'frozen' or execution._clock(cur,job) >= item['deadline_us']:
             raise OperationError(Failure('direct_hold_closed','本次积分冻结已失效','authorization'))
-        return scope,assets[selector['asset_id']]
+        return scope,assets
 
 
 def _without_submission(e, code):
@@ -239,12 +243,12 @@ def _without_submission(e, code):
 @admitted_step
 async def advance_original(e, snapshot, *, authority, store, deadline, **resources):
     """Reconstruct one approved target. Only host-selected asset IDs are accepted."""
-    from shared import direct_references, direct_snapshot
+    from shared import direct_clips, direct_references, direct_snapshot
     key = dict(expected_quote_digest=e.batch_digest,target=e.target)
     plan, compiled = await run_local(direct_snapshot.recover_one, snapshot, **key)
     if compiled.quote != e.approved.quote:
         raise _invalid()
-    if not compiled.item.reference_images:
+    if not compiled.item.reference_images and not direct_clips.kinds(compiled.intent):
         return await _advance(e,plan,authority=authority,store=store,deadline=deadline,**resources)
     selectors = await run_local(direct_snapshot.reference_identities, snapshot, expected_quote_digest=e.batch_digest)
     selector = selectors[e.target]
@@ -261,9 +265,13 @@ async def advance_original(e, snapshot, *, authority, store, deadline, **resourc
                                   recovered=compiled,recovery_only=True,**resources)
         scope,bound = source
         await run_sql(_progress,db.tx,e,'processing_inputs')
-        reference = await scope.async_load(bound,store=store,deadline=deadline,
-                                           max_bytes=direct_references.MAX_REFERENCE_BYTES,
-                                           expected_sha256=selector['sha256'])
+        loaded = []
+        for ref in direct_references.parts(selector):
+            loaded.append(await scope.async_load(
+                bound[ref['asset_id']], store=store, deadline=deadline,
+                max_bytes=direct_clips.LIMITS[ref['kind']], expected_sha256=ref['sha256'],
+                clip_route=e.route.ref.route_id if type(selector) is list else None))
+        reference = tuple(loaded) if type(selector) is list else loaded[0]
         restored = await run_local(direct_snapshot.decode_one,snapshot,reference=reference,**key)
         return await _advance(e,restored,authority=authorized,store=store,deadline=deadline,**resources)
     except OperationError as error:

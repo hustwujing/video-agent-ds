@@ -11,7 +11,7 @@ import template_original
 import media_tools
 from shared import db, edit_runtime, sandbox_agents, turns, telemetry as obs
 from shared.runtime_config import value as configured
-from shared import direct_channel, direct_design
+from shared import direct_channel, direct_design, direct_video_refs
 from shared.business import MEDIA, checked_id, options, run_cli, run_id
 from shared.errors import Failure, OperationError, MediaPlanBusy, WorkspaceChanged, from_exception, safe_reason
 from shared.documents import DOCUMENT_TYPES, parse
@@ -180,7 +180,7 @@ SCHEMAS = [
             'script_edits': OBJECT, 'video_specs': WRITER_VIDEO_SPECS}, ['action']),
     schema("plan_init", "topic 立项，asset_ids 选附件。独立分镜照 present_slots 绑定。编剧稿仅绑 required_asset_slots，列表为空时省略 slots。手写 script_doc 概要、script_shots 分镜，禁止自确认。定稿传 storyboard_task_id、storyboard_revision，必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组。其他修改单独提交。混编分段引用，顶层仅补无任务自由段，全片重确认。",
            PLAN),
-    schema("plan_patch", '定妆 stage=add_ref_image，payload={design_id,title,role_tag:角色名,prompt,bind_to_shots:[镜头ID]}。bind_uploads 传 asset_ids，音频须填 audio_role，角色干声 voice 可选 shot_ids，背景音乐 bgm 全片一条。直连设计图单张 PNG 参考在 payload 中传 source_refs=[{asset_id:本对话附件ID}]，禁用链接及上传编号。char: 造型须已选。视频按模型（paiwo-v7 支持 21:9）。保留画风不免多外角定妆。勿自行启用 allow_raw_research_characters。分镜修订传 storyboard_task_id、storyboard_revision，stage="script"、payload={}，必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组。其他修改单独提交。其余 stage 见导演规则。',
+    schema("plan_patch", '定妆 stage=add_ref_image，payload={design_id,title,role_tag:角色名,prompt,bind_to_shots:[镜头ID]}。直连视频 bind_uploads 必传 shot_ids，附件用途与解绑见导演规则。普通 bind_uploads 传 asset_ids，音频须填 audio_role，角色干声 voice 可选 shot_ids，背景音乐 bgm 全片一条。直连设计图单张 PNG 参考在 payload 中传 source_refs=[{asset_id:本对话附件ID}]，禁用链接及上传编号。char: 造型须已选。视频按模型（paiwo-v7 支持 21:9）。保留画风不免多外角定妆。勿自行启用 allow_raw_research_characters。分镜修订传 storyboard_task_id、storyboard_revision，stage="script"、payload={}，必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组。其他修改单独提交。其余 stage 见导演规则。',
            {**RUN, "stage": STRING, "payload": OBJECT, "script_version": STRING,
             "storyboard_task_id": STRING, "storyboard_revision": INTEGER}, ["run_id", "stage", "payload"]),
     schema("run_list", "列出本对话计划。", {}),
@@ -638,7 +638,9 @@ class Tools:
             if not row:
                 raise ValueError("任务不存在")
             return {**row, "result": db.decode(row["result"])}
-        if name in {"run_get", "run_list", "plan_init", "plan_patch", "edit_context", "run_generation"}:
+        # plan() hydrates only when it needs local V6 compilation. Direct
+        # references read one bounded immutable recipe after the SQL checks.
+        if name in {"run_get", "run_list", "edit_context", "run_generation"}:
             self.restore_metadata(current["workspace"], selected)
         if name in {"plan_init", "plan_patch"}:
             return self.plan(name, selected, args, user_script_edit=user_script_edit)
@@ -934,6 +936,15 @@ class Tools:
         script_snapshot = None
         script_equivalent = False
         frozen_generation = None
+        if args.get('storyboard_task_id'):
+            if name == 'plan_init':
+                if any(field in args for field in ('script_shots', 'script_doc', 'staging_bible')):
+                    raise ValueError('注入分镜任务时不要同时手写分镜、创作概要或场景布局')
+            elif args.get('stage') != 'script' or args.get('payload') != {}:
+                raise ValueError('注入分镜任务仅支持 stage=script、payload={}；其他修改单独提交')
+        video_refs = None
+        if name == 'plan_patch' and args.get('stage') == 'bind_uploads':
+            video_refs = direct_video_refs.request(args.get('payload'),limit=configured('GENERATION_SCOPE_TARGET_LIMIT'))
         attachments = direct_design.declared(args) if name == 'plan_patch' else []
         if name == 'plan_patch' and args.get('stage') == 'batch':
             from shared.research_selection import _design_operations
@@ -950,17 +961,15 @@ class Tools:
             receipt = cur.fetchone()
             if receipt:
                 return db.decode(receipt["result"])
+            if video_refs and video_refs[1]:
+                if direct_channel.current() is None:
+                    raise ValueError('当前未开放直连视频生成，不能绑定原件')
+                input_assets = plan_uploads.video_assets(cur,self.cid,current['owner_id'],args['payload'],video_refs[1])
             if attachments:
                 if direct_channel.current() is None:
                     raise ValueError('当前未开放直连设计图，不能使用平台原件生成')
                 from shared.direct_references import sources
                 sources(cur, current['owner_id'], self.cid, attachments)
-            if args.get('storyboard_task_id'):
-                if name == 'plan_init':
-                    if any(field in args for field in ('script_shots', 'script_doc', 'staging_bible')):
-                        raise ValueError('注入分镜任务时不要同时手写分镜、创作概要或场景布局')
-                elif args.get('stage') != 'script' or args.get('payload') != {}:
-                    raise ValueError('注入分镜任务仅支持 stage=script、payload={}；其他修改单独提交')
             if approval_id:
                 editing_scope = db.decode(self.editable_approval(cur, selected, approval_id)['scope'])
             if name == 'plan_init' or model_settings:
@@ -1010,12 +1019,21 @@ class Tools:
             else:
                 args = {**args, 'payload': {'items': artifact['script_shots'],
                                            'staging_bible': artifact['staging_bible'], 'script_doc': artifact['script_doc']}}
-        self.restore_metadata(current["workspace"], selected)
-        validate_plan_data(args)
-        self.hydrate_research_assets(args)
-        plan_uploads.hydrate(args,self.root,self.manifest or {},self.store,
-                             check=plan_check,deadline=upload_deadline)
-        if name == "plan_init":
+        validate_plan_data(args, reference_payload=args['payload'] if video_refs else None)
+        if not video_refs:
+            self.restore_metadata(current["workspace"], selected)
+            original_manifest = self.manifest
+            self.hydrate_research_assets(args)
+            plan_uploads.hydrate(args,self.root,self.manifest or {},self.store,
+                                 check=plan_check,deadline=upload_deadline)
+        if video_refs:
+            from shared.research_selection import require_design
+            script_items = []
+            original_manifest = db.decode(current['workspace']) or {}
+            state, compiled_state, manifest, result = plan_uploads.compile_video_refs(
+                self,run_id(selected),args['payload'],video_refs,current['owner_id'],original_manifest,
+                check=plan_check,deadline=upload_deadline)
+        elif name == "plan_init":
             for field in ("blueprint", "variant", "style_id", "editing_preset"):
                 if args.get(field):
                     checked_id(args[field])
@@ -1120,22 +1138,28 @@ class Tools:
                     'task_id': storyboard_task['task_id'], 'revision': storyboard_task['revision'],
                     'expected_plan_version': state['plan_version'], 'expected_state_hash': db.fingerprint(state),
                     'artifact': artifact})]
-        with segment_storyboards.command_inputs(self.root, command, board_file) as scoped_command:
-            result = public(self.cli(scoped_command, self.root, check=plan_check), self.root)
-        plan_check()
-        if storyboard_task:
-            result['storyboard'] = {'task_id': storyboard_task['task_id'], 'revision': storyboard_task['revision']}
-        if name == "plan_init":
-            selected = result.get("run_id") or result.get("view", {}).get("run_id")
-            if not selected:
-                raise RuntimeError("Missing compiled run")
-        if script_snapshot:
-            script_equivalent = storyboard_runtime.protocol('verify', {'run_id': selected,
-                'artifact': full_artifact, 'snapshot': script_snapshot})['equivalent']
-        compiled_state = read_state(self.root, selected)
-        if input_assets:
-            plan_uploads.require_bound(input_assets, imported, compiled_state, payload if name == 'plan_patch' else None)
-        manifest = self.manifest | self.store.snapshot(self.root, portable=True, previous=self.manifest)
+        if not video_refs:
+            with segment_storyboards.command_inputs(self.root, command, board_file) as scoped_command:
+                result = public(self.cli(scoped_command, self.root, check=plan_check), self.root)
+            plan_check()
+            if storyboard_task:
+                result['storyboard'] = {'task_id': storyboard_task['task_id'], 'revision': storyboard_task['revision']}
+            if name == "plan_init":
+                selected = result.get("run_id") or result.get("view", {}).get("run_id")
+                if not selected:
+                    raise RuntimeError("Missing compiled run")
+            if script_snapshot:
+                script_equivalent = storyboard_runtime.protocol('verify', {'run_id': selected,
+                    'artifact': full_artifact, 'snapshot': script_snapshot})['equivalent']
+            compiled_state = read_state(self.root, selected)
+            try:
+                plan_uploads.preserve_video_refs(state if name == 'plan_patch' else {},compiled_state)
+            except ValueError:
+                self.manifest = None
+                raise
+            if input_assets:
+                plan_uploads.require_bound(input_assets, imported, compiled_state, payload if name == 'plan_patch' else None)
+            manifest = self.manifest | self.store.snapshot(self.root, portable=True, previous=self.manifest)
         if name != 'plan_init':
             require_design(args,state,selected_character=selected_character,compiled=compiled_state)
         if storyboard_task and name == 'plan_patch':
@@ -1148,7 +1172,7 @@ class Tools:
         with db.tx() as cur:
             turns.assert_running(cur, self.cid, self.turn, self.lease)
             current = db.fence(cur, self.cid, self.lease)
-            if (db.decode(current["workspace"]) or {}) != self.manifest:
+            if (db.decode(current["workspace"]) or {}) != original_manifest:
                 raise WorkspaceChanged("工作区已更新，请重新读取计划后再修改")
             if active_media(cur, self.cid):
                 raise MediaPlanBusy("请等当前媒体任务结束后再修改计划")
@@ -1206,7 +1230,10 @@ class Tools:
             interactions.invalidate(cur,self.cid)
             cur.execute("INSERT INTO tool_receipts(turn_id,call_key,result,conversation_id) VALUES (%s,%s,%s,%s)", (self.turn, key, db.encode(result),self.cid))
             db.event(cur, self.cid, "plan.updated", {"run_id": selected, "action": name}, self.turn)
-        self.manifest = manifest
+        # The direct edit staged a portable object only. The next metadata read
+        # will hydrate the changed run from its committed reference.
+        if not video_refs:
+            self.manifest = manifest
         self.memory.replace(memory, run_id=selected, ref=manifest.get(f'runs/{selected}/run_state.json'))
         if name=='plan_patch' and script_items and not user_script_edit:self.script_patch_calls+=1
         return result
@@ -1567,10 +1594,13 @@ class Tools:
         return context.background_job is not None or context.waiting_interaction is not None or context.original_sent
 
 
-def validate_plan_data(value):
+def validate_plan_data(value, *, reference_payload=None):
     """Protect paths and upstream project identity from editable plan content."""
     if isinstance(value, dict):
         for key, item in value.items():
+            if (key == direct_video_refs.FIELD or
+                    key in direct_video_refs.KEYS and value is not reference_payload):
+                raise ValueError('请仅在 bind_uploads 中用明确的镜头和附件编号绑定视频参考')
             if key in {"generation_auth", "script_confirmed", "script_confirmed_version", "confirmed_hash",
                        "generation_settings", "_generation_settings",
                        "confirmed_dialogue", "confirmed_raw_prompt", "confirmed_manual_prompt",
@@ -1580,9 +1610,9 @@ def validate_plan_data(value):
                        "source_path", "path", "output_dir", "cloud_asset_id", "uri", "url"}:
                 if key != "run_id" or not isinstance(item, str) or not re.fullmatch(r"[\w.-]{1,100}", item):
                     raise ValueError(f"字段 {key} 由服务管理")
-            validate_plan_data(item)
+            validate_plan_data(item,reference_payload=reference_payload)
     elif isinstance(value, list):
         for item in value:
-            validate_plan_data(item)
+            validate_plan_data(item,reference_payload=reference_payload)
     elif isinstance(value, str) and value.startswith(("/", "file:", "../", "{conversation-", "{template-")):
         raise ValueError("此参数不能引用文件路径")

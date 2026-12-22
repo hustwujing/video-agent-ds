@@ -104,15 +104,63 @@ async function ownedStatic(){
       applyStudioEvent(activeTab(),{seq,kind:'approval.required',payload:{id,phase:'batch',summary:'生成视频',
         quote:{direct:true,domain:'video',phase:'batch',provider:'ark<img>',model:'sed2',supports_cancel:false,
           expires_at:Date.now()+300000,estimated_credits:'4.0000',items:[{id:'s',name:'镜头',credits:'4.0000',
-            duration_sec:4,aspect_ratio:'16:9',resolution:'480p',enable_audio:false}]}}});
+            duration_sec:4,aspect_ratio:'16:9',resolution:'480p',enable_audio:false,mode:'image_to_video',
+            references:[{kind:'image',asset_id:'e'.repeat(32)}]}]}}});
     },{id:directId,seq:++seq});
     const direct=page.locator('#gate-'+directId), text=await direct.innerText();
     for(const expected of ['ark<img>', 'sed2', '4 秒', '无声', '480p', '受理后无法取消', '下单冻结 4.0000 积分', '报价有效至'])
       assert(text.includes(expected),expected);
+    assert.match(text,/画面参考（图片）/);
+    assert.doesNotMatch(text,/声音参考/);
+    assert(!(await direct.innerHTML()).includes('e'.repeat(32)));
     assert.equal(await direct.locator('img, select, input').count(),0);
     fail=false;
     await Promise.all([page.waitForResponse(r=>r.url().endsWith('/'+directId+'/approved')),
                        direct.getByRole('button',{name:'确认生成视频'}).click()]);
+    // Each item has its own ordered visual/audio roles. Don't fetch or display attachment identifiers.
+    await page.setViewportSize({width:390,height:844});
+    const old={kind:'image',asset_id:'e'.repeat(32)};
+    const visual={kind:'video',asset_id:'f'.repeat(32)}, audio={kind:'audio',asset_id:'d'.repeat(32)};
+    const sound={id:'s1',name:'有声镜头',mode:'reference_to_video',duration_sec:2,aspect_ratio:'16:9',resolution:'480p',
+      credits:'2.0000',enable_audio:true,references:[visual,audio]};
+    const quiet={...sound,id:'s2',name:'静音镜头',enable_audio:false,references:[visual]};
+    async function referencesCard(index,items,domain='video'){
+      const id=index.repeat(32),phase=domain==='video'?'batch':'design';
+      await page.evaluate(({seq,id,domain,items,phase})=>{
+        applyStudioEvent(activeTab(),{seq,kind:'approval.required',payload:{id,phase,summary:'确认参考素材',
+          quote:{direct:true,domain,phase,model:domain==='video'?'happywan':'gpt-image-2',supports_cancel:false,
+                 expires_at:Date.now()+300000,estimated_credits:'4.0000',items}}});
+      },{seq:++seq,id,domain,items,phase});
+      const card=page.locator('#gate-'+id);
+      await card.waitFor({state:'visible'});
+      const markup=await card.innerHTML();
+      for(const value of [old.asset_id,visual.asset_id,audio.asset_id,'private-marker'])
+        assert(!markup.includes(value),'unexpected attachment data');
+      assert.equal(await card.locator('a,img,video,audio,script').count(),0);
+      return card;
+    }
+    const batch=await referencesCard('5',[sound,quiet]);
+    const [withAudio,silent]=await batch.locator('.gate-items li').allInnerTexts();
+    assert.match(withAudio,/画面参考（原片）.*声音参考（不保留原声）.*2 秒.*有声/);
+    assert.match(silent,/画面参考（原片）.*2 秒.*无声/);
+    assert.doesNotMatch(silent,/声音参考/);
+    assert(await batch.getByRole('button',{name:'确认生成视频'}).isEnabled());
+    assert(await batch.locator('.gate-items').evaluate(node=>node.scrollWidth<=node.clientWidth));
+    const edit=await referencesCard('6',[{id:'e',mode:'edit_image',reference_asset_id:old.asset_id,credits:'4.0000'}],'image');
+    assert.match(await edit.innerText(),/含参考图/);
+    assert(await edit.getByRole('button',{name:'确认生成图片'}).isEnabled());
+    const plain=await referencesCard('8',[{...quiet,mode:'text_to_video',credits:'4.0000',references:undefined}]);
+    assert.doesNotMatch(await plain.locator('.gate-items').innerText(),/参考/);
+    assert(await plain.getByRole('button',{name:'确认生成视频'}).isEnabled());
+    const malformed=await referencesCard('7',[
+      {...sound,references:[visual,{kind:'<img src=private-marker>',asset_id:audio.asset_id}]},
+      {...quiet,references:[visual,audio]}, {...sound,references:[audio,visual]}, {...sound,references:[visual,audio,audio]},
+      {...sound,references:undefined}, {...quiet,references:[{kind:'video',asset_id:'private-marker'}]},
+    ]);
+    for(const row of await malformed.locator('.gate-items li').allInnerTexts())assert.match(row,/参考素材信息不完整，请重新报价/);
+    assert(await malformed.getByRole('button',{name:'确认生成视频'}).isDisabled());
+    assert(await malformed.getByRole('button',{name:'暂缓并修改'}).isEnabled());
+    await page.evaluate(()=>confirmGateWithSchemeA('7'.repeat(32)));
     assert.deepEqual(errors,[]);assert.equal(external,0,'unexpected external request');
     assert.deepEqual(received,['1','2','4'].map(n=>'/api/conversations/'+cid+'/approvals/'+n.repeat(32)+'/approved'));
     assert.equal(writes,received.length);

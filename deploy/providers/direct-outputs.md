@@ -28,7 +28,7 @@
 - `deadline` 是单调时钟截止时刻，总期限受现有 TRANSFER_SECONDS 限制。网络、文件和解码分别按[独立配额](async-execution.md#直连并发预算)限制，各池按 MEDIA_WORKER_COUNT 整除。单次仅一个连接或一个解码子进程，128 KiB 分块。有界目录检查和磁盘预留后才能开始。图片最多 18,000,000 字节，视频最多 50,000,000 字节，均为本地保护。
 - Linux 需支持 O_TMPFILE、/proc/self/fd 和 linkat。未命名文件通过校验后首次链接到按原任务范围生成的名字，不覆盖已有文件。仅在没有运行中事件循环的离线脚本中同步调用 `verify_output(adapter, intent, path, *, deadline, expected_sha256)`，摘要必须来自受信账本。文件须为当前用户所有、私有、单硬链的真实普通文件。禁止凭路径或摘要单独推断归属。
 - 每个 Media Worker 的解码名额为 XIAOBAI_CLUSTER_DIRECT_VERIFY_SLOTS 除以 XIAOBAI_MEDIA_WORKER_COUNT 向下取整，不分配余量。经 limit_io 领取名额后才允许启动独立进程组。排队、启动和解码共用绝对截止时间。文件哈希、刷盘、短时进程创建在 run_local 执行，期间即使多次取消也等待文件操作结束和进程句柄交回。事件循环直接监听非阻塞 stdout 和 stderr，不使用线程等待解码。超时、超限、取消时对本项组发送 SIGKILL，异步回收组长并关闭管道后归还名额。操作系统若陷入不可中断 I/O，回收可能超过业务截止时间，清理期间保留名额，由服务停机期限兜底。
-- 使用 prlimit 将 ffprobe 地址空间限制在 1 GiB，单次分配 64 MiB，单解码线程，两条管道合计最多 64 KiB，任何错误输出均拒收，限定本地协议及解封装器，按帧完整解码。仅允许单路视频流，图片只允许单帧 PNG 或 JPEG，像素须与意图相同。视频只接受静音 H.264 MP4，检查容器分块完整性、帧率、时间戳、每帧尺寸和容器时长。Ark 为 864×496，HappyWan 与 PixVerse 为 854×480，24 fps。帧数只接受请求秒数乘 24 或实测多一帧，记录流时长微秒值，容器毫秒舍入只容许 1 毫秒差。该限制是候选验证策略，不授权启用路线或增加计费时长。
+- 使用 prlimit 将 ffprobe 地址空间限制在 1 GiB，单次分配 64 MiB，单解码线程，两条管道合计最多 64 KiB，任何错误输出均拒收，限定本地协议及解封装器，按帧完整解码。仅允许单路视频流，图片只允许单帧 PNG 或 JPEG，像素须与意图相同。视频只接受 H.264 MP4，静音规格不得有音轨。[声音参考](direct-video.md)要求一条与路线匹配的双声道 AAC，校验起点、音画时长差并解码成单声道 PCM 排除全零。按最长流核对容器时长。另须检查容器分块完整性、帧率、时间戳、每帧尺寸和容器时长。Ark 为 864×496，HappyWan 与 PixVerse 为 854×480，24 fps。帧数只接受请求秒数乘 24 或实测多一帧，记录流时长微秒值，容器毫秒舍入只容许 1 毫秒差。该限制是候选验证策略，不授权启用路线或增加计费时长。
 - `CollectedOutput` 包含 path、sha256、size_bytes、content_type、width、height、frames、duration_us 和 has_audio。路径只供宿主使用。失败抛出 `CollectionError`，内部保留 issue、HTTP 状态及受控异常位置，用户只读取 `failure.public()`。身份冲突标为 unknown，已确认上游完成的处理故障标为 completed，均禁止自动重提。
 
 ## 验证与缺口

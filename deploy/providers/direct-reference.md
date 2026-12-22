@@ -1,6 +1,6 @@
 # 直连单参考图与恢复
 
-遵循[输入授权](direct-inputs.md)、[单步执行](direct-dispatch.md)和[任务扩展检查](../../docs/checklists/task-extension.md)。仅限已实测路线的单张 PNG 图片编辑。平台只接收当前会话已登记的附件 ID。暂不接受任意 URL、用户传入的对象键、旧上传 ID、未归档工作区或其他媒体模式。未开启生产销售。
+遵循[输入授权](direct-inputs.md)、[单步执行](direct-dispatch.md)和[任务扩展检查](../../docs/checklists/task-extension.md)。本节描述单张 PNG 图片编辑。[视频参考](direct-video.md)共用授权与恢复协议。平台只接收当前会话已登记的附件 ID。暂不接受任意 URL、用户传入的对象键、旧上传 ID、未归档工作区或未实测组合。未开启生产销售。
 
 ## 编码前恢复矩阵
 

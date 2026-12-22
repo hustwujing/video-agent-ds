@@ -231,9 +231,12 @@ def apply(state, manifest, root, job, items):
                      and type(files[key].get('size')) is int)
             continue
         aid = direct_story._inputs(row, role)
-        _require((not reference or reference.get('source') == 'asset')
-                 and aid == (reference['asset_id'] if reference else None)
-                 and direct_story._prompt(row, aid, root) == intent.prompt)
+        if type(reference) is list:
+            _require(aid == tuple(ref['asset_id'] for ref in reference))
+        else:
+            _require((not reference or reference.get('source') == 'asset')
+                     and aid == (reference['asset_id'] if reference else None))
+        _require(direct_story._prompt(row, aid, root) == intent.prompt)
         actual = (direct_story._image(row, batch.route, intent.prompt, aid) if role == 'image'
                   else direct_story._video(updated, row, intent.prompt, retained=True))
         _require(actual == intent and key not in files)

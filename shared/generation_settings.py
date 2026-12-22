@@ -106,9 +106,12 @@ def video_options(snapshot, modes=()):
     if offers is not None:
         model = validate_role('video', snapshot)['model']
         samples = offers.resolve('video', model).samples
-        if set(modes) - {'text_to_video', '文生视频', 't2v'}:
-            samples = ()
-        return {k: list(dict.fromkeys(s[k] for s in samples))
+        aliases = {'文生视频': 'text_to_video', 't2v': 'text_to_video',
+                   'i2v': 'image_to_video', 'ref2v': 'reference_to_video'}
+        selected = {aliases.get(mode, mode) for mode in modes}
+        # A batch edit must work for every selected input mode.
+        return {k: [v for v in dict.fromkeys(s[k] for s in samples)
+                    if selected.issubset({s['mode'] for s in samples if s[k] == v})]
                 for k in ('duration_sec', 'resolution', 'aspect_ratio', 'enable_audio')}
     capabilities = video_capabilities(snapshot)
     spec = VIDEO[snapshot['model']]

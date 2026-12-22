@@ -22,6 +22,6 @@
 
 - media.direct.observed 记录原请求关联、操作、路线、耗时和白名单用量。错误调用 media.provider.error 留受控诊断，保留同一排查关联。原业务凭证和供应商账单分开授权。审核依据见[积分承担规范](../../docs/standards/14-credit-settlement.md)。
 - 在隔离环境使用项目虚拟环境，执行 tests/check_direct_execution.py、tests/check_direct_order.py、tests/check_direct_generation.py。仅使用本机临时数据库。可给最后一个脚本增加 `--evidence-root "$PRIVATE_PROBE_DIR"`。测试使用合成订单，finalize 替身写回同一媒体任务行，以回滚证明原子性。10 份原始提交回执及相应查询通过本地传输替身回放并核对最终内容摘要。PixVerse 缺原始提交回执，只验证其产物归档。测试中的供应商收费明细为模拟值。
-- [调度及交付](direct-dispatch.md)、独立到期扫描和本地占用回收已接到 Media Worker。未开放直连销售。参考素材中仅允许[单张 PNG 附件](direct-reference.md)的指定参考编辑规格通过协议校验。生产开放前须核实正式报价、直连原单恢复、真实账单来源及对象保留。需验证签名地址过期后的原任务恢复，不能恢复时按截止解冻。须通过真实存储、跨实例接管、上线中断和十万用户到达的限流与容量测试。
+- [调度及交付](direct-dispatch.md)、独立到期扫描和本地占用回收已接到 Media Worker。未开放直连销售。参考素材允许[单张 PNG 图片编辑](direct-reference.md)和[实测视频参考组合](direct-video.md)通过协议校验。生产开放前须核实正式报价、直连原单恢复、真实账单来源及对象保留。需验证签名地址过期后的原任务恢复，不能恢复时按截止解冻。须通过真实存储、跨实例接管、上线中断和十万用户到达的限流与容量测试。
 
 宿主按[异步执行与恢复矩阵](async-execution.md)逐步调用 `await advance(...)`，查询按原身份单独调度。用户订单的 stage 和 stage_message 描述该明细的已知事实，积分、交付、供应商和成本仍分开读取。

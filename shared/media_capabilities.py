@@ -38,6 +38,13 @@ _IMAGE_SAMPLES = {
 _VIDEO_SAMPLES = {'ark-video': ('A2-T1', 4), 'happywan': ('H1-T1', 2), 'pixverse-v7': ('PVT1', 3)}
 
 
+# Explicit observed reference profiles. Audio means a separate reference, never preserved sound.
+_CLIP_SAMPLES = {
+    'ark-video': (('A2-IA', 'image_to_video', True), ('A2-I', 'image_to_video', False)),
+    'happywan': (('H1-D1', 'reference_to_video', True), ('H1-D2', 'reference_to_video', False)),
+}
+
+
 def _bounds(low: int, high: int | None) -> dict:
     return {'min': low, 'max': high}
 
@@ -134,6 +141,10 @@ def _candidate(route: str) -> dict:
             samples.append(sample)
     for sample in samples:
         sample.update(reference_videos=0, reference_audios=0)
+    for case, mode, audio in _CLIP_SAMPLES.get(route, ()):
+        samples.append(dict(case=case, mode=mode, duration_sec=seconds, aspect_ratio='16:9', resolution='480p',
+                            enable_audio=audio, reference_images=int(mode == 'image_to_video'),
+                            reference_videos=int(mode == 'reference_to_video'), reference_audios=int(audio)))
     return {**_sample_limits(samples), 'status': 'needs_review', **CANDIDATE_POLICIES[route].public()}
 
 
@@ -141,8 +152,13 @@ def _sample_limits(samples):
     limits = {name: _choices(row[name] for row in samples)
               for name in samples[0] if name not in ('case', 'mode')}
     limits['prompt_length'] = {**_bounds(1, CANDIDATE_PROMPT_LIMIT), 'source': 'adapter'}
-    modes = {row['mode']: {'reference_images': _bounds(row['reference_images'], row['reference_images'])}
-             for row in samples}
+    modes = {}
+    for mode in dict.fromkeys(row['mode'] for row in samples):
+        rows = [row for row in samples if row['mode'] == mode]
+        modes[mode] = {}
+        for key in ('reference_images', 'reference_videos', 'reference_audios'):
+            counts = [row[key] for row in rows]
+            modes[mode][key] = _bounds(min(counts), max(counts))
     return {'limits': limits, 'mode_limits': modes, 'samples': samples}
 
 
@@ -175,6 +191,10 @@ def capabilities(role: str, model: str, *, route: str | None = None, offer=None)
     else:
         detail = _image(profiles[model]) if role == 'image' else _video(model, profiles[model])
     result.update(role=role, model=model, route=route, known=True, **detail)
+    if role == 'video' and route in _CLIP_SAMPLES:
+        from .direct_clips import profiles as reference_profiles
+        if inputs := reference_profiles(route, detail['samples']):
+            result['reference_profiles'] = inputs
     result['modes'] = list(result['mode_limits'])
     result['limits']['mode'] = _choices(result['modes'])
     result['unverified'] = [key for key, rule in result['limits'].items() if upper_bound_unverified(rule)]

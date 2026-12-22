@@ -108,6 +108,7 @@ class LoadedInput:
     data: bytes
     sha256: str
     media_type: str
+    verified_for: str | None = None
 
     @property
     def size(self) -> int:
@@ -251,7 +252,7 @@ class InputScope:
         return identity, ref, deadline
 
     async def async_load(self, bound: BoundInput, *, max_bytes: int, deadline: float,
-                         expected_sha256: str | None = None, root=None, store=None, check=None) -> LoadedInput:
+                         expected_sha256: str | None = None, root=None, store=None, check=None, clip_route=None) -> LoadedInput:
         """Load one host-bound input outside SQL. No provider calls, writes to storage or retries."""
         identity, ref, deadline = self._authorize(bound, max_bytes, deadline, expected_sha256)
         _require(root is None or bound._relative is not None)
@@ -269,12 +270,12 @@ class InputScope:
                     await run_local(_copy_from_root, root, bound._relative, ref['size'], path)
                 await _checkpoint(check, deadline)
                 fd, stamp, data, sha = await run_local(_read_input, stack, path, identity, expected_sha256)
-                mime = await _async_decode(fd, data, identity['kind'], deadline, check)
+                mime = await _async_decode(fd, data, identity['kind'], deadline, check, clip_route)
                 _require(identity.get('media_type', mime) == mime, 'direct_input_format', '附件格式与声明不一致')
                 await _checkpoint(check, deadline)
                 await run_local(_unchanged, fd, stamp)
                 self._authorize(bound, max_bytes, deadline, expected_sha256)
-                return LoadedInput(bound, data, sha, mime)
+                return LoadedInput(bound, data, sha, mime, clip_route)
         except TimeoutError:
             _require(False, 'direct_input_timeout', '读取或校验原始素材超时')
         except direct_bos.VersionChanged:
@@ -395,7 +396,7 @@ def _read(root, relative, size):
         os.close(fd)
 
 
-def _commands(path, data: bytes, kind: str):
+def _commands(path, data: bytes, kind: str, *, clip_route=None):
     """Force a single local demuxer before probing. Never let a playlist select secondary inputs."""
     header = data[:16]
     if (kind == 'image' and header.startswith(b'\x89PNG\r\n\x1a\n')
@@ -420,7 +421,9 @@ def _commands(path, data: bytes, kind: str):
         options += ['-enable_drefs', '0', '-use_absolute_path', '0']
 
     count = ['-count_packets'] if kind == 'image' else []
-    probe = ['ffprobe', *options, *count, '-show_entries', 'stream=codec_type,width,height,nb_read_packets',
+    frames = 'frame=best_effort_timestamp_time,width,height:' if clip_route and kind == 'video' else ''
+    probe = ['ffprobe', *options, *count, '-show_entries', frames + 'stream=codec_type,width,height,nb_read_packets,'
+             'codec_name,sample_rate,channels,avg_frame_rate,nb_frames,duration,sample_aspect_ratio:stream_side_data=rotation',
              '-of', 'json', str(path)]
     decode = ['ffmpeg', '-nostdin', '-xerror', '-abort_on', 'empty_output_stream', '-filter_threads', '1',
               '-filter_complex_threads', '1', *options, '-i', str(path), '-map', '0', '-threads', '1',
@@ -428,9 +431,10 @@ def _commands(path, data: bytes, kind: str):
     return mime, probe, decode
 
 
-def _validate_streams(raw, kind):
+def _validate_streams(raw, kind, clip_route=None):
     try:
-        streams = json.loads(raw)['streams']
+        report = json.loads(raw)
+        streams = report['streams']
         video = [s for s in streams if s['codec_type'] == 'video']
         audio = [s for s in streams if s['codec_type'] == 'audio']
         if video:
@@ -443,13 +447,17 @@ def _validate_streams(raw, kind):
              and (len(audio) <= 1 if kind == 'video' else len(audio) == int(kind == 'audio')),
              'direct_input_format', '原始素材的媒体流与用途不一致')
 
+    if clip_route is not None:
+        from .direct_clips import check_streams
+        check_streams(streams, kind, clip_route, report.get('frames', ()))
 
-async def _async_decode(fd, data, kind, deadline, check):
-    mime, probe, decode = _commands(f'/proc/self/fd/{fd}', data, kind)
+
+async def _async_decode(fd, data, kind, deadline, check, clip_route=None):
+    mime, probe, decode = _commands(f'/proc/self/fd/{fd}', data, kind, clip_route=clip_route)
     prefix = ['prlimit', '--as=1073741824', '--']
     try:
         raw = await _probe(prefix + probe, fd, deadline, output_limit=16384)
-        _validate_streams(raw, kind)
+        _validate_streams(raw, kind, clip_route)
         await _checkpoint(check, deadline)
         await _probe(prefix + decode, fd, deadline, output_limit=16384)
     except CollectionError:

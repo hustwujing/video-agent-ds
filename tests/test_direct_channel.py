@@ -51,9 +51,18 @@ class Channel(unittest.TestCase):
                 snapshot = state(video=model)['generation_settings']['video']
                 caps = generation_settings.video_capabilities(snapshot)
                 self.assertEqual((caps['min_sec'],caps['max_sec']), (duration,duration))
+                text = dict(duration_sec=[duration], aspect_ratio=['16:9'], resolution=['480p'], enable_audio=[False])
+                self.assertEqual(generation_settings.video_options(snapshot, ['文生视频']), text)
+                voice = name != 'pixverse-v7'
                 self.assertEqual(generation_settings.video_options(snapshot),
-                                 dict(duration_sec=[duration],aspect_ratio=['16:9'],resolution=['480p'],enable_audio=[False]))
-                self.assertFalse(generation_settings.video_options(snapshot,['i2v'])['duration_sec'])
+                                 dict(text, enable_audio=[False, True] if voice else [False]))
+                for mode, supported in [('i2v', 'ark-video'), ('ref2v', 'happywan')]:
+                    actual = generation_settings.video_options(snapshot, [mode])
+                    if name == supported:
+                        self.assertEqual(set(actual['enable_audio']), {True, False})
+                        self.assertEqual(generation_settings.video_options(snapshot, ['t2v', mode]), text)
+                    else:
+                        self.assertFalse(any(actual.values()))
 
     def test_restore_without_grant_has_no_sales(self):
         route, offer = offer_pair(allowed=False)

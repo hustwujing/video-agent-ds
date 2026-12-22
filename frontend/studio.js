@@ -1176,6 +1176,46 @@ function renderArchiveStrip() {
 }
 
 /* ─── Render: Scheme A Confirmation Gate Card ────────────────────────────── */
+const INVALID_QUOTE_REFERENCES = "参考素材信息不完整，请重新报价";
+
+function directReferenceLabel(item) {
+  // Keep attachment IDs out of the DOM. A missing reference for a paid edit must stay visible.
+  const refs = item.references;
+  const video = item.mode === "reference_to_video" || item.mode === "image_to_video";
+  const validId = id => typeof id === "string" && /^[a-f0-9]{32}$/.test(id);
+  if (refs === undefined) {
+    if (video) return null;
+    if (item.reference_asset_id !== undefined) return validId(item.reference_asset_id) ? "含参考图" : null;
+    return item.mode === "edit_image" ? null : "";
+  }
+  if (!video || item.reference_asset_id !== undefined || !Array.isArray(refs) ||
+      typeof item.enable_audio !== "boolean" || refs.length !== (item.enable_audio ? 2 : 1)) return null;
+  const image = item.mode === "image_to_video";
+  if (refs[0]?.kind !== (image ? "image" : "video") || !validId(refs[0].asset_id)) return null;
+  const label = image ? "画面参考（图片）" : "画面参考（原片）";
+  if (refs.length === 1) return label;
+  if (refs[1]?.kind !== "audio" || !validId(refs[1].asset_id) || refs[0].asset_id === refs[1].asset_id) return null;
+  return label + " · 声音参考（不保留原声）";
+}
+
+function quoteItemHtml(item, reference) {
+  const details = [item.id];
+  if (reference !== undefined) {
+    details.push(item.aspect_ratio, item.resolution, item.quality, reference ?? INVALID_QUOTE_REFERENCES);
+  }
+  const seconds = item.seconds ?? item.duration_sec;
+  if (seconds) {
+    details.push(seconds + " 秒");
+    if (typeof item.enable_audio === "boolean") details.push(item.enable_audio ? "有声" : "无声");
+  }
+  if (item.image_settings) {
+    const settings = item.image_settings;
+    details.push(settings.aspect_ratio, settings.image_resolution, {high:"高清", medium:"标准"}[settings.image_quality]);
+  }
+  details.push(item.credits + " 积分");
+  return `<li><b>${esc(item.name || item.id)}</b> <small>${esc(details.filter(Boolean).join(" · "))}</small></li>`;
+}
+
 function renderGateCardHtml(req, tab) {
   const gm = req.gateMeta || {};
   const view = tab.view;
@@ -1191,17 +1231,18 @@ function renderGateCardHtml(req, tab) {
       quote.phase==='repair' ? '确认视频返修' : '确认生成视频';
     const specs=[quote.direct && quote.provider,quote.model,quote.aspect_ratio,quote.resolution,
       quote.domain==='video' && !quote.direct ? (quote.enable_audio == null ? '声音按镜头设置' : quote.enable_audio ? '生成声音' : '不生成声音') : null].filter(Boolean).join(' · ');
+    const references = quote.direct ? quote.items.map(directReferenceLabel) : [];
     const draft=ensureGateDraft(req,view);
     return `<article class="gate-card" id="gate-${esc(req.id)}" data-media-domain="${esc(quote.domain)}">
       <div class="card-head"><span class="eyebrow">${esc(title)}</span><h2>${esc(req.message || title)}</h2></div>
       <p class="lead">${esc(specs)}${specs ? ' · ' : ''}本次 ${quote.items.length} ${image ? '张图片' : post ? '部成片' : '个镜头'}</p>
-      <ul class="gate-items">${quote.items.map(item=>`<li><b>${esc(item.name || item.id)}</b> <small>${esc(item.id)}${quote.direct ? ' · ' + esc([item.aspect_ratio,item.resolution,item.quality,item.reference_asset_id && '含参考图'].filter(Boolean).join(' · ')) : ''}${(item.seconds ?? item.duration_sec) ? ` · ${esc(item.seconds ?? item.duration_sec)} 秒${typeof item.enable_audio === 'boolean' ? (item.enable_audio ? ' · 有声' : ' · 无声') : ''}` : ''}${item.image_settings ? ' · ' + esc([item.image_settings.aspect_ratio, item.image_settings.image_resolution, {high:'高清',medium:'标准'}[item.image_settings.image_quality]].filter(Boolean).join(' · ')) : ''} · ${esc(item.credits)} 积分</small></li>`).join('')}</ul>
+      <ul class="gate-items">${quote.items.map((item, i) => quoteItemHtml(item, references[i])).join("")}</ul>
       <p>${quote.direct ? '下单冻结' : '预计'} ${esc(quote.estimated_credits)} 积分</p>
       ${quote.direct ? `<p class="micro">报价有效至 ${esc(new Date(quote.expires_at).toLocaleString('zh-CN', {hour12:false}))} · ${quote.supports_cancel ? '可申请取消，以供应商回执为准' : '供应商受理后无法取消'}。按交付结算，未交付的项目解冻积分。</p>` : ''}
       <p class="micro">${image ? '本次仅生成以上图片，视频需要另行确认。' : post ? '按当前镜头和后期设置合成成片。' : '本次仅生成以上视频镜头。'}</p>
       ${mediaSettings ? renderMediaGateSettings(req, tab, draft) : ''}
       <div class="decision-row">
-        ${B('confirmGate',draft.submitting ? '正在提交…' : action,'primary shoot-button',req.id,'',draft.submitting || mediaSettings?.storageError || mediaSettings?.completed ? 'disabled' : '')}
+        ${B('confirmGate',draft.submitting ? '正在提交…' : action,'primary shoot-button',req.id,'',draft.submitting || references.includes(null) || mediaSettings?.storageError || mediaSettings?.completed ? 'disabled' : '')}
         ${B('rejectGate','暂缓并修改','decision-edit',req.id,'',draft.submitting ? 'disabled' : '')}
       </div></article>`;
   }
@@ -4006,6 +4047,9 @@ async function confirmGateWithSchemeA(gateId) {
   renderChatStream();
   try {
     if (req.quote?.domain) {
+      if (req.quote.direct && req.quote.items.some(item => directReferenceLabel(item) === null)) {
+        throw Error(INVALID_QUOTE_REFERENCES);
+      }
       if (!req.quote.direct && ['image','video'].includes(req.quote.domain)) {
         const settings = mediaGateSettings(req, tab);
         if (settings.storageError) throw Error(settings.storageError);

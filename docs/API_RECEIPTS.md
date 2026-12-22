@@ -109,3 +109,7 @@ run_generation 的 job.completed、job.failed、job.cancelled、媒体 turn.queu
 复用任务查询、资产读取、进度和终态事件，无新路由。按 design_results 或 video_results 返回有界的目标及状态。部分失败保留成功资产，未交付项的解冻提示来自已提交凭证。私有诊断只附到受权内部接续，公开历史及 SSE 须过滤。见[直连任务](../deploy/providers/direct-dispatch.md)。
 
 [直连编辑](../deploy/providers/direct-reference.md)复用 processing_inputs 表示正在核验原件，此时未确认供应商受理。direct_input_unavailable 仅在核实对应目标未发且已解冻后返回。公开结果不携带原件标识、对象地址或内部诊断。
+
+## 直连视频参考
+
+直连报价 items 中，图片编辑使用 reference_asset_id。视频参考使用有序 references，首项 kind 为 image 或 video，可选次项为 audio。每项只含 kind 和本会话 asset_id。只展示用途，明确不保留原声。无参考的规格不返回引用。确认接口与幂等身份不变。

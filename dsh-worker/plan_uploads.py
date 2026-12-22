@@ -216,3 +216,98 @@ def require_bound(rows, mapping, state, payload):
             ok = bool(shots) and all(any(ref.get('upload_id') == token for ref in shot.get(key, [])) for shot in shots)
         if not ok:
             raise ValueError('所选附件未能绑定到目标镜头，请核对镜头状态和原有素材')
+
+
+def video_assets(cur, cid, owner, payload, ids):
+    from shared import direct_clips, direct_video_refs as refs
+    from shared.direct_inputs import InputScope
+    rows = assets(cur, cid, list(ids))
+    expected = ['image/png' if refs.IMAGE in payload else 'video/mp4', 'audio/wav']
+    scope = InputScope.from_parent(dict(id=cid,owner_id=owner),owner_id=owner,conversation_id=cid)
+    for index, aid in enumerate(ids):
+        row = rows[aid]
+        mime = row['media_type']
+        if ('audio/wav' if mime == 'audio/x-wav' else mime) != expected[index]:
+            raise ValueError('请使用 PNG 图片或 MP4 原片，可搭配一段 WAV 声音参考')
+        kind = mime.partition('/')[0]
+        original = scope.asset(dict(row,conversation_id=cid),kind=kind)
+        if original.identity()['size'] > direct_clips.LIMITS[kind]:
+            raise ValueError('参考素材超过当前路线的大小限制，请换用较小的原件')
+    return rows
+
+
+def preserve_video_refs(state, compiled):
+    """Ordinary V6 edits cannot silently add, drop or retarget an explicit selection."""
+    from shared import direct_video_refs as refs
+    previous = {shot['shot_id']: shot for shot in state.get('video_shots', [])}
+    for shot in compiled.get('video_shots', []):
+        before = previous.get(shot['shot_id'], {})
+        if refs.attachments(before) != refs.attachments(shot) or before.get(refs.FIELD) != shot.get(refs.FIELD):
+            raise ValueError('修改会改变直连视频参考，请先对目标镜头明确解绑')
+
+
+def _bind_video_refs(state, selected, cid, owner, payload, selection):
+    from shared import direct_video_refs as refs, generation_scope
+    from time import strftime
+    generation_scope.require_run_protocol(state)
+    targets, ids = selection
+    shots = state.get('video_shots')
+    if (state.get('run_id') != selected or state.get('conversation_id') not in (None, '', cid)
+            or state.get('owner_id') not in (None, '', owner)
+            or 'generation_auth' in state or 'generation_execution' in state
+            or type(shots) is not list or not 1 <= len(shots) <= value('GENERATION_SCOPE_TARGET_LIMIT')
+            or any(type(shot) is not dict or type(shot.get('shot_id')) is not str for shot in shots)):
+        raise ValueError('请核对当前会话的 V6 拍摄方案')
+    rows = {shot['shot_id']:dict(shot) for shot in shots}
+    if len(rows) != len(shots) or not set(targets).issubset(rows):
+        raise ValueError('当前方案找不到目标镜头或编号重复')
+    for sid in targets:
+        row = rows[sid]
+        if (row.get('enabled',True) is not True or row.get('shot_state') != 'generate'
+                or row.get('active_task_id') or row.get('status') not in ('pending','pending_repair')):
+            raise ValueError('请先确认目标镜头处于待拍或待返修状态')
+        existing = refs.attachments(row)
+        if ids:
+            row[refs.FIELD] = {'shot_id':sid, **{k:v for k,v in payload.items() if k in refs.KEYS}}
+            if refs.attachments(row) != ids:
+                raise ValueError('请核对目标镜头的直连参考')
+        elif existing:
+            del row[refs.FIELD]
+        else:
+            raise ValueError('所选镜头尚未绑定直连视频参考')
+    compiled = dict(state,video_shots=list(rows.values()), updated_at=strftime('%Y-%m-%dT%H:%M:%S%z'))
+    for field in ('plan_version','video_scope_version','billing_scope_version'):
+        version = state.get(field,None if field == 'plan_version' else 1)
+        if type(version) is not int or not 1 <= version < 2**63 - 1:
+            raise ValueError('当前拍摄方案修订号无效')
+        compiled[field] = version + 1
+    return compiled
+
+
+def compile_video_refs(tools, selected, payload, selection, owner, manifest, *, check, deadline):
+    """Patch a private copy of the exact portable object, leaving the local compiler cache intact."""
+    from shared import direct_video_refs as refs, run_state
+    key = f'runs/{selected}/run_state.json'
+    original = manifest.get(key)
+    if (type(original) is not dict or original.get('storage') is not None
+            or {'prefix','object_id','etag'}.intersection(original)
+            or type(original.get('size')) is not int or not 0 < original['size'] <= run_state.HARD_BYTES
+            or type(original.get('sha256')) is not str or not re.fullmatch('[a-f0-9]{64}',original['sha256'])):
+        raise ValueError('找不到当前作品的准确方案，请重新读取')
+    check()
+    require_space(tools.root, original['size'] + value('STORYBOARD_REVISION_STATE_BYTES'))
+    with tempfile.TemporaryDirectory(prefix='.plan-video-', dir=tools.root) as folder:
+        path = Path(folder) / 'run_state.json'
+        transfer(tools.store,'get',path,ref={k:original[k] for k in ('size','sha256')},
+                 check=check,deadline=deadline,purpose='plan_upload')
+        check()
+        state = run_state.read(path)
+        compiled = _bind_video_refs(state,selected,tools.cid,owner,payload,selection)
+        run_state.write(path,compiled)
+        check()
+        updated = transfer(tools.store,'put',path,check=check,deadline=deadline,purpose='plan_upload')
+    targets, ids = selection
+    result = dict(run_id=selected,plan_version=compiled['plan_version'],catalog_adoptions=[],
+                  shot_ids=list(targets),reference_visual=('image' if refs.IMAGE in payload else 'video') if ids else None,
+                  reference_audio=len(ids)==2,cleared=not ids)
+    return state, compiled, manifest | {key:updated}, result

@@ -60,3 +60,5 @@ PYTHONPATH=. python3 tests/check_media_routes.py
 按[配置说明](../SERVICE_CONFIGURATION.md#图片和视频直连配置)、[执行预算](async-execution.md)、[领取和接管](direct-dispatch.md)及[独立解冻](credit-expiry.md)验收。当前只部署保留绑定，四条路线未定价且不新发。真实 Ark 图、视频协议探测和真实私有对象读写分别验证。仅探测通过不构成产品端到端收费验收。
 
 [单张参考图的接入与验证](direct-reference.md)覆盖平台附件、服务端授权、取件、异步传输和原请求接管。图片编辑当前只允许已实测的规格。
+
+[视频参考验收](direct-video.md)另有四项成功，新增一次明确拒绝。只登记已验证的内联组合，未配置用户积分售价或实际供应商费用。

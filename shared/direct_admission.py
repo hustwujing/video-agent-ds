@@ -41,12 +41,10 @@ class Sale:
         manifest = direct_snapshot.batch_manifest(db.decode(self.snapshot), expected_quote_digest=self.batch.quote_digest)
         if manifest != self.batch or len({item.ttl_seconds for item in self.batch.items}) != 1:
             raise _changed()
-        if any(ref['source'] != 'asset' for ref in self.references().values()):
+        if any(ref['source'] != 'asset' for refs in self.references().values() for ref in direct_references.parts(refs)):
             raise direct_references.changed()
 
     def references(self):
-        if not any(item.reference_images for item in self.batch.items):
-            return {}
         return direct_snapshot.reference_identities(db.decode(self.snapshot),expected_quote_digest=self.batch.quote_digest)
 
     def key(self, cid, run_id, args):
@@ -124,7 +122,11 @@ def public_quote(sale, expires, phase):
         spec = {k: intent[k] for k in ('mode', 'duration_sec', 'resolution', 'aspect_ratio', 'quality', 'enable_audio')
                 if intent.get(k) is not None}
         if item.target in refs:
-            spec['reference_asset_id'] = refs[item.target]['asset_id']
+            entry = refs[item.target]
+            if type(entry) is list:
+                spec['references'] = [dict(kind=ref['kind'], asset_id=ref['asset_id']) for ref in entry]
+            else:
+                spec['reference_asset_id'] = entry['asset_id']
         items.append(dict(id=item.target, name=item.target, credits=format_credits(amount),
                           hold_seconds=item.ttl_seconds, **spec))
     return dict(model=batch.route.model, provider=batch.route.provider, price_version=batch.route.price_version,

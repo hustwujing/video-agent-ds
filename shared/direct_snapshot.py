@@ -2,7 +2,7 @@
 from dataclasses import asdict
 import re
 
-from . import credit_ledger, db
+from . import credit_ledger, db, direct_clips
 from .credit_pricing import CreditPolicy, price_image_units, price_video_units
 from .direct_batch import Batch, approved_manifest, compile_batch
 from .direct_inputs import BoundInput, LoadedInput
@@ -73,13 +73,13 @@ def _route(row):
     return MediaRoute(**data)
 
 
-def _selector(identity, owner, cid, run):
+def _selector(identity, owner, cid, run, kind="image"):
     _require(type(identity) is dict)
     source = identity.get('source')
     common = ('schema', 'owner_id', 'conversation_id', 'source', 'kind', 'ref_digest', 'sha256', 'size', 'version')
     if source == 'asset':
         _fields(identity, common + ('asset_id', 'media_type'))
-        _require(identity['media_type'] == 'image/png' and identity['version'] == identity['ref_digest']
+        _require(identity['media_type'] == direct_clips.MIMES[kind] and identity['version'] == identity['ref_digest']
                  and type(identity['asset_id']) is str and re.fullmatch('[0-9a-f]{32}', identity['asset_id']))
     else:
         _require(source in ('take', 'reference'))
@@ -94,8 +94,8 @@ def _selector(identity, owner, cid, run):
             _require(identity['stage'] in ('video_shots', 'design_image_stage') and version == identity['ref_digest']
                      and type(identity['index']) is int and 0 <= identity['index'] < TAKE_INPUT_MARKERS)
     _require(identity['schema'] == 'direct-input/v1' and identity['owner_id'] == owner
-             and identity['conversation_id'] == cid and identity['kind'] == 'image'
-             and type(identity['size']) is int and 33 <= identity['size'] <= 1_316_572
+             and identity['conversation_id'] == cid and identity['kind'] == kind
+             and type(identity['size']) is int and 33 <= identity['size'] <= direct_clips.LIMITS[kind]
              and all(type(identity[k]) is str and _HEX.fullmatch(identity[k]) for k in ('sha256', 'ref_digest')))
     return dict(identity)
 
@@ -113,7 +113,10 @@ def encode(plans) -> dict:
         if key not in indexes:
             indexes[key] = len(profiles)
             profiles.append(profile)
-        ref = plan.reference.identity() if plan.reference is not None else None
+        if type(plan.reference) is tuple:
+            ref = [source.identity() for source in plan.reference]
+        else:
+            ref = plan.reference.identity() if plan.reference is not None else None
         rows.append(dict(target=plan.target, profile=indexes[key], ttl_seconds=plan.ttl_seconds, reference=ref))
     body = dict(version=1, owner_id=batch.owner_id, conversation_id=batch.conversation_id, run_id=batch.run_id,
                 revision=batch.revision, route=asdict(batch.route), selection_revision=batch.selection_revision,
@@ -132,7 +135,7 @@ def _profiles(rows, count, adapter):
         policy = CreditPolicy(**_fields(row['policy'], ('unit_weight', 'reference_weight', 'minimum', 'free')))
         _require(type(intent.prompt) is str and intent.prompt.strip() and policy.free is False)
         references = int(intent.mode == 'edit_image')
-        adapter.validate_profile(intent, reference_images=references)
+        adapter.validate_profile(intent, reference_images=int(intent.mode in ('edit_image', 'image_to_video')))
         if adapter.route.adapter.role == 'image':
             quantity = 1
             units = price_image_units(policy, images=quantity, reference_images=references)
@@ -177,9 +180,16 @@ def _inspect(snapshot, expected, *, limit=_MAX_BYTES):
         intent, policy, quantity, references, units = profiles[index]
         terms = manifest[target]
         _require(type(row['ttl_seconds']) is int and row['ttl_seconds'] == terms.ttl_seconds)
-        if ref is not None:
-            ref = _selector(ref, owner, cid, run)
-        _require(references == int(ref is not None) and units == terms.amount)
+        kinds = direct_clips.kinds(intent)
+        if kinds:
+            _require(type(ref) is list and len(ref) == len(kinds))
+            ref = [_selector(r, owner, cid, run, k) for r, k in zip(ref, kinds, strict=True)]
+            _require(all(r['source'] == 'asset' for r in ref) and len({r['asset_id'] for r in ref}) == len(ref))
+        else:
+            if ref is not None:
+                ref = _selector(ref, owner, cid, run)
+            _require(references == int(ref is not None))
+        _require(units == terms.amount)
         scope_id = db.fingerprint(['direct-input-v1', owner, cid, run, target, revision, asdict(intent), ref])
         item = credit_ledger.Item(target, route.adapter.role, policy, quantity, references, terms.ttl_seconds)
         quote_id = db.fingerprint(['direct-quote-v1', scope_id, asdict(route), selection, asdict(item), units])
@@ -237,6 +247,10 @@ def _restore(batch, inputs, index, reference):
     _, ref = inputs[index]
     if ref is None:
         _require(reference is None)
+    elif type(ref) is list:
+        _require(type(reference) is tuple and len(reference) == len(ref)
+                 and all(type(loaded) is LoadedInput and loaded.identity() == expected
+                         for loaded, expected in zip(reference, ref, strict=True)))
     else:
         _require(type(reference) is LoadedInput and type(reference.bound) is BoundInput
                  and type(reference.data) is bytes and reference.size == ref['size']
@@ -247,7 +261,7 @@ def _restore(batch, inputs, index, reference):
     return plan
 
 
-def decode_one(snapshot, *, expected_quote_digest: str, target: str, reference: LoadedInput | None = None) -> Plan:
+def decode_one(snapshot, *, expected_quote_digest: str, target: str, reference: LoadedInput | tuple[LoadedInput, ...] | None = None) -> Plan:
     """Compile just the selected item after the host reloads its authorized original."""
     return _restore(*_one(snapshot, expected_quote_digest, target), reference)
 
@@ -256,6 +270,6 @@ def decode(snapshot, *, expected_quote_digest=None, references=None) -> tuple[Pl
     """Restore private plans. For live execution always bind the independently approved digest."""
     batch, inputs = _inspect(snapshot, expected_quote_digest)
     loaded = {} if references is None else references
-    required = {item.target for item in batch.items if item.reference_images}
+    required = {item.target for item, (_, ref) in zip(batch.items, inputs, strict=True) if ref is not None}
     _require(type(loaded) is dict and len(loaded) == len(required) and set(loaded) == required)
     return tuple(_restore(batch, inputs, index, loaded.get(item.target)) for index, item in enumerate(batch.items))

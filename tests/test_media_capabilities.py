@@ -130,7 +130,7 @@ class MediaCapabilities(unittest.TestCase):
             self.assertNotIn('samples', capabilities(role, model))
             self.assertNotIn('samples', capabilities(role, model, route=''))
         self.assertEqual(cases, {'G1.1', 'G1.2', 'G1.3', 'G1.4', 'G1.5',
-                                 'A1-T1', 'A1-T2', 'A1-E1', 'A2-T1', 'H1-T1', 'PVT1'})
+                                 'A1-T1', 'A1-T2', 'A1-E1', 'A2-T1', 'H1-T1', 'PVT1', 'A2-I', 'A2-IA', 'H1-D1', 'H1-D2'})
 
     def test_image_request_pairs_match_probe_records(self):
         # Pin request dimensions independently of the table used by the adapters.
@@ -169,7 +169,8 @@ class MediaCapabilities(unittest.TestCase):
                                       ('paiwo-v7', 'pixverse-v7', 3)):
             self.assertTrue(validate('video', model, {'duration_sec': seconds}, route=route)['valid'])
             for fields in ({'duration_sec': seconds - 1}, {'duration_sec': seconds + 1},
-                           {'enable_audio': True}, {'reference_images': 1}, {'resolution': '720p'}):
+                           {'mode': 'text_to_video', 'enable_audio': True},
+                           {'mode': 'text_to_video', 'reference_images': 1}, {'resolution': '720p'}):
                 self.assertFalse(validate('video', model, fields, route=route)['valid'])
 
     def test_invalid_inputs_do_not_escape_into_reports(self):

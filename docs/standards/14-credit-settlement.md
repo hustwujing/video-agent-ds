@@ -117,3 +117,7 @@ Media Worker 通过[独立到期扫描](../../deploy/providers/credit-expiry.md)
 ## 直连生成的方案写回
 
 按已交付且已核销的目标创建 Take。方案发布失败或竞争不得再扣、解冻已核销明细或重发。已解冻目标即使供应商迟到成功也不得补交写回或追扣。 恢复与验收见[交付写回](../../deploy/providers/direct-publication.md)。
+
+## 直连视频参考
+
+[视频参考](../../deploy/providers/direct-video.md)按明确组合核算报价输出秒数。输入图片不计入图片编辑项。供应商输入时长、token 与输出时长只作为用量证据。实际成本独立记账，迟到完成不改变已释放的用户账款。首发前原件永久失效须原单解冻。

@@ -14,7 +14,7 @@
 | [happywan](happywan.md) | happywan_video | 2 秒，开启异步请求头，核验 `output.task_status=PENDING` | 原 `output.task_id` |
 | [pixverse-v7](pixverse-v7.md) | pixverse_video | 3 秒，`ErrCode=0` 且 `Resp.video_id` 为正整数。每次请求的跟踪号不提供幂等保证 | `Resp.id` 等于原视频编号 |
 
-- `prepare(MediaIntent(...))` 仅编译请求。按[能力表](media-capabilities.md)匹配同一成功样本，禁止混配、切模和静默降级。模式、提示词、分辨率、画幅必填。视频另需明确时长和静音，仅支持 480p、16:9、无参考文生视频。图片编辑限单张 1024×1024 PNG。1,316,572 字节的参考图限制和 1 至 4096 字符的提示词限制是本地保护，供应商最大值仍待测。文件头检查不能代替上游归属核验和完整解码。
+- `prepare(MediaIntent(...))` 仅编译请求。按[能力表](media-capabilities.md)匹配同一成功样本，禁止混配、切模和静默降级。模式、提示词、分辨率、画幅必填。视频另需明确时长和声音，限 480p、16:9 的静音文生或[实测参考模式](direct-video.md)。参考模式由宿主传入按画面、可选声音排列的 clips，随同一个 POST 内联。图片编辑限单张 1024×1024 PNG。1,316,572 字节的参考图限制和 1 至 4096 字符的提示词限制是本地保护，供应商最大值仍待测。文件头检查不能代替上游归属核验和完整解码。
 - 经准入、冻结、持久化提交意图和租约校验后，宿主才可执行一次 `await submit(intent, transport)`。原路线的每次查询通过 `await query(accepted, transport, prompt=original_prompt)` 单独调度。原提示词仅用于诊断脱敏，GET 不携带。取消、上传、自动重试及新建替代任务均未开放。
 - `HTTPS(route, root, secret, deadline, submission_trace=None, gateway_ipv4=None)` 由宿主按原绑定注入。仅走 443，不跟随重定向、不使用环境代理。每次至多一个连接，图片与视频响应分别限 24,000,000 和 1,000,000 字节。仅在[受控网关](direct-runtime.md)绑定下允许指定内网地址，全部 DNS 结果必须精确匹配，TLS 仍校验原域名。其余端点和产物下载仅允许公网。[解析和连接](async-execution.md#直连并发预算)各自有界，系统解析超时后仍占用名额直到实际退出。
 

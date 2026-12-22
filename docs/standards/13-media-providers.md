@@ -131,3 +131,7 @@
 ## 直连生成的方案写回
 
 [设计图附件](../../deploy/providers/direct-story.md)只在已验证模式允许单张本会话 PNG，以 source_refs 中的 asset_id 绑定原件。上传索引和外链不得替代原件。未支持的素材组合在报价前拒绝。 恢复与验收见[交付写回](../../deploy/providers/direct-publication.md)。
+
+## 直连视频参考
+
+新路线以[同组合实测](../../deploy/providers/direct-video.md)登记画面、声音、时长和结果验收条件。用 reference_profiles 公开精确输入约束，报价按样本整行选择。声音参考不得承诺保留原声。供应商受理后查询和收件须按原订单声音设置检查。

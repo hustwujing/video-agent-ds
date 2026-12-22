@@ -19,3 +19,5 @@
 2. 确认开始时，设置已切换才由宿主运行原计划更新流程。只读预览、消费和回放不得改写方案。按[可编译范围](direct-story.md)检查原件。执行前再次核验规格、费率、授权和时限。回收仍使用原始绑定。
 3. 隔离运行 tests/check_direct_director.py、tests/check_credit_views.py、tests/check_direct_dispatch.py 和 tests/check_media_scope_client.cjs。检查原单幂等、租约、状态、资产、消费及脱敏。真实供应商须另查工具过程日志与产物。单次探测和有界测试均不能作为并发容量验收。
 4. 按[交付写回](direct-publication.md)核对方案中的 Take 和设计图审看。原片及音频生成协议未获验证，禁止报价。供应商实际收费按[独立账单](direct-bills.md)核实。
+
+[视频参考](direct-video.md)须通过 [bind_uploads](direct-video-refs.md) 显式选择。导演在报价前按批次去重加载原件，按镜头有序复用。用户必须确认参考用途和声音设置。

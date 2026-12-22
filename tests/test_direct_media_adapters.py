@@ -45,6 +45,8 @@ def adapter(name):
 def intents(name):
     role, _, model, _ = PROFILES[name]
     for row in capabilities(role, model, route=name)["samples"]:
+        if row['mode'] in ('image_to_video', 'reference_to_video'):
+            continue  # Exercised with real bytes in check_{ark,happywan}_inline.
         yield MediaIntent(row["mode"], PROMPT, row["resolution"], row["aspect_ratio"],
                           quality=row.get("quality"), duration_sec=row.get("duration_sec"),
                           enable_audio=row.get("enable_audio"),

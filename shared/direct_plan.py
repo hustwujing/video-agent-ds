@@ -3,7 +3,7 @@ from dataclasses import asdict, dataclass, replace
 import hashlib
 import re
 
-from . import credit_ledger, db
+from . import credit_ledger, db, direct_clips
 from .credit_pricing import CreditPolicy, price_image_units, price_video_units
 from .direct_inputs import LoadedInput
 from .direct_media import DirectMediaAdapter, MediaIntent
@@ -23,7 +23,7 @@ class Plan:
     intent: MediaIntent
     policy: CreditPolicy
     ttl_seconds: int
-    reference: LoadedInput | None = None
+    reference: LoadedInput | tuple[LoadedInput, ...] | None = None
 
     def compile(self):
         if (not all(type(k) is str and re.fullmatch('[0-9a-f]{32}', k)
@@ -35,7 +35,10 @@ class Plan:
             raise ValueError('invalid original plan')
         reference, intent = self.reference, self.intent
         identity = None
-        if reference is not None:
+        if direct_clips.kinds(intent):
+            identity = direct_clips.identities(intent, reference, self.owner_id, self.conversation_id,
+                                               self.route.ref.route_id)
+        elif reference is not None:
             if type(reference) is not LoadedInput:
                 raise ValueError('expected host-loaded reference')
             identity = reference.identity()
@@ -49,10 +52,14 @@ class Plan:
         scope = db.fingerprint(['direct-input-v1', self.owner_id, self.conversation_id,
                                 self.run_id, self.target, self.revision, asdict(self.intent), identity])
         preview = Scope(self.owner_id, 'preview', self.target, scope, 'preview', 'preview', self.route.ref.version)
-        DirectMediaAdapter(self.route, preview).prepare(intent)
+        adapter = DirectMediaAdapter(self.route, preview)
+        if direct_clips.kinds(intent):
+            adapter.validate_profile(intent, reference_images=int(intent.mode == 'image_to_video'))
+        else:
+            adapter.prepare(intent)
         media = self.route.adapter.role
         quantity = 1 if media == 'image' else intent.duration_sec
-        references = int(reference is not None)
+        references = int(media == "image" and reference is not None)
         units = (price_image_units(self.policy, images=quantity, reference_images=references)
                  if media == 'image' else price_video_units(self.policy, billable_seconds=quantity))
         if not units:

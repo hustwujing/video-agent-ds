@@ -2,7 +2,7 @@
 from dataclasses import dataclass
 import re
 
-from . import credit_ledger, direct_design, direct_snapshot, generation_scope, generation_settings, run_state
+from . import credit_ledger, direct_design, direct_snapshot, direct_video_refs, generation_scope, generation_settings, run_state
 from .credit_pricing import CreditPolicy
 from .direct_media import DirectMediaAdapter, MediaIntent
 from .direct_plan import Plan
@@ -15,7 +15,7 @@ from .runtime_config import OPTIONS, value
 @dataclass(frozen=True, slots=True, repr=False)
 class Story:
     plans: tuple[Plan, ...]
-    asset_ids: dict[str, str]
+    asset_ids: dict[str, str | tuple[str, ...]]
     frozen: dict
 
 
@@ -96,7 +96,7 @@ def select(state, phase, shot_ids):
 
 
 def _unsupported():
-    return ValueError('当前路线仅支持纯文字生成或指定规格的单张 PNG 附件编辑，无法使用本方案的素材或接续关系')
+    return ValueError('当前路线无法使用这组参考素材或接续关系，请核对模型能力和镜头绑定')
 
 
 def _inputs(row, role):
@@ -105,6 +105,10 @@ def _inputs(row, role):
         raise _unsupported()
     if (row.get('source_ref_specs', []) not in ([], refs) or row.get('require_source_refs') and not refs
             or any(row.get(k) for k in _REF_FIELDS if k not in ('ref_images', 'source_ref_specs'))):
+        raise _unsupported()
+    if role == 'video':
+        return direct_video_refs.attachments(row) or None
+    if direct_video_refs.FIELD in row:
         raise _unsupported()
     if not refs:
         return None
@@ -116,13 +120,21 @@ def _inputs(row, role):
 
 def _prompt(row, asset_id, root):
     prompt = row.get('prompt')
+    ids = asset_id if type(asset_id) is tuple else (asset_id,) if asset_id else ()
+    allowed = set()
+    if type(asset_id) is tuple:
+        allowed.add('图' if direct_video_refs.IMAGE in row[direct_video_refs.FIELD] else '视频')
+        if len(ids) == 2:
+            allowed.add('音频')
+    elif ids:
+        allowed.add('图')
     if (type(prompt) is not str or not 0 < len(prompt) <= CANDIDATE_PROMPT_LIMIT or not prompt.strip()
             or '\x00' in prompt or direct_snapshot._PRIVATE.search(prompt) or str(root) + '/' in prompt
-            or asset_id and (asset_id in prompt.lower() or '【当前实绑参考索引】' in prompt)):
+            or ids and (any(aid in prompt.lower() for aid in ids) or '【当前实绑参考索引】' in prompt)):
         raise ValueError('请核对方案中的生成描述，移除私有信息和链接，并控制在适配器长度范围内')
     if re.search(r'@(img|video|audio)\{|(?:^|\s)(?:runs/uploads/|/(?:tmp|data[0-9]*|workspace)/)', prompt):
         raise _unsupported()
-    if any(kind != '图' or index != '1' or not asset_id for kind, index in _REF_TAG.findall(prompt)):
+    if any(kind not in allowed or index != '1' for kind, index in _REF_TAG.findall(prompt)):
         raise _unsupported()
     return prompt
 
@@ -148,14 +160,20 @@ def _video(state, row, prompt, *, retained=False):
     spec, summary = row.get('shot_spec', {}), state.get('summary', {})
     if type(spec) is not dict or type(summary) is not dict:
         raise ValueError('请刷新视频分镜规格')
+    if any(item.get(k) for item in (row, spec) for k in (
+            'dialogue_text', 'dialogue_lines', 'dialogue_goal', 'voice_direction', 'native_bgm')):
+        raise ValueError('当前路线不支持指定对白、配音或原生配乐，请移除相关要求后重新确认')
+    clips = direct_video_refs.attachments(row)
+    mode = 'text_to_video'
+    if clips:
+        mode = 'image_to_video' if direct_video_refs.IMAGE in row[direct_video_refs.FIELD] else 'reference_to_video'
+    modes = ('文生视频', '多图配干声重拍') if len(clips) == 2 else ('文生视频',)
     missing = summary.get('missing_reference_video_shot_ids', [])
     limit = OPTIONS['GENERATION_SCOPE_TARGET_LIMIT'][2] if retained else value('GENERATION_SCOPE_TARGET_LIMIT')
     if (type(missing) is not list or len(missing) > limit
-            or row['shot_id'] in missing or row.get('generation_mode') != '文生视频'
-            or spec.get('mode', '文生视频') != '文生视频' or any(spec.get(k) for k in _REF_FIELDS)
-            or row.get('custom_prompt_override') and row.get('requires_source_video') is None and _SOURCE.search(prompt)
-            or any(item.get(k) for item in (row, spec) for k in (
-                'dialogue_text', 'dialogue_lines', 'dialogue_goal', 'voice_direction', 'native_bgm'))):
+            or row['shot_id'] in missing or row.get('generation_mode') not in modes
+            or spec.get('mode', '文生视频') not in modes or any(spec.get(k) for k in _REF_FIELDS)
+            or mode != 'reference_to_video' and row.get('custom_prompt_override') and row.get('requires_source_video') is None and _SOURCE.search(prompt)):
         raise _unsupported()
     seconds = row.get('duration_sec')
     if type(seconds) is float and seconds.is_integer():
@@ -165,7 +183,7 @@ def _video(state, row, prompt, *, retained=False):
     audio = spec.get('audio_enabled', row.get('enable_audio', state.get('enable_audio')))
     if type(audio) is not bool or row.get('enable_audio', audio) is not audio:
         raise ValueError('请明确镜头声音设置并核对分镜')
-    return MediaIntent('text_to_video', prompt, state.get('resolution'), state.get('aspect_ratio'),
+    return MediaIntent(mode, prompt, state.get('resolution'), state.get('aspect_ratio'),
                        duration_sec=seconds, enable_audio=audio)
 
 
@@ -180,8 +198,9 @@ def _check_routes(row, route, intent):
             raise ValueError('请按当前选择的模型刷新方案')
         if any(params.get(key) for key in _REF_FIELDS):
             raise _unsupported()
-        if intent.mode == 'text_to_video' and (
-                params.get('generate_type', 't2v') != 't2v'
+        allowed = ('t2v', 'ref2v') if intent.mode in ('reference_to_video', 'image_to_video') else ('t2v',)
+        if route.adapter.role == 'video' and (
+                params.get('generate_type', 't2v') not in allowed
                 or params.get('duration', intent.duration_sec) != intent.duration_sec
                 or any(params.get(k, intent.enable_audio) is not intent.enable_audio
                        for k in ('sound', 'supports_audio', 'enable_audio', 'generate_audio'))
@@ -219,14 +238,14 @@ def build(state, manifest, root, *, run_id, phase, shot_ids, owner_id, conversat
         prompt = _prompt(row, asset, root)
         intent = _image(row, route, prompt, asset) if role == 'image' else _video(state, row, prompt)
         scope = Scope(owner_id, 'preview', target, frozen['target_hashes'][target], 'preview', 'preview', route.ref.version)
-        DirectMediaAdapter(route, scope).validate_profile(intent, reference_images=int(asset is not None))
+        DirectMediaAdapter(route, scope).validate_profile(intent, reference_images=int(intent.mode in ('edit_image', 'image_to_video')))
         _check_routes(row, route, intent)
         intents[target] = intent
         if asset:
             assets[target] = asset
     plans = []
     for target, intent in intents.items():
-        policy = policy_for(intent, reference_images=int(target in assets))
+        policy = policy_for(intent, reference_images=int(intent.mode in ('edit_image', 'image_to_video')))
         if type(policy) is not CreditPolicy:
             raise ValueError('当前规格缺少有效的积分计价策略')
         plans.append(Plan(owner_id=owner_id, conversation_id=conversation_id, run_id=run_id, target=target,

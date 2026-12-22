@@ -176,7 +176,7 @@ class RawPromptLifecycle(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, '未确认'):
             executor._submission_prompt(shot, [], [], state, has_ref_video=False)
         policy = Mock()
-        with self.assertRaisesRegex(ValueError, '仅支持纯文字生成'):
+        with self.assertRaisesRegex(ValueError, '不支持指定对白'):
             build(state, 'pixverse-v7', run_id=state['run_id'], shot_ids=[sid], policy_for=policy)
         policy.assert_not_called()
         self.assertEqual(state, before)
