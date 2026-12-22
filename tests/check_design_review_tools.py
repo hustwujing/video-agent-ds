@@ -1,4 +1,5 @@
 """DSH card, actual frozen HTTP preview and user response API; owned resources."""
+import os
 from unittest.mock import patch
 
 from todos_adoption_evidence import adoption
@@ -67,11 +68,18 @@ class DesignReviewTools(OwnedRedis,lab.RealMySQL):
 
     @adoption('plan_init plan_patch ask_user request_approval ask_user request_approval', decisions=2, approvals=1)
     def test_actual_approval_tool_blocks_until_user_reviews_and_keeps_fee_separate(self):
-        from shared import script_confirmation, workspace_projection
+        from shared import direct_channel, script_confirmation, workspace_projection
+        from test_direct_offers import make_offers
+        self.enterContext(patch.dict(os.environ, XIAOBAI_IMAGE_MODEL='seedream-5.0-pro',
+            XIAOBAI_IMAGE_ALLOWED_MODELS='seedream-5.0-pro', XIAOBAI_VIDEO_MODEL='sed2',
+            XIAOBAI_VIDEO_ALLOWED_MODELS='sed2'))
+        self.enterContext(patch.object(direct_channel, 'current', return_value=make_offers()))
         with library_paths.bound(self.templates):
             tool=self.tool('compiled-review-plan')
             created=tool.call('plan_init',{'blueprint':'free_create','topic':'窗前',
-                'script_shots':[{'prompt':'窗前的人抬头。','dialogue':'早上好。'}]})
+                'resolution':'480p','aspect_ratio':'16:9','enable_audio':False,
+                'script_shots':[{'prompt':'窗前的人抬头。','dialogue':'','dialogue_mode':'none',
+                                 'duration_sec':4,'enable_audio':False}]})
             rid=created.get('run_id') or created['view']['run_id']
             tool.call('plan_patch',{'run_id':rid,'stage':'add_ref_image',
                 'payload':{'title':'窗边花瓶','prompt':'blue vase'}})
@@ -107,6 +115,10 @@ class DesignReviewTools(OwnedRedis,lab.RealMySQL):
                     'revision':review['revision'],'action':'select','selected_ids':['a']})
             approved=self.tool('approval-after-review').call('request_approval',args)
             self.assertEqual(approved['status'],'pending')
+            quote=approved['quote']
+            self.assertIs(quote['direct'],True)
+            self.assertEqual((quote['domain'],quote['model'],quote['estimated_credits']),('video','sed2','4.0000'))
+            self.assertEqual([i['id'] for i in quote['items']],['shot_01'])
             with db.tx() as cur:
                 cur.execute('SELECT id FROM media_jobs WHERE conversation_id=%s LIMIT 1',(self.cid,))
                 self.assertIsNone(cur.fetchone())

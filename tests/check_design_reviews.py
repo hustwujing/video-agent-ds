@@ -253,36 +253,107 @@ class DesignReviews(OwnedRedis, unittest.TestCase):
             generation_scope.sync(cur,actor[0],prepared,source_job_id=original_job,source_targets=['image_a'])
         self.publish(actor,state,manifest);self.ready(actor)
 
-    @decisions(1,1,1,syncs=1,submits=3,jobs=1)
-    def test_real_media_submit_checks_review_before_consuming_paid_approval(self):
-        from shared import media,media_queue,script_confirmation
-        actor=self.actor();state,manifest=self.plan(actor)
-        prepared=generation_scope.prepare(state,manifest)
-        frozen=generation_scope.freeze(prepared,'video','smoke',['shot_01']);aid=db.ident()
+    def paid_video(self, actor):
+        from pathlib import Path
+        from shared import (credit_ledger, direct_admission, direct_story, generation_settings,
+                            media_queue, script_confirmation)
+        from shared.media_routes import RouteChoice
+        from test_direct_offers import make_offers
+
+        cid, uid, _, lease = actor
+        state, manifest = self.plan(actor)
+        self.enterContext(patch.dict(os.environ, XIAOBAI_IMAGE_MODEL='seedream-5.0-pro',
+            XIAOBAI_IMAGE_ALLOWED_MODELS='seedream-5.0-pro', XIAOBAI_VIDEO_MODEL='sed2',
+            XIAOBAI_VIDEO_ALLOWED_MODELS='sed2'))
+        with db.connect(autocommit=True) as connection, connection.cursor() as cur:
+            cur.execute('SELECT DATABASE() AS name')
+            self.assertEqual(cur.fetchone()['name'], self.name)
+            schema = Path(__file__).resolve().parents[1] / 'shared' / 'credit_schema.sql'
+            for statement in schema.read_text().split(';'):
+                if statement.strip():
+                    cur.execute(statement)
         with db.tx() as cur:
-            cur.execute('SELECT * FROM media_jobs WHERE conversation_id=%s LIMIT 1',(actor[0],))
-            original=cur.fetchone();media_queue.cancel_queued(cur,original)
-            cur.execute("UPDATE media_jobs SET status='completed',phase='done' WHERE id=%s",(original['id'],))
-            script_confirmation.sync(cur,actor[0],script_confirmation.prepare(state))
+            state['generation_settings'] = generation_settings.resolve(cur, db.fence(cur, cid, lease))
+            cur.execute('SELECT * FROM media_jobs WHERE conversation_id=%s LIMIT 1', (cid,))
+            original = cur.fetchone()
+            media_queue.cancel_queued(cur, original)
+            cur.execute("UPDATE media_jobs SET status='completed',phase='done' WHERE id=%s", (original['id'],))
+
+        # A text-only shot still needs review of every completed design in the run.
+        state.update(plan_version=2, resolution='480p')
+        state['video_shots'][0].update(status='pending', duration_sec=4, enable_audio=False,
+                                       generation_mode='文生视频', ref_images=[])
+        prepared = self.publish(actor, state, manifest)
+        offers = make_offers()
+        offer = offers.resolve('video', 'sed2', 'ark')
+        story = direct_story.build(state, manifest, None, run_id='scope_run', phase='smoke',
+                                   shot_ids=['shot_01'], owner_id=uid, conversation_id=cid,
+                                   route=offer.route, policy_for=offer.policy_for, ttl_seconds=offer.ttl_seconds)
+        choice = RouteChoice(role='video', selection_revision=state['generation_settings']['video']['selection_revision'],
+                             explicit=offer.route.ref)
+        sale = direct_admission.Sale.from_plans(story.plans, offers.registry, choice)
+        self.assertGreater(sale.batch.units, 0)
+        with db.tx() as cur:
+            db.fence(cur, cid, lease)
+            script_confirmation.sync(cur, cid, script_confirmation.prepare(state))
             cur.execute('UPDATE creative_plans SET confirmed_hash=content_hash,confirmation_gate_id=%s '
-                        'WHERE conversation_id=%s',(db.ident(),actor[0]))
-            cur.execute('INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope,status) '
-                "VALUES(%s,%s,'scope_run','smoke',%s,'fixture paid consent',%s,'approved')",
-                (aid,actor[0],aid,db.encode(frozen)))
-        args={'phase':'smoke','shot_ids':['shot_01'],'approval_id':aid}
-        with self.assertRaisesRegex(ValueError,'尚待'):
-            media.submit(actor[0],actor[3],actor[2],'run_generation','scope_run',args)
+                        'WHERE conversation_id=%s AND run_id=%s', (db.ident(), cid, 'scope_run'))
+            credit_ledger.grant(cur, uid, 'review', units=sale.batch.units, actor='fixture', evidence='review')
+        return sale, prepared
+
+    @decisions(2,2,2,syncs=3,submits=3,jobs=1)
+    def test_real_media_submit_checks_review_before_consuming_paid_approval(self):
+        from shared import credit_ledger, direct_admission
+        from shared.credit_pricing import credit_units
+
+        actor = self.actor()
+        cid, uid, tid, lease = actor
+        sale, prepared = self.paid_video(actor)
+        self.decide(actor, self.card(actor), selected_ids=['image_a', 'image_b'])
+        offer = direct_admission.request(cid, lease, tid, 'smoke', sale, valid_seconds=300)
+        aid = offer['approval_id']
+        amount = credit_units(offer['quote']['estimated_credits'])
+        self.assertEqual(amount, sale.batch.units)
+        from api.main import decide
+        self.assertEqual(decide(cid, aid, 'approved', uid), {'status':'approved'})
+
+        # An identical design from a new generation needs fresh review even if
+        # the approved video inputs and the price stayed exactly the same.
         with db.tx() as cur:
-            cur.execute('SELECT status,consumed_job_id FROM approvals WHERE id=%s',(aid,))
-            self.assertEqual(cur.fetchone(),{'status':'approved','consumed_job_id':None})
-        self.decide(actor,self.card(actor),selected_ids=['image_a','image_b'])
-        accepted=media.submit(actor[0],actor[3],actor[2],'run_generation','scope_run',args)
-        self.assertEqual(accepted,media.submit(actor[0],actor[3],actor[2],'run_generation','scope_run',args))
+            db.fence(cur, cid, lease)
+            generation_scope.sync(cur, cid, prepared, source_job_id=db.ident(), source_targets=['image_a'])
+
+        def submit():
+            return direct_admission.enqueue(cid, lease, tid, aid, 'smoke', sale)
+
+        with self.assertRaisesRegex(ValueError, '尚待'):
+            submit()
         with db.tx() as cur:
-            cur.execute('SELECT status,consumed_job_id FROM approvals WHERE id=%s',(aid,))
-            receipt=cur.fetchone()
-            self.assertEqual(receipt['status'],'consumed')
-            self.assertEqual(receipt['consumed_job_id'],accepted['job_id'])
+            cur.execute('SELECT status,consumed_job_id FROM approvals WHERE id=%s', (aid,))
+            self.assertEqual(cur.fetchone(), {'status':'approved', 'consumed_job_id':None})
+            self.assertEqual(credit_ledger.balance(cur, uid), dict(available_units=amount, frozen_units=0, version=1))
+            cur.execute('SELECT id FROM credit_orders WHERE approval_id=%s', (aid,))
+            self.assertIsNone(cur.fetchone())
+            cur.execute("SELECT id FROM media_jobs WHERE conversation_id=%s AND kind='run_generation' LIMIT 1", (cid,))
+            self.assertIsNone(cur.fetchone())
+
+        self.decide(actor, self.card(actor, ('image_a',), title='审看本次重新生成'), selected_ids=['image_a'])
+        accepted = submit()
+        self.assertEqual(accepted['status'], 'queued')
+        self.assertEqual(accepted, submit())
+        with db.tx() as cur:
+            cur.execute('SELECT status,consumed_job_id FROM approvals WHERE id=%s', (aid,))
+            self.assertEqual(cur.fetchone(), dict(status='consumed', consumed_job_id=accepted['job_id']))
+            cur.execute('SELECT job_id FROM media_job_queue WHERE job_id=%s', (accepted['job_id'],))
+            self.assertEqual(cur.fetchone(), dict(job_id=accepted['job_id']))
+            cur.execute('SELECT pk_id FROM provider_attempts WHERE job_id=%s LIMIT 1', (accepted['job_id'],))
+            self.assertIsNone(cur.fetchone())
+            self.assertEqual(credit_ledger.balance(cur, uid), dict(available_units=0, frozen_units=amount, version=2))
+            cur.execute('SELECT job_id,quote_digest,total_units FROM credit_orders WHERE approval_id=%s', (aid,))
+            self.assertEqual(cur.fetchone(), dict(job_id=accepted['job_id'], quote_digest=sale.batch.quote_digest,
+                                                  total_units=amount))
+            cur.execute('SELECT kind,units FROM credit_transactions WHERE owner_id=%s ORDER BY id LIMIT 3', (uid,))
+            self.assertEqual(list(cur.fetchall()), [dict(kind=kind, units=amount) for kind in ('grant', 'freeze')])
 
     def input(self,actor,text,request=None,source='user'):
         with db.tx() as cur:

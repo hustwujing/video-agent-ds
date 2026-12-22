@@ -25,13 +25,13 @@ OPTION_SCHEMA = {
     'type': 'object',
     'properties': {
         'id': {'type': 'string', 'minLength': 1, 'maxLength': 128,
-               'description': '本卡片内唯一且稳定的选项编号；不是素材令牌字段。'},
+               'description': '卡内唯一稳定编号，非令牌。'},
         'label': {'type': 'string', 'minLength': 1, 'maxLength': 200,
-                  'description': '给用户显示的选项标题。'},
+                  'description': '选项标题。'},
         'subtitle': {'type': 'string', 'maxLength': 1000},
         'badge': {'type': 'string', 'maxLength': 80},
         'ref_token': {'type': 'string', 'minLength': 1, 'maxLength': 160,
-                      'description': '图片/视频必填，使用工具实际返回的素材令牌，如 research_img:<id> 或 asset:<id>；不能填写网址或文件路径。'},
+                      'description': '纯文字省略，禁空串或 null。图/视频必填真实素材令牌，禁网址和路径。'},
         'default_selected': {'type': 'boolean'},
     },
     'required': ['id', 'label'],
@@ -101,7 +101,8 @@ def normalize(spec, resolved=None):
             raise ValueError(field + '.default_selected 须为布尔值')
         item['default_selected'] = option.get('default_selected', False)
         if modality in {'image', 'video'} or 'ref_token' in option:
-            item['ref_token'] = _text(option.get('ref_token'), 160, field + '.ref_token（实际素材令牌）')
+            hint = '纯文字选项请省略 ref_token' if modality == 'text' else '实际素材令牌'
+            item['ref_token'] = _text(option.get('ref_token'), 160, field + '.ref_token（' + hint + '）')
         if modality in {'image', 'video'}:
             media = resolved.get(key)
             if not isinstance(media, dict) or not media.get('media'):
