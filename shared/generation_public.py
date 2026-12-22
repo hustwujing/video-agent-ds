@@ -79,7 +79,7 @@ def event(kind, payload):
         for domain in ('image', 'video', 'audio', 'music', 'text'):
             group = payload['generation_counts'].get(domain)
             if isinstance(group, dict):
-                counts[domain] = {k: group[k] for k in ('completed', 'failed', 'pending') if type(group.get(k)) is int}
+                counts[domain] = {k: group[k] for k in ('completed', 'failed', 'pending', 'unconfirmed') if type(group.get(k)) is int}
                 if isinstance(group.get('reasons'), list):
                     reasons = (_message(v) for v in group['reasons'][:100])
                     counts[domain]['reasons'] = [v if v in _REASONS else PROVIDER['TASK_FAILED'].message

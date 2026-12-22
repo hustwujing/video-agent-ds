@@ -41,6 +41,86 @@ def refund(cur, e, key, units):
 
 
 class OrderReadTests(unittest.TestCase):
+    def test_item_progress_and_no_extra_queries(self):
+        with tx() as cur:
+            e = setup(cur)
+
+            def expect(stage, message):
+                with patch.object(cur, 'execute', wraps=cur.execute) as recorded:
+                    view = customer(cur, e)
+                self.assertEqual(recorded.call_count, 6)
+                for call in recorded.call_args_list:
+                    self.assertNotIn('provider_cost_events', call.args[0])
+                    self.assertNotIn('diagnostics', call.args[0])
+                self.assertEqual(view['stage'], stage)
+                self.assertIn(message, view['stage_message'])
+                self.assertNotIn('正在下载', view['stage_message'])
+                self.assertNotIn('正在核查', view['stage_message'])
+                self.assertNotIn('private', str(view))
+                self.assertNotIn(e.job_id, str(view))
+                self.assertFalse(set(view) & {'has_result', 'result_ref', 'attempt_id', 'provider_state',
+                                              'submission_trace', 'delivery_digest', 'diagnostics'})
+                self.assertEqual(view, audit(cur, e)['credits'])
+                return view
+
+            expect('preparing', '尚未发起')
+            original = accepted(e, prepare(cur, e))
+            expect('provider_submitting', '尚未确认受理')
+            host.observe(cur, e, Result('unknown'))
+            expect('provider_unconfirmed', '请勿重复提交')
+            host.observe(cur, e, Result('accepted', accepted=original))
+            expect('provider_accepted', '已受理')
+            cur.execute('UPDATE media_jobs SET cancel_requested=NOW(6) WHERE id=%s', (e.job_id,))
+            self.assertEqual(host.settle(cur, e, evidence='cancel').reason, 'cannot_cancel')
+            expect('provider_accepted', '等待生成结果')
+            host.observe(cur, e, Result('completed', accepted=original))
+            expect('artifact_downloading', '等待取回')
+            host.observe(cur, e, Result('succeeded', accepted=original), result_ref='private-envelope')
+            pending = expect('artifact_pending', '生成回执')
+            self.assertEqual((pending['settled_units'], pending['frozen_units']), (0, 40_000))
+            delivery = host.Delivery('private-envelope', 'f'*64, 3)
+            host.settle(cur, e, evidence='publish', deliver=delivery)
+            delivered = expect('completed', '已交付')
+            self.assertEqual((delivered['settled_units'], delivered['released_units']), (30_000, 10_000))
+
+    def test_failed_rejected_and_confirmed_cancellation(self):
+        for state, stage, text in [('rejected', 'failed', '未受理'), ('failed', 'failed', '生成失败'),
+                                   ('cancelled', 'cancelled', '已确认取消')]:
+            with self.subTest(state=state), tx() as cur:
+                e = setup(cur)
+                attempt = prepare(cur, e)
+                original = None
+                if state != 'rejected':
+                    original = accepted(e, attempt)
+                    host.observe(cur, e, Result('accepted', accepted=original))
+                host.observe(cur, e, Result(state, accepted=original))
+                pending = customer(cur, e)
+                self.assertEqual(pending['stage'], stage)
+                self.assertIn(text, pending['stage_message'])
+                self.assertIn('待解冻', pending['stage_message'])
+                self.assertEqual(pending['released_units'], 0)
+                host.settle(cur, e, evidence='original-end')
+                closed = customer(cur, e)
+                self.assertEqual(closed['stage'], stage)
+                self.assertIn(text, closed['stage_message'])
+                self.assertIn('已解冻', closed['stage_message'])
+                self.assertEqual(closed['released_units'], 40_000)
+        with tx() as cur:
+            e = setup(cur)
+            cur.execute('UPDATE media_jobs SET cancel_requested=NOW(6) WHERE id=%s', (e.job_id,))
+            self.assertEqual(customer(cur, e)['stage'], 'preparing')
+            host.settle(cur, e, evidence='cancel')
+            self.assertEqual(customer(cur, e)['stage'], 'cancelled')
+        with tx() as cur:
+            e = setup(cur)
+            prepare(cur, e)
+            host.observe(cur, e, Result('rejected'))
+            expire(cur, e)
+            host.settle(cur, e, evidence='late-rejection')
+            view = customer(cur, e)
+            self.assertEqual(view['stage'], 'expired')
+            self.assertIn('未受理', view['stage_message'])
+
     def test_ownership_and_no_delivery(self):
         with tx() as cur:
             e = setup(cur)
@@ -52,6 +132,7 @@ class OrderReadTests(unittest.TestCase):
             host.settle(cur, e, evidence='blocked-parent', undeliverable=True)
             view = audit(cur, e)
             self.assertEqual(view['delivery'], 'not_delivered')
+            self.assertEqual(view['credits']['stage'], 'failed')
             self.assertEqual(view['credits']['bearer'], 'none')
             self.assertEqual(view['credits']['released_units'], 40_000)
             self.assertEqual(view['credits'], customer(cur, e))
@@ -72,6 +153,17 @@ class OrderReadTests(unittest.TestCase):
             self.assertEqual((pending['bearer'], pending['reason']), ('pending', 'expiry_pending'))
             self.assertEqual((pending['frozen_units'], pending['released_units']), (40_000, 0))
             self.assertIsNone(pending['difference_units'])
+            self.assertEqual(pending['stage'], 'expired')
+            self.assertIn('待解冻', pending['stage_message'])
+            host.settle(cur, e, evidence='expired')
+            closed = customer(cur, e)
+            self.assertEqual(closed['stage'], 'expired')
+            self.assertIn('已解冻', closed['stage_message'])
+            late = accepted(e, prepare(cur, e))
+            host.observe(cur, e, Result('accepted', accepted=late))
+            host.observe(cur, e, Result('succeeded', accepted=late), result_ref='private-late')
+            self.assertEqual(audit(cur, e)['provider'], 'completed')
+            self.assertEqual(customer(cur, e), closed)
 
     def test_audit_read_bounds(self):
         with tx() as cur:
@@ -122,6 +214,7 @@ class OrderReadTests(unittest.TestCase):
             self.assertEqual(reversed_cost['platform_cost'], 0)
             view = customer(cur, e)
             self.assertEqual(full['credits'], view)
+            self.assertEqual(view['stage'], 'completed')
             self.assertFalse(set(view) & {'provider', 'platform_cost', 'cost', 'delivery_digest', 'attempt_id'})
             self.assertNotIn('private', str(view))
 

@@ -41,7 +41,7 @@ prepared 日志表示正在准备结果，不代替事务成功。最终以 Work
 | 工作流 | 正常主路径 | 允许的恢复／等待旁路 |
 | --- | --- | --- |
 | 导演轮次 | initialization → session_restore（恢复时）→ working／实际工具步骤 → checkpoint | recovering；图片／文档读取使用独立的 preparing → inference → reviewing → completed 阶段 |
-| 外部图片／视频生成 | workspace_preparing → processing_inputs → provider_capacity_wait（本系统名额不足时）→ provider_accepted → provider_waiting → artifact_downloading → publishing | provider_status_unavailable 可回到 provider_waiting；accepted、unknown、submitting 任一仍存在或本轮已失败时，禁止进入 publishing |
+| 外部图片／视频生成 | workspace_preparing → processing_inputs → provider_capacity_wait（本系统名额不足时）→ provider_submitting → provider_accepted → provider_waiting → artifact_downloading → publishing | provider_status_unavailable 可回到 provider_waiting；accepted、unknown、submitting 任一仍存在或本轮已失败时，禁止进入 publishing |
 | 通用执行沙箱 | sandbox_allocating → sandbox_probing → sandbox_input_transfer → agent_reading／agent_writing／agent_running／agent_activity → agent_checking → sandbox_collecting → publishing | sandbox_allocation_checking、sandbox_observation_retry、sandbox_retrying、agent_applying_update、recovering；agent_running 与 agent_activity 共用一个“正在执行任务”展示步骤 |
 | 剪辑脚本 | sandbox_allocating → sandbox_probing → sandbox_input_transfer → sandbox_running → edit_analyzing／edit_transforming／edit_rendering／edit_checking → sandbox_collecting → publishing | 沙箱分配和观察旁路同上 |
 | 视频检查 | workspace_preparing → processing_inputs → video_preparing → video_analyzing → video_inference → video_reviewing → publishing | 每个视频阶段携带明确的业务文案，不暴露模型、进程或脚本细节 |
@@ -74,3 +74,28 @@ CLI 关键结构化日志边运行边输出，保留 emitted_at 原始时间；�
 日志仍写数据盘并轮转；进度事件沿用 Redis 唤醒与 MySQL 游标恢复。所有同类型服务使用相同配置，不分配实例专属阈值。
 
 验证：test_vision_stream.py、test_image_review_progress.py、test_process_stream.py 验证真实 HTTP 分片、超时、截断、计数、保密、实时日志与取消；test_video_read_online.py 禁止异步 Worker 强制离线；真实 7 秒视频调用 qwen3.8-flash 返回 HTTP 200、741 个流式帧并在 27.79 秒完成，证据见 [视频理解真机结果](REAL_VIDEO_UNDERSTANDING_VALIDATION.json)。test_sandbox_security.py 验证 Harness 执行前必定进入用户可见的处理阶段；check_live_client.cjs 验证步骤时间线使用业务文案且不泄露内部阶段名，同时保持中间脚本错误隐藏；check_workflow_timing.py 在未提交的真实 SQL 事务中验证用户消息→确认→媒体入队／开始→暂停观察→换 Worker→完成→接续，全部根编号一致、排队／高层阶段时钟不重置；check_vision_progress_client.cjs 验证用户可见的队列、处理、图序号、生成名额和完成耗时；check_media_refresh.cjs 验证完整有限阶段均有非技术文案，连续进度更新不移动阅读位置、重载图片或重置视频；NormalComplexCases.test_terminal_job_event_carries_structured_reference 用真实 MySQL 验证相同进度及重试阶段只落一次，并验证生成任务的 publishing 终态门。
+
+## 生成卡点和单任务查询
+
+平台主状态沿用 queued、running、completed、failed、cancelled。running 只证明 Worker 领取，不能证明已发出或已受理。取消请求单列，最终取消由终态确认。细分阶段仅表示相应素材最后一次可证实的进度。多镜头同时执行时保留 item_id，不能把一镜的拒绝或成功扩大为整单结果。
+
+| 阶段 | 含义与恢复 |
+| --- | --- |
+| workspace_preparing、processing_inputs | 准备工作区或处理输入。仍可在调用前停止 |
+| provider_capacity_wait | 等待生成名额，未取得本次准入 |
+| provider_submitting、provider_waiting_response | 准备提交或等待同步回执，均未确认受理 |
+| provider_accepted、provider_waiting | 有原任务号，等待生成结果。只有真实回执能提供百分比 |
+| provider_status_unavailable | 已受理，最近一次查询未取得进展，保留原身份 |
+| provider_unconfirmed | 可能已受理，结果未知，禁止重复提交。迟到回执只追加原事实 |
+| provider_rejected、provider_failed、provider_cancelled | 分别为未受理、生成失败、已确认取消，按单项展示 |
+| artifact_pending | 已取得生成回执，等待处理结果 |
+| artifact_downloading、artifact_verifying、publishing | 取回结果、校验文件、保存交付，未交付仍不能显示完成 |
+| completed、failed、cancelled | 主任务终态优先。积分冻结、解冻和退回由原账单单独确认 |
+
+SSE 与历史共用 job.progress。stage_started_at 取同一素材同一连续阶段的起点，切换素材保留各自起点，换阶段重新计时。旧事件缺失时以首次观察时间为准。原 phase_started_at 继续用于大阶段。任务详情只回传最新进度的白名单字段，状态读取不调用供应商。没有进度事件时显示排队或准备，不推断已经生成。
+
+沿用 conversation → job 锁序、原租约、限量回执统计和事件去重。新发准备和未确认各增加至多一次阶段变更，恢复不重发。用户查询仅运行中的生成任务增加一条索引读取，按 ix_event_ref 的 conversation_id、ref_type、ref_id、is_deleted、kind 定位，seq 倒序 LIMIT 1。无批量回源、定时落库、DDL 或新 Redis 键。已有多实例 SSE 通过原事务提交后唤醒，旧版前端可继续读原字段。回退时保留事件和原任务身份。
+
+多镜头汇总中 unconfirmed 是 pending 的子集，展示时分开计数。每个任务最多 100 个目标，每次最多读 301 行检查回执上限。浏览器最多保留 100 项和一个任务级起点。旧事件、重复事件或未知阶段不得触发新请求或显示内部文本。
+
+升级前核对队列、租约、在途和备份，无结构迁移。轮换 API、媒体和导演进程，按[发布清单](../docs/checklists/deployment.md)发布不可变前端并切换 Nginx。核对健康、跨用户拒绝、资源内容和同类实例配置。回退时切回原静态目录及原代码，保留新增历史事件。验证用例见 check_generation_stages.py、check_provider_outcomes.py、check_vision_progress_client.cjs 和 check_media_refresh.cjs。

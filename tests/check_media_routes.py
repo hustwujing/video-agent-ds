@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from shared.errors import OperationError
 from shared.media_routes import (
     AcceptedRequest, Adapter, ApprovedQuote, MediaRoute, RouteAccess, RouteChoice,
-    RouteRef, RouteRegistry,
+    RouteRef, RouteRegistry, ReconciliationPolicy, Reconciler,
 )
 
 
@@ -20,6 +20,7 @@ PRIMARY = MediaRoute(
     ref=RouteRef("primary", "v1"), adapter=IMAGE, provider="first", model="sample",
     region="local", account_scope="one", endpoint_ref="official-v1",
     upstream_kind="model", upstream_id="sample-release",
+    reconciliation=ReconciliationPolicy(execution_mode="sync", progress_mode="stage"),
     capability_version="cap-v1", price_version="price-v1",
 )
 PRIVATE = replace(
@@ -45,6 +46,31 @@ class MediaRoutesTest(unittest.TestCase):
         self.catalog = registry(*routes, access=tuple(verified(route) for route in routes))
         self.approved = ApprovedQuote(self.catalog.quote(CHOICE, **DIGESTS), "confirmation-1")
         self.receipt = AcceptedRequest(PRIMARY, "request-1", "task-1")
+
+    def test_capability_flags_and_async_readers_are_enforced(self):
+        base = replace(PRIMARY.reconciliation, evidence_id="fixture")
+        for field in ("supports_streaming", "supports_task_query", "supports_charge_lookup",
+                      "supports_submission_lookup", "supports_cancel"):
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                replace(base, **{field: 1})
+        for fields in (dict(supports_cancel=True), dict(supports_streaming=True),
+                       dict(progress_mode="percentage"), dict(progress_mode="preview"),
+                       dict(progress_mode="other"), dict(execution_mode="unknown")):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                replace(PRIMARY, reconciliation=replace(base, **fields))
+        changed = replace(PRIMARY, reconciliation=replace(base, supports_charge_lookup=True))
+        with self.assertRaises(ValueError):
+            Reconciler(route=changed, lookup_charge=lambda original: None)
+
+        async def reader(original):
+            return None
+
+        catalog = RouteRegistry(adapters=(IMAGE,), routes=(changed,), access=(verified(changed),),
+                                reconcilers=(Reconciler(route=changed, lookup_charge=reader),), limit=1)
+        with self.assertRaises(OperationError):
+            catalog.authorize_submission(CHOICE, approved=self.approved, **DIGESTS)
+        with self.assertRaises(OperationError):
+            catalog.recover(self.receipt)
 
     def test_roles_and_selection_precedence_are_independent(self):
         session = replace(CHOICE, session=PRIVATE.ref)

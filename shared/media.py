@@ -383,11 +383,11 @@ def phase(job, value):
             cur.execute("UPDATE media_jobs SET phase=%s WHERE id=%s AND is_deleted=0", (value, job["id"]))
 
 
-def progress(job, stage, *, item_id=None, percent=None, message=None):
+def progress(job, stage, *, item_id=None, percent=None, message=None, transaction=None):
     cid = job.get("conversation_id")
     if not cid:
         cid = lookup_conversation(job)
-    with db.tx() as cur:
+    with (transaction or db.tx)() as cur:
         cur.execute("SELECT id FROM conversations WHERE id=%s AND is_deleted=0 FOR UPDATE", (cid,))
         row = owned(cur, job, lock=True)
         if row["status"] == "running" and not row["cancel_requested"]:
@@ -406,7 +406,9 @@ def progress(job, stage, *, item_id=None, percent=None, message=None):
                 latest_item=cur.fetchone();comparable=db.decode(latest_item['payload']) if latest_item else {}
             metadata=workflow.timing(cur,'media_jobs',job['id']);context=workflow.stored(cur,cid,row['turn_id'],row)
             display=workflow.media_phase(stage)
-            if previous.get('display_phase') in {'generating','waiting_capacity'} and stage in {'workspace_preparing','processing_inputs'}:
+            if (stage in {'workspace_preparing', 'processing_inputs'}
+                    and (previous.get('display_phase') in {'generating', 'waiting_capacity'}
+                         or row['kind'] == 'run_generation' and previous.get('display_phase') == 'collecting')):
                 obs.event('job.attempt.phase',conversation_id=cid,job_id=job['id'],turn_id=row['turn_id'],stage=stage,**context)
                 return
             since=previous.get('phase_started_at') if previous.get('display_phase')==display else None
@@ -414,6 +416,13 @@ def progress(job, stage, *, item_id=None, percent=None, message=None):
             payload={'job_id':job['id'],'stage':stage,'display_phase':display,'phase_started_at':since,
                      'phase_elapsed_ms':max(0,metadata['observed_at']-since),'item_id':item_id,
                      'percent':percent,'generation_counts':counts,'message':message,**metadata,**context}
+            if row['kind'] == 'run_generation':
+                # Keep per-item timing across interleaved polls and worker takeovers.
+                start = None
+                if comparable.get('stage') == stage and comparable.get('item_id') == item_id:
+                    start = comparable.get('stage_started_at') or comparable.get('observed_at') or comparable.get('at')
+                now = metadata['observed_at']
+                payload['stage_started_at'] = start if type(start) is int and 0 < start <= now else now
             if all(comparable.get(key)==payload.get(key) for key in ('stage','display_phase','item_id','percent','generation_counts','message')):
                 obs.event('job.progress.unchanged',conversation_id=cid,job_id=job['id'],turn_id=row['turn_id'],stage=stage,**context)
                 return

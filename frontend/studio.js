@@ -3262,15 +3262,27 @@ function applyStudioEvent(tab, event, batch = null) {
       break;
     }
     case "job.started": {
-      const job=tab.jobs.get(row.job_id);if(job){Object.assign(job,{status:'running',queued_at:row.queued_at,processing_started_at:row.processing_started_at,queue_wait_ms:row.queue_wait_ms,latest_message:'已接手，正在准备处理',lastProgressAt:row.at});recordJobProgress(job,'started','系统已接手，正在准备处理',row.at);}
+      const job = tab.jobs.get(row.job_id);
+      if (!job) break;
+      const generation = job.kind === "run_generation";
+      if (generation && (job.cancelling || job.stage)) break;
+      const started = generation ? row.processing_started_at || row.at : row.processing_started_at;
+      Object.assign(job, {status:"running", queued_at:generation ? row.queued_at ?? job.queued_at : row.queued_at,
+        processing_started_at:started, queue_wait_ms:row.queue_wait_ms,
+        latest_message:"已接手，正在准备处理", lastProgressAt:row.at});
+      if (generation) job.stageAt = started;
+      recordJobProgress(job, "started", "系统已接手，正在准备处理", row.at || started);
       break;
     }
     case "job.cancel_requested": {
       const job = tab.jobs.get(row.job_id);
-      if (job) {
+      if (job && !job.cancelling) {
         job.cancelling = true;
-        job.latest_message = row.kind === "run_generation"
-          ? "正在停止续拍，已提交的镜头仍会继续处理" : "正在取消任务";
+        if (job.kind === "run_generation") {
+          job.latest_message = "已收到取消请求，已提交的生成任务仍可能继续处理";
+          job.stageAt = row.at;
+          recordJobProgress(job, "cancelling", job.latest_message, row.at);
+        } else job.latest_message = "正在取消任务";
       }
       break;
     }
@@ -3304,6 +3316,7 @@ function applyStudioEvent(tab, event, batch = null) {
         if (job.pendingRevision && (row.revision ?? -1) < job.pendingRevision) break;
         if(Number.isFinite(event.seq) && job.lastProgressSeq!=null && event.seq<job.lastProgressSeq)break;
         if(row.revision!=null && job.progressRevision!=null && row.revision<job.progressRevision)break;
+        if (job.kind === "run_generation" && event.seq != null && event.seq === job.lastProgressSeq) break;
         if(row.stage==='agent_activity' && ['agent_checking','publishing','archive_retry','sandbox_collecting'].includes(job.stage)
           && (job.progressRevision==null || row.revision==null || row.revision<=job.progressRevision))break;
         if (row.revision === job.pendingRevision) job.pendingRevision = null;
@@ -3311,10 +3324,19 @@ function applyStudioEvent(tab, event, batch = null) {
         job.status='running';
         if(row.revision!=null && row.revision!==job.progressRevision) {
           job.progressRevision=row.revision;job.phaseTimes={};job.activity=null;job.activityKey=null;
+          if (job.kind === "run_generation") {
+            job.generationStages = new Map();
+            job.generationSummary = "";
+            job.stage = null;
+          }
         }
         job.lastProgressSeq=event.seq;
         if(row.revision!=null && job.activityRevision!=null && row.revision<job.activityRevision)break;
         job.lastProgressAt=row.at || Date.now();
+        if (job.kind === "run_generation") {
+          applyGenerationProgress(job, row);
+          break;
+        }
         if(row.activity && row.stage==='agent_activity') {
           const activity=row.activity;
           const priorReports=job.activity?.reports || [];
@@ -3350,13 +3372,6 @@ function applyStudioEvent(tab, event, batch = null) {
         job.latest_message = [progressTarget(row.item_id), row.message || progressText(row.stage),
                               row.percent == null ? "" : '当前画面 '+row.percent + "%"].filter(Boolean).join(" · ");
         recordJobProgress(job,phase+(row.item_id ? ':'+row.item_id : ''),job.latest_message,row.at);
-        if (row.generation_counts && Object.keys(row.generation_counts).length) {
-          job.generationSummary='本次'+Object.entries(row.generation_counts).map(([kind,count])=>[
-            count.completed ? `已生成 ${count.completed} ${kind==='video'?'个镜头':'张图片'}` : '',
-            count.pending ? `${count.pending} ${kind==='video'?'个镜头':'张图片'}仍在处理` : '',
-            count.failed ? `${count.failed} ${kind==='video'?'个镜头':'张图片'}未完成：${(count.reasons || []).join('；') || '生成服务返回失败'}` : ''
-          ].filter(Boolean).join('，')).filter(Boolean).join('；');
-        }
       }
       break;
     }
@@ -3458,8 +3473,86 @@ function mediaLabel(kind) {
           reference_discover:"查找创作参考",reference_analyze:"拆解参考拍法",extract_style_frame:"提取画风参考"}[kind] || "处理任务";
 }
 
+// Legacy display_phase groups submissions, waits and refusals for every shot.
+// Use only the server stage and public counters, never arbitrary diagnostic text.
+const generationStageLabels = new Map([
+  ["provider_capacity_wait", "正在等待生成名额"],
+  ["provider_submitting", "正在提交生成请求，等待确认是否受理"],
+  ["provider_waiting_response", "正在等待图片返回，结果尚未确认"],
+  ["provider_accepted", "生成请求已受理"],
+  ["provider_waiting", "正在等待生成结果"],
+  ["provider_status_unavailable", "生成请求已受理，暂时查不到最新进度"],
+  ["provider_unconfirmed", "生成结果尚未确认，请勿重复提交"],
+  ["provider_rejected", "此项生成请求未受理"],
+  ["provider_failed", "此项生成失败"],
+  ["provider_cancelled", "此项生成已取消"],
+  ["artifact_pending", "已生成，等待取回结果"],
+  ["artifact_downloading", "正在下载生成结果"],
+  ["artifact_verifying", "正在检查生成结果"],
+]);
+
+function applyGenerationProgress(job, row) {
+  const stage = row.stage;
+  const target = typeof row.item_id === "string" && row.item_id.length <= 128 ? row.item_id : "";
+  const preparing = stage === "workspace_preparing" || stage === "processing_inputs";
+  // A reclaimed worker may prepare its workspace again while awaiting the same request.
+  if (preparing && !target && generationStageLabels.has(job.stage)) return;
+  let message = generationStageLabels.get(stage);
+  if (stage === "workspace_preparing") message = "正在准备生成所需的素材";
+  if (stage === "processing_inputs") message = "正在读取所选素材";
+  if (["publishing", "archive_retry", "recovering"].includes(stage)) message = progressText(stage);
+  if (!message) return;
+  if ((preparing || stage === "publishing") && typeof row.message === "string") {
+    // Retain real file counters from the original public messages.
+    const files = /（([0-9]{1,8})\/([0-9]{1,8})）$/.exec(row.message.slice(-20));
+    if (files && +files[2] > 0 && +files[1] <= +files[2]) message += files[0];
+  }
+
+  // Remember one current stage per authorized target, plus the task-wide stage.
+  // A newer sample of the same stage may restore an earlier, durable start.
+  job.generationStages ||= new Map();
+  const previous = job.generationStages.get(target);
+  const timestamp = value => Number.isSafeInteger(value) && value > 0 ? value : null;
+  const since = timestamp(row.stage_started_at);
+  const observed = timestamp(row.observed_at) || timestamp(row.at);
+  let startedAt = since || observed;
+  if (previous?.stage === stage && previous.startedAt) {
+    startedAt = since ? Math.min(previous.startedAt, since) : previous.startedAt;
+  }
+  if (previous || job.generationStages.size < 101) {
+    job.generationStages.set(target, {stage, startedAt});
+  }
+  job.stage = stage;
+  job.stageAt = ["provider_rejected", "provider_failed", "provider_cancelled"].includes(stage) ? null : startedAt;
+  job.progressPhase = stage;
+  const percent = stage === "provider_waiting" && Number.isFinite(row.percent) && row.percent >= 0 && row.percent <= 100
+    ? "当前画面 " + row.percent + "%" : "";
+  job.latest_message = [progressTarget(target), message, percent].filter(Boolean).join(" · ");
+  recordJobProgress(job, `generating:${stage}:${target}:${startedAt}`, job.latest_message, startedAt);
+
+  const summary = [];
+  const valid = n => Number.isInteger(n) && n > 0 && n <= 100;
+  for (const kind of ["image", "video"]) {
+    const count = row.generation_counts?.[kind];
+    if (!count) continue;
+    const unit = kind === "video" ? "个镜头" : "张图片";
+    if (valid(count.completed)) summary.push(`已生成 ${count.completed} ${unit}`);
+    if (valid(count.pending)) {
+      const unknown = valid(count.unconfirmed) ? Math.min(count.unconfirmed, count.pending) : 0;
+      if (unknown) summary.push(`${unknown} ${unit}结果待确认`);
+      if (count.pending > unknown) summary.push(`${count.pending - unknown} ${unit}仍在处理`);
+    }
+    if (valid(count.failed)) {
+      const reasons = Array.isArray(count.reasons)
+        ? count.reasons.slice(0, 100).filter(reason => typeof reason === "string" && reason.length <= 120).join("；") : "";
+      summary.push(`${count.failed} ${unit}未完成：${reasons || "生成服务返回失败"}`);
+    }
+  }
+  if (summary.length) job.generationSummary = "本次" + summary.join("，");
+}
+
 function progressText(stage) {
-  return {
+  return generationStageLabels.get(stage) || {
     agent_reading: "正在查看输入和要求",
     agent_writing: "正在准备执行方案",
     agent_running: "正在执行任务",
@@ -3490,12 +3583,6 @@ function progressText(stage) {
     edit_rendering: "正在制作成品",
     edit_checking: "正在检查处理结果",
     sandbox_collecting: "正在检查和整理交付文件",
-    provider_accepted: "已开始生成，正在等待画面",
-    provider_rejected: "此项生成未受理，请查看下方原因",
-    provider_capacity_wait:"正在等待生成名额",
-    provider_waiting: "正在生成画面",
-    provider_status_unavailable: "暂时没能查到最新进展，正在继续确认",
-    artifact_downloading: "正在准备可预览的结果",
     publishing: "正在保存并准备交付",
     archive_retry: "保存结果暂时遇到问题，正在继续尝试",
   }[stage] || "";

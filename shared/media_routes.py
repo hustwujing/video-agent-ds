@@ -7,6 +7,7 @@ immutable server configuration. No URLs, secrets, prompts or provider I/O here.
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, fields
+from inspect import iscoroutinefunction
 import re
 from types import MappingProxyType
 
@@ -56,18 +57,43 @@ class RouteRef:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ReconciliationPolicy:
-    """Independent capabilities for this provider, model and immutable route."""
-    query_task: bool = False
-    lookup_submission: bool = False
-    lookup_charge: bool = False
+    """Upstream wire behavior. All local provider I/O is asynchronous."""
+    execution_mode: str
+    progress_mode: str
+    supports_streaming: bool = False
+    supports_task_query: bool = False
+    supports_submission_lookup: bool = False
+    supports_charge_lookup: bool = False
+    supports_cancel: bool = False
     evidence_id: str | None = None
 
     def __post_init__(self):
-        flags = (self.query_task, self.lookup_submission, self.lookup_charge)
+        if type(self.execution_mode) is not str or self.execution_mode not in ("sync", "async"):
+            raise ValueError("生成响应模式无效")
+        if type(self.progress_mode) is not str or self.progress_mode not in ("stage", "percentage", "preview"):
+            raise ValueError("生成进度模式无效")
+        flags = (self.supports_streaming, self.supports_task_query, self.supports_submission_lookup,
+                 self.supports_charge_lookup, self.supports_cancel)
         if any(type(flag) is not bool for flag in flags):
-            raise ValueError("对账能力必须明确启用或关闭")
-        if any(flags) or self.evidence_id is not None:
+            raise ValueError("供应商能力须为布尔值")
+        if any(flags) or self.progress_mode != "stage" or self.evidence_id is not None:
             _identifier(self.evidence_id)
+
+    def public(self):
+        return {f.name: getattr(self, f.name) for f in fields(self) if f.name != "evidence_id"}
+
+
+# Verified samples only. Never infer capabilities from an unbound model name.
+CANDIDATE_POLICIES = MappingProxyType({
+    "openai-image": ReconciliationPolicy(execution_mode="sync", progress_mode="stage", evidence_id="G1.1"),
+    "ark-image": ReconciliationPolicy(execution_mode="sync", progress_mode="stage", evidence_id="A1-T1"),
+    "ark-video": ReconciliationPolicy(execution_mode="async", progress_mode="stage",
+                                      supports_task_query=True, evidence_id="A2-T1"),
+    "happywan": ReconciliationPolicy(execution_mode="async", progress_mode="stage",
+                                     supports_task_query=True, evidence_id="H1-T1"),
+    "pixverse-v7": ReconciliationPolicy(execution_mode="async", progress_mode="stage",
+                                        supports_task_query=True, evidence_id="PVT1"),
+})
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -83,13 +109,16 @@ class MediaRoute:
     upstream_id: str
     capability_version: str
     price_version: str
-    reconciliation: ReconciliationPolicy = ReconciliationPolicy()
+    reconciliation: ReconciliationPolicy
 
     def __post_init__(self) -> None:
         if type(self.ref) is not RouteRef or type(self.adapter) is not Adapter:
             raise ValueError("生成路线缺少版本化标识或协议")
         if type(self.reconciliation) is not ReconciliationPolicy:
-            raise ValueError("缺少合法的对账配置")
+            raise ValueError("缺少合法的生成能力配置")
+        policy = self.reconciliation
+        if policy.supports_streaming or policy.supports_cancel or policy.progress_mode != "stage":
+            raise ValueError("当前执行器尚未接入该流式、取消或进度能力")
         for field in fields(self):
             if field.name not in ("ref", "adapter", "reconciliation"):
                 _identifier(getattr(self, field.name))
@@ -192,11 +221,13 @@ class Reconciler:
     def __post_init__(self):
         if type(self.route) is not MediaRoute:
             raise ValueError("对账适配器需要原路线")
-        for name in ("query_task", "lookup_submission", "lookup_charge"):
-            handler = getattr(self, name)
-            if (handler is not None and not callable(handler)
-                    or getattr(self.route.reconciliation, name) != callable(handler)):
-                raise ValueError("路线对账配置与实际适配器不符")
+        policy = self.route.reconciliation
+        for handler, enabled in ((self.query_task, policy.supports_task_query),
+                                 (self.lookup_submission, policy.supports_submission_lookup),
+                                 (self.lookup_charge, policy.supports_charge_lookup)):
+            if (handler is not None and not iscoroutinefunction(handler)
+                    or enabled != (handler is not None)):
+                raise ValueError("路线对账配置与异步适配器不符")
 
 
 @dataclass(frozen=True, slots=True, init=False, eq=False)

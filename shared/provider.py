@@ -389,10 +389,16 @@ def submit_and_wait(cmd, item_id, tier, runner, *, continuation=None, existing_o
                 raise OperationError(Failure('generation_input_invalid', '生成输入未能冻结，尚未提交生成',
                                             'generation_input', '检查输入格式、大小及原参数文件后重试',
                                             False, 'none')) from error
+            # Stage describes preparation only. The following transaction
+            # still has to authorize the send and commit the original intent.
+            media.progress(job, 'provider_submitting', item_id=item_id)
             recorded, refusal = _request_intent(job,key,kind,item_id,cmd,project,continuation,existing_only,
                                                 input_ref,video_input=video_input)
             if refusal is not None:
                 return refusal
+        if recorded and recorded['state'] in {'submitting', 'unknown', 'closed_unknown', 'expired_unknown'}:
+            # A successor has no proof that the original request arrived.
+            media.progress(job, 'provider_unconfirmed', item_id=item_id)
         reply = _submit_or_collect(job,key,kind,item_id,cmd,project,runner,recorded,input_ref,video_input)
         if kind == 'video' and not reply.get('ok'):
             code = error_code(reply.get('error'))
@@ -489,13 +495,14 @@ def _submit_or_collect(job, key, kind, item_id, cmd, project, runner, recorded, 
             except db.LeaseLost:
                 remember_partial(job,key,submission_receipt,submission_diagnostic=diagnostic)
                 raise
-            if unknown:return response("SUBMISSION_UNKNOWN")
             try:
-                media.progress(job, 'provider_rejected', item_id=item_id)
+                media.progress(job, 'provider_unconfirmed' if unknown else 'provider_rejected', item_id=item_id)
             except db.LeaseLost:
                 # The original refusal remains settled after takeover, but
                 # a stale worker must not publish progress for its successor.
                 pass
+            if unknown:
+                return response("SUBMISSION_UNKNOWN")
             return {**reply,'error':{**record(reply.get('error')),'code':code}}
         obs.event("provider.submit.end", media_kind=kind, item_id=item_id,
                   status="accepted",provider_job_id=task_id,provider_node_id=receipt_fields(acceptance).get('node_id'),

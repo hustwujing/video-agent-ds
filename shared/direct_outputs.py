@@ -4,11 +4,10 @@ No task creation, provider credentials, archive writes or settlement. The caller
 owns admission, durable identity, retention and the fenced handoff to storage.
 """
 
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 from dataclasses import asdict, dataclass
 from fractions import Fraction
 import hashlib
-import http.client
 import json
 import math
 import os
@@ -22,10 +21,10 @@ from urllib.parse import urlsplit
 
 from . import process
 from .direct_media import DirectMediaAdapter, MediaIntent, Result
-from .direct_media_http import connection
+from .direct_media_http import download
+from .direct_local import run_local
 from .error_diagnostics import exception_details, report
 from .errors import Failure, OperationError
-from .http_deadline import connection_deadline
 from .media_routes import AcceptedRequest
 from .runtime_config import allocation, value
 from .storage_budget import require_data_path, require_space
@@ -163,53 +162,55 @@ def _url(url, hosts):
     raise CollectionError("source")
 
 
-def _receive(reply, out, spec, deadline):
-    if reply.status != 200:
-        raise CollectionError("source", reply.status)
-    mime = reply.getheader("Content-Type", "").partition(";")[0].strip().lower()
-    encoding = reply.getheader("Content-Encoding", "identity").lower()
-    length = reply.getheader("Content-Length")
-    transfer = reply.getheader("Transfer-Encoding")
-    if (mime != spec.mime or encoding != "identity"
-            or transfer is not None and (length is not None or transfer.lower() != "chunked")):
+def _headers(status, pairs, spec):
+    if status != 200:
+        raise CollectionError("source", status)
+    headers = {}
+    for name, raw in pairs:
+        if name in (b"content-type", b"content-length", b"content-encoding", b"transfer-encoding"):
+            if name in headers:
+                raise CollectionError("format")
+            headers[name] = raw.decode("latin1").lower()
+    mime = headers.get(b"content-type", "").partition(";")[0].strip()
+    length = headers.get(b"content-length")
+    transfer = headers.get(b"transfer-encoding")
+    if (mime != spec.mime or headers.get(b"content-encoding", "identity") != "identity"
+            or transfer is not None and (length is not None or transfer != "chunked")):
         raise CollectionError("format")
     if length is not None:
         if not re.fullmatch("[0-9]{1,16}", length) or int(length) > spec.limit:
             raise CollectionError("too_large")
-        length = int(length)
+        return int(length)
+
+
+async def _download(url, hosts, out, spec, deadline):
+    _url(url, hosts)
     count = 0
-    while True:
+    length = None
+
+    def on_headers(status, pairs):
+        nonlocal length
+        length = _headers(status, pairs, spec)
+
+    async def on_chunk(chunk):
+        nonlocal count
         remaining(deadline)
-        chunk = reply.read(min(_CHUNK, spec.limit + 1 - count))
-        if not chunk:
-            break
         count += len(chunk)
         if count > spec.limit:
             raise CollectionError("too_large")
         try:
-            out.write(chunk)
+            await run_local(out.write, chunk)
         except OSError:
             raise CollectionError("storage") from None
-    if count == 0 or length is not None and length != count:
-        raise CollectionError("network")
 
-
-def _download(url, hosts, out, spec, deadline):
-    target = _url(url, hosts)
     try:
-        with connection(url, deadline) as (client, path):
-            with connection_deadline(client, deadline) as observed:
-                client.connect()
-                client.sock.settimeout(remaining(deadline))
-                resource = (path or "/") + ("?" + target.query if target.query else "")
-                client.request("GET", resource, headers={"Accept": spec.mime, "Accept-Encoding": "identity"})
-                with client.getresponse() as reply:
-                    observed[0] = reply
-                    _receive(reply, out, spec, deadline)
+        await download(url, deadline, on_headers=on_headers, on_chunk=on_chunk)
     except TimeoutError:
         raise
-    except (http.client.HTTPException, OSError, ValueError):
+    except (OSError, ValueError):
         raise CollectionError("network") from None
+    if count == 0 or length is not None and count != length:
+        raise CollectionError("network")
 
 
 def _decode(fd, spec, deadline):
@@ -340,11 +341,42 @@ def verify_output(adapter: DirectMediaAdapter, intent: MediaIntent, path: Path, 
         return _verify(parent, path, _spec(adapter, intent), expected_sha256, end)
 
 
-def collect_output(adapter: DirectMediaAdapter, intent: MediaIntent, result: Result, directory: Path, *,
-                   allowed_hosts: frozenset[str], deadline: float, expected_sha256: str | None = None) -> CollectedOutput:
+def _stage(stack, directory, adapter, spec, expected_sha256, end):
+    parent = stack.enter_context(_directory(directory))
+    key = json.dumps(asdict(adapter.scope), sort_keys=True).encode()
+    path = directory / (hashlib.sha256(key).hexdigest() + "." + spec.extension)
+    if expected_sha256 is not None:
+        try:
+            return _verify(parent, path, spec, expected_sha256, end)
+        except FileNotFoundError:
+            pass
+    try:
+        require_data_path(directory)
+        require_space(directory, spec.limit)
+    except (OperationError, RuntimeError):
+        raise CollectionError("storage") from None
+    fd = os.open(".", os.O_TMPFILE | os.O_RDWR, 0o600, dir_fd=parent)
+    return parent, path, stack.enter_context(os.fdopen(fd, "w+b"))
+
+
+def _finish(parent, path, file, spec, expected, end):
+    file.flush()
+    os.fsync(file.fileno())
+    output = _inspect(file, path, spec, expected, end)
+    try:
+        os.link(f"/proc/self/fd/{file.fileno()}", path.name, dst_dir_fd=parent, follow_symlinks=True)
+    except FileExistsError:
+        return _verify(parent, path, spec, output.sha256, end)
+    os.fsync(parent)
+    return output
+
+
+async def collect_output(adapter: DirectMediaAdapter, intent: MediaIntent, result: Result, directory: Path, *,
+                         allowed_hosts: frozenset[str], deadline: float,
+                         expected_sha256: str | None = None, before_verify=None) -> CollectedOutput:
     """One collection only. A trusted digest permits re-entry without downloading."""
     with _budget(adapter, deadline, expected_sha256) as end:
-        spec = _spec(adapter, intent)
+        spec = await run_local(_spec, adapter, intent)
         if (type(result) is not Result or result.state != "succeeded" or result.issue or result.incident
                 or result.candidate_task_id or type(result.artifact) is not (bytes if spec.codec == "png" else str)):
             raise CollectionError("identity")
@@ -355,35 +387,21 @@ def collect_output(adapter: DirectMediaAdapter, intent: MediaIntent, result: Res
                 raise CollectionError("identity")
         elif prior is not None:
             raise CollectionError("identity")
-        # Never derive a file path from a URL, prompt or a supplied file name.
-        key = json.dumps(asdict(adapter.scope), sort_keys=True).encode()
-        with _directory(directory) as parent:
-            path = directory / (hashlib.sha256(key).hexdigest() + "." + spec.extension)
-            if expected_sha256 is not None:
-                try:
-                    return _verify(parent, path, spec, expected_sha256, end)
-                except FileNotFoundError:
-                    pass
-            try:
-                require_data_path(directory)
-                require_space(directory, spec.limit)
-            except (OperationError, RuntimeError):
-                raise CollectionError("storage") from None
-            # No visible partial file, including after SIGKILL. linkat is non-replacing.
-            fd = os.open(".", os.O_TMPFILE | os.O_RDWR, 0o600, dir_fd=parent)
-            with os.fdopen(fd, "w+b") as file:
-                if spec.codec == "png":
-                    if len(result.artifact) > spec.limit:
-                        raise CollectionError("too_large")
-                    file.write(result.artifact)
-                else:
-                    _download(result.artifact, allowed_hosts, file, spec, end)
-                file.flush()
-                os.fsync(fd)
-                output = _inspect(file, path, spec, expected_sha256, end)
-                try:
-                    os.link(f"/proc/self/fd/{fd}", path.name, dst_dir_fd=parent, follow_symlinks=True)
-                except FileExistsError:
-                    return _verify(parent, path, spec, output.sha256, end)
-                os.fsync(parent)
-                return output
+        # Nothing visible until fsync and full validation, even on cancellation.
+        stack = ExitStack()
+        try:
+            staged = await run_local(_stage, stack, directory, adapter, spec, expected_sha256, end)
+            if isinstance(staged, CollectedOutput):
+                return staged
+            parent, path, file = staged
+            if spec.codec == "png":
+                if len(result.artifact) > spec.limit:
+                    raise CollectionError("too_large")
+                await run_local(file.write, result.artifact)
+            else:
+                await _download(result.artifact, allowed_hosts, file, spec, end)
+            if before_verify is not None:
+                await run_local(before_verify)
+            return await run_local(_finish, parent, path, file, spec, expected_sha256, end)
+        finally:
+            await run_local(stack.close)

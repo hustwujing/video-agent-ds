@@ -62,7 +62,9 @@ class ProviderOutcomes(unittest.TestCase):
             self.assertEqual(rejected['generation_counts']['video'],
                 {'completed':0,'pending':1,'failed':1,'reasons':['生成积分不足']})
             self.submit('harbor-take',run)
-            self.assertEqual(len(self.progress_rows(job)),3,'Duplicate receipt must not emit more progress')
+            self.assertEqual([row['stage'] for row in self.progress_rows(job)],
+                             ['provider_submitting', 'provider_accepted', 'provider_waiting',
+                              'provider_submitting', 'provider_rejected'])
             # Independent connections publishing other item progress retain the
             # failure from SQL; no process-local warning state is authoritative.
             with ThreadPoolExecutor(max_workers=2) as pool:
@@ -94,7 +96,7 @@ class ProviderOutcomes(unittest.TestCase):
                 cur.execute('INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,conversation_id,state,error_code) '
                             'VALUES(%s,%s,%s,%s,%s,%s,%s)',(job['id'],str(index),'image',item,job['conversation_id'],state,code))
             summary=generation_progress.counts(cur,job['id'])['image']
-            self.assertEqual(summary,{'completed':1,'pending':2,'failed':2,'reasons':sorted(['生成积分不足','上游内容审核未通过'])})
+            self.assertEqual(summary,{'completed':1,'pending':2,'unconfirmed':1,'failed':2,'reasons':sorted(['生成积分不足','上游内容审核未通过'])})
         class Rollback(Exception):pass
         with self.assertRaises(Rollback),db.tx() as cur:
             cur.execute("UPDATE provider_attempts SET state='completed' WHERE job_id=%s",(job['id'],))
@@ -245,6 +247,8 @@ class ProviderOutcomes(unittest.TestCase):
                 self.assertEqual(self.submit('mountain-take',run)['error']['code'],'SUBMISSION_UNKNOWN')
                 self.submit('mountain-take',run)
             self.assertEqual(len(calls),1);self.assertEqual(self.read(job)['state'],'unknown')
+            self.assertEqual([row['stage'] for row in self.progress_rows(job)],
+                             ['provider_submitting', 'provider_unconfirmed'])
 
     @provider_evidence(calls=6, submits=3, jobs=3)
     def test_untrusted_conflicting_acceptance_never_polls_or_replays(self):
@@ -287,7 +291,8 @@ class ProviderOutcomes(unittest.TestCase):
             return {'ok':False,'error':{'code':'INVALID_ARGUMENT'}}
         with self.environment(job):self.submit('mountain-take',run)
         self.assertEqual(self.read(job)['state'],'rejected')
-        self.assertEqual(self.progress_rows(job),[],'Late refusal must not publish stale progress')
+        self.assertEqual([row['stage'] for row in self.progress_rows(job)], ['provider_submitting'],
+                         'Late refusal must not publish stale progress')
         with db.tx() as cur:
             cur.execute('SELECT status,lease FROM media_jobs WHERE id=%s',(job['id'],))
             self.assertEqual(cur.fetchone(),{'status':'running','lease':'replacement'})

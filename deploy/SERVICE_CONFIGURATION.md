@@ -268,3 +268,7 @@ reference.pre_search 的阶段与命中数。发现错误保留现场，禁止�
 ### 直连候选路线对账配置
 
 按[对账接入](providers/reconciliation.md)为每条版本化供应商和模型路线配置 MediaRoute.reconciliation。query_task、lookup_submission、lookup_charge 分别控制原任务查询、丢回执反查和原始账单读取，各自默认关闭。启用的能力必须有 evidence_id 和同版本的只读方法。所有同类实例使用相同路线快照。此配置属于服务端路线登记，不能由客户端、提示词或实例级环境覆盖。没有新增凭证、环境变量或服务。未接生产调度。
+
+## 直连候选的并发预算
+
+[异步执行器](providers/async-execution.md)沿用 PROVIDER_INFLIGHT_LIMIT 除以 MEDIA_WORKER_COUNT 向下取整，余量保留。每进程执行步骤、网络连接、DNS 解析、本地执行池各自按该上限约束。停用媒体 Worker 时不分配容量。步骤预留本地处理能力，等候网络时释放线程。沿用原全局在途与速率准入，禁止按排队人数创建协程。本次不增加环境变量或启用候选调度。

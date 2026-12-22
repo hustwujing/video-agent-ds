@@ -8,6 +8,45 @@ from . import credit_ledger, provider_costs
 from .direct_execution import request_key
 
 
+def _progress(row, explanation, has_result):
+    """Only committed item facts, never batch cancellation or transient worker activity."""
+    provider = row['provider_state']
+    if row['state'] == 'settled':
+        return 'completed', '生成结果已交付'
+    released = row['state'] == 'released'
+    posting = '积分已解冻' if released else '积分待解冻'
+    if explanation in ('expiry_pending', 'expired'):
+        message = '生成请求未受理，本项已到期' if provider == 'rejected' else '本项已到期'
+        return 'expired', message + '，' + posting
+    if row['reason'] == 'cancelled_before_send':
+        return 'cancelled', '已在提交前取消，积分已解冻'
+    if row['reason'] == 'undeliverable':
+        return 'failed', '本项未能交付，积分已解冻'
+
+    if provider == 'cancelled':
+        return 'cancelled', '已确认取消，' + posting
+    if provider == 'rejected':
+        return 'failed', '生成请求未受理，' + posting
+    if provider == 'failed':
+        return 'failed', '生成失败，' + posting
+    if released:
+        raise credit_ledger.LedgerError()
+
+    if provider is None:
+        return 'preparing', '尚未发起生成请求'
+    if provider == 'submitting':
+        return 'provider_submitting', '已准备提交，尚未确认受理'
+    if provider == 'accepted':
+        return 'provider_accepted', '已受理，等待生成结果'
+    if provider == 'unknown':
+        return 'provider_unconfirmed', '生成结果尚未确认，请勿重复提交'
+    if provider == 'completed':
+        if has_result:
+            return 'artifact_pending', '已取得生成回执，等待校验和交付'
+        return 'artifact_downloading', '已生成，等待取回结果'
+    raise credit_ledger.LedgerError()
+
+
 def _read(cur, owner, order, target, *, audit=False):
     credit_ledger._scope(owner, order, target)
     if cur.connection.get_autocommit():
@@ -27,7 +66,8 @@ def _read(cur, owner, order, target, *, audit=False):
     cur.execute("""SELECT pk_id,job_id,request_key,item_id,state FROM provider_attempts
                    WHERE job_id=%s AND request_key=%s FOR SHARE""", (job, key))
     attempt = cur.fetchone()
-    cur.execute("""SELECT attempt_id,credit_item_id,delivery_digest FROM direct_execution_bindings
+    cur.execute("""SELECT attempt_id,credit_item_id,delivery_digest,result_ref IS NOT NULL AS has_result
+                   FROM direct_execution_bindings
                    WHERE job_id=%s AND target=%s FOR SHARE""", (job, target))
     binding = cur.fetchone()
     cur.execute("""SELECT id,state,amount_units,settled_units,released_units,refunded_units,deadline_us,decision_key
@@ -80,8 +120,9 @@ def _read(cur, owner, order, target, *, audit=False):
         bearer = 'shared'
     else:
         bearer = 'user'
+    stage, message = _progress(row, explanation, bool(binding and binding['has_result']))
     # Difference relative to the authorized ceiling, never a debt.
-    facts = dict(state=row['state'], quoted_units=row['amount_units'],
+    facts = dict(state=row['state'], stage=stage, stage_message=message, quoted_units=row['amount_units'],
                  frozen_units=0 if closed else row['amount_units'], deadline_us=row['deadline_us'],
                  settled_units=row['settled_units'], released_units=row['released_units'],
                  refunded_units=row['refunded_units'], net_units=net,

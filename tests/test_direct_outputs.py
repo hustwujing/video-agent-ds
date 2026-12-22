@@ -1,16 +1,16 @@
 """Isolated local ffmpeg fixtures, network doubles and optional private probe replay."""
 
+import asyncio
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 import hashlib
-from io import BytesIO
 import os
 from pathlib import Path
 import subprocess
 import tempfile
 from time import monotonic
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 from shared.direct_media import Result
 from shared.direct_outputs import collect_output, verify_output, CollectionError
@@ -38,15 +38,18 @@ def generated(fmt, size="1024x1024", *, frames=1, audio=False):
     return subprocess.check_output([*args, "pipe:1"], timeout=10)
 
 
-def response(mock, raw, content_type="image/jpeg", status=200):
-    client = MagicMock()
-    mock.return_value.__enter__.return_value = client, "/object"
-    reply = client.getresponse.return_value.__enter__.return_value
-    reply.status = status
+def response(mock, raw, content_type="image/jpeg", status=200, error=None):
     headers = {"Content-Type": content_type, "Content-Length": str(len(raw))}
-    reply.getheader.side_effect = headers.get
-    reply.read.side_effect = BytesIO(raw).read
-    return client, headers
+
+    async def serve(url, deadline, *, on_headers, on_chunk):
+        on_headers(status, [(k.lower().encode(), v.encode()) for k, v in headers.items()])
+        await on_chunk(raw[:32])
+        if error:
+            raise error
+        await on_chunk(raw[32:])
+
+    mock.side_effect = serve
+    return headers
 
 
 class OutputTests(unittest.TestCase):
@@ -68,11 +71,11 @@ class OutputTests(unittest.TestCase):
 
     def collect(self, result=None, **options):
         options.setdefault("deadline", monotonic() + 20)
-        return collect_output(self.api, self.intent, result or self.result, self.directory,
-                              allowed_hosts=HOSTS, **options)
+        return asyncio.run(collect_output(self.api, self.intent, result or self.result, self.directory,
+                              allowed_hosts=HOSTS, **options))
 
     def test_reject_unverified_or_wrong_identity_before_io(self):
-        with patch("shared.direct_outputs.connection") as mock:
+        with patch("shared.direct_outputs.download") as mock:
             for state in ("unknown", "failed", "pending", "completed", "cancelled"):
                 with self.assertRaises(CollectionError):
                     self.collect(replace(self.result, state=state))
@@ -89,7 +92,7 @@ class OutputTests(unittest.TestCase):
     def test_untrusted_location_never_connects(self):
         self.api = adapter("ark-image")
         self.intent = next(intents("ark-image"))
-        with patch("shared.direct_outputs.connection") as mock:
+        with patch("shared.direct_outputs.download") as mock:
             for url in ("http://output.invalid/a", URL + "#fragment", "https://output.invalid.evil/a",
                         "https://me@output.invalid/file", "https://output.invalid:444/a",
                         "https://output.invalid/\nheader", "https://output.invalid/\\evil"):
@@ -146,15 +149,14 @@ class OutputTests(unittest.TestCase):
         self.api = adapter("ark-image")
         self.intent = next(intents("ark-image"))
         item = Result("succeeded", artifact=URL)
-        with patch("shared.direct_outputs.connection") as mock:
-            client, _ = response(mock, self.jpeg)
+        with patch("shared.direct_outputs.download") as mock:
+            response(mock, self.jpeg)
             first = self.collect(item)
             self.assertEqual(self.collect(item, expected_sha256=first.sha256), first)
             mock.assert_called_once()
-            client.request.assert_called_once()
-            args, kwargs = client.request.call_args
-            self.assertEqual(args[:2], ("GET", "/object?signature=private"))
-            self.assertNotIn("Authorization", kwargs["headers"])
+            mock.assert_awaited_once()
+            self.assertEqual(mock.call_args.args[0], URL)
+            self.assertEqual(set(mock.call_args.kwargs), {"on_headers", "on_chunk"})
             self.assertEqual(first.content_type, "image/jpeg")
 
     def test_transport_rejection_size_and_interruption(self):
@@ -163,8 +165,8 @@ class OutputTests(unittest.TestCase):
         for status, changes in ((302, {}), (404, {}), (200, {"Content-Type": "text/html"}),
                                 (200, {"Content-Length": "999999999"}), (200, {"Content-Encoding": "gzip"}),
                                 (200, {"Content-Length": str(len(self.jpeg) + 1)})):
-            with patch("shared.direct_outputs.connection") as mock:
-                _, headers = response(mock, self.jpeg, status=status)
+            with patch("shared.direct_outputs.download") as mock:
+                headers = response(mock, self.jpeg, status=status)
                 headers.update(changes)
                 with self.assertRaises(CollectionError) as raised:
                     self.collect(Result("succeeded", artifact=URL))
@@ -176,16 +178,14 @@ class OutputTests(unittest.TestCase):
         self.api = adapter("ark-image")
         self.intent = next(intents("ark-image"))
         for error, issue in ((OSError(URL), "network"), (TimeoutError(URL), "timeout")):
-            with patch("shared.direct_outputs.connection") as mock:
-                client, _ = response(mock, self.jpeg)
-                reply = client.getresponse.return_value.__enter__.return_value
-                reply.read.side_effect = [self.jpeg[:32], error]
+            with patch("shared.direct_outputs.download") as mock:
+                response(mock, self.jpeg, error=error)
                 with self.assertRaises(CollectionError) as raised:
                     self.collect(Result("succeeded", artifact=URL))
                 self.assertEqual(raised.exception.issue, issue)
                 self.assertNotIn("signature", repr(self.diagnostics.call_args))
                 self.assertNotIn("signature", repr(raised.exception.failure.public()))
-                client.request.assert_called_once()
+                mock.assert_awaited_once()
         self.assertEqual(list(self.directory.iterdir()), [])
 
     def test_full_video_duration_dimensions_frames_and_no_sound(self):
@@ -196,11 +196,11 @@ class OutputTests(unittest.TestCase):
         for bad in (generated("mp4", "854x480", frames=49, audio=True),
                     generated("mp4", "854x480", frames=47), generated("mp4", "864x496", frames=49),
                     data[:-20]):
-            with patch("shared.direct_outputs.connection") as mock:
+            with patch("shared.direct_outputs.download") as mock:
                 response(mock, bad, "video/mp4")
                 with self.assertRaises(CollectionError):
                     self.collect(item)
-        with patch("shared.direct_outputs.connection") as mock:
+        with patch("shared.direct_outputs.download") as mock:
             response(mock, data, "video/mp4")
             output = self.collect(item)
         self.assertEqual((output.width, output.height, output.frames, output.duration_us, output.has_audio),

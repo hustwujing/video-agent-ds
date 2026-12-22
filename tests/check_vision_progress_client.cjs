@@ -64,6 +64,7 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  await page.evaluate(events=>events.forEach(event=>applyStudioEvent(activeTab(),event)),historyEvents);
  const partial=page.locator('[data-live-job="partial"]');
  assert.match(await partial.innerText(),/2 个镜头仍在处理/);
+ assert.match(await partial.innerText(),/第4镜.*未受理/);
  assert.match(await partial.innerText(),/2 个镜头未完成：生成积分不足/);
  const polling={seq:16,kind:'job.progress',turn_id:'partial',payload:{job_id:'partial',at:at+1000,stage:'provider_waiting',item_id:'shot_01',percent:40,generation_counts:counts}};
  historyEvents.push(polling);
@@ -76,6 +77,76 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
   await page.setViewportSize({width,height:900});
   assert(await partial.evaluate(node=>node.scrollWidth<=node.clientWidth+1),'Partial failure card overflows');
  }
+ const origin=Date.now()-90000;
+ let seq=17;
+ const event=(kind,payload)=>({seq:seq++,kind,turn_id:'details',payload:{job_id:'details',...payload}});
+ const queue=event('job.queued',{kind:'run_generation',queued_at:origin-2000});
+ const begin=event('job.started',{kind:'run_generation',processing_started_at:origin,queue_wait_ms:2000});
+ const progress=(stage,item_id,seconds,extra={})=>event('job.progress',{
+   at:origin+1000*seconds,display_phase:'generating',phase_started_at:origin,stage,item_id,
+   message:'private detail https://private.invalid/secret',...extra,
+ });
+ const send=entry=>page.evaluate(e=>applyStudioEvent(activeTab(),e),entry);
+ const details=page.locator('[data-live-job="details"]');
+ const step=details.locator(':scope > p').first();
+ const since=()=>step.locator('[data-progress-since]').getAttribute('data-progress-since');
+ const readsBefore=reads;
+ await send(queue);await send(begin);
+ await send(progress('workspace_preparing',null,1,{message:'正在准备素材（1/5）'}));
+ assert.match(await step.innerText(),/准备.*素材（1\/5）/);
+ await send(progress('processing_inputs',null,2));assert.match(await step.innerText(),/读取.*素材/);
+ await send(progress('provider_submitting','shot_01',4,{percent:45}));
+ assert.match(await step.innerText(),/第1镜.*提交.*等待确认是否受理/);
+ assert.doesNotMatch(await step.innerText(),/已受理|%/);
+ await send(progress('provider_accepted','shot_01',6));
+ assert.equal(await since(),String(origin+6000),'acceptance inherited submission clock');
+ assert.match(await step.innerText(),/已受理/);
+ await send(progress('provider_waiting','shot_01',9,{percent:31}));
+ assert.match(await step.innerText(),/等待生成结果.*31%/);
+ await send(progress('provider_waiting','shot_02',20,{percent:200}));
+ assert.doesNotMatch(await step.innerText(),/%/);
+ assert.equal(await since(),String(origin+20000));
+ await send(progress('provider_waiting','shot_01',21,{percent:33}));
+ assert.equal(await since(),String(origin+9000),'other shot reset waiting clock');
+ await send(progress('provider_status_unavailable','shot_01',22,{percent:88}));
+ assert.match(await step.innerText(),/已受理.*暂时查不到/);
+ assert.doesNotMatch(await step.innerText(),/%|失败/);
+ await send(progress('workspace_preparing',null,23));
+ assert.equal(await since(),String(origin+22000),'worker recovery reset a known wait');
+ await send(progress('provider_waiting_response','design_02',30));
+ assert.match(await step.innerText(),/第2张参考图.*等待图片返回.*尚未确认/);
+ const unconfirmed=progress('provider_unconfirmed','design_02',48,{stage_started_at:origin+35000,percent:100,generation_counts:{image:{pending:3,unconfirmed:1}}});
+ await send(unconfirmed);
+ assert.equal(await since(),String(origin+35000));
+ await send(progress('provider_unconfirmed','design_02',49,{stage_started_at:origin+49000}));
+ assert.equal(await since(),String(origin+35000),'a repeated sample restarted the stage');
+ assert.doesNotMatch(await details.innerText(),/private|secret|自动重试|重新提交/);
+ assert.equal(reads,readsBefore,'progress caused extra API requests');
+ historyEvents.push(queue,begin,unconfirmed);
+ await page.reload();await page.waitForFunction(()=>activeTab()?.lastSyncedAt);
+ assert.match(await step.innerText(),/尚未确认.*请勿重复提交/);
+ assert.match(await details.innerText(),/1 张图片结果待确认/);
+ assert.match(await details.innerText(),/2 张图片仍在处理/);
+ assert.doesNotMatch(await step.innerText(),/%|正在核查|已受理|private|secret/);
+ assert.equal(await since(),String(origin+35000),'history tail did not restore the original stage time');
+ for(const [stage,expected] of [['artifact_pending',/已生成，等待取回结果/],
+                                ['artifact_downloading',/下载生成结果/],['artifact_verifying',/检查生成结果/],
+                                ['publishing',/保存并准备交付/]]){
+   await send(progress(stage,'shot_02',52));
+   assert.match(await step.innerText(),expected);
+ }
+ await send(progress('provider_waiting','shot_02',55,{revision:1}));
+ await send(progress('provider_waiting','shot_02',61,{revision:2}));
+ await send(progress('provider_failed','shot_02',62,{revision:1}));
+ assert.equal(await since(),String(origin+61000),'revised request used old timing or stale update');
+ await send(event('job.cancel_requested',{kind:'run_generation',at:origin+65000}));
+ await send(progress('provider_waiting','shot_02',72));
+ assert.match(await step.innerText(),/已收到取消请求/);
+ assert.equal(await since(),String(origin+65000));
+ await send(event('job.cancelled',{kind:'run_generation',result:{message:'生成任务已取消'}}));
+ await send(progress('provider_waiting','shot_02',80));
+ assert.equal(await details.count(),0,'late progress revived a cancelled request');
+ assert.match(await page.locator('[data-job-card="details"]').innerText(),/已取消/);
  assert.deepEqual(errors,[]);assert.equal(blocked,0);
  assert.equal(await partial.getAttribute('data-live-job'),'partial');
  const selector='provider_partial_progress',execution=process.env.V6_BROWSER_EXECUTION_ID;
@@ -86,6 +157,7 @@ const {chromium}=require('playwright');const assert=require('node:assert/strict'
  ])console.log(JSON.stringify({event:'browser.contract.assertion',case:selector,execution_id:execution,outcome:'passed',...check}));
  console.log(JSON.stringify({case:selector,passed:true,fidelity:'browser_contract',model_calls:0,sql_calls:0,
   blocked_external_requests:blocked,writes:0,reads}));
+ console.log('PASS: per-target stage and elapsed time survive alternating updates and replay; cancellation and unknown responses do not submit or leak details');
  console.log('PASS: partial rejection reason persists beside pending count through later progress and history reload; mobile/desktop widths; no extra submission');
  console.log('PASS: visible ordinal and verified total, system queue versus processing, generation/slot wait/result phases, replay uses original phase time, repeated events keep clock, new images reset clock, completed task retains its queue and processing times');
 }finally{await browser.close();}})().catch(error=>{console.error(error);process.exitCode=1});

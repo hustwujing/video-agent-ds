@@ -1,4 +1,5 @@
 """Run an isolated host step with real SQL, immutable storage and decoded media."""
+import asyncio
 from base64 import b64encode
 from dataclasses import replace
 from decimal import Decimal
@@ -8,6 +9,7 @@ import os
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
+from threading import Event, get_ident
 from time import monotonic
 import unittest
 from unittest.mock import patch
@@ -27,7 +29,7 @@ from shared.media_reconciliation import CANDIDATE_POLICIES, direct_reader
 from shared.media_routes import ApprovedQuote, RouteChoice, RouteRegistry, RouteAccess
 from shared.objects import ObjectStore
 from test_direct_media_adapters import adapter, intents, fake, URL, Response
-from test_direct_outputs import generated, digest, response, HOSTS
+from test_direct_outputs import generated, digest, HOSTS, response
 
 
 def finalize(cur, e, receipt, ref):
@@ -112,14 +114,47 @@ class Generation(unittest.TestCase):
                 image_tokens=1024, text_tokens=19, cached_tokens=True, arbitrary=4))))
 
     def step(self, transport=None, **kwargs):
+        return asyncio.run(self.advance(transport, **kwargs))
+
+    async def advance(self, transport=None, **kwargs):
+        loop_thread = get_ident()
+
+        def worker_tx():
+            self.assertNotEqual(get_ident(), loop_thread)
+            return tx()
+
         options = dict(authority=lambda cur, e: (self.choice, self.e.approved.quote), registry=self.registry,
                        transport=transport or self.post, store=self.store, root=self.root, deadline=monotonic()+20,
-                       allowed_hosts=HOSTS, finalize=finalize, transaction=tx)
-        return advance(self.e, self.plan, **{**options, **kwargs})
+                       allowed_hosts=HOSTS, finalize=finalize, transaction=worker_tx)
+        return await advance(self.e, self.plan, **{**options, **kwargs})
 
     def audit(self):
         with tx() as cur:
             return direct_order.audit_item(cur, self.owner, 'order', 'one')
+
+    def stages(self):
+        with tx() as cur:
+            cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND ref_type='job' "
+                        "AND ref_id=%s AND is_deleted=0 AND kind='job.progress' ORDER BY seq LIMIT 20",
+                        (self.cid, self.e.job_id))
+            return [db.decode(row['payload'])['stage'] for row in cur.fetchall()]
+
+    def test_honest_sync_stages_and_delivery(self):
+        self.start()
+        self.step()
+        self.assertEqual(self.stages(), ['provider_waiting_response', 'artifact_pending'])
+        self.assertTrue(self.step().receipt.can_publish)
+        self.assertEqual(self.stages(), ['provider_waiting_response', 'artifact_pending',
+                                         'artifact_verifying', 'publishing'])
+        self.assertEqual(self.post.send.call_count, 1)
+
+    def test_honest_video_stages(self):
+        self.start('ark-video')
+        self.step()
+        self.assertEqual(self.stages(), ['provider_submitting', 'provider_accepted'])
+        self.step(fake(dict(id=self.api_id, status='running')))
+        self.assertEqual(self.stages()[-1], 'provider_waiting')
+        self.assertEqual(self.post.send.call_count, 1)
 
     def test_recover_publication_and_input(self):
         self.start(edit=True)
@@ -202,6 +237,127 @@ class Generation(unittest.TestCase):
         self.assertEqual(self.audit()['credits']['bearer'], 'none')
         self.post.send.assert_not_called()
 
+    def test_cancel_http_wait_does_not_reissue(self):
+        self.start()
+
+        async def interrupt():
+            loop = asyncio.get_running_loop()
+            sent = asyncio.Event()
+
+            async def blocked(route, request):
+                self.assertIs(asyncio.get_running_loop(), loop)
+                self.assertEqual(request.method, 'POST')
+                sent.set()
+                await asyncio.Future()
+
+            self.post.send.side_effect = blocked
+            task = asyncio.create_task(self.advance())
+            await asyncio.wait_for(sent.wait(), timeout=3)
+            # The same loop can service a second step while HTTP is pending.
+            prior = await asyncio.wait_for(self.advance(recovery_only=True), timeout=3)
+            self.assertFalse(prior.attempt.fresh)
+            self.assertEqual(prior.attempt.state, 'submitting')
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            return prior.attempt
+
+        original = asyncio.run(interrupt())
+        with tx() as cur:
+            self.e = takeover(cur, self.e)
+        prior = self.step(recovery_only=True)
+        self.assertEqual(prior.attempt.state, 'unknown')
+        self.assertEqual(prior.attempt.submission_trace, original.submission_trace)
+        self.assertEqual(prior.reconciliation, 'unsupported')
+        self.assertEqual(self.audit()['credits']['frozen_units'], 3_000_000)
+        self.post.send.assert_awaited_once()
+
+    def test_cancel_task_query_and_download_preserves_original(self):
+        self.start('ark-video')
+        accepted = self.step().attempt
+        query = fake(dict(id=self.api_id, status='succeeded', content=dict(video_url=URL)))
+
+        async def interrupt(operation):
+            started = asyncio.Event()
+
+            async def pause(*args, **kwargs):
+                started.set()
+                await asyncio.Future()
+
+            operation.side_effect = pause
+            task = asyncio.create_task(self.advance(query, recovery_only=True))
+            await asyncio.wait_for(started.wait(), timeout=3)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+        asyncio.run(interrupt(query.send))
+        self.assertEqual(self.audit()['provider'], 'accepted')
+        query.send.side_effect = None
+        completed = self.step(query, recovery_only=True)
+        self.assertEqual(completed.attempt.accepted, accepted.accepted)
+        self.assertEqual(completed.attempt.state, 'completed')
+        with patch('shared.direct_outputs.download') as network:
+            asyncio.run(interrupt(network))
+        self.assertFalse(list(self.root.glob('direct-collect-*')))
+        self.assertEqual(self.audit()['credits']['frozen_units'], 3_000_000)
+        with patch('shared.direct_outputs.download') as network:
+            response(network, self.video, 'video/mp4')
+            self.assertTrue(self.step(recovery_only=True).receipt.can_publish)
+        self.post.send.assert_awaited_once()
+        self.assertEqual(query.send.await_count, 2)
+        self.assertTrue(all(call.args[1].method == 'GET' for call in query.send.await_args_list))
+
+    def test_query_deadline_retains_acceptance_and_diagnostic(self):
+        self.start('ark-video')
+        prior = self.step().attempt
+        query = fake({})
+
+        async def stall(*args):
+            await asyncio.Future()
+
+        query.send.side_effect = stall
+        observed = self.step(query, recovery_only=True, deadline=monotonic()+0.5)
+        self.assertEqual(observed.attempt.accepted, prior.accepted)
+        self.assertEqual(observed.attempt.incident.transport_issue, 'timeout')
+        self.assertEqual(self.audit()['provider'], 'accepted')
+        self.post.send.assert_awaited_once()
+        query.send.assert_awaited_once()
+
+    def test_cancel_during_local_archive_drains_original_observation(self):
+        from shared.direct_archive import archive_result
+
+        self.start()
+
+        async def interrupt():
+            loop = asyncio.get_running_loop()
+            started, resume = asyncio.Event(), Event()
+            loop_thread = get_ident()
+
+            def pause(*args, **kwargs):
+                self.assertNotEqual(get_ident(), loop_thread)
+                loop.call_soon_threadsafe(started.set)
+                self.assertTrue(resume.wait(timeout=3))
+                return archive_result(*args, **kwargs)
+
+            with patch('shared.direct_archive.archive_result', side_effect=pause):
+                task = asyncio.create_task(self.advance())
+                try:
+                    await asyncio.wait_for(started.wait(), timeout=3)
+                    task.cancel()
+                    await asyncio.sleep(0)
+                    self.assertFalse(task.done())
+                finally:
+                    resume.set()
+                with self.assertRaises(asyncio.CancelledError):
+                    await task
+
+        asyncio.run(interrupt())
+        self.assertFalse(list(self.root.glob('direct-receipt-*')))
+        self.assertEqual(self.audit()['provider'], 'completed')
+        self.assertTrue(self.step(recovery_only=True).receipt.can_publish)
+        self.post.send.assert_awaited_once()
+
     def test_no_second_submission_after_archive_failure(self):
         self.start()
         with patch('shared.direct_archive.archive_result', side_effect=OSError('disk full')):
@@ -235,7 +391,7 @@ class Generation(unittest.TestCase):
         observed = self.step(query, recovery_only=True)
         self.assertTrue(observed.attempt.cancel_requested)
         self.assertEqual(observed.receipt.reason, 'cannot_cancel')
-        with patch('shared.direct_outputs.connection') as network:
+        with patch('shared.direct_outputs.download') as network:
             response(network, self.video, 'video/mp4')
             self.assertTrue(self.step().receipt.can_publish)
         self.assertEqual(self.post.send.call_count, 1)
@@ -273,7 +429,7 @@ def replay_case(case, row):
             self.assertEqual(dict(result.usage)['sr'], 480)
         if case == 'G1.2':
             self.assertEqual(dict(result.usage)['input_image_tokens'], 1024)
-        with patch('shared.direct_outputs.connection') as mock:
+        with patch('shared.direct_outputs.download') as mock:
             response(mock, raw, 'video/mp4' if seconds else 'image/jpeg')
             # The only transport here is a local fixture. No live allow list is derived.
             hosts = frozenset() if codec == 'png' else frozenset([urlsplit(result.artifact).hostname])

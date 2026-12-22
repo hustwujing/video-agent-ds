@@ -4,6 +4,7 @@ from collections.abc import Iterable
 from types import MappingProxyType
 
 from .generation_profiles import IMAGE, VIDEO
+from .media_routes import CANDIDATE_POLICIES
 
 
 # Adapter contract for local validation only. No upstream prompt bound was inferred.
@@ -138,7 +139,8 @@ def _candidate(route: str) -> dict:
     limits['prompt_length'] = {**_bounds(1, CANDIDATE_PROMPT_LIMIT), 'source': 'adapter'}
     modes = {row['mode']: {'reference_images': _bounds(row['reference_images'], row['reference_images'])}
              for row in samples}
-    return {'limits': limits, 'mode_limits': modes, 'samples': samples, 'status': 'needs_review'}
+    return {'limits': limits, 'mode_limits': modes, 'samples': samples, 'status': 'needs_review',
+            **CANDIDATE_POLICIES[route].public()}
 
 
 def upper_bound_unverified(rule: dict) -> bool:

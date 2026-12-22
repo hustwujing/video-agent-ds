@@ -18,7 +18,7 @@ from shared import credit_ledger as ledger, db, direct_execution as host, media_
 from shared.credit_pricing import CreditPolicy
 from shared.direct_media import Result
 from shared.errors import OperationError
-from shared.media_routes import AcceptedRequest, Adapter, ApprovedQuote, MediaRoute, RouteQuote, RouteRef
+from shared.media_routes import AcceptedRequest, Adapter, ApprovedQuote, MediaRoute, RouteQuote, RouteRef, ReconciliationPolicy
 
 
 def authorize(cur, execution):
@@ -34,6 +34,8 @@ def setup(cur, role='video', *, account_scope='private'):
     route = MediaRoute(ref=RouteRef('original', 'v1'), adapter=Adapter(role, 'test', 'v1'),
                        provider='test', region='east', account_scope=account_scope, endpoint_ref='private',
                        model='model', upstream_kind='model', upstream_id='id',
+                       reconciliation=ReconciliationPolicy(
+                           execution_mode="async" if role == "video" else "sync", progress_mode="stage"),
                        capability_version='c1', price_version='p1')
     approved = ApprovedQuote(RouteQuote(route, 3, 'a'*64, 'b'*64), approval)
     cur.execute("INSERT INTO accounts (id,username,password_hash) VALUES (%s,%s,'unused')", (owner, owner))
@@ -459,7 +461,7 @@ def isolated_schema():
             with tx() as fixture:
                 schema = (ROOT / 'shared/schema.sql').read_text()
                 for table in ['accounts', 'conversations', 'approvals', 'media_jobs',
-                              'media_admission', 'provider_attempts']:
+                              'media_admission', 'provider_attempts', 'turns', 'conversation_events']:
                     fixture.execute(next(s for s in schema.split(';') if f'CREATE TABLE IF NOT EXISTS {table} (' in s))
                 for filename in ['credit_schema.sql', 'direct_execution_schema.sql']:
                     for sql in (ROOT / 'shared' / filename).read_text().split(';'):

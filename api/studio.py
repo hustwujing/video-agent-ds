@@ -346,6 +346,9 @@ def job_status(cid: str, jid: str, uid: str = Depends(owner)):
         job = cur.fetchone()
         if not job:
             raise HTTPException(404, "找不到该媒体任务")
+        if job["kind"] == "run_generation":
+            from shared.generation_progress import latest
+            job["progress"] = latest(cur, cid, jid) if job["status"] == "running" else {"stage": job["status"]}
     from shared.generation_public import result as public_result
     return {**job, "result": public_result(job["kind"], db.decode(job["result"]))}
 

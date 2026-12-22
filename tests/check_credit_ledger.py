@@ -40,6 +40,7 @@ def connect(*, admin=False):
 @contextmanager
 def tx():
     with connect() as connection, connection.cursor() as cur:
+        cur.changed_conversations = set()
         cur.execute('SET SESSION innodb_lock_wait_timeout=3')
         yield cur
         connection.commit()
@@ -124,9 +125,11 @@ class LedgerTests(unittest.TestCase):
         from dataclasses import replace
         from shared.media_routes import ApprovedQuote, RouteAccess, RouteChoice, RouteRegistry
         from test_direct_media_adapters import adapter, intents, fake, PROMPT, URL
+        import asyncio
+        from shared.media_reconciliation import direct_reader
         original = adapter('ark-video')
         route = original.route
-        bindings = dict(adapters=(route.adapter,), routes=(route,), limit=1)
+        bindings = dict(adapters=(route.adapter,), routes=(route,), limit=1, reconcilers=(direct_reader(route),))
         registry = RouteRegistry(**bindings, access=(RouteAccess(route, 'fixture', True, True, True),))
         choice = RouteChoice(role='video', selection_revision=1, default=route.ref)
         digests = dict(scope_digest='b' * 64, quote_digest='c' * 64)
@@ -144,7 +147,7 @@ class LedgerTests(unittest.TestCase):
             api = replace(original, route=current, scope=replace(original.scope, owner=OWNER, job=OWNER,
                           item=item.target, request=uuid.uuid4().hex))
             transport = fake(dict(id=item.target))
-            result = api.submit(intent, transport)
+            result = asyncio.run(api.submit(intent, transport))
             self.assertEqual(result.state, 'accepted')
             args = dict(order_key='paid', job_id=OWNER, target=item.target, cancel_requested=True)
             with tx() as cur:
@@ -155,7 +158,7 @@ class LedgerTests(unittest.TestCase):
             # Recovery follows the original identity, even after retirement.
             accepted = retired.recover(result.accepted)
             poll = fake(dict(id=item.target, status='succeeded', content=dict(video_url=URL)))
-            recovered = api.query(accepted, poll, prompt=PROMPT)
+            recovered = asyncio.run(api.query(accepted, poll, prompt=PROMPT))
             self.assertEqual(recovered.state, 'succeeded')
             transport.send.assert_called_once()
             with tx() as cur:

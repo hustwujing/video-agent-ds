@@ -1,66 +1,158 @@
 """Single-exchange HTTPS transport for the server-side media adapters."""
 
+import asyncio
 from concurrent.futures import Future
-from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
-import http.client
-import socket
-from threading import BoundedSemaphore, Thread
 import math
 import re
+import socket
+import ssl
+from threading import BoundedSemaphore, Thread
 from time import monotonic
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from .http_deadline import connection_deadline
+import h11
+
 from .media_routes import MediaRoute
 from .runtime_config import allocation, value
 from .transfers import public_peer, remaining
 
 
-# Timed-out lookups retain their slot until libc returns. No waiting queue.
-_RESOLVERS = BoundedSemaphore(allocation("PROVIDER_INFLIGHT_LIMIT", "MEDIA_WORKER_COUNT")
-                              if value("MEDIA_WORKER_COUNT") else 0)
+# No queuing here. A stalled libc lookup retains only its bounded DNS slot.
+_LIMIT = allocation("PROVIDER_INFLIGHT_LIMIT", "MEDIA_WORKER_COUNT") if value("MEDIA_WORKER_COUNT") else 0
+_RESOLVERS = BoundedSemaphore(_LIMIT)
+_CONNECTIONS = BoundedSemaphore(_LIMIT)
+_HTTPS_PORT = 443
+_HEADER_LIMIT = 65536
+_BLOCK = 16384
+_TLS = ssl.create_default_context()
 
 
-def _address(host, deadline):
-    if monotonic() >= deadline:
-        raise TimeoutError()
-    if not _RESOLVERS.acquire(blocking=False):
+async def _address(host, deadline):
+    remaining(deadline)
+    slots = _RESOLVERS
+    if not slots.acquire(blocking=False):
         raise OSError("media resolver busy")
     result = Future()
+    result.set_running_or_notify_cancel()
 
     def lookup():
         try:
-            result.set_result(socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM))
+            result.set_result(socket.getaddrinfo(host, _HTTPS_PORT, type=socket.SOCK_STREAM))
+        except UnicodeError:
+            result.set_exception(OSError("invalid media DNS name"))
         except Exception as error:
             result.set_exception(error)
         finally:
-            _RESOLVERS.release()
+            slots.release()
 
     try:
         Thread(target=lookup, name="media-dns", daemon=True).start()
     except RuntimeError as error:
-        _RESOLVERS.release()
+        slots.release()
         raise OSError("media resolver unavailable") from error
-    records = result.result(timeout=remaining(deadline))
-    if not records or any(not public_peer(item[4][0]) for item in records):
+    async with asyncio.timeout(remaining(deadline)):
+        records = await asyncio.wrap_future(result)
+    if (not records or len(records) > 128 or any(not public_peer(item[4][0]) for item in records)):
         raise OSError("media endpoint address denied")
     return records[0][4][0]
 
 
-@contextmanager
-def connection(url, deadline):
-    # The hostname for SNI and certificate verification stays unchanged.
-    target = urlsplit(url)
-    address = _address(target.hostname, deadline)
+async def _receive(protocol, reader, deadline, on_headers, on_chunk, *, submitted):
+    interim = 0
+    while True:
+        remaining(deadline)
+        event = protocol.next_event()
+        if event is h11.NEED_DATA:
+            # h11 checks incomplete events only. Even the last read of a header
+            # or chunk extension must fit the raw limit before normalization.
+            space = _HEADER_LIMIT - len(protocol.trailing_data[0])
+            if space <= 0:
+                raise OSError("media response framing too large")
+            # A synchronous generation can be silent until the full result is
+            # ready. POST headers and body share _transfer's absolute timeout.
+            async with asyncio.timeout(None if submitted else remaining(deadline)):
+                protocol.receive_data(await reader.read(min(space, _BLOCK)))
+        elif isinstance(event, (h11.Response, h11.InformationalResponse)):
+            headers = list(event.headers)
+            if len(headers) > 100 or sum(len(k) + len(v) + 4 for k, v in headers) + len(event.reason) > _HEADER_LIMIT:
+                raise OSError("media response headers too large")
+            if isinstance(event, h11.InformationalResponse):
+                interim += 1
+                if interim > 4 or event.status_code == 101:
+                    raise OSError("unsupported media protocol switch")
+                continue
+            names = {key for key, _ in headers}
+            if b"transfer-encoding" in names and b"content-length" in names:
+                raise OSError("ambiguous media response length")
+            on_headers(event.status_code, headers)
+        elif isinstance(event, h11.Data):
+            await on_chunk(bytes(event.data))
+        elif isinstance(event, h11.EndOfMessage):
+            if event.headers or protocol.trailing_data[0]:
+                raise OSError("unexpected data after media response")
+            return
+        else:
+            raise OSError("incomplete media response")
 
-    def connect(_host, timeout, source_address):
-        return socket.create_connection((address, 443), min(timeout, remaining(deadline)), source_address)
 
-    with closing(http.client.HTTPSConnection(target.hostname, 443, timeout=remaining(deadline))) as client:
-        client._create_connection = connect
-        yield client, target.path
+async def _transfer(url, method, headers, body, deadline, on_headers, on_chunk):
+    if (type(url) is not str or not re.fullmatch(r"[!-~]{1,8192}", url)
+            or "\\" in url or "#" in url or type(deadline) not in (float, int) or not math.isfinite(deadline)):
+        raise OSError("invalid media endpoint")
+    try:
+        target = urlsplit(url)
+        if (target.scheme != "https" or not target.hostname or target.port not in (None, 443)
+                or not re.fullmatch(r"[a-zA-Z0-9.-]{1,253}(?::443)?", target.netloc)
+                or target.path.startswith("//")):
+            raise OSError("invalid media endpoint")
+    except ValueError:
+        raise OSError("invalid media endpoint") from None
+    if not _CONNECTIONS.acquire(blocking=False):
+        raise OSError("media transport busy")
+    try:
+        remaining(deadline)
+        async with asyncio.timeout(deadline - monotonic()):
+            ip = await _address(target.hostname, deadline)
+            # A single numeric destination prevents a second lookup or address failover.
+            family = socket.AF_INET6 if ":" in ip else socket.AF_INET
+            socket.inet_pton(family, ip)
+            async with asyncio.timeout(remaining(deadline)):
+                reader, writer = await asyncio.open_connection(
+                    ip, _HTTPS_PORT, family=family, ssl=_TLS, server_hostname=target.hostname,
+                    ssl_handshake_timeout=remaining(deadline), limit=_HEADER_LIMIT,
+                )
+            try:
+                protocol = h11.Connection(h11.CLIENT, max_incomplete_event_size=_HEADER_LIMIT)
+                resource = (target.path or "/") + ("?" + target.query if target.query else "")
+                fields = {"Host": target.netloc, "Connection": "close", **headers}
+                if method == "POST":
+                    fields["Content-Length"] = str(len(body))
+                initial = h11.Request(method=method, target=resource, headers=list(fields.items()))
+                remaining(deadline)
+                writer.write(protocol.send(initial))
+                for offset in range(0, len(body), _BLOCK):
+                    async with asyncio.timeout(remaining(deadline)):
+                        writer.write(protocol.send(h11.Data(data=body[offset:offset + _BLOCK])))
+                        await writer.drain()
+                writer.write(protocol.send(h11.EndOfMessage()))
+                async with asyncio.timeout(remaining(deadline)):
+                    await writer.drain()
+                await _receive(protocol, reader, deadline, on_headers, on_chunk, submitted=method == "POST")
+                remaining(deadline)
+            finally:
+                # No pooling or TLS shutdown wait after success, cancellation or protocol failure.
+                writer.transport.abort()
+    except h11.ProtocolError:
+        raise OSError("invalid media HTTP exchange") from None
+    finally:
+        _CONNECTIONS.release()
+
+
+async def download(url: str, deadline: float, *, on_headers, on_chunk) -> None:
+    """One credential-free GET after caller's host allowlist check. Caller enforces media limits."""
+    await _transfer(url, "GET", {"Accept-Encoding": "identity"}, b"", deadline, on_headers, on_chunk)
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -109,13 +201,17 @@ class HTTPS:
                     r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", self.submission_trace)):
             raise ValueError("生成提交追踪号须为规范的 UUID v4")
 
-    def send(self, route: MediaRoute, request: Request) -> Response:
+    async def send(self, route: MediaRoute, request: Request) -> Response:
         if self.route != route:
             raise ValueError("端点与生成路线不匹配")
         if (type(request) is not Request or request.method not in ("POST", "GET")
+                or type(request.path) is not str
+                or type(request.content_type) is not str or not re.fullmatch(r"[ -~]{1,256}", request.content_type)
+                or request.body is not None and (request.method != "POST"
+                                                 or type(request.body) is not bytes or len(request.body) > 24_000_000)
                 or not re.fullmatch(r"/[A-Za-z0-9_-][A-Za-z0-9_./-]{0,255}", request.path)
                 or any(part in (".", "..") for part in request.path.split("/"))):
-            raise ValueError("生成请求路径无效")
+            raise ValueError("生成请求路径、类型或请求体无效")
         headers = {"Accept": "application/json", "Accept-Encoding": "identity"}
         # Correlation only. Never use this value as a task ID or as permission to retry.
         trace = self.submission_trace if request.method == "POST" else None
@@ -132,23 +228,30 @@ class HTTPS:
             elif route.adapter.protocol == "openai_image" and trace:
                 headers["X-Client-Request-Id"] = trace
 
-        # One connection. No proxy inheritance, redirects, retry or media download.
-        if monotonic() >= self.deadline:
-            raise TimeoutError()
-        with connection(self.root + request.path, self.deadline) as (client, path):
-            with connection_deadline(client, self.deadline) as observed:
-                client.connect()
-                remaining = self.deadline - monotonic()
-                if remaining <= 0:
-                    raise TimeoutError()
-                client.sock.settimeout(remaining)
-                client.request(request.method, path, body=request.body, headers=headers)
-                with client.getresponse() as reply:
-                    observed[0] = reply
-                    wait = reply.getheader("Retry-After")
-                    seconds = int(wait) if wait and re.fullmatch(r"[0-9]{1,5}", wait) else 0
-                    length = reply.length
-                    body = reply.read(request.response_limit + 1)
-                    if length is not None and len(body) != length:
-                        return Response(reply.status, b"")
-                    return Response(reply.status, body, seconds if 0 < seconds <= 86400 else None)
+        return await _exchange(self.root + request.path, request, headers, self.deadline)
+
+
+async def _exchange(url, request, headers, deadline):
+    status = retry = None
+    data = bytearray()
+    limit = request.response_limit
+
+    def receive_headers(code, fields):
+        nonlocal status, retry
+        status = code
+        waits = []
+        for key, val in fields:
+            if key == b"content-length" and (len(val) > 10 or int(val) > limit):
+                raise OSError("media response exceeds limit")
+            if key == b"retry-after":
+                waits.append(val)
+        if len(waits) == 1 and re.fullmatch(rb"[0-9]{1,5}", waits[0]) and 0 < int(waits[0]) <= 86400:
+            retry = int(waits[0])
+
+    async def receive_chunk(chunk):
+        if len(data) + len(chunk) > limit:
+            raise OSError("media response exceeds limit")
+        data.extend(chunk)
+
+    await _transfer(url, request.method, headers, request.body or b"", deadline, receive_headers, receive_chunk)
+    return Response(status, bytes(data), retry)

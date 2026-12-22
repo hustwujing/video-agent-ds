@@ -93,3 +93,21 @@
 [版本化路线](../../shared/media_routes.py)按 provider、模型及真实部署绑定分别声明 query_task、lookup_submission、lookup_charge，缺省全部关闭。仅开启有原任务号的查询，不表示无回执时可反查或可查实际扣款。开关须与证据和适配器实现一起审查。启动时拒绝能力与方法不一致的路线。原配置保留到历史核查完成。
 
 由[统一对账接口](../../shared/media_reconciliation.py)分发一次只读动作，适配器执行真实协议。不得调用生成端点、按时间猜测订单、使用追踪号重试或把缺失证据解释为零成本。首次提交前在原意图事务保存唯一追踪号。进程退出时原租约过期由续办队列接手，原 submitting 转为 unknown，保留原占位、用户冻结截止和独立待核账记录。按[对账矩阵](../../deploy/providers/reconciliation.md)联测正常、出账延迟、未收到、无回执和进程强杀两侧。
+
+## 直连执行协议与用户进度
+
+所有新 Provider 必须使用原生异步 I/O。提交、查单、反查、账单、取消及远端素材传输都遵守同一要求，不得通过线程池包装同步 HTTP。阻塞的本地编解码、短事务与平台存储 SDK 使用有界执行池。等待上游期间不得持有数据库事务或占用本地执行线程。每次提交占用原有在途预算，准入前不得为所有排队任务创建协程。
+
+每个 provider、模型和路线版本在[路线配置](../../shared/media_routes.py)中绑定以下七项，随报价快照校验。上层一律异步领取、查询平台任务，执行器处理响应差异。
+
+| 字段 | 约束 |
+| --- | --- |
+| execution_mode | sync 首次响应返回结果，async 先返回原任务身份。两种都异步收发 |
+| progress_mode | stage 只显示阶段。percentage、preview 需要实测的进度值或受控预览 |
+| supports_streaming | 有连续上游流式回执证据才能开放 |
+| supports_task_query | 有原任务号才能按原账户查单 |
+| supports_submission_lookup | 缺少任务号时能用提交前留存的请求标识可靠匹配原单 |
+| supports_charge_lookup | 可精确匹配实际扣费和冲正，不能用用量或积分替代 |
+| supports_cancel | 有取消接口和可验证的取消结果 |
+
+布尔项缺省关闭。开启前必须核实原接口与代理路径、异步实现、回执身份及证据。缺少实现或路线漂移拒绝新发。已提交请求继续按原身份核查。查看[执行与恢复矩阵](../../deploy/providers/async-execution.md)和[用户阶段](../../deploy/WORKFLOW_OBSERVABILITY.md#生成卡点和单任务查询)。

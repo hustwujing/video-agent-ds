@@ -311,7 +311,7 @@ def _merge(row, e, result):
     if observed in {'unknown', 'rejected'}:
         if accepted is not None:
             raise _conflict()
-    elif e.route.adapter.role == 'image':
+    elif e.route.reconciliation.execution_mode == 'sync':
         if observed != 'completed' or accepted is not None:
             raise _conflict()
     else:

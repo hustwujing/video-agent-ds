@@ -1,5 +1,6 @@
 """Tests use only isolated files and the real bounded local storage helper."""
 
+import asyncio
 from dataclasses import replace
 import hashlib
 import os
@@ -114,8 +115,8 @@ for slots in (direct_archive._SLOTS, direct_inputs._SLOTS, direct_media_http._RE
         self.assertNotIn("signature", ref)
 
     def test_only_verified_local_bytes_are_published(self):
-        output = collect_output(adapter("openai-image"), next(intents("openai-image")), self.image,
-                                self.directory, allowed_hosts=frozenset(), deadline=end())
+        output = asyncio.run(collect_output(adapter("openai-image"), next(intents("openai-image")), self.image,
+                                self.directory, allowed_hosts=frozenset(), deadline=end()))
         ref = archive_output(self.store, output, deadline=end())
         self.assertEqual(ref, {"sha256": hashlib.sha256(self.image.artifact).hexdigest(),
                                "size": len(self.image.artifact)})
@@ -151,10 +152,10 @@ def replay_local(root):
             result = restore_result(store, directory, resumed(ref, prior), deadline=end())
             if result != original:
                 raise AssertionError("unexpected receipt " + case)
-            with patch("shared.direct_outputs.connection") as mock:
+            with patch("shared.direct_outputs.download") as mock:
                 response(mock, raw, "video/mp4" if seconds else "image/jpeg")
-                output = collect_output(api, tuple(intents(name))[index], result, directory,
-                                        allowed_hosts=HOSTS, deadline=end())
+                output = asyncio.run(collect_output(api, tuple(intents(name))[index], result, directory,
+                                        allowed_hosts=HOSTS, deadline=end()))
                 if mock.call_count != (0 if codec == "png" else 1):
                     raise AssertionError("unexpected download count " + case)
             stored = archive_output(store, output, deadline=end())

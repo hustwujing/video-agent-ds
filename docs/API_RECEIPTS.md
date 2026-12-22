@@ -72,7 +72,7 @@
 | api | GET | `/api/conversations/{cid}/turns/{tid}` | 200 | backend.action | 已定义轮次状态，保留失败信息 |
 | api | POST | `/api/conversations/{cid}/turns/{tid}/cancel` | 200 | backend.stopReply | 取消中或真实终态 |
 | api | POST | `/api/conversations/{cid}/jobs/{jid}/cancel` | 200 | backend.cancelJob | 取消中或实际媒体终态 |
-| api | GET | `/api/conversations/{cid}/jobs/{jid}` | 200 | - | 媒体状态、阶段及结果，工作台从历史和事件恢复 |
+| api | GET | `/api/conversations/{cid}/jobs/{jid}` | 200 | - | 媒体主状态、取消标志及结果。生成任务另含 progress.stage、可选 item_id、stage_started_at 毫秒时间戳和可信 percent。工作台从历史和事件恢复 |
 | api | DELETE | `/api/conversations/{cid}` | 200 | backend.deleteConversation | 同一对话 ID 及 deleting 才清草稿 |
 | gateway | GET | `/healthz` | 200 | - | 网关健康状态 |
 | gateway | POST | `/v1/models/{harness}/v1/{route:path}` | 200 | - | 内部模型调用，按实际上游状态、流结束和用量对账 |

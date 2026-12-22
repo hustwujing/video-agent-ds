@@ -1,8 +1,9 @@
 """Test the common reader contract in isolated MySQL. No external calls."""
+import asyncio
 from dataclasses import replace
 from time import monotonic
 import unittest
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
 import check_direct_generation as fixture
@@ -28,27 +29,29 @@ class Reconciliation(unittest.TestCase):
             route = replace(adapter(name).route, reconciliation=policy)
             reader = direct_reader(route)
             self.assertIs(register(route, reader).reconciler(route), reader)
-            self.assertEqual(policy.query_task, name in ('happywan', 'ark-video', 'pixverse-v7'))
-            self.assertFalse(policy.lookup_submission or policy.lookup_charge)
-            if policy.query_task:
+            self.assertEqual(policy.supports_task_query, name in ('happywan', 'ark-video', 'pixverse-v7'))
+            self.assertFalse(policy.supports_submission_lookup or policy.supports_charge_lookup)
+            if policy.supports_task_query:
                 with self.assertRaises(ValueError):
                     register(route)
             with self.assertRaises(ValueError):
                 register(route, reader, reader)
             with self.assertRaises(ValueError):
-                direct_reader(replace(route, reconciliation=ReconciliationPolicy(
-                    lookup_charge=True, evidence_id='absent-reader')))
+                direct_reader(replace(route, reconciliation=replace(
+                    policy, supports_charge_lookup=True, evidence_id='absent-reader')))
         with self.assertRaises(ValueError):
-            ReconciliationPolicy(query_task=True)
+            ReconciliationPolicy(execution_mode='async', progress_mode='stage', supports_task_query=True)
         with self.assertRaises(ValueError):
-            ReconciliationPolicy(lookup_charge=1, evidence_id='invalid')
+            ReconciliationPolicy(execution_mode='async', progress_mode='stage',
+                                 supports_charge_lookup=1, evidence_id='invalid')
 
     def create(self):
-        self.route = replace(adapter('ark-video').route, account_scope=uuid4().hex,
-                             reconciliation=ReconciliationPolicy(lookup_submission=True, lookup_charge=True,
-                                                                 evidence_id='synthetic'))
-        self.submission = Mock(return_value=None)
-        self.charge = Mock(return_value=None)
+        policy = ReconciliationPolicy(execution_mode='async', progress_mode='stage',
+                                      supports_submission_lookup=True, supports_charge_lookup=True,
+                                      evidence_id='synthetic')
+        self.route = replace(adapter('ark-video').route, account_scope=uuid4().hex, reconciliation=policy)
+        self.submission = AsyncMock(return_value=None)
+        self.charge = AsyncMock(return_value=None)
         self.reader = Reconciler(route=self.route, lookup_submission=self.submission, lookup_charge=self.charge)
         self.registry = register(self.route, self.reader)
         plan = fixture.Plan(owner_id=uuid4().hex, conversation_id=uuid4().hex, run_id='run1', target='one',
@@ -61,8 +64,8 @@ class Reconciliation(unittest.TestCase):
             self.prior = host.observe(cur, self.e, Result('unknown'))
 
     def read(self, operation, **options):
-        return reconcile(self.registry, self.e, self.prior, **{
-            **dict(operation=operation, transport=Mock(), deadline=monotonic()+5), **options})
+        return asyncio.run(reconcile(self.registry, self.e, self.prior, **{
+            **dict(operation=operation, transport=Mock(), deadline=monotonic()+5), **options}))
 
     def test_disabled_miss_timeout_wrong_route_and_ambiguous_identity(self):
         self.create()
@@ -71,14 +74,15 @@ class Reconciliation(unittest.TestCase):
         self.assertEqual(self.read('lookup_submission').status, 'unconfirmed')
         with self.assertRaises(TimeoutError):
             self.read('lookup_submission', deadline=monotonic()-1)
-        self.submission.assert_called_once()
+        self.submission.assert_awaited_once()
         self.submission.side_effect = lambda o, **kw: Submission(replace(o, submission_trace=str(uuid4())), 'task')
         with self.assertRaises(OperationError):
             self.read('lookup_submission')
         self.charge.side_effect = lambda o, **kw: Bill(replace(o, request='other'), 'bill', 'charge', 'USD', '1')
         with self.assertRaises(OperationError):
             self.read('lookup_charge')
-        changed = replace(self.route, provider='other', reconciliation=ReconciliationPolicy())
+        changed = replace(self.route, provider='other', reconciliation=ReconciliationPolicy(
+            execution_mode='async', progress_mode='stage'))
         self.registry = register(changed)
         with self.assertRaises(OperationError):
             self.read('lookup_charge')
@@ -118,6 +122,36 @@ class Reconciliation(unittest.TestCase):
             self.assertEqual(facts['credits']['net_units'], 0)
             self.assertEqual(facts['cost']['state'], 'reversed')
             self.assertEqual(facts['platform_cost'], 0)
+
+    def test_cancelled_lookup_and_deadline_leave_original_pending(self):
+        self.create()
+
+        async def check():
+            started = asyncio.Event()
+
+            async def stall(*args, **kwargs):
+                started.set()
+                await asyncio.Future()
+
+            self.charge.side_effect = stall
+            self.submission.side_effect = stall
+            task = asyncio.create_task(reconcile(
+                self.registry, self.e, self.prior, operation='lookup_charge',
+                transport=Mock(), deadline=monotonic()+5))
+            await asyncio.wait_for(started.wait(), timeout=2)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            with self.assertRaises(TimeoutError):
+                await reconcile(self.registry, self.e, self.prior, operation='lookup_submission',
+                                transport=Mock(), deadline=monotonic()+0.1)
+
+        asyncio.run(check())
+        self.charge.assert_awaited_once()
+        self.submission.assert_awaited_once()
+        with tx() as cur:
+            self.assertEqual(len(host.pending_costs(cur, self.route.account_scope)), 1)
+            self.assertEqual(direct_order.audit_item(cur, self.e.owner_id, 'order', 'one')['provider'], 'unknown')
 
 
 if __name__ == '__main__':

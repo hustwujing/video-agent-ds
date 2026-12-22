@@ -26,7 +26,8 @@ const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42
     'initialization','session_restore','working','checkpoint','recovering','workspace_preparing','processing_inputs','editing',
     'sandbox_allocating','sandbox_observation_retry','sandbox_allocation_checking','sandbox_retrying','sandbox_probing','sandbox_input_transfer',
     'sandbox_running','edit_analyzing','edit_transforming','edit_rendering','edit_checking','sandbox_collecting','provider_accepted',
-    'provider_capacity_wait','provider_waiting','provider_status_unavailable','artifact_downloading','publishing','archive_retry'];
+    'provider_capacity_wait','provider_submitting','provider_waiting_response','provider_waiting','provider_status_unavailable',
+    'provider_unconfirmed','provider_rejected','artifact_pending','artifact_downloading','artifact_verifying','publishing','archive_retry'];
   const progressTexts=await page.evaluate(stages=>stages.map(stage=>[stage,progressText(stage)]),requiredStages);
   assert.deepEqual(progressTexts.filter(([,text])=>!text),[],'backend stage lacks user-facing text');
   assert.deepEqual(progressTexts.filter(([,text])=>/SQL|SDK|provider|workspace|进程|堆栈/i.test(text)),[],'progress text exposes implementation details');

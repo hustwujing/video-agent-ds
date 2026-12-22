@@ -18,7 +18,7 @@
 
 ## 收集与复验接口
 
-[实现](../../shared/direct_outputs.py)以 `collect_output(adapter, intent, result, directory, *, allowed_hosts, deadline, expected_sha256=None)` 处理单份成功回执。传入可信的 `DirectMediaAdapter`、原始 `MediaIntent` 和 `Result`。同步图像的原始身份依赖宿主按请求隔离回执。异步视频还核对原路线和请求号，宿主须与账本核实原任务号。目录必须是当前用户所有的私有目录并提供规范绝对路径。测试和执行均在数据盘进行。
+[实现](../../shared/direct_outputs.py)以 `await collect_output(adapter, intent, result, directory, *, allowed_hosts, deadline, expected_sha256=None)` 处理单份成功回执。传入可信的 `DirectMediaAdapter`、原始 `MediaIntent` 和 `Result`。同步图像的原始身份依赖宿主按请求隔离回执。异步视频还核对原路线和请求号，宿主须与账本核实原任务号。目录必须是当前用户所有的私有目录并提供规范绝对路径。测试和执行均在数据盘进行。
 
 - `allowed_hosts` 是原路线版本核准的小写域名 frozenset，上限 32 项。只允许 HTTPS 443 精确匹配和一次 GET，不附加供应商凭证，不跟随跳转，保留签名查询参数。使用[直连解析器](../../shared/direct_media_http.py)检查全部解析地址并固定连接目标，沿用原主机名进行 TLS 校验。HTTP 必须为 200，MIME 与路线一致，不接受压缩、不一致长度和冲突传输编码。
 - `deadline` 是单调时钟截止时刻，总期限受现有 TRANSFER_SECONDS 限制。单次每进程最多持有一个本地名额，份额沿用 PROVIDER_INFLIGHT_LIMIT 除以 MEDIA_WORKER_COUNT 向下取整。单次仅一个连接或一个解码子进程，128 KiB 分块。有界目录检查和磁盘预留后才能开始。图片最多 18,000,000 字节，视频最多 50,000,000 字节，均为本地保护。

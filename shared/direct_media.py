@@ -5,8 +5,9 @@ download and delivery. Never serialize these private request/result objects to U
 """
 
 import base64
-import http.client
 from dataclasses import dataclass
+from http.client import HTTPException
+from inspect import iscoroutinefunction
 import json
 import re
 from time import monotonic
@@ -14,8 +15,9 @@ from typing import Protocol
 from urllib.parse import urlsplit
 from uuid import uuid4
 
-from .error_diagnostics import exception_details, report
+from .direct_local import run_local
 from .direct_media_http import HTTPS, Request, Response
+from .error_diagnostics import exception_details, report
 from .errors import OperationError
 from .media_capabilities import CANDIDATE_PROMPT_LIMIT, CANDIDATE_ROUTES
 from .media_errors import MediaIncident, Scope, capture
@@ -24,7 +26,7 @@ from .media_validation import validate
 
 
 class Transport(Protocol):
-    def send(self, route: MediaRoute, request: Request) -> Response: ...
+    async def send(self, route: MediaRoute, request: Request) -> Response: ...
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -226,7 +228,9 @@ class DirectMediaAdapter:
             raise ValueError("生成路线与请求版本不符")
         name = self.route.ref.route_id
         binding = _BINDINGS.get(name)
+        mode = "async" if self.route.adapter.role == "video" else "sync"
         if (not binding or self.route.adapter != binding[0]
+                or self.route.reconciliation.execution_mode != mode
                 or CANDIDATE_ROUTES.get((self.route.adapter.role, self.route.model)) != name):
             raise ValueError("未识别的生成路线或协议版本")
         if name == "ark-video":
@@ -259,31 +263,52 @@ class DirectMediaAdapter:
             raise ValueError(check["issues"][0]["message"])
         return _image(self.route, intent) if self.route.adapter.role == "image" else _video(self.route, intent)
 
-    def submit(self, intent: MediaIntent, transport: Transport) -> Result:
+    async def submit(self, intent: MediaIntent, transport: Transport) -> Result:
         """Call once after the host's fenced, committed authorization to submit."""
-        return self._exchange(self.prepare(intent), transport, intent=intent)
+        request = await run_local(self.prepare, intent) if self.route.adapter.role == "image" else self.prepare(intent)
+        return await self._exchange(request, transport, intent=intent)
 
-    def query(self, accepted: AcceptedRequest, transport: Transport, *, prompt: str) -> Result:
+    async def query(self, accepted: AcceptedRequest, transport: Transport, *, prompt: str) -> Result:
         """One GET. Supply the original prompt only for private diagnostic redaction."""
         name = self.route.ref.route_id
         if (type(accepted) is not AcceptedRequest or accepted.route != self.route
                 or accepted.request_id != self.scope.request or not accepted.provider_task_id
-                or name not in _ASYNC_PATHS or type(prompt) is not str or not 0 < len(prompt) <= CANDIDATE_PROMPT_LIMIT):
+                or name not in _ASYNC_PATHS or not self.route.reconciliation.supports_task_query
+                or type(prompt) is not str or not 0 < len(prompt) <= CANDIDATE_PROMPT_LIMIT):
             raise ValueError("无法核对原生成任务与路线，请勿重新提交")
         if name == "pixverse-v7" and not re.fullmatch("[1-9][0-9]{0,19}", accepted.provider_task_id):
             raise ValueError("视频任务编号无效")
         request = Request("GET", _ASYNC_PATHS[name][1] + accepted.provider_task_id)
-        return self._exchange(request, transport, accepted=accepted, prompt=prompt)
+        return await self._exchange(request, transport, accepted=accepted, prompt=prompt)
 
-    def _exchange(self, request, transport, *, intent=None, accepted=None, prompt=""):
+    async def _exchange(self, request, transport, *, intent=None, accepted=None, prompt=""):
         started = monotonic()
-        body = {}
-        status = wait = None
+        send = getattr(transport, "send", None)
+        if not iscoroutinefunction(send):
+            raise TypeError("生成传输必须使用异步 send")
         task_id = accepted.provider_task_id if accepted else None
         sensitive = (self.route.account_scope, self.route.endpoint_ref, self.route.upstream_id,
                      intent.prompt if intent else prompt, task_id or "")
         if isinstance(transport, HTTPS):
             sensitive += (transport.secret, transport.root)
+
+        try:
+            reply = await send(self.route, request)
+        except (OSError, OperationError, HTTPException) as error:
+            report("media.transport_failed", transport_phase="status" if accepted else "submission",
+                   error_type=type(error).__name__, **exception_details(error))
+            timeout = isinstance(error, TimeoutError) or (
+                isinstance(error, OperationError) and error.failure.code == "transfer_timeout")
+            return self._interpret(request, None, started, sensitive, intent, accepted,
+                                   transport_issue="timeout" if timeout else "transport_failed")
+
+        # Keep the single network exchange on the event loop. The local pool
+        # handles bounded JSON parsing and image decoding without any I/O.
+        return await run_local(self._interpret, request, reply, started, sensitive, intent, accepted)
+
+    def _interpret(self, request, reply, started, sensitive, intent, accepted, *, transport_issue=None):
+        body = {}
+        status = wait = None
 
         def finish(state, **kwargs):
             return Result(state, elapsed_ms=round((monotonic() - started) * 1000), **kwargs)
@@ -302,14 +327,8 @@ class DirectMediaAdapter:
             return finish(state, issue=issue, incident=incident, accepted=accepted,
                           candidate_task_id=candidate, usage=_usage(body) if outcome == "completed" else ())
 
-        try:
-            reply = transport.send(self.route, request)
-        except (OSError, OperationError, http.client.HTTPException) as error:
-            report("media.transport_failed", transport_phase="status" if accepted else "submission", error_type=type(error).__name__,
-                   **exception_details(error))
-            timeout = isinstance(error, TimeoutError) or (
-                isinstance(error, OperationError) and error.failure.code == "transfer_timeout")
-            return fail("timeout" if timeout else "transport_failed")
+        if transport_issue:
+            return fail(transport_issue)
         if type(reply) is not Response or type(reply.status) is not int or not 100 <= reply.status <= 599:
             return fail("invalid_http_response")
         status = reply.status

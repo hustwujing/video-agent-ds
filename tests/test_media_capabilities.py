@@ -31,6 +31,18 @@ class MediaCapabilities(unittest.TestCase):
                     info['defaults'].clear()
                     self.assertEqual(capabilities(role, model), original)
 
+    def test_wire_capabilities_are_scoped_to_the_exact_provider_route(self):
+        for (role, model), route in CANDIDATE_ROUTES.items():
+            info = capabilities(role, model, route=route)
+            self.assertEqual(info["execution_mode"], "sync" if role == "image" else "async")
+            self.assertEqual(info["progress_mode"], "stage")
+            self.assertIs(info["supports_task_query"], role == "video")
+            for name in ("streaming", "submission_lookup", "charge_lookup", "cancel"):
+                self.assertIs(info["supports_" + name], False)
+            self.assertNotIn("evidence_id", info)
+            self.assertNotIn("execution_mode", capabilities(role, model))
+            self.assertNotIn("execution_mode", capabilities(role, model, route="other"))
+
     def test_profiles_exact_duration_and_reference_boundaries(self):
         for model, spec in profiles.VIDEO.items():
             minimum, maximum = map(int, spec['duration_mode'].split('_')[-2:])

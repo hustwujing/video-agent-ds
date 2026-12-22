@@ -1,26 +1,17 @@
 """Read one original provider fact. No submission, publication or credit writes."""
+import asyncio
 from dataclasses import dataclass
 from math import isfinite
-from types import MappingProxyType
+from time import monotonic
 from uuid import UUID
 
 from . import direct_execution as host
 from .direct_media import DirectMediaAdapter, Result
 from .direct_media_http import HTTPS
 from .errors import Failure, OperationError
-from .media_routes import AcceptedRequest, MediaRoute, Reconciler, ReconciliationPolicy
+from .media_errors import capture
+from .media_routes import AcceptedRequest, CANDIDATE_POLICIES as CANDIDATE_POLICIES, MediaRoute, Reconciler
 from .transfers import remaining
-
-
-# Candidate profiles only. The deployed provider + model must explicitly
-# bind a policy on its own versioned MediaRoute. Never infer it by model name.
-CANDIDATE_POLICIES = MappingProxyType({
-    'openai-image': ReconciliationPolicy(),
-    'ark-image': ReconciliationPolicy(),
-    'ark-video': ReconciliationPolicy(query_task=True, evidence_id='A2-T1'),
-    'happywan': ReconciliationPolicy(query_task=True, evidence_id='H1-T1'),
-    'pixverse-v7': ReconciliationPolicy(query_task=True, evidence_id='PVT1'),
-})
 
 
 @dataclass(frozen=True, slots=True, repr=False)
@@ -78,7 +69,7 @@ def _original(e, prior):
     return Original(e.route, e.request, prior.submission_trace, prior.accepted)
 
 
-def reconcile(registry, e, prior, *, operation, transport, deadline, prompt=''):
+async def reconcile(registry, e, prior, *, operation, transport, deadline, prompt=''):
     """Run at most one configured lookup, outside locks, with no fallback.
 
     The trusted reader must verify evidence in the original account. A miss,
@@ -99,8 +90,20 @@ def reconcile(registry, e, prior, *, operation, transport, deadline, prompt=''):
             or isinstance(transport, HTTPS) and (transport.route != e.route or transport.deadline > deadline)):
         raise _conflict()
     remaining(deadline)
-    evidence = handler(original, scope=prior.scope, transport=transport, deadline=deadline,
-                       prompt=prompt if operation == 'query_task' else '')
+    started = monotonic()
+    try:
+        async with asyncio.timeout(deadline - started):
+            evidence = await handler(original, scope=prior.scope, transport=transport, deadline=deadline,
+                                     prompt=prompt if operation == 'query_task' else '')
+    except TimeoutError:
+        if operation != 'query_task':
+            raise
+        # The host deadline may fire before the HTTP client's own timer.
+        # A timed-out GET cannot undo the original acceptance.
+        incident = capture(prior.scope, phase='status', outcome='pending', http_status=None,
+                           body={}, transport_issue='timeout')
+        evidence = Result('pending', accepted=original.accepted, issue='timeout', incident=incident,
+                          elapsed_ms=round((monotonic() - started) * 1000))
     if evidence is None:
         return Finding('unconfirmed')
     if operation == 'lookup_charge':
@@ -121,7 +124,7 @@ def reconcile(registry, e, prior, *, operation, transport, deadline, prompt=''):
 def record_bill(cur, e, prior, bill, *, fence):
     """Call in a new transaction under a valid independent reconciliation claim."""
     original = _original(e, prior)
-    if (not e.route.reconciliation.lookup_charge or type(bill) is not Bill
+    if (not e.route.reconciliation.supports_charge_lookup or type(bill) is not Bill
             or bill.original != original or bill.kind not in ('charge', 'reverse')
             or fence(cur, e) is not True):
         raise _conflict()
@@ -131,15 +134,15 @@ def record_bill(cur, e, prior, bill, *, fence):
                             kind=bill.kind, unit=bill.unit, amount=bill.amount)
 
 
-def _task(original, *, scope, transport, deadline, prompt):
+async def _task(original, *, scope, transport, deadline, prompt):
     remaining(deadline)
     adapter = DirectMediaAdapter(original.route, scope)
-    return adapter.query(original.accepted, transport, prompt=prompt)
+    return await adapter.query(original.accepted, transport, prompt=prompt)
 
 
 def direct_reader(route):
     """Only the three observed video protocols implement a GET today."""
     policy = route.reconciliation
-    if policy.query_task and route.adapter.protocol not in ('ark_video', 'happywan_video', 'pixverse_video'):
+    if policy.supports_task_query and route.adapter.protocol not in ('ark_video', 'happywan_video', 'pixverse_video'):
         raise ValueError('该协议尚未实现原任务查询')
-    return Reconciler(route=route, query_task=_task if policy.query_task else None)
+    return Reconciler(route=route, query_task=_task if policy.supports_task_query else None)

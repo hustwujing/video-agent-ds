@@ -3,6 +3,7 @@
 The relay proves that the entire request left the caller, whether or not it
 reached the provider. Only the observer knows which branch the relay took.
 """
+import asyncio
 from contextlib import contextmanager, closing
 from dataclasses import replace
 from http.client import HTTPConnection
@@ -13,7 +14,6 @@ import os
 from pathlib import Path
 import re
 import signal
-import socket
 import ssl
 import subprocess
 import tempfile
@@ -129,21 +129,13 @@ def worker(database, e, plan, directory, port, recovering, seconds):
     choice = RouteChoice(role='video', selection_revision=3, explicit=route.ref)
     deadline = monotonic() + seconds
     transport = HTTPS(route, 'https://probe.invalid', 'fixture', deadline)
-    connect = socket.create_connection
-
-    def loopback(address, *args, **kwargs):
-        if address == ('127.0.0.1', 443):
-            return connect(('127.0.0.1', port), *args, **kwargs)
-        if address[0] != '127.0.0.1':
-            raise RuntimeError('non-local test address')
-        return connect(address, *args, **kwargs)
-
     with patch('shared.direct_media_http._address', return_value='127.0.0.1'), \
-            patch.object(socket, 'create_connection', loopback):
-        result = advance(e, plan, authority=lambda cur, original: (choice, e.approved.quote),
-                         registry=registry, transport=transport, store=store, root=directory,
-                         deadline=deadline, allowed_hosts=frozenset(), finalize=fixture.finalize,
-                         transaction=tx)
+            patch('shared.direct_media_http._HTTPS_PORT', port):
+        result = asyncio.run(advance(
+            e, plan, authority=lambda cur, original: (choice, e.approved.quote),
+            registry=registry, transport=transport, store=store, root=directory,
+            deadline=deadline, allowed_hosts=frozenset(), finalize=fixture.finalize, transaction=tx,
+        ))
     if recovering and result.reconciliation != 'unsupported':
         raise RuntimeError('no verified submission lookup for this route')
     if not result.attempt or result.attempt.fresh:
@@ -230,7 +222,15 @@ class Loss(unittest.TestCase):
             self.assertEqual(len(relay.posts), 1)
             self.assertEqual(vendor.posts, relay.posts if forward else [])
             state = 'unknown'
-            self.assertEqual(audit(), {**before, 'provider': state})
+            expected = dict(before['credits'], stage='provider_unconfirmed',
+                            stage_message='生成结果尚未确认，请勿重复提交')
+            self.assertEqual(audit(), {**before, 'provider': state, 'credits': expected})
+            with tx() as cur:
+                cur.execute("SELECT payload FROM conversation_events WHERE conversation_id=%s AND ref_type='job' "
+                            "AND ref_id=%s AND kind='job.progress' AND is_deleted=0 ORDER BY seq LIMIT 3",
+                            (e.conversation_id, e.job_id))
+                self.assertEqual([db.decode(event['payload'])['stage'] for event in cur.fetchall()],
+                                 ['provider_submitting', 'provider_unconfirmed'])
             with self.assertRaises(db.LeaseLost), tx() as cur:
                 host.settle(cur, e, evidence='stale')
             with tx() as cur:

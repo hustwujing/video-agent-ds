@@ -1,12 +1,14 @@
 """Host step for one original, approved target. No scheduler, CLI or automatic retries."""
+from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, replace
 from decimal import Decimal
 from math import isfinite
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from shared import db, direct_archive, direct_execution as execution, telemetry
+from shared import db, media, direct_archive, direct_execution as execution, telemetry
 from shared.credit_ledger import Receipt
+from shared.direct_local import admitted_step, run_local
 from shared.direct_media import DirectMediaAdapter
 from shared.direct_media_http import HTTPS
 from shared.direct_outputs import collect_output
@@ -26,6 +28,11 @@ class Step:
 def _invalid():
     return OperationError(Failure('generation_reconfirmation_required', '生成方案或报价已变更',
                                   'authorization', '请核对原订单和生成方案，重新确认后再提交'))
+
+
+def _progress(transaction, e, stage):
+    job = dict(id=e.job_id, conversation_id=e.conversation_id, lease=e.lease)
+    media.progress(job, stage, item_id=e.target, transaction=transaction)
 
 
 def _save(transaction, store, root, deadline, e, prior, result):
@@ -48,37 +55,38 @@ def _save(transaction, store, root, deadline, e, prior, result):
                     operation='submit' if prior.fresh else 'query' if prior.accepted else 'lookup_submission',
                     state=observed.state,
                     duration_ms=result.elapsed_ms, usage=dict(result.usage))
+    stage = {'accepted': 'provider_accepted', 'unknown': 'provider_unconfirmed',
+             'completed': 'artifact_pending', 'rejected': 'provider_rejected',
+             'failed': 'provider_failed', 'cancelled': 'provider_cancelled'}.get(observed.state)
+    if observed.state == 'accepted' and result.state == 'pending':
+        stage = 'provider_status_unavailable' if result.issue else 'provider_waiting'
+    if stage:
+        try:
+            _progress(transaction, e, stage)
+        except db.LeaseLost:
+            # Original facts survive takeover. Only a live owner can display a stage.
+            pass
     notice = Receipt(reason='cannot_cancel') if prior.cancel_requested and prior.accepted else None
     return Step(observed, notice)
 
 
-def _publish(transaction, store, root, deadline, hosts, e, compiled, adapter, prior, finalize):
-    with TemporaryDirectory(dir=root, prefix='direct-collect-') as folder:
-        directory = Path(folder)
-        result = direct_archive.restore_result(store, directory, prior, deadline=deadline)
-        output = collect_output(adapter, compiled.intent, result, directory, allowed_hosts=hosts, deadline=deadline)
-        ref = direct_archive.archive_output(store, output, deadline=deadline)
-        delivery = execution.Delivery(prior.result_ref, output.sha256, compiled.item.quantity)
-        with transaction() as cur:
-            receipt = execution.settle(cur, e, evidence='publish.' + output.sha256, deliver=delivery)
-            if receipt.posted:
-                finalize(cur, e, receipt, ref if receipt.can_publish else None)
+def _restore(stack, store, root, prior, deadline):
+    directory = Path(stack.enter_context(TemporaryDirectory(dir=root, prefix='direct-collect-')))
+    return directory, direct_archive.restore_result(store, directory, prior, deadline=deadline)
+
+
+def _publish(transaction, store, deadline, e, compiled, prior, finalize, output):
+    _progress(transaction, e, 'publishing')
+    ref = direct_archive.archive_output(store, output, deadline=deadline)
+    delivery = execution.Delivery(prior.result_ref, output.sha256, compiled.item.quantity)
+    with transaction() as cur:
+        receipt = execution.settle(cur, e, evidence='publish.' + output.sha256, deliver=delivery)
+        if receipt.posted:
+            finalize(cur, e, receipt, ref if receipt.can_publish else None)
     return Step(prior, receipt)
 
 
-def advance(e, plan: Plan, *, authority, registry, transport, store, root, deadline, allowed_hosts,
-            finalize, transaction=db.tx, recovery_only=False):
-    """Advance one step under host admission and a bounded transport.
-
-    authority(cur,e) reloads selection and validated scope under parent locks.
-    finalize(cur,e,receipt,ref) writes the authorized reference and event in
-    this transaction or raises. A release always supplies None. No remote IO
-    in callbacks. A fresh invocation must reconstruct original trusted facts.
-    """
-    if type(deadline) not in (float, int) or not isfinite(deadline):
-        raise ValueError('invalid generation deadline')
-    if isinstance(transport, HTTPS) and (transport.route != e.route or transport.deadline > deadline):
-        raise _invalid()
+def _prepare(e, plan, authority, registry, deadline, finalize, transaction, recovery_only):
     remaining(deadline)
     compiled = plan.compile()
     if (compiled.quote != e.approved.quote or (plan.owner_id, plan.conversation_id, plan.target)
@@ -104,6 +112,12 @@ def advance(e, plan: Plan, *, authority, registry, transport, store, root, deadl
         with transaction() as cur:
             prior = execution.intent(cur, e, authorize=authorize, recovery_only=recovery_only,
                                      check_terms=check_terms)
+            if prior and prior.fresh:
+                stage = ('provider_waiting_response' if e.route.reconciliation.execution_mode == 'sync'
+                         else 'provider_submitting')
+                _progress(lambda: nullcontext(cur), e, stage)
+            elif prior and prior.state == 'unknown' and not prior.settlement_due:
+                _progress(lambda: nullcontext(cur), e, 'provider_unconfirmed')
             remaining(deadline)
     except OperationError as exc:
         if exc.failure.code not in ('direct_cancelled', 'direct_hold_closed'):
@@ -116,21 +130,59 @@ def advance(e, plan: Plan, *, authority, registry, transport, store, root, deadl
             decision = execution.settle(cur, e, evidence='decision.' + e.request)
             if decision.posted:
                 finalize(cur, e, decision, None)
-        return Step(prior, decision)
+        return compiled, Step(prior, decision)
 
+    return compiled, Step(prior, None)
+
+
+@admitted_step
+async def advance(e, plan: Plan, *, authority, registry, transport, store, root, deadline, allowed_hosts,
+                  finalize, transaction=db.tx, recovery_only=False):
+    """Advance one step under host admission and a bounded transport.
+
+    authority(cur,e) reloads selection and validated scope under parent locks.
+    finalize(cur,e,receipt,ref) writes the authorized reference and event in
+    this transaction or raises. A release always supplies None. No remote IO
+    in callbacks. A fresh invocation must reconstruct original trusted facts.
+    """
+    if type(deadline) not in (float, int) or not isfinite(deadline):
+        raise ValueError('invalid generation deadline')
+    if isinstance(transport, HTTPS) and (transport.route != e.route or transport.deadline > deadline):
+        raise _invalid()
+    remaining(deadline)
+    compiled, step = await run_local(_prepare, e, plan, authority, registry, deadline,
+                                     finalize, transaction, recovery_only)
+    prior = step.attempt
+    if step.receipt is not None:
+        return step
+    remaining(deadline)
     adapter = DirectMediaAdapter(e.route, prior.scope)
     if prior.fresh:
         if isinstance(transport, HTTPS):
             transport = replace(transport, submission_trace=prior.submission_trace)
-        result = adapter.submit(compiled.intent, transport)
+        result = await adapter.submit(compiled.intent, transport)
     elif prior.state == 'completed' and prior.result_ref:
-        return _publish(transaction, store, root, deadline, allowed_hosts, e, compiled, adapter, prior, finalize)
+        # Keep ownership outside the cancellable await. run_local drains its
+        # worker before propagating cancellation, including during creation.
+        stack = ExitStack()
+        try:
+            directory, result = await run_local(_restore, stack, store, root, prior, deadline)
+            if isinstance(result.artifact, str):
+                await run_local(_progress, transaction, e, 'artifact_downloading')
+            output = await collect_output(
+                adapter, compiled.intent, result, directory, allowed_hosts=allowed_hosts, deadline=deadline,
+                before_verify=lambda: _progress(transaction, e, 'artifact_verifying'),
+            )
+            return await run_local(_publish, transaction, store, deadline, e, compiled, prior, finalize, output)
+        finally:
+            await run_local(stack.close)
     elif prior.state == 'unknown' or prior.accepted and prior.state in ('accepted', 'completed'):
-        finding = reconcile(registry, e, prior, operation='query_task' if prior.accepted else 'lookup_submission',
-                            transport=transport, deadline=deadline, prompt=compiled.intent.prompt)
+        finding = await reconcile(registry, e, prior,
+                                  operation='query_task' if prior.accepted else 'lookup_submission',
+                                  transport=transport, deadline=deadline, prompt=compiled.intent.prompt)
         if finding.result is None:
             return Step(prior, None, finding.status)
         result = finding.result
     else:
         return Step(prior, None)
-    return _save(transaction, store, root, deadline, e, prior, result)
+    return await run_local(_save, transaction, store, root, deadline, e, prior, result)
