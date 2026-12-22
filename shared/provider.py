@@ -132,7 +132,31 @@ def response_reason(reply):
                 text=re.split(r'''(?i)\b(?:prompt|messages|input|output|stdout|stderr)["']?\s*[:=]''',text[:8192],maxsplit=1)[0]
             reason=safe_reason(text)
             if reason and reason not in reasons:reasons.append(reason)
-    return ' | '.join(reasons)[:280]
+    from .media_errors import safe_reason_excerpt
+    return safe_reason_excerpt(' | '.join(reasons)[:280])
+
+
+def private_failure(reply, original_code, task=None):
+    """Bounded evidence only. Never use it to decide state or replay."""
+    info = {}
+    if original_code:
+        info['original_code'] = original_code
+    detail = response_reason(reply)
+    if detail:
+        info['reason'] = detail
+        info['excerpt'] = True
+    sources = (record(task), record(record(task).get('error')), record(reply.get('error')))
+    for source in sources:
+        for part in (source, record(source.get('details')), record(source.get('data'))):
+            value = part.get('provider_error_code', part.get('ErrCode'))
+            if type(value) is int and 0 < value < 10**10:
+                info.setdefault('provider_code', str(value))
+            elif isinstance(value, str) and re.fullmatch('[A-Z0-9_]{1,64}', value):
+                info.setdefault('provider_code', value)
+            value = part.get('provider_error_type') or part.get('reason_code') or record(part.get('Error')).get('Type')
+            if isinstance(value, str) and re.fullmatch('[A-Z][A-Z0-9_]{1,63}', value):
+                info.setdefault('provider_type', value)
+    return info
 
 
 def invoke(runner,command,phase,**fields):
@@ -261,9 +285,11 @@ def attempts(job):
                 for row in sorted(rows, key=lambda row: (row['item_id'], row['request_key']))]
 
 
-def remember_partial(job,key,receipt):
+def remember_partial(job,key,receipt,*,submission_diagnostic=None):
     """After lease loss, enrich the original receipt without advancing any state."""
     receipt=receipt_fields(receipt)
+    if submission_diagnostic:
+        receipt['submission_diagnostic'] = submission_diagnostic
     if not receipt:return
     with db.tx() as cur:
         cur.execute('SELECT receipt FROM provider_attempts WHERE job_id=%s AND request_key=%s FOR UPDATE',
@@ -445,19 +471,23 @@ def _submit_or_collect(job, key, kind, item_id, cmd, project, runner, recorded, 
             submission_receipt={} if conflict else {**receipt_fields(record(reply.get('data'))),
                                 **receipt_fields(acceptance)}
             if evidence:submission_receipt['submission_error']=evidence
+            diagnostic = {} if conflict else private_failure(reply, upstream_code)
+            if diagnostic:
+                submission_receipt['submission_diagnostic'] = diagnostic
             obs.event("provider.submit.end", media_kind=kind, item_id=item_id,
                       status="unknown" if unknown else "rejected",error_code=code or upstream_code,
                       upstream_error_code=upstream_code,backend_code=evidence.get('backend_code'),
+                      provider_code=diagnostic.get('provider_code'),provider_type=diagnostic.get('provider_type'),
                       http_status=evidence.get('http_status'),
                       request_key=key,provider_node_id=submission_receipt.get('node_id'),
-                      reason=('conflicting provider identities' if conflict else response_reason(reply)
+                      reason=('conflicting provider identities' if conflict else diagnostic.get('reason')
                               or 'provider returned no submission detail'),
                       duration_ms=round((monotonic()-submission_started)*1000))
             try:
                 persist_receipt(job, key, project_id=project,state="unknown" if unknown else "rejected",
                          error="SUBMISSION_UNKNOWN" if unknown else code,receipt=submission_receipt)
             except db.LeaseLost:
-                remember_partial(job,key,submission_receipt)
+                remember_partial(job,key,submission_receipt,submission_diagnostic=diagnostic)
                 raise
             if unknown:return response("SUBMISSION_UNKNOWN")
             try:
@@ -496,8 +526,16 @@ def _submit_or_collect(job, key, kind, item_id, cmd, project, runner, recorded, 
         source = record(acceptance.get('video_input')) if recorded else video_input
         terminal_status = 'cancelled' if outer_code in {'TASK_CANCELLED', 'TASK_CANCELED'} else status
         code = terminal_task_code(kind, terminal_status, task, outer_error, source, code)
-        obs.event("provider.wait.end", provider_project_id=project,provider_job_id=task_id, status="failed",error_code=code,upstream_error_code=upstream_code,reason=response_reason(reply) or code,media_kind=kind,item_id=item_id,duration_ms=round((monotonic()-poll_started)*1000),attempt_age_ms=attempt_age_ms+round((monotonic()-poll_started)*1000))
-        persist_receipt(job, key, project_id=project,provider_task_id=task_id,state="failed", error=code, receipt=receipt_fields(data or details))
+        diagnostic = private_failure(reply, upstream_code, task)
+        elapsed = round((monotonic() - poll_started) * 1000)
+        obs.event("provider.wait.end", provider_project_id=project, provider_job_id=task_id, status="failed",
+                  error_code=code, upstream_error_code=upstream_code, reason=diagnostic.get('reason') or code,
+                  provider_code=diagnostic.get('provider_code'), provider_type=diagnostic.get('provider_type'),
+                  media_kind=kind, item_id=item_id, duration_ms=elapsed, attempt_age_ms=attempt_age_ms + elapsed)
+        receipt = receipt_fields(data or details)
+        if diagnostic:
+            receipt['terminal_diagnostic'] = diagnostic
+        persist_receipt(job, key, project_id=project,provider_task_id=task_id,state="failed", error=code, receipt=receipt)
         return response(code, str(task_id))
     if reply.get("ok") is not True or status not in SUCCESS:
         obs.event("provider.wait.end", provider_project_id=project,provider_job_id=task_id, status="accepted",reason=response_reason(reply) if code or reply.get('ok') is not True else '',

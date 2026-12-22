@@ -129,7 +129,15 @@ class ExternalReconciliation(unittest.TestCase):
         self.assertEqual(fields['upstream_error_code'],'SERVICE_UNAVAILABLE')
         self.assertNotIn('owned secret',str(fields));self.assertNotIn('private input',str(fields))
         self.assertEqual(len(calls),1);self.assertIn(task,calls[0])
-        self.assertNotIn('controlled unavailable',str(row))
+        private = db.decode(row['receipt'])['terminal_diagnostic']
+        self.assertEqual(private['original_code'], 'SERVICE_UNAVAILABLE')
+        self.assertIn('controlled unavailable', private['reason'])
+        self.assertNotIn('owned secret', str(private))
+        self.assertNotIn('private input', str(private))
+        from shared.generation_public import result as public_result
+        public = public_result('run_generation', {'provider_attempts': [row]})
+        self.assertNotIn('controlled unavailable', str(public))
+        self.assertNotIn('SERVICE_UNAVAILABLE', str(public))
         with db.tx() as cur:self.assertIsNone(blocked(cur,'video'))
 
     def test_installed_cli_worker_poll_preserves_bounded_string_error_diagnostics(self):
@@ -153,6 +161,33 @@ class ExternalReconciliation(unittest.TestCase):
         self.assertLessEqual(len(records[0]['reason']),280)
         self.assertNotIn('controlled terminal detail',str(reply));self.assertEqual(len(calls),1)
         self.assertEqual(self.read(job)['state'],'failed')
+        from shared import media
+        result = dict(error=failure.public(job['id']), message=failure.message,
+                      provider_attempts=provider.attempts(job))
+        detail = result['provider_attempts'][0]['receipt']['terminal_diagnostic']
+        self.assertEqual(detail['original_code'], 'SERVICE_UNAVAILABLE')
+        self.assertEqual(detail['reason'], records[0]['reason'])
+        with db.tx() as cur:
+            media.publish(cur, dict(job, kind='run_generation', run_id=''), 'failed', result, [])
+            cur.execute("SELECT payload FROM turns WHERE conversation_id=%s AND source='media' LIMIT 2",
+                        (job['conversation_id'],))
+            turns = cur.fetchall()
+            self.assertEqual(len(turns), 1)
+            self.assertEqual(db.decode(turns[0]['payload'])['result'], result)
+            from shared.turns import input_text
+            agent = input_text(dict(source='media', payload=turns[0]['payload']))
+            self.assertIn('controlled terminal detail', agent)
+            self.assertIn('SERVICE_UNAVAILABLE', agent)
+            cur.execute("SELECT kind,payload FROM conversation_events WHERE conversation_id=%s "
+                        "AND kind IN ('job.failed','turn.queued') ORDER BY seq LIMIT 3", (job['conversation_id'],))
+            events = cur.fetchall()
+        self.assertEqual([row['kind'] for row in events], ['job.failed', 'turn.queued'])
+        for row in events:
+            body = db.decode(row['payload'])
+            self.assertNotIn('provider_attempts', body['result'])
+            self.assertNotIn('controlled terminal detail', str(body))
+            self.assertNotIn('SERVICE_UNAVAILABLE', str(body))
+            self.assertEqual(body['result']['error'], result['error'])
 
     def test_query_error_string_cannot_prove_original_terminal_or_rejection(self):
         job,_,task=self.pending()

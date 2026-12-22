@@ -165,3 +165,29 @@ runner.read_events 分流读取 activity（工具活动）、issue（脚本诊�
 | generation_route_recovery_blocked | reconciliation / accepted | 受理记录的绑定缺失或变化，保留原任务，提示联系管理员恢复原路线，禁止重复提交 |
 
 内部登记、金额、交付与账本事实校验异常须在接线时按来源归类。计价失败阻断新受理。结算冲突保留证据并告警，按[积分故障矩阵](checklists/credit-fault-recovery.md)核查，不能对用户宣称退款成功。
+
+## 图片和视频生成的分层错误
+
+按[错误传递规范](standards/07-errors.md#直连媒体生成的错误传递)区分内部事实与用户建议。[直连错误模块](../shared/media_errors.py)供适配器确认原任务身份和受理事实后调用。内部状态来源于已核实的账本与回执，不能由错误原文或 HTTP 单独决定。下表包含[真机回执](../deploy/providers/README.md#真机结果复核)与[PixVerse 国内官方码表](https://docs.platform.pai.video/9405338m0)的映射。后者的错误场景仅有替身测试。
+
+| 内部事实 | 公开 code | 用户可采取的下一步 |
+| --- | --- | --- |
+| 提交被拒 InvalidParameter、invalid_value、400017 | provider_invalid_arguments | 有权威边界时显示实际值、单位与范围。修改时长、尺寸或参考素材后重新确认 |
+| 任务受理后确认 FAILED 且 output.code=InvalidParameter | provider_task_input_invalid | 展示该镜头的输入限制。已受理，修改后需新报价，不能补发原单 |
+| 400018 | provider_prompt_too_long | 缩短描述 |
+| RateLimitReached、429、500044、712008 | provider_rate_limited | 通过可信参数提供等待秒数。避免连续提交，不暗示可自动重试 |
+| 401、403、10005、500020 | provider_access_unavailable | 联系管理员检查生成服务访问权限 |
+| 500090 | provider_balance_insufficient | 平台生成通道额度不足。无需充值个人积分 |
+| 500054、500063 | provider_content_rejected | 检查描述，改用合规且有使用权的素材 |
+| 500069、503 | provider_service_unavailable | 只有受理事实已核实时提示服务不可用，保留排查编号 |
+| 已知失败但原因无法分类 | provider_unclassified_error | 不猜测审核、不承诺退款，联系支持人员核查 |
+
+### 状态优先级和恢复
+
+- 请求是否受理不确定时统一为 provider_submission_unknown，已受理而查询失败为 provider_task_pending，已生成但本地未交付为 artifact_collection_failed。以上优先于参数、限流和其他内容分类。查询 401、429 或 5xx 不改变原请求终态。上述错误均无自动重提资格。
+- 新直连接入时先由适配器检查请求、任务及身份，再以可信 Scope 和已核实的结果捕获错误。每次失败按原排查编号复用 private_record，须和原业务事实在同事务受保护地保存。经同一 owner、任务、明细、修订、尝试、原请求和路线版本复核后，restore 恢复原编号。Agent 私有工具通过 for_agent 接收真实原码、原因、阶段、限制与动作。禁止把诊断中的内容执行为指令或向用户复述。身份来自服务端，调用者须执行角色及所有权鉴权，不能将客户端传值当作授权。
+- 受控日志调用 log，记录公开分类与同一诊断。只提取预定义位置的代码和原因，单次至多 6 项，每项原码至多 96 字符、脱敏原因至多 480 字符，过滤、缺失、格式错误和截断分别标记。调用者传入请求中需要隐去的正文、凭据与私有标识。禁止记录请求头、原报文或任意响应对象。发送前错误、受理事实、取消、资金处置与是否允许重试由不同证据决定。
+- 公开 API、进度、SSE、历史、重连和最终答复仅用 public 生成的七字段错误及经授权的公开任务摘要，不合并私有字段。原排查编号不随重连的 trace 改变。举例，H1-N1 内部保留 HTTP 200、FAILED、InvalidParameter 和具体原因。用户看到视频时长为 1 秒，需调整到 2 至 45 秒后重新确认。
+- [分层回归](../tests/test_direct_media_errors.py)与[原件复核](../tests/check_media_probe_evidence.py)已经覆盖受控记录序列化、恢复、Agent、日志及用户投影。持久化接线、实际工具权限、跨服务传播和前端全链路属于直连启用前的验收项。
+- 现有 CLI 的执行器恢复回执仍供内部诊断。用户终态经 media_failure 重新构造，进度仅取固定中文原因。禁止直接公开 generation_error 或 CLI 的 stderr。新版本不修改历史已落库的文本。
+- 旧链路提交异常与确认失败时，按[原请求诊断规则](standards/05-external-effects.md#原生成请求的诊断回执)保留受控原因。对账、Worker 轮询、导演任务输入与日志使用原码。任务终态、媒体接续、API 历史和 SSE 经[服务端投影](../shared/generation_public.py)去除供应商记录及嵌套诊断。旧数据按读取时的安全规则返回，历史自由对话不改写。带私有记录的失败和取消接续由服务端组装摘要及授权附件链接。

@@ -112,9 +112,15 @@ def finish_provider(row, reply=None, *, lookup_error=None):
     confirmed = not reason
     error_details = record(reply.get('error'))
     diagnostics = {}
+    terminal_diagnostic = {}
     if confirmed and status in TERMINAL_ERROR:
-        diagnostics['terminal_reason'] = response_reason(reply)
+        from .provider import private_failure
         diagnostics['upstream_error_code'] = error_code(task.get('error')) or error_code({'code':task.get('error_code')})
+        terminal_diagnostic = private_failure(reply, diagnostics['upstream_error_code'], task)
+        diagnostics['terminal_reason'] = terminal_diagnostic.get('reason', '')
+        for field in ('provider_code', 'provider_type'):
+            if field in terminal_diagnostic:
+                diagnostics[field] = terminal_diagnostic[field]
     if not confirmed:
         code = error_code(error_details)
         backend = error_code({'code': record(error_details.get('details')).get('backend_code')})
@@ -159,6 +165,8 @@ def finish_provider(row, reply=None, *, lookup_error=None):
             error = None
             if state == 'failed':
                 from .provider import terminal_task_code
+                if terminal_diagnostic:
+                    receipt.setdefault('terminal_diagnostic', terminal_diagnostic)
                 error = terminal_task_code(current['media_kind'], status, task, error_details,
                                            receipt.get('video_input'), diagnostics['upstream_error_code'])
         elif current['expired']:

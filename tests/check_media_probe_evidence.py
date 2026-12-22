@@ -6,6 +6,12 @@ from itertools import islice
 import json
 from pathlib import Path
 import subprocess
+import sys
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from shared.media_errors import Limit, Scope, capture, restore
 
 
 # Evidence only. Neither a production allow list nor a tolerance for future outputs.
@@ -69,11 +75,42 @@ def verify_error(root, case):
     if case == 'H1-N1':
         assert [r['status'] for r in records if r['event'] == 'query'] == [200], case
         query, = islice((root / alias).glob('query*'), 2)
-        result = json.loads(fixture(root, alias + '/' + query.name, 65536).read_bytes())['output']
+        query_body = json.loads(fixture(root, alias + '/' + query.name, 65536).read_bytes())
+        result = query_body['output']
         assert result['task_id'] and result['task_id'] == response['output']['task_id'], case
         assert result['task_status'] == 'FAILED' and result['code'] == code, case
     else:
         assert response['error']['code'] == code, case
+
+    limits = {
+        'G1.7': Limit('pixels', 640 * 1008, 655360, 8294400),
+        'A1-N1': Limit('pixels', 959 * 960, 921600, 4624220),
+        'A2-N1': Limit('duration', 3, 4, 15),
+        'H1-N1': Limit('duration', 1, 2, 45),
+    }
+    accepted = case == 'H1-N1'
+    scope = Scope('probe', 'fixture', case, 'rev-1', 'attempt-1', alias, 'v1')
+    incident = capture(scope, phase='execution' if accepted else 'submission',
+                       outcome='failed' if accepted else 'rejected', http_status=expected_status,
+                       body=query_body if accepted else response, limit=limits.get(case),
+                       wait_seconds=33 if case == 'G1.6' else None)
+    replay = restore(json.loads(json.dumps(incident.private_record())), scope)
+    assert replay.public() == incident.public()
+    with patch('shared.telemetry.event') as emit:
+        replay.log()
+    agent = replay.for_agent(scope)
+    diagnostic = agent['untrusted_diagnostic']
+    assert emit.call_args.kwargs['diagnostic'] == diagnostic
+    assert diagnostic['causes'][0]['code'] == code and diagnostic['causes'][0]['reason']
+    public = agent['error']
+    assert public == replay.public() and not public['retryable']
+    assert code not in str(public) and diagnostic['causes'][0]['reason'] not in str(public)
+    assert public['side_effect_state'] == ('accepted' if accepted else 'none')
+    if case == 'G1.6':
+        assert public['code'] == 'provider_rate_limited' and '33 秒' in public['guidance']
+    else:
+        assert public['code'] == ('provider_task_input_invalid' if accepted else 'provider_invalid_arguments')
+        assert str(limits[case].minimum) in public['guidance']
 
 
 def main():

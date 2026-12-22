@@ -510,7 +510,9 @@ def event_page(cid, uid, after):
         rows = page(cur, cid,
             'FROM conversation_events e FORCE INDEX(ix_event_live) WHERE e.conversation_id=%s AND e.is_deleted=0 AND e.seq>%s ORDER BY e.seq LIMIT %s',
             (cid, after, size+1), size)
-        return EventPage(({**row, 'payload': db.decode(row['payload'])} for row in rows), more=rows.more)
+    from shared.generation_public import event as public_event
+    return EventPage(({**row, 'payload': public_event(row['kind'], db.decode(row['payload']))}
+                      for row in rows), more=rows.more)
 
 
 def activity_snapshot(cid, uid, min_cursor=0):

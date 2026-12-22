@@ -82,7 +82,7 @@ PROVIDER = {
                                   "execution", "检查提示词、参考素材、时长及分辨率后重新确认", False, "accepted"),
     "TASK_PROVIDER_UNAVAILABLE": Failure("provider_task_unavailable", "视频任务已受理，供应商服务或资源不可用",
                                          "execution", "请使用排查编号核对供应商状态后再试", False, "accepted"),
-    "TASK_SERVICE_UNAVAILABLE": Failure("provider_task_failed", "上游生成任务已失败，生成服务暂时不可用（SERVICE_UNAVAILABLE）",
+    "TASK_SERVICE_UNAVAILABLE": Failure("provider_task_failed", "上游生成任务已失败，生成服务暂时不可用",
         "execution", "请保留排查编号核对原任务和积分状态，不自动重发", False, "accepted"),
     "TASK_FAILED": Failure("provider_task_failed", "上游生成任务执行失败", "execution", "查看上游任务记录和排查编号", False, "accepted"),
     "TASK_CANCELLED": Failure("provider_task_cancelled", "上游生成任务已取消", "cancellation", "核对原任务和积分记录后重新提交", False, "accepted"),
@@ -104,7 +104,7 @@ ACCEPTED_FAILURES = {
     "FACE_AUDIT_REJECTED": Failure("provider_task_content_rejected", "生成任务已受理，后续人脸素材审核未通过",
                                    "execution", "查看原任务记录，更换有授权的人脸参考素材后重新确认",
                                    False, "accepted"),
-    "INTERNAL_ERROR": Failure("provider_task_internal_error", "生成服务返回内部错误（INTERNAL_ERROR）",
+    "INTERNAL_ERROR": Failure("provider_task_internal_error", "生成服务返回内部错误",
                               "execution", "上游未提供明确原因，请使用排查编号核对原任务和积分状态", False, "accepted"),
     **{code: Failure("provider_task_" + suffix, "生成任务已受理，" + reason, "execution",
                      "请先核对原任务及积分记录，不自动重发", False, "accepted")
@@ -167,7 +167,7 @@ def generation_download_failure(value):
     return None
 
 
-def generation_error(error):
+def _public_generation_failure(error):
     # provider.response attaches the original task ID after a matching terminal
     # receipt or replay. Never borrow an ID from a different route or sibling.
     error = record(error)
@@ -179,6 +179,19 @@ def generation_error(error):
     return provider_failure(code)
 
 
+def generation_error(error):
+    """Legacy executor receipt for agent recovery. User results use _public_generation_failure."""
+    failure = _public_generation_failure(error)
+    code = record(error).get("code")
+    # Retain the historical diagnostic text only on private terminal receipts.
+    if failure and failure.side_effect_state == "accepted":
+        if code == "TASK_SERVICE_UNAVAILABLE":
+            return replace(failure, message=f"{failure.message}（SERVICE_UNAVAILABLE）")
+        if code == "INTERNAL_ERROR":
+            return replace(failure, message=f"{failure.message}（INTERNAL_ERROR）")
+    return failure
+
+
 def provider_failure(code):
     if not isinstance(code, str):
         return None
@@ -186,7 +199,9 @@ def provider_failure(code):
     if code in PROVIDER:
         return PROVIDER[code]
     if re.fullmatch(r"[A-Z][A-Z0-9_]{1,47}", code):
-        return Failure("provider_unclassified_error", f"生成服务返回错误（{code}）", "provider",
+        message = ("产物下载失败，原任务状态尚未确认" if code == "DOWNLOAD_FAILED"
+                   else "生成服务返回了暂时无法识别的错误")
+        return Failure("provider_unclassified_error", message, "provider",
                        "使用排查编号核对上游任务与积分状态", False, "unknown")
     return None
 
@@ -322,7 +337,7 @@ def media_failure(value, operation):
         error = record(value.get("error"))
         reason = value.get("reason")
         failure = provider_failure(reason) if reason != error.get("code") else None
-        failure = failure or generation_error(error)
+        failure = failure or _public_generation_failure(error)
         if not failure or error.get("code") in ("DOWNLOAD_FAILED", "GENERATION_NOT_SUBMITTED", "PROVIDER_PENDING", "PROVIDER_CAPACITY"):
             download = generation_download_failure(value)
             if download:
@@ -339,7 +354,8 @@ def media_failure(value, operation):
                 attempts = item.get("attempts")
                 final_error = next((record(attempt).get("error") for attempt in reversed(attempts)
                                     if record(record(attempt).get("error")).get("code")), None) if isinstance(attempts, list) else None
-                failure = generation_error(item.get("error")) or generation_error(final_error)
+                failure = (_public_generation_failure(item.get("error"))
+                           or _public_generation_failure(final_error))
                 item_id = item.get(item_key)
                 if failure and isinstance(item_id, str) and re.fullmatch(r"[\w.-]{1,48}", item_id):
                     return replace(failure, message=f"{title} {item_id}：{failure.message}")

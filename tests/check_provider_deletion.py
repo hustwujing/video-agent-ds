@@ -243,7 +243,9 @@ class ProviderDeletion(unittest.TestCase):
             row=cur.fetchone();row['receipt']=db.decode(row['receipt'])
             original_ref=row['receipt']['generation_input_ref']
             self.assertEqual(row,{'state':'submitting','task_id':None,
-                                  'receipt':{'node_id':77,'generation_input_ref':original_ref}})
+                                  'receipt':{'node_id':77,'generation_input_ref':original_ref,
+                                  'submission_diagnostic':{'original_code':'UPSTREAM_ERROR','excerpt':True,
+                                                           'reason':'Owned receipt arrives after lease loss'}}})
             self.assertTrue(provider.unresolved_for_conversation(cur,late['conversation_id']))
         from shared.generation_inputs import restore
         body=restore(original_ref,late['id'],key,'video','forest-shot','standard')

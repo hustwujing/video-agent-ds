@@ -95,3 +95,7 @@ S06 至 S10 的读取与回放检查见[场景清单](SCENARIO_ERROR_CONTRACTS.m
 独立问题沿用原交互接口，历史和快照可同时包含最多四张活动卡。question_group 与 member_ids 由服务端生成。每张卡独立使用原 id、revision、request_id 校验回复。刷新只改变本卡版本，过期历史不可替代活动快照或提交授权。
 
 编剧确认卡的 custom 回复可显式携带布尔 refresh_prompt。为真时，除原有身份校验，还必须收到 response.action 为 custom 且 response.refresh_prompt 为 true。缺失时保留原请求号及内容待核对，禁止生成新号重发。普通改稿不传此项。
+
+## 图片和视频生成
+
+run_generation 的 job.completed、job.failed、job.cancelled、媒体 turn.queued 及单项任务查询使用同一公开结果。进度按原条目统计，仅展示固定原因。错误只保留 code、message、phase、guidance、retryable、side_effect_state、reference。API 读取历史记录时也过滤私有明细。design_results、video_results 各至多 100 项，保留原标识、状态和站内产物路径以匹配已交付附件。其他任务协议不变。验证见[接口测试](../tests/test_generation_error_views.py)及[进程退出重放](../tests/test_history_crash_replay.py)。

@@ -152,6 +152,9 @@ def wake_media_after_commit(cur, job_id):
 
 
 def event(cur, conversation, kind, payload, turn_id=None, *, turn_source=None):
+    if kind in ('job.progress', 'job.completed', 'job.failed', 'job.cancelled', 'turn.queued'):
+        from .generation_public import event as public_event
+        payload = public_event(kind, payload)
     # turn_source is trusted server metadata, not a field from the event payload.
     # The director supplies its already fenced turn; other callers resolve it.
     media_result = kind in {'job.completed','job.failed','job.cancelled'}

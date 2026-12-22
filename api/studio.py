@@ -346,7 +346,8 @@ def job_status(cid: str, jid: str, uid: str = Depends(owner)):
         job = cur.fetchone()
         if not job:
             raise HTTPException(404, "找不到该媒体任务")
-    return {**job, "result": db.decode(job["result"])}
+    from shared.generation_public import result as public_result
+    return {**job, "result": public_result(job["kind"], db.decode(job["result"]))}
 
 
 @router.delete("/conversations/{cid}")

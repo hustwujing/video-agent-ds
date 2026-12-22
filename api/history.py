@@ -9,7 +9,8 @@ SELECT = "FROM conversation_events e "
 
 
 def decode(row):
-    payload=row.get('_payload') or db.decode(row['payload'])
+    from shared.generation_public import event as public_event
+    payload=public_event(row['kind'], row.get('_payload') or db.decode(row['payload']))
     return {k:row[k] for k in ('seq','kind','turn_id')}|{'payload':{**payload,'_turn_status':row.get('turn_status'),
             '_approval_status':row.get('approval_status'), **({'_interaction': row['interaction']} if 'interaction' in row else {})}}
 

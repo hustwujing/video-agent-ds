@@ -58,6 +58,11 @@ def public_assistant_text(text,tools=None):
     value=str(text or '').strip()
     if not value:return None
     if tools is not None and (getattr(tools,'suppress_assistant',False) or getattr(tools,'background_job',None) is not None):return None
+    if getattr(tools, 'source', None) == 'media':
+        from shared.generation_public import failure_summary
+        summary = failure_summary(getattr(tools, 'request', None))
+        if summary:
+            value = summary
     # Product replies never expose repository IDs, portable-path tokens or
     # sandbox/host paths. Drop only affected sentences/lines so an otherwise
     # useful reply remains readable; raw model output stays in private traces.
