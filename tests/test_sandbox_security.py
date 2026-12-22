@@ -27,25 +27,33 @@ class SandboxSecurityTests(unittest.TestCase):
         self.assertEqual(stages,['agent_running']);harness.assert_called_once()
 
     def test_native_end_reason_is_bounded_and_reset_between_attempts(self):
+        from deepseek_harness.models import Notification
         class Harness:
             def __init__(self, **kwargs):
                 self.mode = kwargs['env']['EDIT_RESULT_MODE']
             def start(self): pass
-            def start_session(self, identity): return self
+            def start_session(self, identity):
+                self.identity = identity
+                return self
             def close(self): pass
             def run(self, prompt, on_notification):
                 assert self.mode == 'text'
                 if prompt.endswith('first'):
                     reason = {'kind': 'error', 'error': {'code': 'context_length_exceeded',
                                                          'message': 'private-canary'}}
-                    on_notification({'payload': {'event': {'type': 'turn/end', 'data': {'reason': reason}}}})
+                    on_notification(Notification('session.event', {'sessionId': self.identity,
+                        'event': {'type': 'assistant/message', 'data': {'message': {'content': [
+                            {'type': 'text', 'text': 'private-canary'}]}}}}))
+                    for identity, payload in ((self.identity, reason), ('child', {'kind': 'timeout'})):
+                        on_notification(Notification('session.event', {'sessionId': identity,
+                            'event': {'type': 'turn/end', 'data': {'reason': payload}}}))
                     return types.SimpleNamespace(finish_reason='error')
                 return types.SimpleNamespace(finish_reason='private-canary')
         modules = {'deepseek_harness': types.SimpleNamespace(DeepSeekHarness=Harness),
                    'deepseek_harness_runtime': types.SimpleNamespace(resolve_bundled_launch_args=lambda: ())}
         with tempfile.TemporaryDirectory() as folder, patch.object(runner, 'ROOT', Path(folder)), \
              patch.dict(sys.modules, modules), patch.dict(os.environ, {'EDIT_RESULT_MODE': 'text'}):
-            journal = types.SimpleNamespace(saw_text=True)
+            journal = types.SimpleNamespace(saw_text=False, text=lambda _: self.fail("native failure diagnostic leaked"))
             spec = {'model': 'fixture', 'revision': 1}
             self.assertFalse(runner.deepseek(spec, 'first', 'http://localhost', journal))
             self.assertEqual(journal.harness_failure, {'finish_reason': 'error', 'native_reason': 'error',

@@ -234,15 +234,33 @@ def deepseek(spec, prompt, gateway, journal, attempt=0):
     journal.harness_failure = {}
 
     def notice(value):
-        if hasattr(value, "model_dump"):
-            value = value.model_dump(mode="json")
-        elif hasattr(value, "__dict__"):
-            value = vars(value)
-        if not isinstance(value, dict):
+        # SDK Notification uses slots. Only accept events from this root session.
+        sdk_event = hasattr(value, "payload")
+        if sdk_event:
+            if getattr(value, "method", None) != "session.event":
+                return
+            payload = value.payload
+            if not isinstance(payload, dict) or payload.get("sessionId") != session_id:
+                return
+        else:
+            if hasattr(value, "model_dump"):
+                value = value.model_dump(mode="json")
+            elif hasattr(value, "__dict__"):
+                value = vars(value)
+            if not isinstance(value, dict) or value.get("method", "session.event") != "session.event":
+                return
+            payload = value.get("payload")
+            if not isinstance(payload, dict) or payload.get("sessionId", session_id) != session_id:
+                return
+        notification = payload.get("event")
+        if not isinstance(notification, dict):
             return
-        notification = (value.get("payload") or {}).get("event") or {}
         kind, data = notification.get("type"), notification.get("data") or {}
-        if kind == "turn/end" and isinstance(data, dict):
+        # Slot-based SDK text still comes from the successful final response.
+        # Never buffer interim assistant messages or expose failure diagnostics.
+        if not isinstance(data, dict) or (sdk_event and kind != "turn/end"):
+            return
+        if kind == "turn/end":
             reason = data.get("reason")
             native_end.clear()
             if isinstance(reason, dict):
@@ -268,15 +286,16 @@ def deepseek(spec, prompt, gateway, journal, attempt=0):
 
     try:
         runtime.start()
-        session = runtime.start_session("session-" + str(spec["revision"]) + "-attempt-" + str(attempt))
+        session_id = "session-" + str(spec["revision"]) + "-attempt-" + str(attempt)
+        session = runtime.start_session(session_id)
         # The SDK has no native system/developer field. Repeat the policy for
         # every execution revision instead of relying on DSH_SYSTEM_PROMPT.
         result = session.run(POLICY + "\n当前用户任务：\n" + prompt, on_notification=notice)
-        if not journal.saw_text:
-            journal.text(result.final_response)
         if result.finish_reason not in ("completed", "success", "end_turn"):
             journal.harness_failure = harness_failure({**native_end, "finish_reason": result.finish_reason})
             return False
+        if not journal.saw_text:
+            journal.text(result.final_response)
         return True
     finally:
         runtime.close()
