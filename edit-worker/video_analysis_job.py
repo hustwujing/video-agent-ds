@@ -12,6 +12,38 @@ from shared.runtime_config import OPTIONS, value
 from shared.storage_budget import require_space
 
 
+def result_body(brief, artifact, root, limit):
+    """Reuse the archive's absolute observations, independently of the suggested retake."""
+    def encode(row):
+        return json.dumps(row, ensure_ascii=False, allow_nan=False).encode()
+
+    visible = public(brief, root)
+    data = encode(visible)
+    if len(data) > limit:
+        raise ValueError('Analysis brief exceeds bound')
+    shots = artifact.get('observed_shots') if artifact else None
+    if not isinstance(shots, list) or not 1 <= len(shots) <= 32:
+        return brief, data
+    times = []
+    for shot in shots:
+        if not isinstance(shot, dict):
+            return brief, data
+        start, end = shot.get('start_sec'), shot.get('end_sec')
+        if not all(type(t) in (float, int) and 0 <= t < float('inf') for t in (start, end)) or start >= end:
+            return brief, data
+        times.append({'start_sec': start, 'end_sec': end})
+    evidence = {
+        'observed_shots': times,
+        'timing_note': '按镜头顺序列出原片估计起止秒数。请直接据此回答时间问题，不自动追问。'
+                       'shots_preview 时长为拍摄建议，勿当作原片时间或逐帧测量值。',
+    }
+    # The existing receipt and its limit take priority over the additional projection.
+    candidate = encode({**visible, **evidence})
+    if len(candidate) > limit:
+        return brief, data
+    return {**brief, **evidence}, candidate
+
+
 class Execution:
     def __init__(self, job, root, store, check):
         self.job, self.root, self.store, self.check = job, root, store, check
@@ -150,8 +182,7 @@ class Execution:
                 artifact_ref = self.transfer('put',path)
             else:artifact_ref=self.scope['artifact_ref']
             path = self.root / '.analysis-result.json'
-            data = json.dumps(public(brief,self.root),ensure_ascii=False,allow_nan=False).encode()
-            if len(data)>value('VIDEO_ANALYSIS_QUERY_RESPONSE_BYTES'):raise ValueError('Analysis brief exceeds bound')
+            brief, data = result_body(brief, artifact, self.root, value('VIDEO_ANALYSIS_QUERY_RESPONSE_BYTES'))
             path.write_bytes(data)
             result_ref = self.transfer('put',path)
         except OperationError as error:

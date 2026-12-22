@@ -270,6 +270,7 @@ class VideoAnalysisWorker(OwnedRedis,unittest.TestCase):
         artifact['observed_shots'][0]['start_sec'] = 2
         artifact['observed_shots'][1]['end_sec'] = 6
         brief = runner.archive({'shots_preview':artifact['shots'], 'analyzed_window':[2,6]},artifact)
+        self.assertEqual(brief['observed_shots'], [{'start_sec': 2, 'end_sec': 4}, {'start_sec': 4, 'end_sec': 6}])
         self.assertEqual(media.finish(second, result=brief, analysis_result=second['_analysis_result']), 'completed')
         receipts = snapshot(scope[0], task['owner_id'], 'analysis_refine')
         initial, refined = receipts['analysis_steps']

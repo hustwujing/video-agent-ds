@@ -142,6 +142,7 @@ def read_objects(flow, step):
         row = cur.fetchone()
     if not row:
         raise ValueError('Original analysis objects no longer available')
+    times = None
     with tempfile.TemporaryDirectory(dir=flow.directory) as folder:
         for key, limit in [('result','VIDEO_ANALYSIS_QUERY_RESPONSE_BYTES'), ('artifact','VIDEO_ANALYSIS_ARTIFACT_BYTES')]:
             ref = db.decode(row[key + '_ref'])
@@ -154,6 +155,10 @@ def read_objects(flow, step):
             storyboard_storage.run(ObjectStore(), 'get', path, ref=ref, deadline=flow.deadline, purpose='video_analysis')
             obj = json.loads(path.read_bytes())
             verify_object(step, key, obj)
+            if key == 'result':
+                times = obj.get('observed_shots')
+            elif times != [{k: shot[k] for k in ('start_sec', 'end_sec')} for shot in obj['observed_shots']]:
+                raise AssertionError('Analysis receipt lost or changed original observation times')
 
 
 def verify_object(step, key, obj):
