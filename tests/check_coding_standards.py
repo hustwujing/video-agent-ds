@@ -66,6 +66,14 @@ def check_credit_recovery():
 
 def main():
     index = ROOT / "docs" / "CODING_STANDARDS.md"
+    # Check the workflow references and ordering. Review evidence is recorded separately.
+    workflow = "standards/12-testing-release.md#开发与验收顺序"
+    for source in (ROOT / "AGENTS.md", index, ROOT / "docs/checklists/code-review.md"):
+        assert workflow in source.read_text(), f"Missing development workflow in {source}"
+    stages = index.read_text().split("## 必须遵守的开发顺序", 1)[1].split("\n## ", 1)[0]
+    labels = re.findall(r"^\d+\. \*\*(.*?)\*\*", stages, re.M)
+    assert labels == ["按规范开发", "完工后全面复审", "真机专项验收", "其余历史回归与报告"], labels
+    assert "## 开发与验收顺序" in (ROOT / "docs/standards/12-testing-release.md").read_text()
     # Deployment workspaces may have private .w/AGENTS.md instructions. Those
     # files are not repository service guides and must remain outside this gate.
     scoped_guides = sorted(path for path in ROOT.glob("*/AGENTS.md") if not path.parent.name.startswith('.'))
