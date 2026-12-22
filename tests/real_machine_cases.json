@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1697,
-  "total_cases": 1758,
+  "new_cases": 1704,
+  "total_cases": 1765,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -86053,6 +86053,420 @@
             "max_count": 1,
             "expected_data": {
               "blocked_count": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-BROWSER-013",
+      "title": "check boss downloads.cjs",
+      "origin": "new",
+      "source": "Chromium direct asset downloads and provider error presentation with controlled responses",
+      "selector": "check_boss_downloads.cjs",
+      "fidelity": "browser_contract",
+      "suite_command": "scripts/run_real_browser_suites.sh",
+      "impacts": [
+        "browser",
+        "api",
+        "generation",
+        "errors",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "real Chromium DOM contract with stubbed API; backend availability is out of scope",
+      "replacement_case_ids": [
+        "RM-USER-LIVE-BROWSER-001"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-BROWSER-014",
+      "title": "check cross layer failures.cjs",
+      "origin": "new",
+      "source": "Chromium direct asset downloads and provider error presentation with controlled responses",
+      "selector": "check_cross_layer_failures.cjs",
+      "fidelity": "browser_contract",
+      "suite_command": "scripts/run_real_browser_suites.sh",
+      "impacts": [
+        "browser",
+        "api",
+        "generation",
+        "errors",
+        "user_visible"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "real Chromium DOM contract with stubbed API; backend availability is out of scope",
+      "replacement_case_ids": [
+        "RM-USER-LIVE-BROWSER-001"
+      ],
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-CREDIT-BOUNDARY-001",
+      "title": "C05 意图事务未提交时强杀，回滚后接管原订单",
+      "origin": "new",
+      "source": "Disposable SQL and controlled provider",
+      "selector": "test_kill_uncommitted_intent",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_credit_boundaries.py",
+      "impacts": [
+        "mysql",
+        "credit_ledger",
+        "provider_costs",
+        "provider",
+        "media_scheduler",
+        "credit_boundaries"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "Submission.test_kill_uncommitted_intent",
+        "-v"
+      ],
+      "requires_env": [
+        "MYSQL_ROOT_PASSWORD"
+      ],
+      "evidence_scope": "Two real workers and controlled loopback TLS, no live provider.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "intent_worker_killed",
+            "phase": "execution",
+            "injection_point": "test_kill_uncommitted_intent",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "exit_code": -9,
+              "submit_count": 0,
+              "matched_count": 0
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-CREDIT-BOUNDARY-002",
+      "title": "C05 回环 HTTPS 返回 503，无任务号不得重发",
+      "origin": "new",
+      "source": "Disposable SQL and controlled provider",
+      "selector": "test_https_unavailable_without_task",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_credit_boundaries.py",
+      "impacts": [
+        "mysql",
+        "credit_ledger",
+        "provider_costs",
+        "provider",
+        "media_scheduler",
+        "credit_boundaries"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "Submission.test_https_unavailable_without_task",
+        "-v"
+      ],
+      "requires_env": [
+        "MYSQL_ROOT_PASSWORD"
+      ],
+      "evidence_scope": "Two real workers and controlled loopback TLS, no live provider.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "provider_submission_unknown",
+            "phase": "submission",
+            "injection_point": "test_https_unavailable_without_task",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "http_status": 503,
+              "submit_count": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-CREDIT-BOUNDARY-003",
+      "title": "C11 交付事件写入前回滚，接管后核销一次",
+      "origin": "new",
+      "source": "Disposable SQL and controlled provider",
+      "selector": "test_before_delivery_event",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_credit_boundaries.py",
+      "impacts": [
+        "mysql",
+        "credit_ledger",
+        "provider_costs",
+        "provider",
+        "media_scheduler",
+        "credit_boundaries",
+        "delivery",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "Publication.test_before_delivery_event",
+        "-v"
+      ],
+      "requires_env": [
+        "MYSQL_ROOT_PASSWORD"
+      ],
+      "evidence_scope": "Controlled image replies, private files and real item publication SQL. No live provider or BOSS.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "before_delivery_event",
+            "phase": "delivery",
+            "injection_point": "test_before_delivery_event",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "matched_count": 0,
+              "submit_count": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-CREDIT-BOUNDARY-004",
+      "title": "C11 交付事件写入后回滚，接管后核销一次",
+      "origin": "new",
+      "source": "Disposable SQL and controlled provider",
+      "selector": "test_after_delivery_event",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_credit_boundaries.py",
+      "impacts": [
+        "mysql",
+        "credit_ledger",
+        "provider_costs",
+        "provider",
+        "media_scheduler",
+        "credit_boundaries",
+        "delivery",
+        "storage"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "Publication.test_after_delivery_event",
+        "-v"
+      ],
+      "requires_env": [
+        "MYSQL_ROOT_PASSWORD"
+      ],
+      "evidence_scope": "Controlled image replies, private files and real item publication SQL. No live provider or BOSS.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "after_delivery_event",
+            "phase": "delivery",
+            "injection_point": "test_after_delivery_event",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "matched_count": 1,
+              "submit_count": 1
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-CREDIT-BOUNDARY-005",
+      "title": "C20 会话软删后重放、改绑与原账本可查",
+      "origin": "new",
+      "source": "Disposable SQL and controlled provider",
+      "selector": "test_deleted_conversation_replay",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_credit_boundaries.py",
+      "impacts": [
+        "mysql",
+        "credit_ledger",
+        "provider_costs",
+        "provider",
+        "media_scheduler",
+        "credit_boundaries",
+        "delivery",
+        "storage",
+        "api",
+        "deletion"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "Publication.test_deleted_conversation_replay",
+        "-v"
+      ],
+      "requires_env": [
+        "MYSQL_ROOT_PASSWORD"
+      ],
+      "evidence_scope": "Controlled image replies, private files and real item publication SQL. No live provider or BOSS.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "active_delete_blocked",
+            "phase": "deletion",
+            "injection_point": "test_deleted_conversation_replay",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "http_status": 409
+            }
+          },
+          {
+            "code": "credit_key_conflict",
+            "phase": "credit_settlement",
+            "injection_point": "test_deleted_conversation_replay",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "submit_count": 1
+            }
+          },
+          {
+            "code": "direct_identity_conflict",
+            "phase": "reconciliation",
+            "injection_point": "test_deleted_conversation_replay",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "submit_count": 1
             }
           }
         ],

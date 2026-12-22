@@ -24,6 +24,6 @@ sample_source=${XIAOBAI_TEST_SAMPLE_MP4:-/data3/wujing02/updream-video-agent-ds/
 mkdir "$run_dir/.data"
 ln -s "$root/frontend" "$run_dir/frontend"
 ln -s "$(realpath -e -- "$sample_source")" "$run_dir/.data/sample.mp4"
-for test in check_pagination_client.cjs check_material_ui_info.cjs check_media_refresh.cjs check_waiting_client.cjs check_live_client.cjs check_activity_wait_client.cjs check_auth_notice_client.cjs check_sse_focus.cjs check_bootstrap_wait.cjs check_overload_client.cjs check_frontend_unavailable.cjs check_attachment_upload.cjs check_boss_downloads.cjs; do
+for test in check_pagination_client.cjs check_material_ui_info.cjs check_media_refresh.cjs check_waiting_client.cjs check_live_client.cjs check_activity_wait_client.cjs check_auth_notice_client.cjs check_sse_focus.cjs check_bootstrap_wait.cjs check_overload_client.cjs check_frontend_unavailable.cjs check_attachment_upload.cjs check_boss_downloads.cjs check_cross_layer_failures.cjs; do
   (cd -- "$run_dir" && node "$root/tests/$test")
 done

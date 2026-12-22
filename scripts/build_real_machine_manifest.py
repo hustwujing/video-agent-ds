@@ -117,6 +117,36 @@ def register_credit_faults(cases):
                 evidence_scope=('Chromium and controlled API responses.' if browser else
                                 'Isolated SQL and controlled faults. No live provider billing.'))
             policies[key] = rules.get(selector, [])
+    command = 'tests/check_credit_boundaries.py'
+    for cls, selector, label, errors in (
+        ('Submission', 'test_kill_uncommitted_intent', 'C05 意图事务未提交时强杀，回滚后接管原订单',
+         [('intent_worker_killed', 'execution', dict(exit_code=-9, submit_count=0, matched_count=0))]),
+        ('Submission', 'test_https_unavailable_without_task', 'C05 回环 HTTPS 返回 503，无任务号不得重发',
+         [('provider_submission_unknown', 'submission', dict(http_status=503, submit_count=1))]),
+        ('Publication', 'test_before_delivery_event', 'C11 交付事件写入前回滚，接管后核销一次',
+         [('before_delivery_event', 'delivery', dict(matched_count=0, submit_count=1))]),
+        ('Publication', 'test_after_delivery_event', 'C11 交付事件写入后回滚，接管后核销一次',
+         [('after_delivery_event', 'delivery', dict(matched_count=1, submit_count=1))]),
+        ('Publication', 'test_deleted_conversation_replay', 'C20 会话软删后重放、改绑与原账本可查',
+         [('active_delete_blocked', 'deletion', dict(http_status=409)),
+          ('credit_key_conflict', 'credit_settlement', dict(submit_count=1)),
+          ('direct_identity_conflict', 'reconciliation', dict(submit_count=1))]),
+    ):
+        if selector not in methods(command, cls):
+            raise ValueError('Missing credit boundary selector ' + selector)
+        impacts = ['mysql', 'credit_ledger', 'provider_costs', 'provider', 'media_scheduler', 'credit_boundaries']
+        if cls == 'Publication':
+            impacts += ['delivery', 'storage']
+        if selector == 'test_deleted_conversation_replay':
+            impacts += ['api', 'deletion']
+        add(cases, 'RM-CREDIT-BOUNDARY', [selector], command, 'Disposable SQL and controlled provider', impacts, 'new')
+        cases[-1].update(title=label, suite_args=[cls + '.' + selector, '-v'], requires_env=['MYSQL_ROOT_PASSWORD'],
+            fidelity='real_dependency_with_fault_injection',
+            evidence_scope=('Two real workers and controlled loopback TLS, no live provider.'
+                if cls == 'Submission' else 'Controlled image replies, private files and real item publication SQL. No live provider or BOSS.'))
+        policies[(command, selector)] = [
+            dict(code=code, phase=phase, injection_point=selector, min_count=1, max_count=1, expected_data=data)
+            for code, phase, data in errors]
     return policies
 
 
@@ -390,6 +420,9 @@ def build():
         ['browser','api','pagination','sse','user_visible'],'existing')
     add(cases,'RM-BROWSER',['check_attachment_upload.cjs'],'scripts/run_real_browser_suites.sh',
         'isolated Chromium composer upload and unknown response guard',['browser','api','upload','retry_policy','user_visible'],'new')
+    add(cases,'RM-BROWSER',['check_boss_downloads.cjs','check_cross_layer_failures.cjs'],
+        'scripts/run_real_browser_suites.sh','Chromium direct asset downloads and provider error presentation with controlled responses',
+        ['browser','api','generation','errors','user_visible'],'new')
     add(cases,'RM-PAGE',['all_cursor_sql_collections'],'tests/run_pagination_check.py','real MySQL cursor API traversal',
         ['mysql','api','pagination','browser'],'existing')
     add(cases,'RM-100K',['five_authority_and_projection_sets'],'tests/benchmark_db_standardization.py','100k disposable MySQL capacity',

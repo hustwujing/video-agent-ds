@@ -58,9 +58,9 @@ Milvus 是独立共享搜索服务，不是 API／Worker 伴生进程。MySQL �
 | `XIAOBAI_MILVUS_CA_CERT` | 未设 | 使用企业 TLS 时的 CA 文件路径。 |
 | `XIAOBAI_MILVUS_SERVER_NAME` | 未设 | 企业 TLS 证书要求独立 server name 时配置。 |
 
-测试环境由 `updream-video-ds-milvus-local.service` 管理 Milvus 2.6.28 Standalone。它使用三个容器但只向 `127.0.0.1` 暴露 Milvus 端口；持久数据写入 `XIAOBAI_MILVUS_LOCAL_ROOT`，默认 `.data/milvus-standalone`。容器镜像层必须位于数据盘容器运行时，不得回退到系统分区。生产接公司集群时不启用此单元。
+测试环境由 `updream-video-ds-milvus-local.service` 管理 Milvus 2.6.28 Standalone。仅运行 etcd 与 Milvus，数据和预写日志直接写磁盘。只向 `127.0.0.1` 暴露 Milvus 端口；持久数据写入 `XIAOBAI_MILVUS_LOCAL_ROOT`，默认 `.data/milvus-standalone` 的 `disk-v1` 子目录。投产前按[索引切换清单](MATERIAL_DISK.md)验证。容器镜像层必须位于数据盘容器运行时，不得回退到系统分区。生产接公司集群时不启用此单元。
 
-本地测试服务可配置：`XIAOBAI_DOCKER_BIN`（容器客户端绝对路径）、`XIAOBAI_MILVUS_IMAGE`、`XIAOBAI_MILVUS_ETCD_IMAGE`、`XIAOBAI_MILVUS_MINIO_IMAGE`、`XIAOBAI_MILVUS_LOCAL_ROOT`、`XIAOBAI_MILVUS_LOCAL_PORT` 和 `XIAOBAI_MILVUS_LOCAL_METRICS_PORT`。这些值对两个 Indexer 完全相同；`@1/@2` 只让 systemd 启动两个相同进程，应用不读取 `%i`，不产生实例配置。
+本地测试服务可配置：`XIAOBAI_DOCKER_BIN`（容器客户端绝对路径）、`XIAOBAI_MILVUS_IMAGE`、`XIAOBAI_MILVUS_ETCD_IMAGE`、`XIAOBAI_MILVUS_LOCAL_ROOT`、`XIAOBAI_MILVUS_LOCAL_PORT` 和 `XIAOBAI_MILVUS_LOCAL_METRICS_PORT`。这些值对两个 Indexer 完全相同；`@1/@2` 只让 systemd 启动两个相同进程，应用不读取 `%i`，不产生实例配置。
 
 ## 宿主机导演
 

@@ -31,7 +31,7 @@
 | api | GET | `/api/credits/balance` | 200 | credits.balance | 登录账号标识、账户版本、开户标记、可用和冻结四位精确积分。失败不置零 |
 | api | GET | `/api/credits/transactions` | 200 | credits.transactions | 同一账号、游标与页界、入账顺序及余额变化，校验通过再替换当前页 |
 | api | GET | `/api/credits/orders/{order_key}` | 200 | credits.order | 原订单号、账号、账户版本、明细与合计、实际解冻和责任归属。过期响应不得覆盖已核实视图 |
-| api | GET | `/api/conversations` | 200 | backend.listConversations | 分页 items 或列表，逐项检查对话 ID |
+| api | GET | `/api/conversations` | 200 | backend.listConversations | 分页 items 或列表，逐项检查对话 ID。工作台连接提示以该读取结果为准，列表刷新失败保留已有会话 |
 | api | GET | `/api/conversations/{cid}` | 200 | studio.requested | 深链返回相同对话 ID |
 | api | POST | `/api/conversations` | 201 | backend.createConversation | 新 ID、标题，复制不能返回源 ID，未知保留原请求 |
 | api | POST | `/api/conversations/{cid}/messages` | 202 | backend.sendPrompt | 轮次 ID，明确未受理才按原身份重试 |

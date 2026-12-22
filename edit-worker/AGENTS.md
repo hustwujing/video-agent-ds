@@ -5,7 +5,7 @@
 ## 职责与入口
 
 - [main.py](main.py) 为统一媒体服务入口，见[部署单元](../deploy/updream-video-ds-media-worker.service)。[scheduler.py](scheduler.py) 为图片、视频、编辑、素材发现分别建立调度器、新执行池与续办池；每类线程预算独立配置。单类领取阻塞不能串行阻塞其他类别；清理独立执行。
-- [aliyun.py](aliyun.py) 管沙箱分配与回收；[agent_job.py](agent_job.py) 管 Harness 执行；[shared/media.py](../shared/media.py) 是媒体状态协议；[provider.py](../shared/provider.py) 是生成回执与对账入口。
+- [aliyun.py](aliyun.py) 管沙箱分配与回收；[agent_job.py](agent_job.py) 管 Harness 执行；[shared/media.py](../shared/media.py) 是媒体状态协议；[直连执行](../shared/direct_execution.py)记录原请求与回执，[对账入口](../shared/media_reconciliation.py)按能力查询原单。[provider.py](../shared/provider.py)只供会话删除检查未决请求。
 - 新提交、观察远端任务和清理使用各自池及预算；等待远端的 running 任务仍计入账号占用。
 - 只保留一个媒体启动入口和一套调度实现；禁止恢复旧角色启动开关或独立生成／检索 service。退役名称仅用于停写迁移、防止误启动及历史发布证据。
 

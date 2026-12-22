@@ -13,8 +13,8 @@
 | S07 | 外部搜索 | B 站或图片来源部分失败 → 区分部分、全失败、零命中 | check_source_research.py | 部分 |
 | S08 | 视频解析 | 原片不可用、分析失败、归档缺失 → 区分需补素材与模型异常 | check_video_analysis_worker.py | 部分 |
 | S09 | 图片生成 | 并发部分失败、依赖阻断 → 保留成功图，指出阻断项 | check_image_dependencies.py | 部分 |
-| S10 | 视频生成 | 队满、额度不足、未知、受理后拒绝 → 展示具体原因与核对建议 | check_cross_layer_failures.cjs | 部分 |
-| S11 | 音频生成 | 配音、音乐、音效拒绝或超时 → 区分资源和受理状态 | test_provider_error_contracts.py | 部分 |
+| S10 | 视频生成 | 限流响应、额度不足、未知、受理后拒绝 → 展示具体原因与核对建议 | check_cross_layer_failures.cjs | 部分 |
+| S11 | 音频生成 | 配音、音乐、音效拒绝或超时 → 区分资源和受理状态 | check_cross_layer_failures.cjs | 部分 |
 | S12 | 沙箱剪辑 | 创建、执行、产物发布、清理失败 → 同时展示主因与不同的附加异常 | check_cross_layer_failures.cjs | 部分 |
 | S13 | 确认与交互 | 确认后导演失败、拒绝、重复确认、规格错误 → 原卡对应原轮次 | check_cross_layer_failures.cjs | 部分 |
 | S14 | 预览与下载 | 失效、损坏、下载中断 → 区分资源与生成失败，保留产物 | check_chat_file_previews.cjs | 部分 |
@@ -22,7 +22,7 @@
 
 ## 证据与剩余边界
 
-- S06 验证上传未确认、搜索失败和迟到响应。S10 验证队满、未知和受理后内容拒绝。使用隔离处理器及事件，未调用付费服务。
+- S06 验证上传未确认、搜索失败和迟到响应。S09 与 S10 对比图片明确限流和视频受理未知，并核对视频已受理后内容拒绝。使用隔离处理器及事件，未调用付费服务。
 - S12、S15 在事件入口注入执行失败并伴随发布失败、取消带双错、相同错误去重。S13 注入确认后导演失败，回放带 consumed 状态的确认记录。核对卡片原因、建议、各自编号、取消状态、私有字段不显示、无新增写请求。尚未覆盖真实 SSE 断连、跨页或重新登录。
 - 每条分支记录正常对照、故障点、原请求身份、受理与重试事实、持久化结果、事件、实时 DOM、刷新及重新登录后的 DOM。检查无重复付费、无敏感回显、迟到事件不覆盖新状态。隔离注入标明替代层。真机还需过程日志和实际工具路径。
 - 新增业务同步更新四份清单，含[恢复矩阵](ERROR_RECOVERY_CONTRACTS.md)。全部分支具备上述证据后才能标为通过。运行 python -m unittest test_scenario_error_contracts 检查登记，浏览器用回环静态站运行 node tests/check_cross_layer_failures.cjs。
@@ -43,7 +43,7 @@
 
 ## S11 至 S15 的隔离证据
 
-- S11 使用 test_provider_error_contracts.py、check_cross_layer_failures.cjs。音频、音乐受理后查询失败和原回执重放经过供应商分类与事件发布，刷新后保留公开原因、建议、编号。check_v6_audio_client.cjs 使用本地 WAV 试听和解码错误注入，手动恢复不自动播放。未实际合成付费音频。
+- S11 使用 check_cross_layer_failures.cjs 将音频和音乐公开审核失败样例经事件发布与页面刷新，检查公开原因、建议、编号。未配置对应直连供应商，未验证真实受理、查单、重放或超时。check_v6_audio_client.cjs 使用本地 WAV 试听和解码错误注入，手动恢复不自动播放。未实际合成付费音频。
 - S12 使用 test_sandbox_failure_semantics.py 验证执行失败、发布竞争、旧修订和重复提交保护。浏览器双重错误从事件入口注入，尚未串联真实云沙箱清理到 UI。
 - S13 使用 check_v4_interactions_client.cjs 验证选择卡超时保留请求、用户手动恢复使用相同身份、旧事件不能覆盖新修订。未模拟跨设备恢复。
 - S14 使用 run_v6_browser_contracts.py 的 chat_file_previews、library_preview_scope、delivery_links 检查真实本地文件、下载字节和预览归属。check_cross_layer_failures.cjs 验证生成视频网络错误、重绘和元数据恢复。浏览器媒体事件不能证明具体 HTTP 拒绝原因。尚未覆盖真实对象存储中途断流。

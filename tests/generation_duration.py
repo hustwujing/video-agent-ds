@@ -173,4 +173,4 @@ def verify_material(flow, attempt, assets, shot, plan):
                                     conversation_id=plan.conversation_id, turn_id=flow.case['tid'],
                                     route=plan.route.ref.route_id, duration=plan.intent.duration_sec,
                                     body_sha256=hashlib.sha256(body).hexdigest(), body_bytes=len(body),
-                                    task_id_sha256=hashlib.sha256(receipt['task_id'].encode()).hexdigest())
+                                    upstream_id_sha256=hashlib.sha256(receipt['task_id'].encode()).hexdigest())

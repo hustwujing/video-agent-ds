@@ -3,7 +3,9 @@
 Creates only xiaobai_claim_check_* databases. No model/provider network calls.
 Historical row count is a plan fixture, never a concurrent-user claim.
 """
+import asyncio
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from contextlib import contextmanager
 import hashlib
 import json
@@ -11,18 +13,28 @@ import os
 from pathlib import Path
 import statistics
 import subprocess
+import sys
 from threading import Barrier, local
 from time import monotonic
 import types
 import unittest
 from unittest.mock import patch
 
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT), str(ROOT / 'edit-worker')]
+
+import check_direct_batch as batch_fixtures
 import check_provider_deletion as fixtures
+import direct_dispatch
+from direct_generation import advance
 from shared import agent_settings, db, discovery_models as models, provider, storyboards
 from shared.errors import OperationError
-from shared.generation_control import WaveControl
+from shared import direct_chain, direct_execution as host, direct_snapshot, generation_progress
+from shared.direct_media import Result
+from shared.media_reconciliation import direct_reader
+from shared.media_routes import AcceptedRequest, RouteAccess, RouteRegistry
+from test_direct_media_adapters import adapter, intents, fake, URL
 
-ROOT = Path(__file__).resolve().parents[1]
 EVIDENCE = ROOT/'.data/source-migration/v6-sql-review.json'
 REF = {'sha256':'1'*64,'size':20}
 BASELINE_COMMIT = 'bd695421b99bf0a7a7a867eb21701185976fca56'
@@ -110,7 +122,7 @@ class SqlBudget(unittest.TestCase):
     def plans(self,statements):
         plans=[];seen=set()
         for sql,params,_ in statements:
-            if sql in seen or not sql.startswith(('SELECT','UPDATE')):continue
+            if sql in seen or not sql.startswith(('SELECT','(SELECT','UPDATE')):continue
             seen.add(sql)
             with db.tx() as cur:
                 cur.execute('EXPLAIN FORMAT=JSON '+sql,params)
@@ -121,13 +133,36 @@ class SqlBudget(unittest.TestCase):
                     if not row['table_name'].startswith('<') and row['table_name'] != 'bounded':
                         self.assertNotEqual(row['access_type'],'ALL',(sql,plan))
                 actual=None
-                if sql.startswith('SELECT'):
+                if sql.startswith(('SELECT','(SELECT')):
                     cur.execute('EXPLAIN ANALYZE '+sql,params)
                     actual='\n'.join(str(next(iter(row.values()))) for row in cur.fetchall())
                 plans.append({'sql':sql,'tables':summary,'actual':actual,'plan':plan})
         return plans
 
+    def install_direct(self):
+        with db.connect(autocommit=True) as connection, connection.cursor() as cur:
+            for file in fixtures.DIRECT_SCHEMA:
+                for statement in (ROOT / file).read_text().split(';'):
+                    if statement.strip():
+                        cur.execute(statement)
+
+    def bind_direct(self, name, count):
+        route = adapter(name).route
+        template = batch_fixtures.plans()[0]
+        intent = next(i for i in intents(name) if not i.reference_png)
+        plans = [replace(template, target=f's{i:03d}', route=route, intent=intent) for i in range(count)]
+        fixture = batch_fixtures.BatchSqlChecks()
+        # All operations use this case's own database, never the batch suite's.
+        with patch.object(batch_fixtures, 'tx', db.tx):
+            fixture.bind(plans)
+        e = fixture.a
+        job = dict(id=e.job_id, conversation_id=e.conversation_id, owner_id=e.owner_id, lease=e.lease)
+        args = dict(_direct_snapshot=direct_snapshot.encode(plans), _direct_order=e.order_key,
+                    shot_ids=list(fixture.batch.targets))
+        return fixture, job, args
+
     def test_query_budgets_and_explain_with_unrelated_history(self):
+        self.install_direct()
         self.seed_history()
         scope=self.scope();args={'action':'create','brief':'plan evidence'}
         with db.tx() as cur:
@@ -150,29 +185,44 @@ class SqlBudget(unittest.TestCase):
             cur.executemany("INSERT INTO discovery_model_attempts(conversation_id,job_id,call_key,request_key,kind,state,output_budget,response) "
                             "VALUES(%s,%s,%s,%s,'reference_analysis','completed',4096,'{}')",
                             [(job['conversation_id'],job['id'],db.fingerprint(index),db.ident()) for index in range(3)])
-            cur.executemany("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,state) VALUES(%s,%s,'image',%s,'accepted')",
-                            [(job['id'],f'accepted-{i:03d}',f'image-{i//3}') for i in range(299)])
-        with measured() as statements:
-            self.assertEqual(provider.pending_attempts(job),{'accepted':299})
-        groups['generation.pending_attempts']=statements
-        self.assertEqual(len(statements),2)
+            # Historical ceiling, 300 rows for 100 targets. Two old siblings
+            # of the completed video must not make that target pending again.
+            cur.executemany("INSERT INTO provider_attempts(job_id,conversation_id,request_key,media_kind,item_id,state) "
+                            "VALUES(%s,%s,%s,%s,%s,'accepted')",
+                            [(job['id'],job['conversation_id'],f'accepted-{i:03d}',
+                              'image' if i < 297 else 'video', f'image-{i//3}' if i < 297 else 'historical-shot')
+                             for i in range(299)])
+        with measured() as statements, db.tx() as cur:
+            self.assertEqual(generation_progress.counts(cur,job['id']), {
+                'image':dict(completed=0,pending=99,failed=0,reasons=[]),
+                'video':dict(completed=1,pending=0,failed=0,reasons=[])})
+        groups['generation.progress']=statements
+        self.assertEqual(len(statements),1)
+        with measured() as statements, db.tx() as cur:
+            self.assertTrue(provider.unresolved_for_conversation(cur,job['conversation_id']))
+        groups['generation.deletion_guard']=statements
+        self.assertEqual(len(statements),1)
         with measured() as statements:token,_=models.reserve(job,'reference_analysis',job['analysis_input'])
         groups['discovery.reserve']=statements;self.assertEqual(len(statements),12)
         with measured() as statements:models.receipt(job['id'],token,result={'ok':True})
         groups['discovery.receipt']=statements;self.assertEqual(len(statements),2)
-        with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':job['id'],'XIAOBAI_MEDIA_JOB_LEASE':job['lease']}):
+        fixture, running, args = self.bind_direct('openai-image', 100)
+        for cancelling in (False, True):
+            if cancelling:
+                with db.tx() as cur:
+                    cur.execute('UPDATE media_jobs SET cancel_requested=NOW(6) WHERE id=%s',(running['id'],))
             with measured() as statements:
-                provider.poll_accepted_siblings('other-image','image',self.fail)
-            groups['generation.committed']=statements;self.assertEqual(len(statements),2)
-            control=WaveControl()
-            with measured() as statements:control.observe()
-            groups['generation.observe']=statements;self.assertEqual(len(statements),1)
-            with measured() as statements:control.stop_new()
-            groups['generation.stop_new']=statements;self.assertEqual(len(statements),2)
-            self.assertEqual(sum(map(len,control.original.values())),300)
-            with measured() as statements:
-                for _ in range(100):control.observe()
-            self.assertEqual(len(statements),0)
+                self.assertEqual(direct_dispatch._select(running,args,fixture.batch), fixture.a.target)
+            groups['generation.select_cancelled' if cancelling else 'generation.select']=statements
+            self.assertEqual(len(statements),3)
+        with db.tx() as cur:
+            items=direct_dispatch._rows(cur,running,args)
+        with measured() as statements:
+            cursor=''
+            for target in fixture.batch.targets:
+                cursor=direct_chain.select(args['_direct_snapshot']['plans'],items,cursor,cancelled=True)
+                self.assertEqual(cursor,target)
+        self.assertEqual(len(statements),0)
         with db.tx() as cur:
             cur.execute('SELECT VERSION() AS version,@@transaction_isolation AS isolation')
             metadata=cur.fetchone()
@@ -181,25 +231,69 @@ class SqlBudget(unittest.TestCase):
                          'plans':self.plans([r for rows in groups.values() for r in rows])}
 
     def test_committed_take_drains_only_accepted_tiers_under_current_lease(self):
-        job,_ = self.fixture(state=None,running=True)
-        def poll(command):
-            self.assertEqual(command, ['updream','task','get','fallback_1'])
-            calls.append(command[-1])
-            return {'ok':True,'data':{'task_id':'fallback_1','status':'succeeded'}}
-        for kind in ('image','video'):
-            calls = []
-            with db.tx() as cur:
-                for tier,status in (('primary','completed'),('fallback_1','accepted'),('fallback_2','failed')):
-                    cur.execute("INSERT INTO provider_attempts(job_id,request_key,media_kind,item_id,task_id,state) "
-                                "VALUES(%s,%s,%s,'original',%s,%s)",
-                                (job['id'],provider.request_key(job['id'],kind,'original',tier),kind,tier,status))
-            with patch.dict(os.environ,{'XIAOBAI_MEDIA_JOB_ID':job['id'],'XIAOBAI_MEDIA_JOB_LEASE':job['lease']}):
-                provider.poll_accepted_siblings('original',kind,poll)
-                provider.poll_accepted_siblings('original',kind,poll)
-                self.assertEqual(calls,['fallback_1'])
-                os.environ['XIAOBAI_MEDIA_JOB_LEASE'] = db.ident()
+        """The current contract binds one request per target, never a fallback tier."""
+        self.install_direct()
+        for name in ('ark-video', 'openai-image'):
+            with self.subTest(name=name):
+                fixture, job, args = self.bind_direct(name, 3)
+                batch = fixture.batch
+                route = fixture.a.route
+                tasks = [batch.execution(t, **fixture.identifiers) for t in batch.targets]
+                done, middle, failed = tasks
+                video = name == 'ark-video'
+                quantity = batch.items[0].quantity
+                with db.tx() as cur:
+                    for e in tasks:
+                        self.assertTrue(batch_fixtures.prepare(cur, e).fresh)
+                        if video:
+                            original = AcceptedRequest(route, e.request, 'task-' + e.target)
+                            host.observe(cur, e, Result('accepted', accepted=original))
+                        else:
+                            original = None
+                        if e == done:
+                            host.observe(cur, e, Result('succeeded',accepted=original),result_ref='delivered')
+                            delivery = host.Delivery('delivered','a'*64,quantity)
+                            self.assertTrue(host.settle(cur,e,evidence='fixture.done',deliver=delivery).posted)
+                        elif e == failed:
+                            host.observe(cur, e, Result('failed',accepted=original) if video else Result('rejected'))
+                            self.assertTrue(host.settle(cur,e,evidence='fixture.failed').posted)
+                        elif not video:
+                            host.observe(cur, e, Result('unknown'))
+
+                # The real dispatcher must skip both terminal items. Synchronous images
+                # cannot be polled. An unknown image receipt must never trigger a POST.
+                registry = RouteRegistry(adapters=(route.adapter,),routes=(route,),limit=1,
+                                         reconcilers=(direct_reader(route),),
+                                         access=(RouteAccess(route,'probe',True,True,True),))
+                task_id = 'task-' + middle.target
+                transport = fake(dict(id=task_id,status='succeeded',duration=quantity,content=dict(video_url=URL)))
+                def resume(e):
+                    return asyncio.run(advance(e,fixture.plans[1],authority=self.fail,registry=registry,
+                        transport=transport,store=None,root=EVIDENCE.parent,deadline=monotonic()+10,
+                        allowed_hosts=(),finalize=self.fail,transaction=db.tx,recovery_only=True))
+
                 with self.assertRaises(db.LeaseLost):
-                    provider.poll_accepted_siblings('original',kind,self.fail)
+                    resume(replace(middle, lease=db.ident()))
+                transport.send.assert_not_awaited()
+                self.assertEqual(direct_dispatch._select(job,args,batch), middle.target)
+                EVIDENCE.parent.mkdir(parents=True,exist_ok=True)
+                with patch('shared.direct_archive.async_archive_result',return_value='receipt') as archive:
+                    step = resume(middle)
+                    if video:
+                        self.assertEqual((step.attempt.state, step.attempt.result_ref), ('completed','receipt'))
+                        archive.assert_awaited_once()
+                        with db.tx() as cur:
+                            delivery = host.Delivery('receipt','b'*64,quantity)
+                            self.assertTrue(host.settle(cur,middle,evidence='fixture.query',deliver=delivery).posted)
+                        self.assertFalse(resume(middle).receipt.posted)
+                        request = transport.send.await_args.args[1]
+                        self.assertEqual((request.method,request.path),('GET','/contents/generations/tasks/'+task_id))
+                        transport.send.assert_awaited_once()
+                    else:
+                        for observed in (step,resume(middle)):
+                            self.assertEqual((observed.attempt.state,observed.reconciliation),('unknown','unsupported'))
+                        archive.assert_not_awaited()
+                        transport.send.assert_not_awaited()
 
     def test_create_rechecks_removed_model_before_reserving(self):
         scope = self.scope()

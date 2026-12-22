@@ -1,4 +1,4 @@
-// Real FastAPI handlers and provider classifiers, isolated SQL and paid runner.
+// Real FastAPI handlers and direct adapters, isolated SQL and HTTP transports.
 const assert=require('node:assert/strict');
 const {execFileSync}=require('node:child_process');
 const {chromium}=require('playwright');
@@ -6,6 +6,13 @@ const {chromium}=require('playwright');
  const base=new URL(process.env.TEST_BASE);
  assert.equal(base.hostname,'127.0.0.1');
  const fixtures=JSON.parse(execFileSync('python',[__dirname+'/browser_failure_fixtures.py'],{timeout:15000}));
+ assert.deepEqual(fixtures.events.map(({payload:{result:{phase,error}}})=>[phase,error.code,error.side_effect_state]),[
+  ['image','provider_rate_limited','none'],
+  ['video','provider_submission_unknown','unknown'],
+  ['video','provider_content_rejected','accepted'],
+  ['audio','provider_task_content_rejected','accepted'],
+  ['music','provider_task_content_rejected','accepted'],
+ ]);
  const browser=await chromium.launch({executablePath:process.env.CHROME_PATH,args:['--no-sandbox']});
  try {
   const page=await browser.newPage({serviceWorkers:'block'});
@@ -21,8 +28,9 @@ const {chromium}=require('playwright');
     return path.endsWith('/library/uploads')?route.fulfill(fixtures.upload):route.abort();
    }
    if(path.endsWith('/items')&&url.searchParams.get('q')==='broken')return route.fulfill(fixtures.search);
-   const json=path.endsWith('/limits')?{browser:{idle_poll_ms:60000,queue_poll_ms:15000},sandbox_harnesses:[]}:
-    path.endsWith('/conversations')?[{id:'owned',title:'测试'}]:
+   const json=path.endsWith('/limits')?{browser:{idle_poll_ms:60000,queue_poll_ms:15000,activity_poll_ms:60000},sandbox_harnesses:[]}:
+    path.endsWith('/conversations')?{items:[{id:'owned',title:'测试'}],has_more:false}:
+    path.endsWith('/presets')?{items:[],has_more:false}:
     path.endsWith('/history')?{events,cursor:events.length,more:false,state:{turns:[],jobs:[],approvals:[],interactions:[]}}:
     path.endsWith('/items')?{items:[],counts:{},revision:1}:
     {running:false,queued:false,cursor:events.length};
@@ -34,8 +42,9 @@ const {chromium}=require('playwright');
     const text=await page.locator('[data-job-card="'+payload.job_id+'"] [role="alert"]').innerText();
     const error=payload.result.error;
     for(const field of [error.message,error.guidance,error.reference])assert(text.includes(field),text);
-    assert(!text.includes('PRIVATE'));
+    assert.doesNotMatch(text,/PRIVATE|owned-task|RateLimitReached|content_policy_violation/);
    }
+   assert.equal(await page.locator('#home-mode-text').textContent(),'在线工作室');
   }
   const late=await page.evaluate(async()=>{
    const tab=activeTab(),other=createTab(),messages=[];
@@ -159,6 +168,6 @@ const {chromium}=require('playwright');
   assert.deepEqual({late:race.late,invalid:race.invalid.includes('missing-counts'),record:text.includes('a'.repeat(32)),
    trace:text.includes('b'.repeat(32)),safe:!text.includes('PRIVATE')},
    {late:'',invalid:true,record:true,trace:true,safe:true});
-  console.log('PASS: dual errors, cancellation, approval failure, five video/audio/music provider faults across reload, search failure, stale response, invalid page, one upload, no replay');
+  console.log('PASS: dual errors, cancellation, approval failure, three direct image/video adapter errors and two UI-only audio/music events across reload, search failure, stale response, invalid page, one upload, no replay');
  } finally {await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

@@ -323,9 +323,15 @@ def hybrid_candidates(collection, query, where, output, wanted, deadline, group_
         for field, vector in vectors.items():
             if not any(vector.values() if isinstance(vector,dict) else vector):
                 continue
+            param = {'metric_type':'IP'}
+            if field != 'bm25f':
+                param['params'] = {'ef':max(64,window)}
+                if group_by_item:
+                    # RRF awards points by rank even for unrelated HNSW neighbors.
+                    # Library pages skip reranking, so require positive IP before fusion.
+                    param['params']['radius'] = 0.0
             requests.append(AnnSearchRequest(data=[vector],anns_field=field,
-                param={'metric_type':'IP', **({'params':{'ef':max(64,window)}} if field!='bm25f' else {})},
-                limit=window,expr=where))
+                param=param,limit=window,expr=where))
         fields = output if group_by_item else [*output,'concept','lsa']
         if not group_by_item and 'dense' in vectors:
             fields.append('dense')

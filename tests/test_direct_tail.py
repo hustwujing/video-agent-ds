@@ -203,7 +203,7 @@ class Tail(unittest.TestCase):
         for i, mode in enumerate(('text_to_video', 'continuation_to_video')):
             key = str(i+1)
             req = dict(conversation_id=CID, turn_id='turn', job_id=key, request_key=key, attempt=key, route='ark-video',
-                       task_id_sha256=key*64, duration=5, direct=True, body_sha256=str(i+3)*64, body_bytes=500,
+                       upstream_id_sha256=key*64, duration=5, direct=True, body_sha256=str(i+3)*64, body_bytes=500,
                        mode=mode, _line_sha256='1'*64)
             expected.append(req)
             records.extend([dict(req, event='media.direct.observed', operation='submit', state='accepted'),

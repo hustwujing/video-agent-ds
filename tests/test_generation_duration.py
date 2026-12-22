@@ -144,20 +144,29 @@ class DurationContracts(unittest.TestCase):
     def test_body_and_task_hashes_bind_async_worker_before_delivery(self):
         ids = dict(conversation_id='owned', turn_id='turn')
         common = dict(ids, job_id='job', _line_sha256='f'*64)
-        receipt = dict(common, request_key='request', attempt='1', route='happywan', task_id_sha256='a'*64)
+        receipt = dict(common, request_key='request', attempt='1', route='happywan', upstream_id_sha256='a'*64)
         expected = dict(receipt, duration=45, direct=True, body_sha256='b'*64, body_bytes=411)
         submit = dict(expected, event='media.direct.observed', operation='submit', state='accepted')
         query = dict(receipt, event='media.direct.observed', operation='query', state='accepted')
         final = dict(query, state='completed')
         commit = dict(common, event='media.direct.finishing', status='completed', committed=True, asset_count=1)
         rows = [submit, query, final, commit]
+        from scripts.service_runner import SECRET
+        from shared.telemetry import scrub
+        # Exercise both the structured logger and raw stdout forwarder.
+        def logged(row):
+            data = scrub(dict(row, debug='sk_' + 'x'*12))
+            result = json.loads(SECRET.sub('[REDACTED]', json.dumps(data)))
+            self.assertEqual(result.pop('debug'), '[REDACTED]')
+            return result
+        self.assertTrue(direct_wire_evidence(list(map(logged, rows)), expected)['complete'])
         self.assertTrue(direct_wire_evidence(rows, expected)['complete'])
         self.assertFalse(direct_wire_evidence([submit, commit], expected)['complete'])
         for missing in (submit, query, final):
-            partial = [dict(row, task_id_sha256=None) if row is missing else row for row in rows]
+            partial = [dict(row, upstream_id_sha256=None) if row is missing else row for row in rows]
             self.assertFalse(direct_wire_evidence(partial, expected)['complete'])
         for i, altered in [(0, dict(body_sha256='0'*64)), (0, dict(body_bytes=400)),
-                           (1, dict(task_id_sha256='c'*64)), (1, dict(operation='submit')),
+                           (1, dict(upstream_id_sha256='c'*64)), (1, dict(operation='submit')),
                            (2, dict(request_key='other')), (3, dict(committed=False))]:
             with self.assertRaises(ValueError):
                 direct_wire_evidence(rows[:i] + [dict(rows[i], **altered)] + rows[i+1:], expected)
@@ -178,10 +187,10 @@ class DurationContracts(unittest.TestCase):
 
     def test_duration_business_success_without_submission_log_cannot_certify(self):
         ids = dict(conversation_id='cid', turn_id='tid', job_id='job')
-        hashes = dict(task_id_sha256='0'*64, body_sha256='a'*64, body_bytes=101)
+        hashes = dict(upstream_id_sha256='0'*64, body_sha256='a'*64, body_bytes=101)
         event = dict(ids, event='media.direct.observed', request_key='key', attempt='15', route='ark-video')
         submit = dict(event, operation='submit', state='accepted', **hashes)
-        query = dict(event, operation='query', state='completed', task_id_sha256=hashes['task_id_sha256'])
+        query = dict(event, operation='query', state='completed', upstream_id_sha256=hashes['upstream_id_sha256'])
         commit = dict(ids, event='media.direct.finishing', status='completed', committed=True, asset_count=1)
         job = dict(job_id='job', approval_id='approval', state='completed', artifacts=['decoded'],
                    selected=['shot_01'], domain='video', budget_verified_completed=True,

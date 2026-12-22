@@ -113,12 +113,12 @@ def direct_wire_evidence(records, expected):
                 and row.get('operation') == ('submit' if i == 0 else 'query')
                 and row.get('state') == ('completed' if i == len(queries) else 'accepted'),
                 'Unexpected direct submission, retry, route or query')
-    hashes = ('body_sha256', 'body_bytes', 'task_id_sha256')
-    if (any(not submit.get(k) for k in hashes) or any(not row.get('task_id_sha256') for row in queries)
+    hashes = ('body_sha256', 'body_bytes', 'upstream_id_sha256')
+    if (any(not submit.get(k) for k in hashes) or any(not row.get('upstream_id_sha256') for row in queries)
             or any(not row.get('_line_sha256') for row in rows)):
         return dict(complete=False, requests=[], missing=['incomplete_direct_wire_evidence'])
     require(all(submit[k] == expected[k] for k in hashes)
-            and all(row['task_id_sha256'] == expected['task_id_sha256']
+            and all(row['upstream_id_sha256'] == expected['upstream_id_sha256']
                     for row in queries), 'Direct POST or accepted provider task differs from the original')
     proof = dict(job_id=expected['job_id'], request_key=expected['request_key'], duration=expected['duration'],
                  query_count=len(queries), line_sha256=[row['_line_sha256'] for row in rows],
@@ -131,7 +131,7 @@ def continuation_wire(records, expected):
     require(modes in (['text_to_video', 'continuation_to_video'], ['continuation_to_video'])
             and all(item['route'] == 'ark-video' and item['duration'] == 5 for item in expected)
             and all(len({item[key] for item in expected}) == len(expected)
-                    for key in ('job_id', 'request_key', 'attempt', 'body_sha256', 'task_id_sha256')),
+                    for key in ('job_id', 'request_key', 'attempt', 'body_sha256', 'upstream_id_sha256')),
             'Expected distinct original Ark jobs and task identities in order')
     jobs = {item['job_id'] for item in expected}
     cid = expected[0]['conversation_id']

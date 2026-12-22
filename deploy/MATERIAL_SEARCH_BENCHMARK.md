@@ -1,6 +1,6 @@
 # Milvus 10 万素材检索验证
 
-验证日期：2026-12-10。环境为单机 Milvus Standalone 2.6.28（etcd、MinIO、Milvus 三容器），数据和容器根目录均在数据盘；Milvus 容器未设置 CPU／内存上限，因此结果用于证明实现余量，不是公司生产集群 SLA。
+验证日期：2026-12-10。环境为单机 Milvus Standalone 2.6.28（历史三容器架构，已退役，测量结果不可直接套用到当前双容器架构），数据和容器根目录均在数据盘；Milvus 容器未设置 CPU／内存上限，因此结果用于证明实现余量，不是公司生产集群 SLA。
 
 数据集包含 100000 条中文 BM25 文档，每条有主键、item/version、标题、中文检索正文、kind/readiness/has_audio、热度和小型 JSON payload。使用 `SPARSE_INVERTED_INDEX + BM25 + chinese/jieba analyzer`，500 条一批写入，Strong consistency 查询。
 

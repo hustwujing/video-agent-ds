@@ -361,6 +361,7 @@ class MaterialIncremental(unittest.TestCase):
 
 
     def test_work_title_cloud_views_and_stable_library_pages(self):
+        from time import monotonic
         from api import materials as library, studio
         cards = {}
         for i, name in enumerate(('海星', '松鼠', '雨燕')):
@@ -396,6 +397,28 @@ class MaterialIncremental(unittest.TestCase):
                 cursor = page['next_cursor']
             self.assertIsNone(cursor)
             self.assertEqual(found,cards)
+
+        # No role has a concept or LSA vector. The query has an active concept
+        # but no frozen vocabulary entry, so zero-IP neighbors must not fill a page.
+        original = self.state()['active_collection']
+        encoder = catalog_encoder_store.get(original, deadline=monotonic()+material_search.timeout())
+        vectors = encoder.query('风景')
+        self.assertTrue(any(vectors['concept']))
+        self.assertFalse(vectors['bm25f'] or any(vectors['lsa']))
+        empty = library.listing(q='风景',kind='character',page_size=1,uid='0'*32)
+        self.assertEqual(empty['items'], [])
+        self.assertFalse(empty['has_more'])
+        self.assertIsNone(empty['next_cursor'])
+
+        # Same query and encoder. Only BM25 can now recall the new title.
+        self.release(title='风景',documents=[
+            {'entity_type':'character','id':'landscape','title':'风景','tags':['海星']}])
+        self.assertTrue(self.indexer.apply_active())
+        self.assertEqual(self.state()['active_collection'], original)
+        hit = library.listing(q='风景',kind='character',page_size=1,uid='0'*32)
+        self.assertEqual([row['title'] for row in hit['items']], ['风景'])
+        self.assertFalse(hit['has_more'])
+        self.assertIsNone(hit['next_cursor'])
 
 
 if __name__=='__main__':unittest.main(verbosity=2)

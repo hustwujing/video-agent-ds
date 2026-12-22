@@ -1,5 +1,16 @@
 # V6 SQL 审查与隔离证据
 
+## 直连切换后的隔离预算
+
+[隔离脚本](../tests/check_v6_sql_budget.py)覆盖 300 行历史上限下的公开进度归并与会话未决保护，
+各限一条业务查询。100 个已冻结目标的正常及取消分支各限三条查询，分别锁定会话、租约任务、
+读取原订单明细，明细按 uk_credit_target 索引最多取 101 行。取得快照后仅测试内存中的游标轮换，
+不把它算作 100 次完整调度。原单恢复用实际审批、冻结和租约，传输及原回执归档为替身。
+视频只查原受理项，已交付、失败及失租不得查单，未确认的同步图片不得重发。
+以上为待验证断言。未新增生产 SQL、表或服务，原版数字不能作为现版实测。
+
+## 原版 V6 记录（仅历史证据）
+
 审查范围：`shared/storyboards.py`、`shared/discovery_models.py`、`shared/generation_control.py`。前三份共享实现只读审查；发现审批事件逐卡SQL放大后，按root分工新增 `shared.db.approval_invalidated_events`，并仅替换 `generation_scope.sync` 末尾事件循环。所有 SQL 写入由测试创建的 `xiaobai_claim_check_*` 隔离库承担，测试结束删除自己创建的库；生产库、用户资产和付费供应商未写入。
 
 ## 本次源项目同步后的变化

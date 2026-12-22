@@ -112,7 +112,7 @@ def _observe(transaction, e, prior, result, ref):
     if prior.fresh and result.body_sha256:
         wire.update(body_sha256=result.body_sha256, body_bytes=result.body_bytes)
     if result.accepted:
-        wire['task_id_sha256'] = hashlib.sha256(result.accepted.provider_task_id.encode()).hexdigest()
+        wire['upstream_id_sha256'] = hashlib.sha256(result.accepted.provider_task_id.encode()).hexdigest()
     report('media.direct.observed', job_id=e.job_id, request_key=e.request,
            attempt=prior.scope.attempt, route=e.route.ref.route_id,
            operation='submit' if prior.fresh else 'query' if prior.accepted else 'lookup_submission',

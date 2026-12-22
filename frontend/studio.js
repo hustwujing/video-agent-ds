@@ -253,7 +253,6 @@ function artifactThumbnail(obj) {
 const S = {
   mode: "live",
   sseConnected: false,
-  updreamAuthOk: false,
   sessionGen: 0,
   eventSource: null,
 
@@ -884,8 +883,8 @@ function renderHeaderBar() {
   }
   if (homeDot && homeTxt) {
     if (S.mode === "live") {
-      homeDot.className = S.listSyncError ? "status-dot err" : S.updreamAuthOk ? "status-dot ok" : "status-dot busy";
-      homeTxt.textContent = S.listSyncError ? "列表暂未刷新，稍后重试" : S.updreamAuthOk ? "在线工作室" : "已连接服务";
+      homeDot.className = S.listSyncError ? "status-dot err" : S.conversationPaging ? "status-dot ok" : "status-dot busy";
+      homeTxt.textContent = S.listSyncError ? "列表暂未刷新，稍后重试" : S.conversationPaging ? "在线工作室" : "正在连接";
     } else {
       homeDot.className = "status-dot demo";
       homeTxt.textContent = "视觉预览";
@@ -2495,14 +2494,9 @@ function renderLayer() {
         ? `在线模式 · ${S.sseConnected || tab?.liveStatusOk ? "状态已同步" : "正在连接"}`
         : "离线视觉预览模式（未连接 127.0.0.1:3456，可完整交互体验 UI 与方案 A 确认门）";
 
-    const projLine =
-      tab?.updreamProjectId
-        ? `<p class="micro">独立项目：#${esc(tab.updreamProjectId)}${tab.updreamProjectUrl ? ` · <a href="${esc(tab.updreamProjectUrl)}" target="_blank" rel="noopener" style="color:#e5e5e5">打开项目 ↗</a>` : ""}</p>`
-        : "";
-
     host.innerHTML = wrapSheet(
       "连接与工作台",
-      `<p class="micro">${esc(modeInfo)}</p><p class="micro">固定导演模型：${esc(S.currentModel || "由服务配置")}</p>${projLine}
+      `<p class="micro">${esc(modeInfo)}</p><p class="micro">固定导演模型：${esc(S.currentModel || "由服务配置")}</p>
        ${sandboxHtml}
        <div style="margin-top:12px;display:grid;gap:8px">
          ${S.mode === 'live' ? B('openCredits', '我的积分', 'outline wide') : ''}
@@ -2553,9 +2547,6 @@ function syncTabsFromServerConversations(conversations, activeConv) {
       title: c.title || prev?.title || "新对话",
       runId: c.active_run_id || prev?.runId || null,
       phase: c.phase || prev?.phase || "PLAN",
-      updreamProjectId: c.updream_project_id || null,
-      updreamProjectUrl: c.updream_project_url || null,
-      updreamProjectName: c.updream_project_name || null,
       messageCount: c.message_count ?? prev?.messageCount ?? 0,
       updatedAt: c.updated_at || null,
     });
@@ -2619,14 +2610,6 @@ function openStudioDialog(refresh = true) {
 }
 
 /* ─── Live Backend SSE & Run Sync ────────────────────────────────────────── */
-async function refreshHealth() {
-  const res = await BackendAdapter.probeHealth(3000);
-  if (!res) return false;
-  S.updreamAuthOk = Boolean(res.updream_auth?.ok && res.updream_auth?.authenticated);
-  renderHeaderBar();
-  return true;
-}
-
 async function loadRuns(preferRunId = null, page = 1) {
   if (S.mode !== "live") return;
   const tab = activeTab();
@@ -2674,8 +2657,6 @@ async function loadRunView(runId, tab = activeTab(), { activate = true } = {}) {
     tab.view = view;
     if (view.overview?.title) tab.title = view.overview.title;
     if (view.phase) tab.phase = view.phase;
-    tab.updreamProjectId = view.updream_project_id;
-    tab.updreamProjectUrl = view.updream_project_url;
     if (view.overview?.editing_preset_id) tab.selectedPresetId = view.overview.editing_preset_id;
     if (activeTab() !== tab) return;
     if (!hadView) S.planArrivedFlag = true;
