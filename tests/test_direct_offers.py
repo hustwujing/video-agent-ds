@@ -53,6 +53,18 @@ def multi_provider(*, alternate=True, default=True):
 
 
 class OfferTests(unittest.TestCase):
+    def test_owned_canary_uses_only_current_sale(self):
+        from run_real_direct_orders import selected_offer
+        retired, old = offer_pair('ark-video', version='previous', active=False, allowed=False)
+        current, sale = offer_pair('ark-video', version='new')
+        self.write(self.catalog, retired, current)
+        self.write(self.file, old, sale)
+        route, chosen = selected_offer(runtime.load_catalog(), 'ark-video')
+        self.assertEqual((route.ref.version, chosen), ('new', sale))
+        self.write(self.file, old)
+        with self.assertRaises(ValueError):
+            selected_offer(runtime.load_catalog(), 'ark-video')
+
     def test_same_model_never_falls_back(self):
         offers = multi_provider()
         self.assertEqual(set(offers.providers('video','sed2')), {'ark','test-secondary'})

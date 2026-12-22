@@ -86,14 +86,14 @@ GET /api/conversations/{cid}/media-models/recommend_models?role=video&duration_s
 
 ## 本轮直连发布范围
 
-本轮仅允许下表四条路线的 v2-prices-20261222 版本进入验收，保留原版本映射但不开放新单。以[核过的 ai-tool 报价](providers/ai-tool-prices.md)和精确探测样本为界。开放前核对原绑定、原实测记录、报价版本、配置摘要及四条 [直连订单用例](../tests/run_real_direct_orders.py)。一项不符就停止该路线新售。具体部署时间、验收结论和未覆盖项以本轮报告为准。
+GPT 沿用 v2-prices-20261222。其余三条路线更新到 v3-media-20261223。直连订单验收以当前可售授权确定唯一版本，再按路线和版本取得目录、报价和执行凭据。禁止用保留版本发新单。以[核过的 ai-tool 报价](providers/ai-tool-prices.md)和精确探测样本为界。开放前核对原绑定、原实测记录、报价版本、配置摘要及四条 [直连订单用例](../tests/run_real_direct_orders.py)。一项不符就停止该路线新售。具体部署时间、验收结论和未覆盖项以本轮报告为准。
 
 | 模型 | 供应商 | 样本 | 直连订单用例 |
 | --- | --- | --- | --- |
-| seedream-5.0-pro | ark | A1-T1、A1-E1 | RM-DIRECT-ARK-IMAGE-001 |
+| seedream-5.0-pro | ark | A1-T1、A1-E1、A1-J1 | RM-DIRECT-ARK-IMAGE-001 |
 | gpt-image-2 | openai-gateway | G1.1、G1.2、G1.3、G1.5 | RM-DIRECT-OPENAI-IMAGE-001 |
-| sed2 | ark | A2-T1、A2-I、A2-IA | RM-DIRECT-ARK-VIDEO-001 |
-| happywan | dashscope | H1-T1、H1-D1、H1-D2 | RM-DIRECT-HAPPYWAN-001 |
+| sed2 | ark | A2-T1、A2-I、A2-IA、A2-J1、A2-T5、A2-T5A、A2-T8、A2-C5 | RM-DIRECT-ARK-VIDEO-001 |
+| happywan | dashscope | H1-T1、H1-D1、H1-D2、H1-D3、H1-D4、H1-T22、H1-T45 | RM-DIRECT-HAPPYWAN-001 |
 
 环境中统一设置图片默认 seedream-5.0-pro、视频默认 sed2。各角色注册上表两个模型，打开会话覆盖。已保存的全局策略仍独立复核。用户可切换模型和可用供应商，当前每个模型只有一个已核准的供应商。同一模型多供应商的切换及老订单恢复用 [RM-DIRECT-PROVIDER-001](../tests/check_direct_provider_selection.py) 的受控第二部署验证。
 

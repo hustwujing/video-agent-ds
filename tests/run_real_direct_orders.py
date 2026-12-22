@@ -83,13 +83,21 @@ def authorize(name):
     return source, folder, credit_units(int(budget))
 
 
+def selected_offer(catalog, name):
+    # Inactive versions are retained solely for original request recovery.
+    grants = direct_offers.load_offers(catalog).access
+    route, = [access.route for access in grants if access.route.ref.route_id == name]
+    row, = [r for r in rt._read('direct-offers.json')
+            if r['route_id'] == name and r['version'] == route.ref.version]
+    return route, row
+
+
 def isolated_binding(source, name):
     # Validate the installed route, evidence and credential binding before deriving
     # one in-memory test permission. Never write runtime files or alter the server.
     with patch.object(rt, 'DATA', source):
         catalog = rt.load_catalog()
-        direct_offers.load_offers(catalog)
-        row, = [r for r in rt._read('direct-offers.json') if r['route_id'] == name]
+        authorized, row = selected_offer(catalog, name)
         def selected(filename):
             entry, = [r for r in rt._read(filename)
                       if r['route_id'] == name and r['version'] == row['version']]
@@ -98,7 +106,7 @@ def isolated_binding(source, name):
         auth = selected('direct-runtime.json')
     route = rt._route(config)
     rt._binding(route, auth)
-    config.update(active=True)
+    assert route == authorized and config['active'] and row['allowed'] and row['verified'] and row['deployed']
     grant = RouteAccess(route, 'isolated-direct-order', True, True, True)
     row.update(verified=True, deployed=True, allowed=True, evidence_id=grant.evidence_id,
                binding=direct_offers.binding_digest(grant))
