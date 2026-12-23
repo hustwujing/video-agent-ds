@@ -390,6 +390,132 @@ class Interactions(unittest.TestCase):
             cur.execute("SELECT payload FROM turns WHERE conversation_id=%s AND source='interaction' LIMIT 1", (actor[0],))
             self.assertNotIn('private-object', cur.fetchone()['payload'])
 
+    def test_turn_consecutive_clarifications_keep_all_three_selectable(self):
+        from api.history import window
+        actor = self.actor()
+        cards = [self.create(actor, title=t) for t in ('主色', '画幅', '风格')]
+        ids = [card['id'] for card in cards]
+        group = cards[1]['question_group']
+        self.assertEqual(self.create(actor, title='画幅')['id'], ids[1])
+        snapshot = window(actor[0], actor[1], tail=True)
+        current = snapshot['state']['interactions']
+        self.assertEqual([item['id'] for item in current], ids)
+        for item, original in zip(current, cards):
+            self.assertEqual((item['question_group'], item['member_ids'], item['status']), (group, ids, 'pending'))
+            self.assertEqual((item['revision'], item['expires_at']), (original['revision'], original['expires_at']))
+        events = [event for event in snapshot['events'] if event['kind'].startswith('interaction.')]
+        self.assertEqual([event['kind'] for event in events],
+                         ['interaction.required', 'interaction.updated', 'interaction.required',
+                          'interaction.updated', 'interaction.updated', 'interaction.required'])
+        self.assertEqual([event['payload']['id'] for event in events[-3:]], ids)
+        for event in events[-3:]:
+            self.assertEqual(event['payload']['member_ids'], ids)
+            self.assertEqual(event['payload']['_interaction']['member_ids'], ids)
+        self.decide(actor, cards[2])
+        with self.assertRaisesRegex(ValueError, '独立问题'):
+            self.create(actor, title='第四问')
+        self.decide(actor, cards[0], action='decline', selected_ids=[])
+        request = db.ident()
+        result = self.decide(actor, cards[1], request)
+        self.assertEqual(self.decide(actor, cards[1], request), result)
+        self.assertFalse(window(actor[0], actor[1], tail=True)['state']['interactions'])
+        with db.tx() as cur:
+            cur.execute("SELECT payload FROM turns WHERE conversation_id=%s AND source='interaction' "
+                        "ORDER BY sequence_id LIMIT 4", (actor[0],))
+            payloads = [db.decode(row['payload']) for row in cur.fetchall()]
+        self.assertEqual([x['id'] for x in payloads], [ids[2], ids[0], ids[1]])
+        self.assertEqual([x['group_complete'] for x in payloads], [False, False, True])
+        self.assertTrue(all(x['question_group'] == group and x['origin_turn_id'] == actor[2] for x in payloads))
+        self.assertEqual(payloads[-1]['member_states'], dict(zip(ids, ['declined', 'answered', 'answered'])))
+
+    def test_turn_group_extension_rollback_conflict_and_expiry(self):
+        from shared.errors import WorkspaceChanged
+        actor = self.actor()
+        first = self.create(actor)
+        with self.assertRaisesRegex(ValueError, '重复'):
+            self.create(actor, description='同一标题，内容已改变')
+        with self.assertRaisesRegex(RuntimeError, 'rollback'), db.tx() as cur:
+            interactions.create(cur, actor[0], actor[2], actor[3],
+                dict(gate_type='clarify_choice', title='另一问题', options=[dict(id='a', label='甲')]),
+                workspace=db.fingerprint({}))
+            raise RuntimeError('rollback')
+        with db.tx() as cur:
+            self.assertEqual(interactions.page(cur, actor[0])['items'], [first])
+            cur.execute("SELECT kind FROM conversation_events WHERE conversation_id=%s AND ref_type='interaction' LIMIT 2",
+                        (actor[0],))
+            self.assertEqual([row['kind'] for row in cur.fetchall()], ['interaction.required'])
+            cur.execute("UPDATE interaction_gates SET workspace_version=%s WHERE gate_id=%s", ('a'*64, first['id']))
+        with self.assertRaises(WorkspaceChanged):
+            self.create(actor, title='另一问题')
+        with db.tx() as cur:
+            cur.execute("UPDATE interaction_gates SET workspace_version=%s,expires_at=NOW(6)-INTERVAL 1 SECOND "
+                        "WHERE gate_id=%s", (db.fingerprint({}), first['id']))
+        with self.assertRaisesRegex(ValueError, '过期'):
+            self.create(actor, title='另一问题')
+        self.assertTrue(interactions.expire_one('pending'))
+        replacement = self.create(actor, title='另一问题')
+        self.assertNotIn('question_group', replacement)
+        with db.tx() as cur:
+            self.assertEqual(interactions._read(cur, actor[0], first['id'])['state'], 'expired')
+
+    def test_turn_group_racing_publications_replay_and_limit(self):
+        actor = self.actor()
+        first = self.create(actor, title='第一问')
+        barrier = Barrier(4)
+        def publish(title):
+            barrier.wait(timeout=10)
+            return self.create(actor, title=title)['id']
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            results = list(pool.map(publish, ['第二问', '第三问', '第四问', '第二问']))
+        self.assertEqual(results[0], results[-1])
+        with self.assertRaisesRegex(ValueError, '4'):
+            self.create(actor, title='超限问题')
+        with db.tx() as cur:
+            cards = list(reversed(interactions.page(cur, actor[0])['items']))
+            self.assertEqual(len(cards), 4)
+            ids = [card['id'] for card in cards]
+            self.assertEqual(ids[0], first['id'])
+            self.assertEqual(set(ids[1:]), set(results))
+            self.assertTrue(all(c['member_ids'] == ids and c['status'] == 'pending' for c in cards))
+            cur.execute("EXPLAIN UPDATE interaction_gates FORCE INDEX(uk_interaction_gate) SET content="
+                        "JSON_SET(content,'$.question_group',%s,'$.member_ids',CAST(%s AS JSON)) "
+                        "WHERE gate_id IN %s AND conversation_id=%s AND turn_id=%s AND workspace_version=%s "
+                        "AND state='pending' AND revision=1 AND is_deleted=0 AND expires_at>NOW(6)",
+                        (cards[0]['question_group'], db.encode(ids), tuple(ids[:3]), actor[0], actor[2], db.fingerprint({})))
+            self.assertEqual(cur.fetchone()['key'], 'uk_interaction_gate')
+            interactions.invalidate(cur, actor[0])
+        with self.assertRaisesRegex(ValueError, '已处理'):
+            self.decide(actor, first)
+
+    def test_turn_mixed_reference_and_text_preserve_owned_selection(self):
+        actor = self.actor()
+        token = 'research_img:123456789abc'
+        with db.tx() as cur:
+            from shared.research_selection import record_completion
+            cur.execute('SELECT * FROM media_jobs WHERE conversation_id=%s LIMIT 1', (actor[0],))
+            record_completion(cur, cur.fetchone(), {'images': [dict(ref_token=token)]})
+            reference = interactions.create(cur, actor[0], actor[2], actor[3], dict(gate_type='reference_select',
+                title='参考图', media_modality='image', options=[dict(id='a', label='参考', ref_token=token)]),
+                workspace=db.fingerprint({}), resolved={'a': {'media': [dict(kind='image',
+                    object_ref=dict(object_id='private-object', size=42))]}})
+        text = self.create(actor, title='画幅')
+        self.assertEqual(text['member_ids'], [reference['id'], text['id']])
+        self.decide(actor, text)
+        with db.tx() as cur:
+            row = interactions._read(cur, actor[0], reference['id'])
+            self.assertEqual(row['state'], 'pending')
+            public = interactions._public(row)
+            self.assertNotIn('private-object', db.encode(public))
+            self.assertEqual(public['options'], reference['options'])
+        self.decide(actor, reference)
+        with db.tx() as cur:
+            cur.execute("SELECT payload FROM turns WHERE conversation_id=%s AND source='interaction' "
+                        "ORDER BY sequence_id DESC LIMIT 1", (actor[0],))
+            payload = db.decode(cur.fetchone()['payload'])
+            self.assertTrue(payload['group_complete'])
+            self.assertEqual(payload['selected'][0]['ref_token'], token)
+            self.assertNotIn('private-object', db.encode(payload))
+
 
 if __name__ == '__main__':
     from sql_case_capture import sql_evidence

@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1711,
-  "total_cases": 1772,
+  "new_cases": 1726,
+  "total_cases": 1787,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -86901,6 +86901,672 @@
           "execution",
           "delivery",
           "cleanup"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V4-INTERACTION-022",
+      "title": "turn consecutive clarifications keep all three selectable",
+      "origin": "new",
+      "source": "Interactions",
+      "selector": "test_turn_consecutive_clarifications_keep_all_three_selectable",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_interactions.py",
+      "impacts": [
+        "v4",
+        "api",
+        "mysql",
+        "user_visible",
+        "lease",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V4-INTERACTION-023",
+      "title": "turn group extension rollback conflict and expiry",
+      "origin": "new",
+      "source": "Interactions",
+      "selector": "test_turn_group_extension_rollback_conflict_and_expiry",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_interactions.py",
+      "impacts": [
+        "v4",
+        "api",
+        "mysql",
+        "user_visible",
+        "lease",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V4-INTERACTION-024",
+      "title": "turn group racing publications replay and limit",
+      "origin": "new",
+      "source": "Interactions",
+      "selector": "test_turn_group_racing_publications_replay_and_limit",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_interactions.py",
+      "impacts": [
+        "v4",
+        "api",
+        "mysql",
+        "user_visible",
+        "lease",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-V4-INTERACTION-025",
+      "title": "turn mixed reference and text preserve owned selection",
+      "origin": "new",
+      "source": "Interactions",
+      "selector": "test_turn_mixed_reference_and_text_preserve_owned_selection",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_v4_interactions.py",
+      "impacts": [
+        "v4",
+        "api",
+        "mysql",
+        "user_visible",
+        "lease",
+        "materials"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "evidence_scope": "owned MySQL/files/HTTP or actual subprocesses; controlled dependencies and fault hooks, no paid provider or model availability claim",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-CARD-GROUP-001",
+      "title": "interaction group independent choices",
+      "origin": "new",
+      "source": "Chromium independent questions in one user turn",
+      "selector": "interaction_group_independent_choices",
+      "fidelity": "browser_contract",
+      "suite_command": "tests/run_v6_browser_contracts.py",
+      "impacts": [
+        "browser",
+        "api",
+        "user_visible",
+        "interaction"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "interaction_group_independent_choices"
+      ],
+      "evidence_scope": "actual Chromium with intercepted API. Test independent drafts, order and replacement.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-LEDGER-067",
+      "title": "z activity concurrent posts",
+      "origin": "new",
+      "source": "Owned MySQL ledger and controlled provider facts",
+      "selector": "test_z_activity_concurrent_posts",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_credit_grants.py",
+      "impacts": [
+        "mysql",
+        "credit_ledger",
+        "provider_costs",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "GrantTests.test_z_activity_concurrent_posts",
+        "-v"
+      ],
+      "requires_env": [
+        "MYSQL_ROOT_PASSWORD"
+      ],
+      "evidence_scope": "Isolated SQL transactions. No live provider or commercial billing proof.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-LEDGER-068",
+      "title": "z activity event identity and archival",
+      "origin": "new",
+      "source": "Owned MySQL ledger and controlled provider facts",
+      "selector": "test_z_activity_event_identity_and_archival",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_credit_grants.py",
+      "impacts": [
+        "mysql",
+        "credit_ledger",
+        "provider_costs",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "GrantTests.test_z_activity_event_identity_and_archival",
+        "-v"
+      ],
+      "requires_env": [
+        "MYSQL_ROOT_PASSWORD"
+      ],
+      "evidence_scope": "Isolated SQL transactions. No live provider or commercial billing proof.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-LEDGER-069",
+      "title": "z activity excluded accounts",
+      "origin": "new",
+      "source": "Owned MySQL ledger and controlled provider facts",
+      "selector": "test_z_activity_excluded_accounts",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_credit_grants.py",
+      "impacts": [
+        "mysql",
+        "credit_ledger",
+        "provider_costs",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "GrantTests.test_z_activity_excluded_accounts",
+        "-v"
+      ],
+      "requires_env": [
+        "MYSQL_ROOT_PASSWORD"
+      ],
+      "evidence_scope": "Isolated SQL transactions. No live provider or commercial billing proof.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-LEDGER-070",
+      "title": "z activity includes frozen balance",
+      "origin": "new",
+      "source": "Owned MySQL ledger and controlled provider facts",
+      "selector": "test_z_activity_includes_frozen_balance",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_credit_grants.py",
+      "impacts": [
+        "mysql",
+        "credit_ledger",
+        "provider_costs",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "GrantTests.test_z_activity_includes_frozen_balance",
+        "-v"
+      ],
+      "requires_env": [
+        "MYSQL_ROOT_PASSWORD"
+      ],
+      "evidence_scope": "Isolated SQL transactions. No live provider or commercial billing proof.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-LEDGER-071",
+      "title": "z activity ledger mismatch",
+      "origin": "new",
+      "source": "Owned MySQL ledger and controlled provider facts",
+      "selector": "test_z_activity_ledger_mismatch",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_credit_grants.py",
+      "impacts": [
+        "mysql",
+        "credit_ledger",
+        "provider_costs",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "GrantTests.test_z_activity_ledger_mismatch",
+        "-v"
+      ],
+      "requires_env": [
+        "MYSQL_ROOT_PASSWORD"
+      ],
+      "evidence_scope": "Isolated SQL transactions. No live provider or commercial billing proof.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-LEDGER-072",
+      "title": "z activity pages advance over ineligible rows",
+      "origin": "new",
+      "source": "Owned MySQL ledger and controlled provider facts",
+      "selector": "test_z_activity_pages_advance_over_ineligible_rows",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_credit_grants.py",
+      "impacts": [
+        "mysql",
+        "credit_ledger",
+        "provider_costs",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "GrantTests.test_z_activity_pages_advance_over_ineligible_rows",
+        "-v"
+      ],
+      "requires_env": [
+        "MYSQL_ROOT_PASSWORD"
+      ],
+      "evidence_scope": "Isolated SQL transactions. No live provider or commercial billing proof.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-LEDGER-073",
+      "title": "z activity preview consume and replay",
+      "origin": "new",
+      "source": "Owned MySQL ledger and controlled provider facts",
+      "selector": "test_z_activity_preview_consume_and_replay",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_credit_grants.py",
+      "impacts": [
+        "mysql",
+        "credit_ledger",
+        "provider_costs",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "GrantTests.test_z_activity_preview_consume_and_replay",
+        "-v"
+      ],
+      "requires_env": [
+        "MYSQL_ROOT_PASSWORD"
+      ],
+      "evidence_scope": "Isolated SQL transactions. No live provider or commercial billing proof.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-LEDGER-074",
+      "title": "z activity total boundaries",
+      "origin": "new",
+      "source": "Owned MySQL ledger and controlled provider facts",
+      "selector": "test_z_activity_total_boundaries",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_credit_grants.py",
+      "impacts": [
+        "mysql",
+        "credit_ledger",
+        "provider_costs",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "GrantTests.test_z_activity_total_boundaries",
+        "-v"
+      ],
+      "requires_env": [
+        "MYSQL_ROOT_PASSWORD"
+      ],
+      "evidence_scope": "Isolated SQL transactions. No live provider or commercial billing proof.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-LEDGER-075",
+      "title": "z activity turn sources",
+      "origin": "new",
+      "source": "Owned MySQL ledger and controlled provider facts",
+      "selector": "test_z_activity_turn_sources",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_credit_grants.py",
+      "impacts": [
+        "mysql",
+        "credit_ledger",
+        "provider_costs",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "GrantTests.test_z_activity_turn_sources",
+        "-v"
+      ],
+      "requires_env": [
+        "MYSQL_ROOT_PASSWORD"
+      ],
+      "evidence_scope": "Isolated SQL transactions. No live provider or commercial billing proof.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-LEDGER-076",
+      "title": "z activity watermark and commit reply loss",
+      "origin": "new",
+      "source": "Owned MySQL ledger and controlled provider facts",
+      "selector": "test_z_activity_watermark_and_commit_reply_loss",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_credit_grants.py",
+      "impacts": [
+        "mysql",
+        "credit_ledger",
+        "provider_costs",
+        "media_scheduler"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "GrantTests.test_z_activity_watermark_and_commit_reply_loss",
+        "-v"
+      ],
+      "requires_env": [
+        "MYSQL_ROOT_PASSWORD"
+      ],
+      "evidence_scope": "Isolated SQL transactions. No live provider or commercial billing proof.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
         ],
         "expected_errors": [],
         "agent_required": false,

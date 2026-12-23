@@ -34,6 +34,31 @@ def encode(rows):
 
 
 class BrowserContractRunner(unittest.TestCase):
+    def test_interaction_group_requires_all_responses_original_drafts_and_closed_card(self):
+        selector = 'interaction_group_independent_choices'
+        rows = sample()
+        for row in rows:
+            row['case'] = selector
+        paths = ['/api/conversations/' + 'a'*32 + '/interactions/' + n*32 + '/responses' for n in '4213']
+        rows[1].update(submit_count=4, result_count=4)
+        rows[2].update(conversation_id='a'*32, response_paths=paths, distinct_requests=4, restored_count=4,
+                       first_focus_preserved=True, superseded_readonly=True)
+        rows[-1].update(writes=4)
+        checks, summary = read_transcript(encode(rows), selector, EXECUTION)
+        for name in checks:
+            verify_check(name, checks, summary, selector)
+        name = 'original_identity_preserved'
+        for change in (dict(response_paths=paths[:1]*4), dict(response_paths=paths[::-1]),
+                       dict(distinct_requests=3), dict(restored_count=3), dict(first_focus_preserved=False),
+                       dict(superseded_readonly=False)):
+            invalid = copy.deepcopy(checks)
+            invalid[name].update(change)
+            with self.subTest(change=change), self.assertRaises(AssertionError):
+                verify_check(name, invalid, summary, selector)
+        checks['no_duplicate_side_effects']['result_count'] = 1
+        with self.assertRaises(AssertionError):
+            verify_check('no_duplicate_side_effects', checks, summary, selector)
+
     def test_todos_browser_evidence_requires_actual_restore_and_original_identity(self):
         for selector, fields, writes in (
             ('child_progress_revision_history', {'conversation_id':'child-progress','child_task_id':'task-b',

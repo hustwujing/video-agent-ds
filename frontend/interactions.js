@@ -1,18 +1,24 @@
 /* Durable selection cards. Server revisions and receipts remain authoritative. */
-function interactionStorageKey(tab, card) {
+function interactionStorageKeys(tab, card) {
   const base = 'xiaobai:interaction:' + tab.id;
   const slot = Array.isArray(card.member_ids) ? card.member_ids.indexOf(card.id) : -1;
-  return slot >= 0 && slot < 4 ? base + ':slot:' + slot : base;
+  // A single card may become the first member while the user is editing it.
+  // Keep its key stable and also recover drafts from previously grouped cards.
+  if (slot === 0) return [base, base + ':slot:0'];
+  return [slot > 0 && slot < 4 ? base + ':slot:' + slot : base];
 }
 function interactionDraft(tab, card) {
   tab.interactionDrafts ||= new Map();
   let draft = tab.interactionDrafts.get(card.id);
   if (!draft) {
     let saved;
-    try {
-      const raw = localStorage.getItem(interactionStorageKey(tab, card));
-      if (raw && raw.length <= 131072) saved = JSON.parse(raw);
-    } catch { /* Keep the visible draft; submission requires a successful save. */ }
+    for (const key of interactionStorageKeys(tab, card)) {
+      try {
+        const raw = localStorage.getItem(key);
+        if (raw && raw.length <= 131072) saved = JSON.parse(raw);
+        if (saved?.id === card.id) break;
+      } catch { /* Keep the visible draft; submission requires a successful save. */ }
+    }
     draft = saved?.id === card.id ? saved : {id: card.id, revision: card.revision, text: '', assets: [],
       selected: card.options.filter(item => item.default_selected).map(item => item.id)};
     draft.selected = Array.isArray(draft.selected) ? draft.selected.slice(0, 12) : [];
@@ -41,7 +47,7 @@ function saveInteractionDraft(tab, draft) {
   const card = tab.interactions.get(draft.id);
   if (!card || card.status !== 'pending' || (!draft.pending && card.revision !== draft.revision))
     throw new Error('卡片状态已变化，请重新核对');
-  localStorage.setItem(interactionStorageKey(tab, card), serialized);
+  localStorage.setItem(interactionStorageKeys(tab, card)[0], serialized);
 }
 
 function applyInteractionSnapshot(tab, card, sequence = 0) {
@@ -49,9 +55,30 @@ function applyInteractionSnapshot(tab, card, sequence = 0) {
   tab.interactions ||= new Map();
   const old = tab.interactions.get(card.id);
   if (old && (card.revision < old.revision || sequence && sequence < (old.eventSeq || 0))) return;
+  // A POST receipt can arrive before the matching SSE update. A delayed
+  // membership update must not reopen a closed card at the same revision.
+  if (old && old.revision === card.revision && !['pending','refreshing'].includes(old.status) &&
+      ['pending','refreshing'].includes(card.status)) {
+    if (!card.question_group || !Array.isArray(card.member_ids) || card.member_ids.length > 4 ||
+        !card.member_ids.includes(card.id)) return;
+    card = {...old, question_group:card.question_group, member_ids:card.member_ids};
+  }
   if (tab.writerPage?.id === card.id && (tab.writerPage.revision !== card.revision ||
       card.script_hash && tab.writerPage.hash !== card.script_hash)) tab.writerPage = null;
   tab.interactions.set(card.id, {...old, ...card, eventSeq: Math.max(sequence, old?.eventSeq || 0)});
+  // A group extension is one server transaction but one event per member.
+  // Apply the exact appended order together so the strip never splits while
+  // those events arrive. No other member's revision or status is inferred.
+  const ids = card.member_ids;
+  if (card.question_group && Array.isArray(ids) && ids.length <= 4 &&
+      ids.includes(card.id) && new Set(ids).size === ids.length) {
+    for (const id of ids) {
+      const peer = tab.interactions.get(id);
+      if (peer?.question_group === card.question_group && Array.isArray(peer.member_ids) &&
+          peer.member_ids.length < ids.length && peer.member_ids.every((member,i)=>member === ids[i]))
+        tab.interactions.set(id,{...peer,member_ids:ids});
+    }
+  }
   if (!tab.history.some(item => item.kind === 'interaction' && item.gateId === card.id)) {
     tab.history.push({kind: 'interaction', id: 'interaction-' + card.id, gateId: card.id});
   }
@@ -276,7 +303,7 @@ function renderInteractionCard(tab, card, readOnly = false) {
   const disabled = !pending || draft.sending || draft.uploading || draft.uploadQueue?.length || !!draft.pending;
   const writerView = writerCardView(tab, card);
   const statuses = {pending: '等你选择', refreshing: '正在寻找新候选', answered: '已收到你的选择', declined: interactionDeclineLabel(card, true),
-    superseded: '已有新的选择卡片', invalidated: '方案已更新，请查看新的卡片', expired: '这张卡片已过期',
+    superseded: '已替换，不能再选择', invalidated: '方案已更新，请查看新的卡片', expired: '这张卡片已过期',
     refresh_failed: '这次换选未完成，请在对话中说明如何继续', cancelled: '已停止换选'};
   const avatar = card.media_modality === 'image' && (card.options.some(option => /^(char|character):/.test(option.ref_token || '')) || /角色|人物/.test(card.title));
   const layout = card.media_modality === 'video' ? 'reference-list' : avatar ? 'avatar-grid' : card.media_modality === 'text' ? 'text-list' : 'image-grid';
@@ -298,7 +325,7 @@ function renderInteractionCard(tab, card, readOnly = false) {
       return item.kind === 'video' ? `<video controls playsinline preload="metadata" src="${esc(url.href)}" ${data}></video>` :
         `<img loading="lazy" ${imageAction} src="${esc(url.href)}" alt="${esc(option.label)}" referrerpolicy="no-referrer" ${data}>`;
     }).join('');
-    const chosen = (card.status === 'answered' ? card.response?.selected_ids || [] : draft.selected).includes(option.id);
+    const chosen = (card.status === 'answered' ? card.response?.selected_ids || [] : pending ? draft.selected : []).includes(option.id);
     const choice = chosen ? '✓ 已选' : card.media_modality === 'image' ? '选择这张图' : '选择';
     const label = pending ? '<span class="interaction-pick-state">' + choice + '</span> ' + esc(option.label) :
       esc(option.label) + (chosen ? ' ✓' : '');
@@ -320,6 +347,7 @@ function renderInteractionCard(tab, card, readOnly = false) {
   const position = Array.isArray(card.member_ids) ? card.member_ids.indexOf(card.id) : -1;
   const groupLabel = position >= 0 ? '问题 ' + (position + 1) + ' / ' + card.member_ids.length + ' · ' : '';
   return `<article class="gate-card interaction-card" data-interaction-id="${esc(card.id)}"><div class="card-head"><span class="eyebrow">${groupLabel}${esc(statuses[card.status] || '选择记录')}</span><h2>${esc(card.title)}</h2></div>
+    ${card.status === 'superseded' ? '<p class="interaction-closed" role="status">这张卡已被新问题替换，仅供查看。如需重新选择，请在对话中让助手重发问题。</p>' : ''}
     ${card.description ? '<p>' + esc(card.description) + '</p>' : ''}${card.script_pages ? renderWriterPages(tab,card) : renderInteractionScript(card.script_doc)+renderWriterScript(card)}
     ${pending && card.script_doc && (!card.script_pages || writerView.script_artifact) ? draft.editingScript ? renderInteractionScriptEditor(writerView, draft, disabled) :
       B('interactionEditScript', '修改剧本', 'chip', card.id, '', disabled ? 'disabled' : '') : ''}
@@ -332,13 +360,14 @@ function renderInteractionCard(tab, card, readOnly = false) {
     ${pending ? `<div class="interaction-actions">${B('interactionConfirm', card.selection_mode === 'confirm' ? '确认这版内容' : singleDesignReview(card) ? '确认这张图' : '就选这些', 'btn-primary', card.id, '', disabled || draft.editingScript ? 'disabled' : '')}
       ${card.allow_refresh ? B('interactionRefresh', '换一批', 'chip', card.id, '', disabled ? 'disabled' : '') : ''}${card.gate_type === 'design_review' ? B('interactionSkipReview', '跳过验图，继续', 'chip', card.id, '', disabled ? 'disabled' : '') : ''}${B('interactionDecline', interactionDeclineLabel(card), 'chip', card.id, '', disabled ? 'disabled' : '')}</div>` : ''}
     ${readOnly ? '<p class="micro">历史选择记录；操作请回到最新消息。</p>' : ''}
-    ${!readOnly && draft.pending && !draft.sending ? B('interactionRetry', '核对并继续提交上次选择', 'chip', card.id) : ''}
-    ${!readOnly && draft.pending && draft.rejected && !draft.sending ? B('interactionDismissPending', '保留内容，重新选择', 'chip', card.id) : ''}
+    ${pending && draft.pending && !draft.sending ? B('interactionRetry', '核对并继续提交上次选择', 'chip', card.id) : ''}
+    ${pending && draft.pending && draft.rejected && !draft.sending ? B('interactionDismissPending', '保留内容，重新选择', 'chip', card.id) : ''}
     ${draft.sending ? '<p role="status">正在提交你的选择，内容已保留…</p>' : ''}
     ${draft.error ? '<p class="interaction-error" role="alert">' + esc(draft.error) + '</p>' : ''}</article>`;
 }
 
 async function sendInteraction(tab, card, action, selected = [], refreshPrompt = false) {
+  if (tab.historyView || tab.interactions.get(card.id)?.status !== 'pending') return;
   const draft = interactionDraft(tab, card);
   if (draft.sending || draft.uploading || draft.uploadQueue?.length) return;
   if (!draft.pending) {
@@ -355,16 +384,17 @@ async function sendInteraction(tab, card, action, selected = [], refreshPrompt =
   draft.sending = true; draft.error = ''; renderStudioEvents(tab);
   try {
     const result = await BackendAdapter.respondInteraction(tab.id, card.id, draft.pending, () =>
-      S.tabs.includes(tab) && draft.pending != null);
+      S.tabs.includes(tab) && draft.pending != null && tab.interactions.get(card.id)?.status === 'pending');
     if (!result) return;
     // Mark accepted before touching browser storage. A cleanup failure is not
     // a failed server request and must never create another request identity.
     draft.pending = null; draft.accepted = true;
     applyInteractionSnapshot(tab, {...(tab.interactions?.get(card.id) || card), ...result});
     try {
-      const key = interactionStorageKey(tab, card);
-      const saved = JSON.parse(localStorage.getItem(key) || 'null');
-      if (saved?.id === card.id && saved.revision === draft.revision) localStorage.removeItem(key);
+      for (const key of interactionStorageKeys(tab, card)) {
+        const saved = JSON.parse(localStorage.getItem(key) || 'null');
+        if (saved?.id === card.id && saved.revision === draft.revision) localStorage.removeItem(key);
+      }
     }
     catch { draft.error = '选择已受理，但本地草稿清理失败；无需重复提交'; }
     void syncLiveHistory(tab).catch(() => {});
@@ -382,6 +412,16 @@ async function sendInteraction(tab, card, action, selected = [], refreshPrompt =
 async function interactionAction(action, value, tab) {
   if (!tab) return;
   const [id, indexText, mediaText] = value.split('|');
+  if (action === 'interactionJump') {
+    const entry = document.getElementById('entry-interaction-' + id);
+    const strip = entry?.closest('.interaction-strip');
+    if (!strip) return;
+    strip.scrollLeft = entry.offsetLeft;
+    strip.parentElement.scrollIntoView({block:'start'});
+    strip.focus({preventScroll:true});
+    return;
+  }
+  if (tab.historyView && action !== 'interactionRetryMedia' && action !== 'interactionScriptPage') return;
   let card = ((action === 'interactionRetryMedia' || action === 'interactionScriptPage') && tab.historyView?.interactions || tab.interactions)?.get(id); if (!card) return;
   if (action === 'interactionScriptPage' && card.script_pages) return loadWriterPage(tab,card,Number(indexText));
   card = writerCardView(tab,card);

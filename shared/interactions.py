@@ -260,14 +260,62 @@ def create_group(cur, cid, tid, lease, prepared):
     return cards
 
 
-def _active(cur, cid):
-    cur.execute("SELECT gate_id,revision,JSON_EXTRACT(content,'$.question_group') AS grouped "
+def _active(cur, cid, *, for_publish=False):
+    cur.execute("SELECT gate_id,revision,state,turn_id,workspace_version,expires_at<=NOW(6) AS expired,"
+                "IF(%s,content,NULL) AS content "
                 "FROM interaction_gates FORCE INDEX(idx_interaction_active) WHERE conversation_id=%s "
-                "AND state IN ('pending','refreshing') AND is_deleted=0 ORDER BY state,id LIMIT 5 FOR UPDATE", (cid,))
+                "AND state IN ('pending','refreshing') AND is_deleted=0 ORDER BY state,id LIMIT 5 FOR UPDATE",
+                (for_publish, cid))
     rows = cur.fetchall()
     if len(rows) > MAX_ACTIVE:
         raise RuntimeError('Interaction active-card invariant violated')
     return rows
+
+
+def _groupable(card):
+    return (card['gate_type'] in PARALLEL_KINDS
+            and not any(option.get('ref_token', '').startswith('original:') for option in card['options']))
+
+
+def _extend_questions(active, cid, tid, workspace, gate_id, content):
+    """Only a still-intact run of independent single calls may grow, in publication order."""
+    if not active:
+        return None
+    cards = [db.decode(row['content']) for row in active]
+    prior = [row['gate_id'] for row in active]
+    # A different namespace from explicit parallel groups. The first gate is immutable.
+    group = db.fingerprint(['consecutive', cid, tid, prior[0]])[:32]
+    eligible = (_groupable(content) and all(_groupable(card) for card in cards)
+                and all(row['turn_id'] == tid and row['state'] == 'pending' and row['revision'] == 1
+                        for row in active))
+    if len(active) > 1 or cards[0].get('question_group'):
+        # A partial reply, refresh or expiry seals the group. Never rewrite a past decision.
+        if (not eligible or len(active) < 2 or any(card.get('question_group') != group
+                or card.get('member_ids') != prior for card in cards)):
+            raise ValueError('仍有独立问题待答，请按原卡编号刷新，不能覆盖整组')
+    elif not eligible:
+        return None
+    if any(row['expired'] for row in active):
+        raise ValueError('原问题已过期，请核对后重新发卡')
+    if any(row['workspace_version'] != workspace for row in active):
+        raise WorkspaceChanged('待答卡片的工作区已变化，请重新核对')
+    if len(active) >= MAX_ACTIVE:
+        raise ValueError('同轮最多并行展示 4 张独立卡片，请等待用户答复')
+    cards.append(content)
+    _independent(cards)
+    if sum(len(card['options']) for card in cards) > MAX_OPTIONS:
+        raise ValueError('一组独立问题总计最多 12 个选项')
+    fields = dict(question_group=group, member_ids=[*prior, gate_id])
+    if sum(len(db.encode({**card, **fields}).encode()) for card in cards) > MAX_PAYLOAD_BYTES:
+        raise ValueError('问题组内容总量超过单次展示上限')
+    return fields
+
+
+def _announce_extension(cur, cid, tid, active, result):
+    events = [('interaction.updated', dict(id=row['gate_id'], revision=row['revision'], status=row['state'],
+               question_group=result['question_group'], member_ids=result['member_ids'])) for row in active]
+    events.append(('interaction.required', result))
+    db._append_card_events(cur, cid, 'interaction', tid, events)
 
 
 def create(cur, cid, tid, lease, spec, *, workspace, resolved=None):
@@ -324,11 +372,7 @@ def create(cur, cid, tid, lease, spec, *, workspace, resolved=None):
         result = _public(_read(cur, cid, refreshing))
         db.event(cur, cid, 'interaction.required', result, tid)
         return result
-    active = _active(cur, cid)
-    if any(row['grouped'] for row in active):
-        raise ValueError('仍有独立问题待答，请按原卡编号刷新，不能覆盖整组')
-    for previous in active:
-        _terminal(cur, cid, previous, 'superseded')
+    active = _active(cur, cid, for_publish=True)
     from .research_selection import bind_card
     bind_card(cur,cid,content)
     from .catalog_selection import bind_card as bind_catalog
@@ -336,12 +380,28 @@ def create(cur, cid, tid, lease, spec, *, workspace, resolved=None):
     if len(db.encode(content).encode())>MAX_PAYLOAD_BYTES:
         raise ValueError('卡片与素材版本信息超过大小上限')
     gate_id = db.ident()
+    extension = _extend_questions(active, cid, tid, workspace, gate_id, content)
+    if extension:
+        content.update(extension)
+        cur.execute("UPDATE interaction_gates FORCE INDEX(uk_interaction_gate) SET content="
+                    "JSON_SET(content,'$.question_group',%s,'$.member_ids',CAST(%s AS JSON)) "
+                    "WHERE gate_id IN %s AND conversation_id=%s AND turn_id=%s AND workspace_version=%s "
+                    "AND state='pending' AND revision=1 AND is_deleted=0 AND expires_at>NOW(6)",
+                    (extension['question_group'], db.encode(extension['member_ids']),
+                     tuple(row['gate_id'] for row in active), cid, tid, workspace))
+        if cur.rowcount != len(active):
+            raise ValueError('原问题已过期或变化，请核对后重新发卡')
+    elif active:
+        _terminal(cur, cid, active[0], 'superseded')
     cur.execute('INSERT INTO interaction_gates(gate_id,conversation_id,turn_id,dedupe_key,content,workspace_version,expires_at) '
                 'VALUES(%s,%s,%s,%s,%s,%s,NOW(6)+INTERVAL %s SECOND)',
                 (gate_id, cid, tid, dedupe, db.encode(content), workspace, TTL_SECONDS))
     inherit(cur, 'turn', tid, 'interaction', gate_id, cid)
     result = _public(_read(cur, cid, gate_id))
-    db.event(cur, cid, 'interaction.required', result, tid)
+    if extension:
+        _announce_extension(cur, cid, tid, active, result)
+    else:
+        db.event(cur, cid, 'interaction.required', result, tid)
     return result
 
 

@@ -8,7 +8,7 @@
 - 库内单角色不替代外部原片。翻拍、陌生热梗或指定版本未命中方案用 reference_discover。B 站选 bilibili，跨站选 web，公开链接传 url。matched_local_blueprint 命中则查原方案。纯原创勿无关搜视频。
 - 未收录但有官方立绘的角色逐角 image_search。陌生角色、外貌不确定、社区拟人或同人形象先 reference_discover 选 character，核实版本和视觉锚点再补搜。无匹配图可让用户上传。逐图核对编号和外貌，不只信标题、凭记忆补造或隐藏结果强推原创。指定上传图优先，不重复搜。
 - partial_result=true 或 search_incomplete 时，先用 `user_message` 说明受影响来源，再展示可用候选。无候选可澄清、换源或上传，禁自动重搜。仅无来源错误且为空才说未找到。
-- ask_user 一卡一事，先说差异。options 最多 12 项，填唯一 id 和 label。文字澄清用 clarify_choice/text，省略 ref_token，禁空串或 null。图/视频必填实际 ref_token，禁网址、拼号或文字替代。发卡停等，原卡优先。立项前按待确认清单逐组收齐回执或明确跳过。
+- ask_user 一卡一事，先说差异。独立问题用 parallel 加 1–3 张，答齐再推进。整组 options 最多 12 项，填唯一 id 和 label。文字澄清用 clarify_choice/text，省略 ref_token，禁空串或 null。图/视频必填实际 ref_token，禁网址、拼号或文字替代。发卡停等，原卡优先。立项前按待确认清单逐组收齐回执或明确跳过。
 - 库内角色唯一或已点名也当轮发 catalog_assets、image、multi 卡。逐项先 catalog_get，默认造型复制详情 ref_token，其他复制 style_variants 对应 ref_token。指定单造型只列该项。未收录逐角确认。style_select 有预览才用图片。外部 reference_select 按 research_group_id 分组指定 media_modality。明确视频候选且无活动卡时立即发视频卡，只传视频 ref_token，禁传 cover_ref_token。
 - 换批按当前组 refresh_spec。新词 page=1，同词按可用页续查。exclude_tokens 仅原图引用或摘要，exclude_keywords 填排除词。改单项保留 id。按 interaction_refresh 的 id、revision 填 refresh_of、expected_revision 更新原卡，禁串卡或循环重搜。
 ## 分镜

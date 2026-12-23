@@ -1059,6 +1059,11 @@ def build():
                 evidence_scope='owned SQL/files/compiler/FFmpeg/threads as applicable; controlled provider and fault hooks; no cloud capacity or semantic quality claim')
             if prefix in {'PROMPT', 'DEPENDENCIES', 'PLAN-TOOLS'}:
                 case['impacts'] = [*case['impacts'], 'source_todos']
+    add(cases,'RM-CARD-GROUP',['interaction_group_independent_choices'],
+        'tests/run_v6_browser_contracts.py','Chromium independent questions in one user turn',
+        ['browser','api','user_visible','interaction'],'new')
+    cases[-1].update(suite_args=[cases[-1]['selector']], fidelity='browser_contract',
+                     evidence_scope='actual Chromium with intercepted API. Test independent drafts, order and replacement.')
     add(cases,'RM-NEXT-BROWSER',['image_video_post_exact_scope_double_submit_and_stale_confirmation'],
         'tests/run_v6_browser_contracts.py','Chromium scoped confirmation cards',
         ['next_generation','browser','approval','user_visible'],'new')

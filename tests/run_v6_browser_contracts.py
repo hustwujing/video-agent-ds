@@ -28,6 +28,7 @@ from scripts.process_evidence_files import RawEvidence
 OUTPUT_LIMIT = 256 * 1024
 TIMEOUT = 120
 SPECS = {
+    'interaction_group_independent_choices': ('check_interaction_group_client.cjs', 4, 60),
     'image_video_post_exact_scope_double_submit_and_stale_confirmation': ('check_media_scope_client.cjs', 4, 50),
     'chat_video_duration': ('check_chat_video_duration.cjs', 0, 50),
     'library_upload_wait': ('check_library_upload_wait.cjs', 5, 30),
@@ -44,6 +45,8 @@ SPECS = {
     'take_history_original_inputs': ('check_take_history_client.cjs', 0, 50),
 }
 POLICIES = {
+    'interaction_group_independent_choices': {
+        'schema_version': 1, 'agent_required': False, 'log_phases': ['execution'], 'expected_errors': []},
     'image_video_post_exact_scope_double_submit_and_stale_confirmation': {
         'schema_version': 1, 'agent_required': False, 'log_phases': ['execution'], 'expected_errors': []},
     'video_settings_original_request_and_requote': {
@@ -184,12 +187,19 @@ def verify_check(name, checks, summary, selector):
         assert row['submit_count'] == 0 and row['result_count'] == summary['reads']
         return {'submit_count': 0, 'result_count': row['result_count']}
     if name == 'no_duplicate_side_effects':
-        expected_results = (3 if selector == 'library_upload_wait' else
+        expected_results = (4 if selector == 'interaction_group_independent_choices' else
+                            3 if selector == 'library_upload_wait' else
                             2 if selector == 'image_settings_original_request_and_requote' else 1)
         assert row['submit_count'] == writes and row['result_count'] == expected_results
         return {'submit_count': writes, 'result_count': expected_results}
     assert row['matched_count'] == 1
-    if selector == 'chat_video_duration':
+    if selector == 'interaction_group_independent_choices':
+        assert row['conversation_id'] == 'a' * 32
+        assert row['response_paths'] == [
+            '/api/conversations/' + 'a' * 32 + '/interactions/' + gate * 32 + '/responses' for gate in '4213']
+        assert row['distinct_requests'] == 4 and row['restored_count'] == 4
+        assert row['first_focus_preserved'] is True and row['superseded_readonly'] is True
+    elif selector == 'chat_video_duration':
         assert row['conversation_id'] == 'a'*32 and row['asset_id'] == 'b'*32
         assert row['duration_seconds'] == 1 and row['player_paths'] == 3
         assert row['before_play'] is True and row['refresh_preserved'] is True and row['reload_checked'] is True

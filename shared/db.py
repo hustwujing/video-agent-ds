@@ -201,6 +201,12 @@ def approval_invalidated_events(cur, conversation, approval_ids):
         raise ValueError('Approval invalidation event batch contains duplicate identities')
     if not approval_ids:
         return []
+    return _append_card_events(cur, conversation, 'approval', None, [
+        ('approval.invalidated', {'id': identifier, 'status': 'invalidated'}) for identifier in approval_ids])
+
+
+def _append_card_events(cur, conversation, ref_type, turn_id, events):
+    """Only for bounded card batches that don't update priority or media projections."""
     cur.execute('SELECT next_seq,UNIX_TIMESTAMP(NOW(6))*1000 AS event_at FROM conversations '
                 'WHERE id=%s AND is_deleted=0 FOR UPDATE', (conversation,))
     row = cur.fetchone()
@@ -210,9 +216,8 @@ def approval_invalidated_events(cur, conversation, approval_ids):
     context = obs.context.get()
     common = {'at': int(row['event_at']), **{key: context[key] for key in
               ('root_turn_id', 'root_queued_at') if context.get(key) is not None}}
-    rows = [(conversation, start + offset, None, 'approval.invalidated', 'approval', identifier,
-             encode({**common, 'id': identifier, 'status': 'invalidated'}))
-            for offset, identifier in enumerate(approval_ids)]
+    rows = [(conversation, start + offset, turn_id, kind, ref_type, payload['id'], encode({**common, **payload}))
+            for offset, (kind, payload) in enumerate(events)]
     cur.execute('UPDATE conversations SET next_seq=next_seq+%s WHERE id=%s AND is_deleted=0',
                 (len(rows), conversation))
     cur.executemany('INSERT INTO conversation_events(conversation_id,seq,turn_id,kind,ref_type,ref_id,payload) '

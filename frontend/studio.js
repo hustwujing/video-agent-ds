@@ -1952,9 +1952,24 @@ function renderChatStream(preserveScroll = false) {
         renderedCards.add(c.id);
         return `<div class="entry" id="entry-interaction-${esc(c.id)}">${renderInteractionCard(tab,c,!!tab.historyView)}</div>`;
       }).join("");
-      parts.push(members.length > 1
-        ? `<div class="entry interaction-strip" id="questions-${esc(card.question_group)}" tabindex="0" role="group" aria-label="同组问题，左右方向键切换">${html}</div>`
-        : html);
+      // Anchor the strip to its first card even before a second question
+      // arrives. Adding the navigator must not detach an active textarea.
+      if (members.length === 1 && !['clarify_choice','reference_select','catalog_assets','style_select'].includes(card.gate_type)) {
+        parts.push(html);
+        return;
+      }
+      const grouped = members.length > 1;
+      const navigation = grouped ? members.map(c => {
+        const draft = tab.interactionDrafts.get(c.id);
+        const state = c.status === 'pending' ? (draft?.sending ? '提交中' : draft?.pending ? '待核对' : '待答') :
+          ({refreshing:'换选中',answered:'已答',declined:'已跳过'}[c.status] || '已结束');
+        const label = '问题 ' + (ids.indexOf(c.id) + 1) + ' · ' + state;
+        return B('interactionJump', label, 'chip', c.id, label + ' ' + c.title,
+          `aria-controls="entry-interaction-${esc(c.id)}" data-question-state="${esc(c.status)}"`);
+      }).join('') : '';
+      parts.push(`<div class="entry interaction-group" id="questions-${esc(members[0].id)}">${grouped ?
+        '<nav class="interaction-jumps" aria-label="切换问题，每题单独提交">'+navigation+'</nav>' : ''}<div data-render-key="cards" ${grouped ?
+          'class="interaction-strip" tabindex="0" role="group" aria-label="同组问题，左右方向键切换"' : ''}>${html}</div></div>`);
     } else if (it.kind === "assistant") {
       const continued = visibleHistory[idx - 1]?.kind === "assistant";
       const thinkHtml = it.thinking
@@ -2812,7 +2827,25 @@ function releaseInactiveTabs() {
 
 function pruneConversationMemory(tab) {
   const limit=S.browser.history_max_items || 400;
-  if(tab.history.length>limit)tab.history=tab.history.slice(-limit);
+  if(tab.history.length>limit) {
+    // Keep at most the four live interactions within the existing item cap.
+    let excess=tab.history.length-limit, pinned=0;
+    tab.history=tab.history.filter(item=>{
+      if (!excess) return true;
+      if (item.kind==='interaction' && pinned<Math.min(4,limit) &&
+          ['pending','refreshing'].includes(tab.interactions.get(item.gateId)?.status)) {
+        pinned++;
+        return true;
+      }
+      if (pinned && Number.isSafeInteger(item.eventSeq)) {
+        // The displaced event must remain reachable on the previous page.
+        tab.historyFirstSeq=Math.max(tab.historyFirstSeq || 1,item.eventSeq+1);
+        tab.historyHasEarlier=true;
+      }
+      excess--;
+      return false;
+    });
+  }
   if(tab.recentEventSeqs?.length>limit) {
     tab.recentEventSeqs=tab.recentEventSeqs.slice(-limit);
     tab.historyFirstSeq=Math.max(tab.historyFirstSeq || 1,tab.recentEventSeqs[0]);tab.historyHasEarlier=true;
