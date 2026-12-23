@@ -5,7 +5,7 @@ from threading import BoundedSemaphore
 from time import monotonic
 
 from shared import (db, direct_clips, direct_admission, direct_channel, direct_references,
-                    direct_story, direct_takes, direct_workspace, generation_scope, turns, reference_formats, direct_gesture)
+                    direct_story, direct_takes, direct_workspace, generation_scope, turns, reference_formats, direct_gesture, direct_design)
 from shared.business import checked_id, run_id
 from shared.direct_local import CapacityBusy, admitted_step, run_local, run_sql
 from shared.errors import Failure, OperationError
@@ -134,7 +134,8 @@ async def _compile(host, parent, selected, args, offers, deadline):
         plans = tuple(attach(plan) for plan in plans)
     choice = RouteChoice(role=role, selection_revision=settings['selection_revision'], explicit=offer.route.ref)
     sale = await run_local(_sale, plans, offers.registry, choice, manifest, story.frozen, story.design, story.continuation)
-    return sale, offer.valid_seconds
+    notice = direct_design.plan_notice(state, targets) if role == 'image' else ''
+    return sale, offer.valid_seconds, notice
 
 
 async def _load(*args):
@@ -152,7 +153,10 @@ def prepare(host, selected, args, *, preview=False, submit=False):
     if not _SLOTS.acquire(blocking=False):
         raise OperationError(Failure('direct_input_busy', '生成报价暂时繁忙', 'input_validation', '请稍后重试'))
     try:
-        sale, valid = asyncio.run(_load(host, parent, selected, args, direct_channel.current()))
+        sale, valid, notice = asyncio.run(_load(host, parent, selected, args, direct_channel.current()))
+    except direct_design.ReferenceCombinationError as error:
+        raise OperationError(Failure('video_reference_combination', str(error), 'input_validation',
+                                     '当前组合未进入试拍报价，请先核对平台支持的参考组合')) from error
     except CapacityBusy as error:
         raise OperationError(Failure('direct_input_busy', '生成报价暂时繁忙', 'input_validation', '请稍后重试')) from error
     except TimeoutError as error:
@@ -168,7 +172,10 @@ def prepare(host, selected, args, *, preview=False, submit=False):
                 raise direct_admission._changed()
             frozen = generation_scope.freeze(prepared, sale.batch.domain, args['phase'], list(sale.batch.targets))
             sale.verify(cur, current, frozen)
-        return direct_admission.public_quote(sale, None, args['phase'])
+        quote = direct_admission.public_quote(sale, None, args['phase'])
+        if notice:
+            quote['video_preflight_notice'] = notice
+        return quote
     if submit:
         return direct_admission.enqueue(host.cid, host.lease, host.turn, approval, args['phase'], sale)
-    return direct_admission.request(host.cid, host.lease, host.turn, args['phase'], sale, valid_seconds=valid)
+    return direct_admission.request(host.cid, host.lease, host.turn, args['phase'], sale, valid_seconds=valid, video_notice=notice)

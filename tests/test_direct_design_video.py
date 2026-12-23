@@ -39,6 +39,51 @@ def build(data, files, policy=None):
 
 
 class DesignVideo(TestCase):
+    def test_multiple_refs_are_preserved_and_reported_before_payment(self):
+        from shared import direct_admission
+        data = source()
+        row = data['video_shots'][0]
+        row['ref_images'].insert(0, dict(pack_id='char_doubao'))
+        before = deepcopy(data)
+        notice = direct_design.plan_notice(data)
+        self.assertIn('多张参考图', notice)
+        self.assertEqual(direct_design.plan_notice(data, ('d',)), notice)
+        self.assertFalse(direct_design.plan_notice(data, ('different',)))
+        with self.assertRaisesRegex(direct_design.ReferenceCombinationError, '多张参考图'):
+            direct_design.linked(row, direct_story._index(data))
+        quote = dict(domain='image', estimated_credits=10, items=[])
+        summary = direct_admission.approval_summary(quote, video_notice=notice)
+        self.assertIn(notice, summary)
+        self.assertIn('冻结 10 积分', summary)
+        self.assertEqual(data, before)
+        self.assertFalse(direct_design.plan_notice(source()))
+        row['original_clip_audio_requested'] = True
+        self.assertFalse(direct_design.plan_notice(data))
+
+    def test_catalog_image_is_not_reported_as_lost_confirmation(self):
+        row = dict(ref_images=[dict(pack_id='char_doubao')])
+        with self.assertRaisesRegex(direct_design.ReferenceCombinationError, '角色或模板原图'):
+            direct_design.linked(row, {})
+        self.assertFalse(direct_design.reference_notice(dict(row, continue_from_shot='s')))
+        row.update(source_clip_local='template/clip.mp4', generation_mode='原片视觉换角')
+        self.assertNotIn('模板原片', direct_design.reference_notice(row))
+        row['source_clip_asset_id'] = 'local_asset://bp_dance/clips/shot_01.mp4'
+        self.assertIn('无需上传视频', direct_design.reference_notice(row))
+
+    def test_direct_sales_reports_input_phase(self):
+        import direct_sales
+        from shared.errors import OperationError
+        async def rejected(*args):
+            raise direct_design.ReferenceCombinationError('多张参考图')
+        with patch.object(direct_sales, '_source', return_value=({},None)), \
+             patch.object(direct_sales.direct_channel, 'current'), patch.object(direct_sales, '_load', rejected), \
+             patch.object(direct_sales.direct_admission, 'request') as request:
+            with self.assertRaises(OperationError) as failure:
+                direct_sales.prepare(Mock(), 'run', dict(phase='smoke'))
+            self.assertEqual(failure.exception.failure.code, 'video_reference_combination')
+            self.assertEqual(failure.exception.failure.side_effect_state, 'none')
+            request.assert_not_called()
+
     def test_static_dependency_cannot_create_asset_or_order(self):
         data = source()
         shot = data['video_shots'][0]

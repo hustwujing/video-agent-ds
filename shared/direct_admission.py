@@ -172,7 +172,7 @@ def public_quote(sale, expires, phase):
                 supports_cancel=batch.route.reconciliation.supports_cancel, items=items)
 
 
-def approval_summary(quote):
+def approval_summary(quote, *, video_notice=''):
     summary = (f"确认后将冻结 {quote['estimated_credits']} 积分，按实际交付逐项结算。"
                "提交后无法取消的项目仍会继续生成，未交付的项目解冻积分。")
     if any(item.get('converted_references') for item in quote['items']):
@@ -186,6 +186,10 @@ def approval_summary(quote):
             summary += "确认即同意手势控舞将角色图及含音轨的完整原片发送给 HappyWan，生成视频静音。"
         else:
             summary += "确认即同意将下方标注的参考图及含音轨的完整原片发送给 HappyWan，相关镜头输出静音。"
+    if video_notice and quote.get('domain') == 'image':
+        warning = '本次仅生成图片。' + video_notice
+        if len(warning) + len(summary) <= 500:
+            return warning + summary
     return summary
 
 
@@ -211,7 +215,7 @@ def _reserve_approval(cur, cid):
         db.approval_invalidated_events(cur, cid, stale)
 
 
-def request(cid, lease, turn, phase, sale, *, valid_seconds):
+def request(cid, lease, turn, phase, sale, *, valid_seconds, video_notice=''):
     """Create a bounded pending approval and its public quote in one transaction."""
     if type(sale) is not Sale or type(valid_seconds) is not int or not 0 < valid_seconds < 2**31:
         raise ValueError('生成报价或有效期不正确')
@@ -250,7 +254,7 @@ def request(cid, lease, turn, phase, sale, *, valid_seconds):
             raise ValueError('确认范围过大，请减少本次生成数量')
         approval = db.ident()
         quote = public_quote(sale, expires, phase)
-        summary = approval_summary(quote)
+        summary = approval_summary(quote, video_notice=video_notice)
         cur.execute("""INSERT INTO approvals(id,conversation_id,run_id,phase,dedupe_key,summary,scope)
                        VALUES (%s,%s,%s,%s,%s,%s,%s)""", (approval,cid,batch.run_id,phase,key,summary,payload))
         materials.inherit(cur,'turn',turn,'approval',approval,cid)

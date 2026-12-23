@@ -77,7 +77,7 @@ SHOT_INPUT = {"type": "object", "properties": {
     **{key: {'type': ['boolean', 'null']} for key in ('native_bgm', 'native_subtitles', 'requires_source_video')},
 }, "additionalProperties": True}
 PLAN = {"blueprint": STRING, "variant": STRING,
-        "send_original_clip_audio": {**BOOLEAN, "description": "仅手势控舞大肥鱼，用户明确同意原片含音轨外发后新建时传 true，静音输出。"},
+        "send_original_clip_audio": {**BOOLEAN, "description": "仅已核实的模板路线，同意完整音轨外发后新建传 true，静音输出。"},
         "slots": {**OBJECT, "description": "槽位对象，勿用数组。原创 {主角:{name,adhoc:true,appearance}}。库内填已选完整 ref_token 字符串 char:角色ID#造型，禁展示名或选项 id。外图 {research_img:已选 research_img:图片ID,name:角色名}。上传 {asset_id:附件ID,name:角色名} 并列入 asset_ids。核实单人纯底高清无水印同风格非封面才可 direct_use_verified。"},
         "topic": STRING,
         "resolution": {"type": "string", "enum": ["480p", "720p", "1080p"],
@@ -742,6 +742,9 @@ class Tools:
             with db.tx() as cur:
                 turns.assert_running(cur, self.cid, self.turn, self.lease)
                 result = decorate(cur, self.cid, result)
+            from shared.direct_design import plan_notice
+            if notice := plan_notice(result):
+                result['video_preflight_notice'] = notice
         if name == "edit_context":
             from shared.task_inputs import describe
             result["capabilities"] = edit_runtime.profile()
@@ -979,6 +982,7 @@ class Tools:
                     raise ValueError('注入分镜任务时不要同时手写分镜、创作概要或场景布局')
             elif args.get('stage') != 'script' or args.get('payload') != {}:
                 raise ValueError('注入分镜任务仅支持 stage=script、payload={}；其他修改单独提交')
+        staged_template = ()
         video_refs = None
         if name == 'plan_patch' and args.get('stage') == 'bind_uploads':
             video_refs = direct_video_refs.request(args.get('payload'),limit=configured('GENERATION_SCOPE_TARGET_LIMIT'))
@@ -1196,6 +1200,12 @@ class Tools:
                 raise
             if input_assets:
                 plan_uploads.require_bound(input_assets, imported, compiled_state, payload if name == 'plan_patch' else None)
+            if name == 'plan_init' and args.get('send_original_clip_audio') is True:
+                import template_binding
+                staged_template = template_binding.stage(self, compiled_state, selected, plan_check)
+                if not staged_template:
+                    raise ValueError('模板未声明原片传输用途，请核对已选择的镜头')
+                result['template_originals_bound'] = True
             manifest = self.manifest | self.store.snapshot(self.root, portable=True, previous=self.manifest)
         if name != 'plan_init':
             require_design(args,state,selected_character=selected_character,compiled=compiled_state)
@@ -1205,6 +1215,8 @@ class Tools:
         generation = generation_scope.prepare(compiled_state, manifest, self.root)
         from working_memory import format_plan
         memory = format_plan(compiled_state)
+        if notice := direct_design.plan_notice(compiled_state):
+            result['video_preflight_notice'] = notice
         plan_check()
         with db.tx() as cur:
             turns.assert_running(cur, self.cid, self.turn, self.lease)
@@ -1233,6 +1245,8 @@ class Tools:
                 if not isinstance(required_catalog,list):
                     raise ValueError('计划编译缺少本次角色采用校验，尚未发布修改')
             require_tokens(cur,self.cid,required_catalog)
+            if staged_template:
+                template_binding.commit(cur, self, staged_template)
             if name != 'plan_init':
                 require_design(args,state,selected_character=selected_character,compiled=compiled_state)
             if segment_refs:

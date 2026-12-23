@@ -104,6 +104,36 @@ class Gesture(unittest.TestCase):
         self.offers = catalog(dict(unit_weight=120, reference_weight=0, minimum=0))
         self.enterContext(patch.object(direct_channel, 'current', return_value=self.offers))
 
+    def test_host_stages_originals_only_after_explicit_option(self):
+        import tempfile
+        import template_binding as binding
+        from unittest.mock import MagicMock
+        from types import SimpleNamespace
+        from shared import run_state
+        host = MagicMock(cid='b'*32)
+        host.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        data = recipe()
+        original = deepcopy(data)
+        row = data['video_shots'][0]
+        row.pop(g.TRANSFER)
+        self.assertEqual(binding.stage(host, data, 'run', lambda: None), ())
+        host.store.put.assert_not_called()
+        row[g.TRANSFER] = True
+        (host.root/'runs/run').mkdir(parents=True)
+        sources = tuple(SimpleNamespace(kind=k,size=n,sha256=d,package_ref={'sha256':'f'*64},
+            item_id=i+1,item_version=1,relative_path=k,path=Path(k),package_sha256='f'*64)
+            for i,(k,n,d) in enumerate(g.ORIGINALS))
+        host.store.put.side_effect = lambda path,expected: expected
+        with patch.object(binding.template_sources, 'prepare', return_value=sources), \
+             patch.object(binding.template_sources, 'resolve', return_value=sources), \
+             patch.object(db, 'tx'), patch.object(binding.turns, 'assert_running'):
+            self.assertEqual(binding.stage(host, data, 'run', lambda: None), sources)
+        self.assertEqual(host.store.put.call_count, 2)
+        self.assertEqual(len(refs.attachments(row)), 2)
+        self.assertEqual(run_state.read(host.root/'runs/run/run_state.json'), data)
+        del row[refs.FIELD]
+        self.assertEqual(data, original)
+
     def test_compiler_marker_is_not_a_user_patch(self):
         from tools import validate, validate_plan_data
         from core.orchestrator import init_run_plan

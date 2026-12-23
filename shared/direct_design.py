@@ -80,10 +80,56 @@ class Original:
                  or (_id(turn) and gate is None and revision is None))
 
 
+class ReferenceCombinationError(ValueError):
+    pass
+
+
+def reference_notice(row):
+    # Explain only existing structural failures. Never change the shot or choose a substitute.
+    refs = row.get('ref_images')
+    if row.get('continue_from_shot'):
+        return ''
+    from .direct_gesture import TRANSFER
+    if TRANSFER in row:
+        return ''
+    if (row.get('source_clip_local') and row.get('generation_mode') == '原片视觉换角'
+            and str(row.get('source_clip_asset_id', '')).startswith('local_asset://bp_')):
+        return ('方案已引用模板原片。当前平台未接入这组换角和原片处理参数，'
+                '请保留原角色与音轨要求，无需上传视频或重复授权。')
+    if type(refs) is not list or not refs:
+        return ''
+    if len(refs) > 1:
+        return ('方案保留多张参考图记录，当前平台的单图试拍无法解析这组绑定。'
+                '保留原方案，重复确认或重新上传无法解决。')
+    if (type(refs[0]) is dict and not refs[0].get('stage_ref')
+            and not row.get('depends_on_design_id')):
+        return ('该镜头使用角色或模板原图，当前平台无法按单张定妆图路线试拍。'
+                '请核对镜头的参考组合与可用路线，保留原角色和分镜。')
+    return ''
+
+
+def plan_notice(state, designs=None):
+    from .runtime_config import value
+    rows = state.get('video_shots')
+    if type(rows) is not list or len(rows) > value('GENERATION_SCOPE_TARGET_LIMIT'):
+        return ''
+    for row in rows:
+        if (type(row) is not dict or row.get('enabled', True) is not True
+                or row.get('shot_state', 'generate') != 'generate' or row.get('status') == 'completed'):
+            continue
+        if designs is not None and row.get('depends_on_design_id') not in designs:
+            continue
+        if notice := reference_notice(row):
+            return notice
+    return ''
+
+
 def linked(row, index):
     """Resolve only the compiler's one-to-one design edge, never a user path or asset selector."""
     from . import generation_scope
     refs = row.get('ref_images')
+    if notice := reference_notice(row):
+        raise ReferenceCombinationError(notice)
     _require(type(refs) is list and len(refs) == 1 and type(refs[0]) is dict)
     ref = refs[0]
     target = row.get('depends_on_design_id')

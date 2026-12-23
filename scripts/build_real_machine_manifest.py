@@ -964,6 +964,12 @@ def build():
                 case['impacts'] = [*case['impacts'], 'source_todos']
     add(cases,'RM-TEMPLATE-ORIGINAL',methods('tests/check_template_original.py','OriginalDelivery'),
         'tests/check_template_original.py','OriginalDelivery',['materials','mysql','storage','lease','user_visible'],'new')
+    binding = next(case for case in cases if case['suite_command'] == 'tests/check_template_original.py'
+                   and case['selector'] == 'test_pinned_template_members_require_consent_and_publish_once')
+    binding.update(fidelity='real_dependency_with_fault_injection',
+                   impacts=[*binding['impacts'], 'permissions', 'plan', 'source_todos'],
+                   evidence_scope='Owned SQL and Redis, synthetic packages and local digest files. '
+                                  'Verify pinned consent, publication rollback and replay without paid generation.')
     add(cases,'RM-V4-BROWSER',['login_preview_refresh_upload_script_confirmation_owner_isolation'],
         'tests/run_v4_browser_e2e.py','real nginx/API/login/SQL/Redis/Chromium and compiler with controlled director and isolated test files',
         ['v4','browser','api','mysql','sse','plan','storage','permissions'],'new')
