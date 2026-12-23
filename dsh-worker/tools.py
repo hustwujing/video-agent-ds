@@ -182,7 +182,7 @@ SCHEMAS = [
             'script_edits': OBJECT, 'video_specs': WRITER_VIDEO_SPECS}, ['action']),
     schema("plan_init", "topic 立项，asset_ids 选附件。独立分镜照 present_slots 绑定。编剧稿仅绑 required_asset_slots，列表为空时省略 slots。手写 script_doc 概要、script_shots 分镜，禁止自确认。定稿传 storyboard_task_id、storyboard_revision，必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组。其他修改单独提交。混编分段引用，顶层仅补无任务自由段，全片重确认。",
            PLAN),
-    schema("plan_patch", '定妆 stage=add_ref_image，payload={design_id,title,role_tag:角色名,prompt,bind_to_shots:[镜头ID]}。bind_uploads 直连视频必传 shot_ids，普通传 asset_ids，普通音频必填 audio_role，角色干声 voice 可选 shot_ids，背景音乐 bgm 全片一条。设计图单张 PNG 用 payload.source_refs=[{asset_id:本对话附件ID}]，禁链接和上传编号。char: 须已选。视频 21:9 等按所选通道可售规格校验，不支持须说明，禁改选。保留画风不免多外角定妆。勿自行启用 allow_raw_research_characters。分镜修订传 storyboard_task_id、storyboard_revision，stage="script"、payload={}，必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组。其他修改单独提交。',
+    schema("plan_patch", '定妆 stage=add_ref_image，payload={design_id,title,role_tag:角色名,prompt,bind_to_shots:[镜头ID]}。bind_uploads 直连视频必传 shot_ids，普通传 asset_ids，普通音频必填 audio_role，角色干声 voice 可选 shot_ids，背景音乐 bgm 全片一条。设计图单张静态图片用 payload.source_refs=[{asset_id:本对话附件ID}]，禁链接和上传编号。格式错误不代表丢失。char: 须已选。视频 21:9 等按所选通道可售规格校验，不支持须说明，禁改选。保留画风不免多外角定妆。勿自行启用 allow_raw_research_characters。分镜修订传 storyboard_task_id、storyboard_revision，stage="script"、payload={}，必须省略 script_shots、script_doc、staging_bible，包括 null、空对象和空数组。其他修改单独提交。',
            {**RUN, "stage": STRING, "payload": OBJECT, "script_version": STRING,
             "storyboard_task_id": STRING, "storyboard_revision": INTEGER}, ["run_id", "stage", "payload"]),
     schema("run_list", "列出本对话计划。", {}),
@@ -661,7 +661,8 @@ class Tools:
             with db.tx() as cur:
                 cur.execute("SELECT id,name,media_type FROM assets WHERE conversation_id=%s AND is_deleted=0 AND id>%s ORDER BY id LIMIT %s", (self.cid,after,size+1))
                 rows=cur.fetchall()
-            return {'assets':[{**row,'url':f"./api/conversations/{self.cid}/assets/{row['id']}"} for row in rows[:size]],
+            return {'reference_policy': '列表内为本对话已登记附件，切换页面不改变编号。已选搜索图和 JPG 可直接用 source_refs 申请普通定妆编辑，按当前校验结果判断，不能凭历史错误要求重传。',
+                    'assets':[{**row,'url':f"./api/conversations/{self.cid}/assets/{row['id']}"} for row in rows[:size]],
                     'next_cursor':rows[size-1]['id'] if len(rows)>size else None}
         if name == "job_status":
             with db.tx() as cur:

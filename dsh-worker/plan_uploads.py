@@ -219,20 +219,20 @@ def require_bound(rows, mapping, state, payload):
 
 
 def video_assets(cur, cid, owner, payload, ids):
-    from shared import direct_clips, direct_video_refs as refs
+    from shared import direct_video_refs as refs, reference_formats
     from shared.direct_inputs import InputScope
     rows = assets(cur, cid, list(ids))
-    expected = [mime for key, mime in ((refs.IMAGE, 'image/png'), (refs.VIDEO, 'video/mp4'),
-                                      (refs.AUDIO, 'audio/wav')) if key in payload]
+    expected = [kind for key, kind in ((refs.IMAGE, 'image'), (refs.VIDEO, 'video'),
+                                      (refs.AUDIO, 'audio')) if key in payload]
     scope = InputScope.from_parent(dict(id=cid,owner_id=owner),owner_id=owner,conversation_id=cid)
     for index, aid in enumerate(ids):
         row = rows[aid]
         mime = row['media_type']
-        if ('audio/wav' if mime == 'audio/x-wav' else mime) != expected[index]:
-            raise ValueError('请核对每个附件的用途和格式，图片需为 PNG，原片需为 MP4，独立声音参考需为 WAV')
         kind = mime.partition('/')[0]
+        if mime not in reference_formats.INPUT_TYPES or kind != expected[index]:
+            raise ValueError('请核对图片、视频和声音参考的附件类型与格式')
         original = scope.asset(dict(row,conversation_id=cid),kind=kind)
-        if original.identity()['size'] > direct_clips.LIMITS[kind]:
+        if original.identity()['size'] > reference_formats.source_limit(kind):
             raise ValueError('参考素材超过当前路线的大小限制，请换用较小的原件')
     return rows
 

@@ -154,6 +154,10 @@ def public_quote(sale, expires, phase):
             spec.update(original_audio_sent=True, preserve_original=False)
         if item.target in refs:
             entry = refs[item.target]
+            converted = [ref for ref in direct_references.parts(entry) if 'original' in ref]
+            if converted:
+                spec['converted_references'] = [dict(source=ref['original']['media_type'],
+                                                      output=ref['media_type']) for ref in converted]
             if direct_chain.symbolic(entry):
                 spec['parent_design_id'] = entry['target']
             elif type(entry) is list:
@@ -171,6 +175,8 @@ def public_quote(sale, expires, phase):
 def approval_summary(quote):
     summary = (f"确认后将冻结 {quote['estimated_credits']} 积分，按实际交付逐项结算。"
                "提交后无法取消的项目仍会继续生成，未交付的项目解冻积分。")
+    if any(item.get('converted_references') for item in quote['items']):
+        summary += '参考文件将按模型要求转码，可能等比缩放补边、调整帧率或重采样声音，原文件保留。'
     for item in quote['items']:
         if 'parent_design_id' in item:
             summary += f"「{item['id']}」将以本批「{item['parent_design_id']}」交付的原图为唯一编辑参考，原图未交付时不发送该编辑。"

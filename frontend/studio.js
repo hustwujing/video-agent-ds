@@ -1783,12 +1783,13 @@ function renderMessageStatus(item, progressUnavailable = false, runningTurn = nu
   const failed = delivery === "failed";
   const settled = failed || delivery === "finished";
   const unsynced = progressUnavailable && ["queued", "running"].includes(delivery);
+  const replied = delivery === "running" && item.replied && !unsynced;
   const waitingOnTurn = delivery === 'queued' && runningTurn && runningTurn !== item.id;
   const text = unsynced ? "已收到，进度暂未同步，正在自动重试" : {
     sending: "正在发送…",
     waiting: "等待空位中，内容已保存在此浏览器",
     queued: waitingOnTurn ? "已收到，等待本对话当前处理完成" : item.queueClass===1 ? "已收到，优先排队" : "已收到，正在排队",
-    running: item.stage || "主导演已接手",
+    running: replied ? "已回复 · " + (item.stage && !item.stageDone ? item.stage : "仍在处理后续步骤") : item.stage || "主导演已接手",
     finished: "处理完成",
     failed: item.sendError || "发送失败",
   }[delivery];
@@ -1800,7 +1801,7 @@ function renderMessageStatus(item, progressUnavailable = false, runningTurn = nu
   const retry = failed ? B("retryMessage", "重试", "message-retry", item.requestId) :
     delivery === "waiting" ? B("cancelWaiting", "取消等待", "message-retry", item.requestId) : "";
   return `<div class="message-status${failed ? " failed" : ""}" role="status">
-    ${settled ? "" : '<i class="spin" aria-hidden="true"></i>'}
+    ${settled || replied ? "" : '<i class="spin" aria-hidden="true"></i>'}
     <span>${esc(text)}</span>${clock}${retry}</div>`;
 }
 
@@ -2013,7 +2014,9 @@ function renderChatStream(preserveScroll = false) {
 
   if (tab.runningTurn && !hasRunningMessage) {
     const clock=tab.turnStageAt && !tab.turnStageDone ? `<small> · 本步骤已用 <span data-progress-since="${esc(tab.turnStageAt)}">${fmtClock((Date.now()-tab.turnStageAt)/1000)}</span></small>` : '';
-    liveStatuses.push(`<div class="message-status" role="status"><i class="spin" aria-hidden="true"></i><span>${esc(tab.turnStage || "正在处理你的要求")}<small> · ${taskClock({processing_started_at:tab.processingStartedAt,queue_wait_ms:tab.queueWaitMs})}</small>${clock}</span></div>`);
+    const replied = tab.history.some(it => it.kind === "assistant" && it.turnId === tab.runningTurn);
+    const stage = replied ? "已回复 · " + (tab.turnStage && !tab.turnStageDone ? tab.turnStage : "仍在处理后续步骤") : tab.turnStage || "正在处理你的要求";
+    liveStatuses.push(`<div class="message-status" role="status">${replied ? "" : '<i class="spin" aria-hidden="true"></i>'}<span>${esc(stage)}<small> · ${taskClock({processing_started_at:tab.processingStartedAt,queue_wait_ms:tab.queueWaitMs})}</small>${clock}</span></div>`);
   }
   for (const submission of tab.generationSubmissions.values()) {
     if (!submission.finished) liveStatuses.push(renderGenerationSubmission(submission));
@@ -3232,7 +3235,7 @@ function applyStudioEvent(tab, event, batch = null) {
       tab.pendingTurns.add(event.turn_id);
       tab.processingStartedAt=row.processing_started_at || row.at;tab.queueWaitMs=row.queue_wait_ms;
       tab.runningTurn = event.turn_id;
-      tab.turnStageAt=row.at;tab.turnStageKey=null;
+      tab.turnStage=null;tab.turnStageAt=row.at;tab.turnStageKey=null;
       tab.turnStageDone=false;
       const followup=tab.followupWaits.get(event.turn_id);
       if(followup){tab.followupWaits.delete(event.turn_id);tab.turnStage=followupWaitText(followup,true);}
@@ -3303,8 +3306,8 @@ function applyStudioEvent(tab, event, batch = null) {
     }
     case "assistant.message": {
       const item = tab.history.find((entry) => entry.kind === "user" && entry.id === originMessageId(tab, event.turn_id));
-      if (item) item.replied = true;
-      tab.history.push({kind: "assistant", id, text: row.text,
+      if (item && (!item.activeTurnId || item.activeTurnId === event.turn_id)) item.replied = true;
+      tab.history.push({kind: "assistant", id, turnId: event.turn_id, text: row.text,
         attachments: (Array.isArray(row.assets) ? row.assets.slice(0,20) : []).map(asset=>attachmentView(asset,tab.id,displayAssetName(asset.name)))});
       for (const gate of tab.pendingGates.filter((item) => item.turnId === event.turn_id)) {
         const index = tab.history.findIndex((entry) => entry.kind === "approval_gate" && entry.approvalId === gate.id);

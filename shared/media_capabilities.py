@@ -213,6 +213,18 @@ def capabilities(role: str, model: str, *, route: str | None = None, offer=None)
         if inputs := reference_profiles(route, detail['samples']):
             result['reference_profiles'] = inputs
     result['modes'] = list(result['mode_limits'])
+    kinds = {'image'} if 'edit_image' in result['modes'] else set()
+    for mode, profile in result.get('reference_profiles', {}).items():
+        if mode in ('image_to_video', 'reference_to_video', 'dual_reference_to_video'):
+            kinds.update(('image', 'video') if mode == 'dual_reference_to_video' else (profile['visual']['kind'],))
+            if 'audio' in profile:
+                kinds.add('audio')
+    if kinds:
+        from .attachment_types import MEDIA_SUFFIXES
+        result['reference_formats'] = {
+            kind: [ext for ext, mime in MEDIA_SUFFIXES.items() if mime.startswith(kind + '/')]
+            for kind in sorted(kinds)
+        }
     result['limits']['mode'] = _choices(result['modes'])
     result['unverified'] = [key for key, rule in result['limits'].items() if upper_bound_unverified(rule)]
     return result

@@ -194,7 +194,7 @@ def identities(intent, clips, owner, cid, route):
         if (ref['kind'] != ('image' if kind == 'design' else kind) or ref['owner_id'] != owner or ref['conversation_id'] != cid
                 or ref['source'] != 'asset' or ref['media_type'] != MIMES[kind] or clip.media_type != MIMES[kind]
                 or type(clip.data) is not bytes or not 0 < clip.size == ref['size'] <= LIMITS[kind]
-                or clip.bound.identity()['sha256'] not in (None, clip.sha256)
+                or clip.bound.identity()['sha256'] not in (None, clip.original_sha256 or clip.sha256)
                 or hashlib.sha256(clip.data).hexdigest() != clip.sha256):
             raise ValueError('参考素材与原件不一致')
         verify_transport(intent, kind, clip.data)

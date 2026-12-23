@@ -14,7 +14,7 @@ def attachment(specs):
         return None
     if (len(specs) != 1 or type(specs[0]) is not dict or set(specs[0]) != {'asset_id'} or type(specs[0]['asset_id']) is not str
             or not re.fullmatch('[a-f0-9]{32}', specs[0]['asset_id'])):
-        raise ValueError('平台参考图只接受一张当前对话的 PNG 附件，请勿混用其他来源')
+        raise ValueError('平台参考图只接受一张当前对话的静态图片附件，请勿混用其他来源')
     return specs[0]['asset_id']
 
 
@@ -31,7 +31,7 @@ def declared(args):
         if (operation.get('stage') not in ('add_design_image','add_ref_image','update_design_image',
                                        'update_ref_image','qc_repair')
                 or not source or 'ref_images' in payload or payload.get('require_source_refs', True) is not True):
-            raise ValueError('请在设计图的 source_refs 中明确选择单张 PNG 附件')
+            raise ValueError('请在设计图的 source_refs 中明确选择单张静态图片附件')
         selected.add(source)
     return sorted(selected)
 

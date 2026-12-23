@@ -6,7 +6,7 @@ arguments. Persist the identities, not this transient read authority or its byte
 
 import asyncio
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import hashlib
 import inspect
 import json
@@ -109,13 +109,20 @@ class LoadedInput:
     sha256: str
     media_type: str
     verified_for: str | None = None
+    original_sha256: str | None = field(default=None, kw_only=True)
 
     @property
     def size(self) -> int:
         return len(self.data)
 
     def identity(self) -> dict:
-        return {**self.bound.identity(), 'sha256': self.sha256}
+        ref = self.bound.identity()
+        if self.original_sha256 is not None:
+            _require(_digest(self.original_sha256) and ref.get('sha256') in (None, self.original_sha256)
+                     and ref['source'] == 'asset', 'direct_input_changed', '转换前的原件版本不一致')
+            ref['original'] = dict(sha256=self.original_sha256, media_type=ref['media_type'], size=ref['size'])
+            ref.update(media_type=self.media_type, size=self.size)
+        return {**ref, 'sha256': self.sha256}
 
 
 def _relative(local, root, run_id):
@@ -252,7 +259,8 @@ class InputScope:
         return identity, ref, deadline
 
     async def async_load(self, bound: BoundInput, *, max_bytes: int, deadline: float,
-                         expected_sha256: str | None = None, root=None, store=None, check=None, clip_route=None) -> LoadedInput:
+                         expected_sha256: str | None = None, root=None, store=None, check=None, clip_route=None,
+                         normalize=False) -> LoadedInput:
         """Load one host-bound input outside SQL. No provider calls, writes to storage or retries."""
         identity, ref, deadline = self._authorize(bound, max_bytes, deadline, expected_sha256)
         _require(root is None or bound._relative is not None)
@@ -270,12 +278,23 @@ class InputScope:
                     await run_local(_copy_from_root, root, bound._relative, ref['size'], path)
                 await _checkpoint(check, deadline)
                 fd, stamp, data, sha = await run_local(_read_input, stack, path, identity, expected_sha256)
-                mime = await _async_decode(fd, data, identity['kind'], deadline, check, clip_route)
-                _require(identity.get('media_type', mime) == mime, 'direct_input_format', '附件格式与声明不一致')
+                original = None
+                if normalize:
+                    from .reference_formats import prepare
+                    _require(identity['source'] == 'asset')
+                    converted = await prepare(stack, fd, data, identity, clip_route, deadline, check)
+                    if converted:
+                        original = sha
+                        data, sha, mime = converted
+                    else:
+                        mime = identity['media_type']
+                else:
+                    mime = await _async_decode(fd, data, identity['kind'], deadline, check, clip_route)
+                    _require(identity.get('media_type', mime) == mime, 'direct_input_format', '附件格式与声明不一致')
                 await _checkpoint(check, deadline)
                 await run_local(_unchanged, fd, stamp)
                 self._authorize(bound, max_bytes, deadline, expected_sha256)
-                return LoadedInput(bound, data, sha, mime, clip_route)
+                return LoadedInput(bound, data, sha, mime, clip_route, original_sha256=original)
         except TimeoutError:
             _require(False, 'direct_input_timeout', '读取或校验原始素材超时')
         except direct_bos.VersionChanged:

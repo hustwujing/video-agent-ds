@@ -713,15 +713,11 @@ async def upload(cid: str, request: Request, name: str = "upload", uid: str = De
     if not all(isinstance(key, str) and re.fullmatch('[a-f0-9]{32}', key) for key in (cid,uid)):
         raise HTTPException(404, "对话不存在")
     asset_id = db.ident()
-    filename = asset_id + '-' + upload_name(name)
+    filename = asset_id + '-' + transfer.upload_name(name)
     await private_upload.accept(request, root=DATA / 'tmp', maximum=MAX_UPLOAD,
                                 check_owner=partial(check_owner,cid,uid),
                                 publish=partial(publish_upload,cid,uid,asset_id,filename))
     return {"id": asset_id, "name": filename}
-
-
-def upload_name(name):
-    return re.sub(r"[\x00-\x1f/\\]", "_", name)[:140].strip().strip(".") or "upload"
 
 
 @app.post("/api/conversations/{cid}/assets/import", status_code=201)
@@ -732,7 +728,7 @@ def import_asset(cid: str, body: RemoteImport, uid: str = Depends(owner)):
     except ValueError:
         raise HTTPException(400, "文件传输链接格式无效") from None
     asset_id = db.ident()
-    filename = asset_id + "-" + upload_name(name)
+    filename = asset_id + "-" + transfer.upload_name(name)
     with tempfile.TemporaryDirectory(dir=DATA / "tmp") as folder:
         path = Path(folder) / "body"
         require_space(DATA / "tmp",MAX_UPLOAD)
@@ -774,7 +770,7 @@ def save_upload(cid, uid, asset_id, name, path):
 
 
 def publish_upload(cid, uid, asset_id, name, ref):
-    media = mimetypes.guess_type(name)[0] or "application/octet-stream"
+    media = transfer.upload_media_type(name)
     with db.tx() as cur:
         conversation(cur, cid, uid, lock=True, full=False)
         cur.execute("INSERT INTO assets(id,conversation_id,name,media_type,object_ref) VALUES (%s,%s,%s,%s,%s)", (asset_id, cid, name, media, db.encode(ref)))

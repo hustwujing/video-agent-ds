@@ -23,7 +23,7 @@ _CONFLICTS = ('source_clip_asset_id','source_clip_local','source_segment_sec','u
 def _ids(selector):
     if type(selector) is not dict or set(selector) not in (
             {VIDEO}, {IMAGE}, {VIDEO,AUDIO}, {IMAGE,AUDIO}, {IMAGE,VIDEO}):
-        raise ValueError('可选一张 PNG 或一段 MP4 搭配一段 WAV，也可选 PNG 和 MP4 双参考静音重拍')
+        raise ValueError('可选一张图片或一段视频搭配一段音频，也可选图片和视频双参考静音重拍')
     ids = tuple(selector[key] for key in (IMAGE, VIDEO, AUDIO) if key in selector)
     if (any(type(item) is not str or not _ASSET.fullmatch(item) for item in ids)
             or len(set(ids)) != len(ids)):

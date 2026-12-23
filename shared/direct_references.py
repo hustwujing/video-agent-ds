@@ -4,6 +4,7 @@ import re
 
 from . import credit_ledger, db, direct_clips
 from .direct_inputs import InputScope
+from .reference_formats import INPUT_TYPES, source_limit, valid_original
 from .direct_local import admitted_step, run_local, run_sql
 from .direct_plan import Plan
 from .errors import Failure, OperationError
@@ -26,9 +27,14 @@ def sources(cur, owner, cid, ids, *, design_id=None, continuation=False):
     marks = ','.join(['%s'] * len(ids))
     cur.execute(f"""SELECT id,conversation_id,media_type,object_ref FROM assets FORCE INDEX(uk_asset_id)
                     WHERE conversation_id=%s AND id IN ({marks}) AND is_deleted=0
-                    AND media_type IN ('image/png','image/jpeg','video/mp4','audio/wav','audio/x-wav') AND JSON_STORAGE_SIZE(object_ref)<=16384
+                    AND JSON_STORAGE_SIZE(object_ref)<=16384
                     ORDER BY id LIMIT %s FOR SHARE""", (cid,*ids,len(ids)))
-    bound = {row['id']:scope.asset(row,kind=row['media_type'].split('/')[0]) for row in cur.fetchall()}
+    rows = cur.fetchall()
+    for row in rows:
+        if row['media_type'] not in INPUT_TYPES:
+            raise OperationError(Failure('direct_input_format', '暂不支持此参考文件格式',
+                                         'input_validation', '请改用常见图片、视频或音频文件'))
+    bound = {row['id']:scope.asset(row,kind=row['media_type'].split('/')[0]) for row in rows}
     if continuation:
         from .direct_tail import MAX_SOURCE
         if design_id is not None or len(ids) != 1 or set(bound) != set(ids):
@@ -42,8 +48,8 @@ def sources(cur, owner, cid, ids, *, design_id=None, continuation=False):
     for aid, source in bound.items():
         ref = source.identity()
         design = aid == design_id
-        if (design != (ref['media_type'] == 'image/jpeg')
-                or ref['size'] > direct_clips.LIMITS['design' if design else ref['kind']]):
+        if ((design and ref['media_type'] != 'image/jpeg')
+                or ref['size'] > (direct_clips.LIMITS['design'] if design else source_limit(ref['kind']))):
             raise changed()
     return scope,bound
 
@@ -70,6 +76,11 @@ def verify(cur, owner, cid, selectors):
     scope, bound = sources(cur,owner,cid,ids,continuation=continuation, design_id=next(iter(jpeg), None))
     for item in items:
         original = bound[item['asset_id']].identity()
+        if 'original' in item:
+            if not valid_original(item['original'], item['kind']):
+                raise changed()
+            item = {**item, **item['original']}
+            del item['original']
         # Completed direct uploads can have an ETag and no SHA until the first read.
         if original['sha256'] is None:
             original['sha256'] = item['sha256']
@@ -95,7 +106,7 @@ async def prepare_edit(plan, asset_id, *, store, deadline):
             or plan.intent.mode != 'edit_image' or plan.route.adapter.role != 'image'):
         raise changed()
     scope,bound = await run_sql(_asset,plan,asset_id)
-    loaded = await scope.async_load(bound[asset_id], store=store, max_bytes=MAX_REFERENCE_BYTES,
+    loaded = await scope.async_load(bound[asset_id], store=store, max_bytes=source_limit('image'), normalize=True,
                                     deadline=deadline)
     result = replace(plan,reference=loaded)
     await run_local(result.compile)

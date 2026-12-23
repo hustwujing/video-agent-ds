@@ -60,7 +60,7 @@ class Plan:
             if (identity['owner_id'] != self.owner_id or identity['conversation_id'] != self.conversation_id
                     or identity['kind'] != 'image' or reference.media_type != 'image/png'
                     or identity['size'] != reference.size or type(reference.data) is not bytes
-                    or reference.bound.identity()['sha256'] not in (None, reference.sha256)
+                    or reference.bound.identity()['sha256'] not in (None, reference.original_sha256 or reference.sha256)
                     or hashlib.sha256(reference.data).hexdigest() != reference.sha256):
                 raise ValueError('reference does not match original material')
             intent = replace(intent, reference_png=reference.data)

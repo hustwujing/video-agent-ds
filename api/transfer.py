@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from shared import boss_upload as boss, db
+from shared.attachment_types import MEDIA_SUFFIXES as _MEDIA_SUFFIXES
 from shared.error_diagnostics import exception_details, report
 from shared.errors import Failure, OperationError
 from shared.runtime_config import value
@@ -22,6 +23,19 @@ from .private_upload import run_local, _LIMIT
 
 router = APIRouter(prefix='/api/conversations/{cid}/assets')
 _SLOTS = BoundedSemaphore(_LIMIT)
+
+
+def upload_name(name):
+    clean = re.sub(r"[\x00-\x1f/\\]", "_", name).strip().strip(".") or "upload"
+    stem, dot, suffix = clean.rpartition('.')
+    if len(clean) > 140 and dot and suffix.lower() in _MEDIA_SUFFIXES:
+        return stem[:139-len(suffix)] + dot + suffix
+    return clean[:140].strip().strip(".") or "upload"
+
+
+def upload_media_type(name):
+    suffix = name.rpartition('.')[2].lower()
+    return _MEDIA_SUFFIXES.get(suffix) or mimetypes.guess_type(name)[0] or 'application/octet-stream'
 
 
 class Prepare(BaseModel):
@@ -61,9 +75,8 @@ def _prepare(cid, uid, body):
     with db.tx() as cur:
         conversation(cur, cid, uid, full=False)
     aid = db.ident()
-    clean = re.sub(r"[\x00-\x1f/\\]", "_", body.name)[:140].strip().strip(".") or "upload"
-    name = aid + '-' + clean
-    media = mimetypes.guess_type(name)[0] or 'application/octet-stream'
+    name = aid + '-' + upload_name(body.name)
+    media = upload_media_type(name)
     ticket = boss.begin(db.ident(), body.size, media)
     ttl = value('DOWNLOAD_URL_TTL_SECONDS')
     expires = int(time()) + ttl

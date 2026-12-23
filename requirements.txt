@@ -10,3 +10,5 @@ e2b==2.31.0
 redis==5.2.1
 pymilvus==2.6.18
 pypinyin==0.55.0
+Pillow==12.2.0
+pillow-heif==1.3.0

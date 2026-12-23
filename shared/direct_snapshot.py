@@ -85,6 +85,10 @@ def _selector(identity, owner, cid, run, kind="image", *, target=None, maximum=N
     source = identity.get('source')
     common = ('schema', 'owner_id', 'conversation_id', 'source', 'kind', 'ref_digest', 'sha256', 'size', 'version')
     if source == 'asset':
+        if 'original' in identity:
+            from .reference_formats import valid_original
+            _require(maximum is None and valid_original(identity['original'], kind))
+            common += ('original',)
         _fields(identity, common + ('asset_id', 'media_type'))
         _require(identity['media_type'] == direct_clips.MIMES[kind] and identity['version'] == identity['ref_digest']
                  and type(identity['asset_id']) is str and re.fullmatch('[0-9a-f]{32}', identity['asset_id']))

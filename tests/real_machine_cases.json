@@ -1,8 +1,8 @@
 {
   "schema_version": 1,
   "existing_cases": 61,
-  "new_cases": 1726,
-  "total_cases": 1787,
+  "new_cases": 1729,
+  "total_cases": 1790,
   "cases": [
     {
       "id": "RM-QUEUE-001",
@@ -87563,6 +87563,149 @@
         "MYSQL_ROOT_PASSWORD"
       ],
       "evidence_scope": "Isolated SQL transactions. No live provider or commercial billing proof.",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-TAKE-INPUTS-011",
+      "title": "z jpeg changed after quote rejected under lock",
+      "origin": "new",
+      "source": "GenerationInputHistory",
+      "selector": "test_z_jpeg_changed_after_quote_rejected_under_lock",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_generation_input_history.py",
+      "impacts": [
+        "source_todos",
+        "provider",
+        "storage",
+        "recovery",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "GenerationInputHistory",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [
+          {
+            "code": "direct_input_changed",
+            "phase": "input_validation",
+            "injection_point": "test_z_jpeg_changed_after_quote_rejected_under_lock",
+            "min_count": 1,
+            "max_count": 1,
+            "expected_data": {
+              "result_count": 0
+            }
+          }
+        ],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-TAKE-INPUTS-012",
+      "title": "z jpeg requote and takeover preserve original",
+      "origin": "new",
+      "source": "GenerationInputHistory",
+      "selector": "test_z_jpeg_requote_and_takeover_preserve_original",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_generation_input_history.py",
+      "impacts": [
+        "source_todos",
+        "provider",
+        "storage",
+        "recovery",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "GenerationInputHistory",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
+      "acceptance_policy": {
+        "schema_version": 1,
+        "log_phases": [
+          "execution"
+        ],
+        "expected_errors": [],
+        "agent_required": false,
+        "required_reviews": [
+          "process_logs",
+          "tool_routing"
+        ],
+        "missing_evidence": "needs_review"
+      }
+    },
+    {
+      "id": "RM-TODOS-TAKE-INPUTS-013",
+      "title": "z mov and flac recover approved wire bytes",
+      "origin": "new",
+      "source": "GenerationInputHistory",
+      "selector": "test_z_mov_and_flac_recover_approved_wire_bytes",
+      "fidelity": "real_dependency_with_fault_injection",
+      "suite_command": "tests/check_generation_input_history.py",
+      "impacts": [
+        "source_todos",
+        "provider",
+        "storage",
+        "recovery",
+        "capacity"
+      ],
+      "asserts": [
+        "user_visible",
+        "mysql_authority",
+        "projection_or_external_state",
+        "diagnostic_trace",
+        "process_log_review",
+        "tool_path_review",
+        "no_unexplained_errors",
+        "no_duplicate_side_effects"
+      ],
+      "suite_args": [
+        "GenerationInputHistory",
+        "-v"
+      ],
+      "evidence_scope": "owned SQL/files/CLI/processes/HTTP as declared by suite; explicit controlled model/provider and fault fixtures; not live-cloud or 100k acceptance",
       "acceptance_policy": {
         "schema_version": 1,
         "log_phases": [

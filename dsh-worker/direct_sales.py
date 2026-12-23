@@ -5,7 +5,7 @@ from threading import BoundedSemaphore
 from time import monotonic
 
 from shared import (db, direct_clips, direct_admission, direct_channel, direct_references,
-                    direct_story, direct_takes, direct_workspace, generation_scope, turns)
+                    direct_story, direct_takes, direct_workspace, generation_scope, turns, reference_formats, direct_gesture)
 from shared.business import checked_id, run_id
 from shared.direct_local import CapacityBusy, admitted_step, run_local, run_sql
 from shared.errors import Failure, OperationError
@@ -96,7 +96,7 @@ async def _compile(host, parent, selected, args, offers, deadline):
     if story.asset_ids:
         scope, bound = await run_sql(_sources, host, owner, story)
         # Each authorized asset is fetched once, even when several designs share it.
-        reference_limit = direct_clips.LIMITS['design'] if story.design else direct_references.MAX_REFERENCE_BYTES
+        reference_limit = max(reference_formats.source_limit(s.identity()['kind']) for s in bound.values())
         if story.continuation:
             from shared import direct_tail
             reference_limit = direct_tail.MAX_SOURCE
@@ -115,10 +115,14 @@ async def _compile(host, parent, selected, args, offers, deadline):
             if story.continuation:
                 loaded[aid] = await direct_tail.load(scope, source, story.continuation, store=host.store, deadline=deadline)
                 continue
+            route = decoders.get(aid)
+            normalize = not story.design and route != direct_gesture.MODE
+            kind = source.identity()['kind']
             loaded[aid] = await scope.async_load(
-                source, store=host.store, deadline=deadline,
-                max_bytes=direct_clips.LIMITS['design' if story.design else source.identity()['kind']],
-                clip_route=decoders.get(aid))
+                source, store=host.store, deadline=deadline, normalize=normalize,
+                max_bytes=(reference_formats.source_limit(kind) if normalize
+                           else direct_clips.LIMITS['design' if story.design else kind]),
+                clip_route=route)
 
         def attach(plan):
             selected = story.asset_ids.get(plan.target)

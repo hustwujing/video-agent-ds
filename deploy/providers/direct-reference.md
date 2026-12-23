@@ -15,7 +15,7 @@
 
 ## 已实施范围
 
-宿主调用 [prepare_edit](../../shared/direct_references.py) 绑定本会话已完成的 PNG 附件。当前仅 1024×1024、至多 1,316,572 字节。Ark 图片路线使用 JSON 内的 Base64，OpenAI 图片路线使用 multipart。前者通过结果链接下载，后者直接消费响应内图片。原片、音频的组合另见[视频参考输入](direct-video-refs.md)。导演已接入[直连审批](direct-director.md)。生效范围见[直连发布](README.md)。
+宿主调用 [prepare_edit](../../shared/direct_references.py) 绑定本会话已完成的[静态图附件](reference-formats.md)。发送的 PNG 仅 1024×1024、至多 1,316,572 字节。Ark 图片路线使用 JSON 内的 Base64，OpenAI 图片路线使用 multipart。前者通过结果链接下载，后者直接消费响应内图片。原片、音频的组合另见[视频参考输入](direct-video-refs.md)。导演已接入[直连审批](direct-director.md)。生效范围见[直连发布](README.md)。
 
 存储沿用 [BOS](direct-bos.md) 和当前受管桶，原件下载与回存共用 [STORAGE 配额](async-execution.md)。工作区文件、哈希、请求体构建在有界本地池处理，校验子进程异步等待。报价前核验会话范围。锁内只查元数据，按 uk_asset_id 限制最多 100 个 ID，每行 object_ref 至多 16 KiB，受原快照及审批大小上限约束。每步只取一件。释放流水 evidence 用内部输入原因和原请求键关联，不增加账本字段或发起供应商对账。
 

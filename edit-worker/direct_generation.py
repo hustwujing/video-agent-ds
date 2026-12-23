@@ -384,7 +384,7 @@ def _without_submission(e, code):
 @admitted_step
 async def advance_original(e, snapshot, *, authority, store, deadline, **resources):
     """Reconstruct one approved target. Only host-selected asset IDs are accepted."""
-    from shared import direct_references, direct_snapshot
+    from shared import direct_references, direct_snapshot, reference_formats, direct_gesture
     key = dict(expected_quote_digest=e.batch_digest,target=e.target)
     plan, compiled = await run_local(direct_snapshot.recover_one, snapshot, **key)
     if compiled.quote != e.approved.quote:
@@ -422,10 +422,18 @@ async def advance_original(e, snapshot, *, authority, store, deadline, **resourc
                 loaded.append(await direct_tail.load(scope, bound[ref['asset_id']], direct_tail.validate(ref, e.target),
                                                      store=store, deadline=deadline, expected=ref))
                 continue
-            loaded.append(await scope.async_load(
-                bound[ref['asset_id']], store=store, deadline=deadline,
-                max_bytes=direct_clips.LIMITS['design' if compiled.intent.mode == 'design_to_video' else ref['kind']], expected_sha256=ref['sha256'],
-                clip_route=direct_clips.decoder(e.route.ref.route_id, compiled.intent) if type(selector) is list else None))
+            kind = 'design' if compiled.intent.mode == 'design_to_video' else ref['kind']
+            derived = 'original' in ref
+            if derived and (kind == 'design' or compiled.intent.mode == direct_gesture.MODE):
+                raise direct_references.changed()
+            clip = await scope.async_load(
+                bound[ref['asset_id']], store=store, deadline=deadline, normalize=derived,
+                max_bytes=reference_formats.source_limit(kind) if derived else direct_clips.LIMITS[kind],
+                expected_sha256=ref.get('original',ref)['sha256'],
+                clip_route=direct_clips.decoder(e.route.ref.route_id, compiled.intent) if type(selector) is list else None)
+            if clip.identity() != ref:
+                raise direct_references.changed()
+            loaded.append(clip)
         reference = tuple(loaded) if type(selector) is list else loaded[0]
         restored = await run_local(direct_snapshot.decode_one,snapshot,reference=reference,**key)
         return await _advance(e,restored,authority=authorized,store=store,deadline=deadline,**resources)

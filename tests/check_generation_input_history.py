@@ -5,6 +5,9 @@ replaces the former provider-side input upload and dual prompt archive. A missin
 snapshot now fails closed. Attachment bytes are needed only before submission.
 """
 import asyncio
+import base64
+import json
+import subprocess
 from dataclasses import replace
 from time import monotonic
 import unittest
@@ -14,6 +17,7 @@ from provider_outcome_evidence import DirectOutcomes, ROOT, plans, provider_evid
 from check_direct_execution import takeover
 from check_direct_generation import finalize
 from direct_generation import advance_original
+from shared import credit_ledger, direct_references
 from shared import db, direct_inputs, direct_snapshot, direct_takes
 from shared.errors import OperationError
 from test_direct_media_adapters import adapter, intents
@@ -22,6 +26,12 @@ from test_direct_story import state, build
 
 
 EXPECTED_ERRORS = {
+    'test_z_jpeg_requote_and_takeover_preserve_original': [],
+    'test_z_jpeg_changed_after_quote_rejected_under_lock': [{
+        'code':'direct_input_changed','phase':'input_validation',
+        'injection_point':'test_z_jpeg_changed_after_quote_rejected_under_lock',
+        'min_count':1,'max_count':1,'expected_data':{'result_count':0}}],
+    'test_z_mov_and_flac_recover_approved_wire_bytes': [],
     'test_poll_ignores_conflicting_nested_receipts_and_preserves_original': [{
         'code':'provider_task_pending', 'phase':'status',
         'injection_point':'test_poll_ignores_conflicting_nested_receipts_and_preserves_original',
@@ -319,6 +329,114 @@ class GenerationInputHistory(DirectOutcomes):
         self.assertEqual((take['version'],take['prompt'],take['model']),(2,original,e.route.model))
         self.assertEqual(take['task_id'],e.request)
         self.assertEqual(files['runs/run/generated/s_v2.mp4'],ref)
+
+
+    def seed_files(self, base, files):
+        rows = []
+        for path, mime in files:
+            ref = self.store.put(path)
+            rows.append((db.ident(), base.conversation_id, path.name, mime, db.encode(ref)))
+        with tx() as cur:
+            cur.execute("INSERT INTO accounts (id,username,password_hash) VALUES (%s,%s,'unused')",
+                        (base.owner_id, base.owner_id))
+            cur.execute("INSERT INTO conversations (id,owner_id,title,session_id) VALUES (%s,%s,'test',%s)",
+                        (base.conversation_id, base.owner_id, base.conversation_id))
+            credit_ledger.grant(cur, base.owner_id, 'grant', units=100_000, actor='test', evidence='fixture')
+            cur.executemany("INSERT INTO assets(id,conversation_id,name,media_type,object_ref) VALUES (%s,%s,%s,%s,%s)",
+                            rows)
+        return [r[0] for r in rows]
+
+    def converted_edit(self):
+        source = self.root / 'search-preview.jpg'
+        raw = generated('mjpeg','320x480')
+        source.write_bytes(raw)
+        intent = next(i for i in intents('ark-image') if i.mode == 'edit_image')
+        base = replace(plans()[0], route=adapter('ark-image').route, intent=replace(intent, reference_png=None))
+        aid, = self.seed_files(base, [(source,'image/jpeg')])
+        def prepare():
+            return asyncio.run(direct_references.prepare_edit(
+                base, aid, store=self.store, deadline=monotonic()+15))
+        plan = prepare()
+        self.reference = plan.reference
+        identity = self.reference.identity()
+        self.assertEqual(identity['asset_id'], aid)
+        self.assertEqual(identity['original'], dict(sha256=digest(raw),size=len(raw),media_type='image/jpeg'))
+        self.assertEqual(identity['media_type'], 'image/png')
+        self.assertEqual(identity['sha256'], digest(self.reference.data))
+        self.assertEqual(prepare().compile().quote, plan.compile().quote)
+        e = self.bind_inputs([plan], order_key='converted')
+        self.assertEqual(self.snapshot(e)['plans'][0]['reference'], identity)
+        return e
+
+    @history(1)
+    def test_z_jpeg_requote_and_takeover_preserve_original(self):
+        e = self.converted_edit()
+        with tx() as cur:
+            e = takeover(cur, e)
+        self.plans.clear()
+        result = self.advance(e, dict(data=[dict(url=URL, size=self.original(e).intent.resolution,
+                                                  output_format='jpeg')]))
+        self.assertEqual(result.attempt.state, 'completed')
+        wire = self.sent[e.job_id,e.request][1]['image']
+        self.assertEqual(wire,'data:image/png;base64,' + base64.b64encode(self.reference.data).decode())
+        self.assertFalse(list(self.root.glob('direct-input-*')))
+
+    @history(1, submits=0, extra=('direct_references.verify',))
+    def test_z_jpeg_changed_after_quote_rejected_under_lock(self):
+        e = self.converted_edit()
+        refs = direct_snapshot.reference_identities(self.snapshot(e),expected_quote_digest=e.batch_digest)
+        def verify():
+            with tx() as cur:
+                cur.execute('SELECT id FROM conversations WHERE id=%s AND owner_id=%s FOR UPDATE',
+                            (e.conversation_id,e.owner_id))
+                self.assertEqual(cur.fetchone()['id'],e.conversation_id)
+                return direct_references.verify(cur,e.owner_id,e.conversation_id,refs)
+        self.assertTrue(verify())
+        with tx() as cur:
+            cur.execute("UPDATE assets SET object_ref=JSON_SET(object_ref,'$.sha256',%s) "
+                        "WHERE conversation_id=%s AND id=%s",
+                        ('0'*64,e.conversation_id,refs[e.target]['asset_id']))
+            self.assertEqual(cur.rowcount,1)
+        with self.assertRaises(OperationError) as raised:
+            self.call('direct_references.verify',e,verify,phase='input_validation',failure=classify)
+        self.assertEqual(raised.exception.failure.code,'direct_input_changed')
+
+    @history(1, submits=0, extra=('direct_snapshot.decode_one',))
+    def test_z_mov_and_flac_recover_approved_wire_bytes(self):
+        movie, sound = self.root/'clip.mov', self.root/'sound.flac'
+        for path, source, codec in [(movie,'color=s=320x240:r=24:d=2','libx264'),
+                                    (sound,'sine=frequency=440:sample_rate=44100:duration=2','flac')]:
+            subprocess.run(['ffmpeg','-nostdin','-v','error','-f','lavfi','-i',source,'-threads','1',
+                            '-c',codec,str(path)],check=True,timeout=10)
+        api = adapter('happywan')
+        intent = replace(next(intents('happywan')),mode='reference_to_video',enable_audio=True,duration_sec=2)
+        base = replace(plans()[0],route=api.route,intent=intent)
+        files = [(movie,'video/quicktime'), (sound,'audio/flac')]
+        ids = self.seed_files(base, files)
+        def load(refs=None):
+            with tx() as cur:
+                cur.execute('SELECT id FROM conversations WHERE id=%s AND owner_id=%s FOR UPDATE',
+                            (base.conversation_id,base.owner_id))
+                self.assertEqual(cur.fetchone()['id'],base.conversation_id)
+                scope, bound = (direct_references.sources(cur,base.owner_id,base.conversation_id,ids) if refs is None
+                                else direct_references.verify(cur,base.owner_id,base.conversation_id,refs))
+            return tuple(asyncio.run(scope.async_load(bound[aid],store=self.store,max_bytes=4_000_000,
+                                deadline=monotonic()+15,normalize=True,clip_route='happywan')) for aid in ids)
+        self.reference = load()
+        for clip, (path,mime) in zip(self.reference,files,strict=True):
+            raw = path.read_bytes()
+            self.assertEqual(clip.identity()['original'],dict(media_type=mime,sha256=digest(raw),size=len(raw)))
+        e = self.bind_inputs([replace(base,reference=self.reference)],order_key='converted')
+        snap = self.snapshot(e)
+        refs = direct_snapshot.reference_identities(snap,expected_quote_digest=e.batch_digest)
+        restored = self.call('direct_snapshot.decode_one',e,lambda:direct_snapshot.decode_one(
+            snap,expected_quote_digest=e.batch_digest,target=e.target,reference=load(refs)))
+        self.assertEqual(restored.compile().quote,e.approved.quote)
+        request = api.prepare(intent,clips=tuple(clip.data for clip in restored.reference))
+        media = json.loads(request.body)['input']['media']
+        self.assertEqual([m['type'] for m in media],['reference_video','reference_audio'])
+        for entry,clip,mime in zip(media,self.reference,['video/mp4','audio/wav'],strict=True):
+            self.assertEqual(entry['url'],'data:'+mime+';base64,'+base64.b64encode(clip.data).decode())
 
 
 if __name__ == '__main__':

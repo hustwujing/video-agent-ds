@@ -139,7 +139,7 @@
 
 ## 直连生成的方案写回
 
-[设计图附件](../../deploy/providers/direct-story.md)只在已验证模式允许单张本会话 PNG，以 source_refs 中的 asset_id 绑定原件。上传索引和外链不得替代原件。未支持的素材组合在报价前拒绝。 恢复与验收见[交付写回](../../deploy/providers/direct-publication.md)。
+[设计图附件](../../deploy/providers/direct-story.md)只在已验证模式允许单张本会话静态图。按[参考素材转换](../../deploy/providers/reference-formats.md)验证内容、绑定转换前后摘要并按原规格交付 PNG，以 source_refs 中的 asset_id 绑定原件。上传索引和外链不得替代原件。未支持的素材组合在报价前拒绝。 恢复与验收见[交付写回](../../deploy/providers/direct-publication.md)。
 
 ## 直连视频参考
 

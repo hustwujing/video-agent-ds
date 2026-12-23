@@ -85,3 +85,14 @@ const update=(t,payload,seq)=>ui.applyInteractionEvent(t,{seq,kind:'interaction.
   assert.equal(t.interactions.get(ids[1]).status,'pending');
   console.log('PASS: independent card drafts, one original retry, bounded history and closed cards');
 })().catch(error=>{console.error(error);process.exitCode=1;});
+
+const replyUi = {esc:String, taskClock:()=>'', fmtClock:()=>''};
+vm.runInNewContext(studio.slice(studio.indexOf('function renderMessageStatus('),
+  studio.indexOf('function attachmentPreviewKind(')), replyUi);
+const statusRow = {delivery:'running',stage:'正在调整方案',activeTurnId:'b'};
+assert.match(replyUi.renderMessageStatus(statusRow), /class="spin"/);
+statusRow.replied = true;
+assert.match(replyUi.renderMessageStatus(statusRow), /已回复 · 正在调整方案/);
+assert.doesNotMatch(replyUi.renderMessageStatus(statusRow), /class="spin"/);
+assert.match(replyUi.renderMessageStatus({...statusRow,stageDone:true}), /仍在处理后续步骤/);
+assert.equal(replyUi.renderMessageStatus({...statusRow,delivery:'done'}),'');
