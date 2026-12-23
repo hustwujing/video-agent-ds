@@ -221,9 +221,11 @@ class Relay:
                         input_id = self.headers.get('X-Xiaobai-Input') or ''
                         if re.fullmatch('[0-9a-f]{32}', input_id):
                             request_fields = {'turn_id':input_id}
-                    if self.path == '/v1/messages' and ((should_yield and should_yield()) or routed):
-                        with obs.bind(**request_fields): self.finish_turn(body)
-                        return
+                    if self.path == '/v1/messages':
+                        handoff = routed if session_route else (should_yield and should_yield())
+                        if handoff:
+                            with obs.bind(**request_fields): self.finish_turn(body, handoff)
+                            return
                     if session_memory:
                         from working_memory import append_tail
                         self.arm(self.remaining())
@@ -272,9 +274,13 @@ class Relay:
                     try: self.reply(400, 'director_model_unavailable')
                     except OSError: pass
 
-            def finish_turn(self, body):
+            def finish_turn(self, body, handoff):
                 request = json.loads(body)
-                text = "任务已提交，进度会更新到任务卡。"
+                text = {
+                    'interaction': '请在上方卡片中确认或选择，收到你的回复后再继续。',
+                    'original': '原片已发送，请查看上方消息。',
+                    'job': '任务已提交，进度会更新到任务卡。',
+                }[handoff]
                 message = {"id": "msg_" + secrets.token_hex(12), "type": "message", "role": "assistant",
                            "model": request["model"], "content": [{"type": "text", "text": text}],
                            "stop_reason": "end_turn", "stop_sequence": None,
@@ -299,7 +305,7 @@ class Relay:
                 else:
                     self.wfile.write(json.dumps(message, ensure_ascii=False).encode())
                 self.wfile.flush()
-                obs.event("turn.job_handoff")
+                obs.event("turn.job_handoff", handoff_kind=handoff)
 
             def forward(self, body):
                 incoming, outgoing = obs.Body(), obs.Body()

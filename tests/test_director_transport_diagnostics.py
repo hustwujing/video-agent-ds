@@ -13,6 +13,38 @@ import model_trace
 
 
 class DirectorTransportDiagnostics(unittest.TestCase):
+    def test_handoff_reason_is_per_input(self):
+        from types import SimpleNamespace
+        from tools import Tools
+        contexts = {key: SimpleNamespace(waiting_interaction=card, background_job=job, original_sent=sent)
+                    for key, card, job, sent in [('one','gate',None,False), ('two',None,'job-id',False),
+                                                ('three',None,None,True), ('four',None,None,False),
+                                                ('five','gate','job-id',False)]}
+        owner = SimpleNamespace(for_input=contexts.__getitem__)
+        self.assertEqual([Tools.should_yield(owner, k) for k in contexts],
+                         ['interaction', 'job', 'original', False, 'interaction'])
+
+    def test_json_and_sse_handoff_do_not_call_provider(self):
+        for reason, expected in [('interaction','上方卡片'), ('original','原片已发送'), ('job','任务已提交')]:
+            with self.subTest(reason=reason), ExitStack() as stack:
+                stack.enter_context(patch.dict(os.environ, {'XIAOBAI_DSH_PROXY_ENTRY_LIMIT':'8',
+                    'XIAOBAI_CLUSTER_DSH_HARNESS_COUNT':'1'}))
+                reserve = stack.enter_context(patch.object(model_trace.ledger, 'reserve'))
+                relay = Relay('http://127.0.0.1:1', 'fixture', should_yield=lambda: reason)
+                stack.callback(relay.close)
+                for stream in (True, False):
+                    client = http.client.HTTPConnection('127.0.0.1', relay.server.server_port, timeout=4)
+                    stack.callback(client.close)
+                    client.request('POST','/v1/messages',json.dumps(dict(model='controlled',stream=stream)),
+                                   {'x-api-key':relay.key, 'Content-Type':'application/json'})
+                    response = client.getresponse()
+                    self.assertEqual(response.status, 200)
+                    body = response.read().decode()
+                    self.assertIn(expected, body)
+                    self.assertEqual('任务卡' in body, reason == 'job')
+                    self.assertIn('end_turn', body)
+                reserve.assert_not_called()
+
     def exchange(self, mode):
         events, ended = [], Event()
         def record(name, **fields):

@@ -57,7 +57,7 @@ class Pool(Runtime):
         if callback is None:
             return None
         try:
-            return bool(callback(input_id) if input_id else callback())
+            return callback(input_id) if input_id else callback()
         except ValueError:
             # Unknown input identity is a stale route, never permission to call
             # a model using a different user's input/tool context.

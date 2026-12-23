@@ -1630,7 +1630,11 @@ class Tools:
 
     def should_yield(self, input_id=None):
         context = self.for_input(input_id)
-        return context.background_job is not None or context.waiting_interaction is not None or context.original_sent
+        if context.waiting_interaction is not None:
+            return 'interaction'
+        if context.original_sent:
+            return 'original'
+        return 'job' if context.background_job is not None else False
 
 
 def validate_plan_data(value, *, reference_payload=None):

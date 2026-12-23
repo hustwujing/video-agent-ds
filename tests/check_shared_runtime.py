@@ -76,7 +76,9 @@ def main():
                                 result=session.run('MUX:lane'+str(i)+' FIRST-ROUND')
                                 assert 'reply-lane'+str(i) in result.final_response
                             result=session.run('TOOL-ROUND')
-                            assert ('任务已提交' if handoff else '-tool-ok') in result.final_response,result.final_response
+                            expected = {False:'-tool-ok','job':'任务已提交','interaction':'请在上方卡片中确认或选择'}
+                            assert expected[handoff] in result.final_response,result.final_response
+                            assert ('任务卡' in result.final_response) == (handoff == 'job')
                             runtime.stop()
                             manifests[i]=runtime.checkpoint(sid,store)
                             assert all(b'MEMORY-owned-session-' not in data for data in store.data.values()), 'ephemeral memory entered checkpoint'
@@ -108,9 +110,10 @@ def main():
                             assert 'reply-lane0' in session.run('LEGACY-RESTORE').final_response
                     finally: restored.close()
                     list(executor.map(turn,range(4)))
-                    handed=executor.submit(turn,0,False,True)
+                    handed=executor.submit(turn,0,False,'job')
                     sibling=executor.submit(turn,1)
-                    handed.result(); sibling.result()
+                    waiting=executor.submit(turn,2,False,'interaction')
+                    handed.result(); sibling.result(); waiting.result()
                     assert pool.harness.client._proc.pid==pid
                     assert pool.harness.client._request_raw('xiaobai/capabilities')['sessions']==[]
                     with ExitStack() as stack:
